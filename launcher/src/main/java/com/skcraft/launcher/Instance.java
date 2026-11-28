@@ -165,6 +165,10 @@ public class Instance implements Comparable<Instance> {
     }
 
     public File getDir() {
+        // 28.11.2026 (власник: «прокрутка списків, швидке перемикання між модпаками» гальмують): тека вже є, тож без
+        // createParentDirs (канонізує шлях) і mkdir; замір: список 236x716 малювався 34 мс на кадр, з них більше
+        // половини тут (FriendReady, значки рядків). Один stat замість кількох звертань
+        if (dir.isDirectory()) return dir;
         try {
             Files.createParentDirs(dir);
             dir.mkdir();
@@ -182,6 +186,7 @@ public class Instance implements Comparable<Instance> {
     @JsonIgnore
     public File getContentDir() {
         File dir = new File(this.dir, "minecraft");
+        if (dir.isDirectory()) return dir; // 28.11.2026: як getDir, без звертань до диска, коли тека вже є
         try {
             Files.createParentDirs(dir);
             dir.mkdir();

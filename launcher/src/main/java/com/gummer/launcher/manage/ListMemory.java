@@ -45,6 +45,24 @@ public final class ListMemory {
             c.setLastInstance(name);
             changed = true;
         }
-        if (changed) Persistence.commitAndForget(c);
+        if (changed) save(c);
+    }
+
+    /**
+     * 28.11.2026 (власник: гальмує «швидке перемикання між модпаками»): запис налаштувань на диск був на потоці
+     * інтерфейсу на кожен вибір збірки. Тепер у фоні через 300 мс після останнього вибору: серія швидких перемикань
+     * пишеться один раз.
+     */
+    private static final java.util.concurrent.ScheduledExecutorService SAVER =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "GummerCraft list memory");
+                t.setDaemon(true); // не тримає лаунчер після закриття; у гіршому разі загубиться вибір останніх 300 мс
+                return t;
+            });
+    private static java.util.concurrent.ScheduledFuture<?> pending;
+
+    private static synchronized void save(final Configuration c) {
+        if (pending != null) pending.cancel(false);
+        pending = SAVER.schedule(() -> Persistence.commitAndForget(c), 300, java.util.concurrent.TimeUnit.MILLISECONDS);
     }
 }

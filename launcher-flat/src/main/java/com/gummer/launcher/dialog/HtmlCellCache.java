@@ -45,7 +45,7 @@ final class HtmlCellCache {
         Map<Object, DefaultListCellRenderer> m = index < 0 ? closed : open;
         DefaultListCellRenderer r = m.get(value);
         if (r == null) {
-            r = new DefaultListCellRenderer();
+            r = new com.gummer.launcher.swing.StableHtmlRenderer.ForList(); // 28.11.2026: і без розбору при кожному показі (StableHtmlRenderer)
             m.put(value, r);
         }
         return r;

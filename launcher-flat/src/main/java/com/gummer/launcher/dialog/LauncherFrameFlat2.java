@@ -1575,6 +1575,8 @@ public class LauncherFrameFlat2 extends JFrame {
         com.gummer.launcher.ui.UiHooks.reinstall = (owner, instance) -> confirmHardUpdate(instance);
         com.gummer.launcher.ui.UiHooks.openMods = (owner, instance) -> openManage(instance, InstanceManageDialog.MODS);
         // 26.11.2026: галочка «Гра з другом» у вікні вибору акаунта перед запуском (без переходу на іншу збірку)
+        com.gummer.launcher.ui.UiHooks.showInstance = this::refreshInstancesQuietly; // 28.11.2026
+        com.gummer.launcher.ui.UiHooks.buildQuiz = (owner, instance) -> NewBuildQuiz.ask(owner, launcher, instance); // 28.11.2026
         com.gummer.launcher.ui.UiHooks.friendPlay = (owner, instance) -> FriendPlayDialog.open(owner, launcher, instance,
                 () -> openManage(instance, InstanceManageDialog.IMPEX), null);
         com.gummer.launcher.ui.UiHooks.openWorlds = (owner, instance) -> openManage(instance, InstanceManageDialog.WORLDS);
@@ -2018,14 +2020,19 @@ public class LauncherFrameFlat2 extends JFrame {
 
     /** Справжній список з мережі у фоні, без діалогу; вибрана збірка лишається вибраною (одна подія EDT, без мигання). */
     private void refreshInstancesQuietly() {
+        refreshInstancesQuietly(null);
+    }
+
+    /** @param select після перечитування вибрати цю збірку (28.11.2026: нова збірка з опитувальника ванілі), або null */
+    private void refreshInstancesQuietly(String select) {
         com.skcraft.launcher.InstanceList.Enumerator loader = launcher.getInstances().createEnumerator();
         ObservableFuture<InstanceList> future = new ObservableFuture<InstanceList>(launcher.getExecutor().submit(loader), loader);
         future.addListener(() -> {
             Instance current = getSelectedInstance();
-            String keep = current != null ? current.getName() : null;
+            String keep = select != null ? select : current != null ? current.getName() : null;
         instancesLoadedOnce = true;
         // ті самі рядки: без повного оновлення таблиці (воно скидає вибір, і список «блимав»), лише нові дані версій
-        if (instancesModel.updateKeepingRows()) {
+        if (instancesModel.updateKeepingRows() && select == null) {
             refreshVersionBox();
             refreshStatusRow();
         } else if (instancesTable.getRowCount() > 0) {

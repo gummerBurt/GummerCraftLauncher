@@ -1,0 +1,430 @@
+/*
+ * Copyright (C) 2021-2026 GummerCraft <http://gummercraft.fun>
+ */
+
+package com.gummer.launcher.dialog;
+
+import com.gummer.launcher.look.LookUi;
+import com.gummer.launcher.manage.FpsPresets;
+import com.gummer.launcher.manage.ModSets;
+import com.gummer.launcher.ui.UiHooks;
+import com.gummer.launcher.manage.InstanceCopies;
+import com.skcraft.launcher.Instance;
+import com.skcraft.launcher.Launcher;
+import net.miginfocom.swing.MigLayout;
+
+import javax.swing.*;
+import java.awt.*;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import static com.skcraft.launcher.util.SharedLocale.tr;
+
+/**
+ * 28.11.2026 (власник: «під час встановлення збірки версії чи лоадера запитати, чи хоче ... встановити якийсь набір
+ * модів на фпс, зручність, мапу, шейдери. Короче зробити зі встановлення збірки "опитувальник", де ... сам всьо
+ * наклацає. Ну і там запропонувати йому все те що в "набори модів" з чекбоксами»).
+ *
+ * <p>Перед першим встановленням збірки Fabric, Quilt, Forge чи NeoForge з «Додати» (там, де працюють «Набори модів»,
+ * {@link ModSets#available}): плитки-галочки «Більше ФПС», «Зручність», «Мапа», «Шейдери», «Атмосфера і звук», «Гра з
+ * другом». Після встановлення гри вибране ставиться тими самими {@link ModSets} і {@link FpsPresets} (що не підходить
+ * під цю гру, пропускається), сторінка «Усе готово!» каже, що поставлено, і «Граємо!» запускає гру (з «Грою з другом»
+ * спершу помічник). Ваніль, модпаки, збірки GummerCraft і StalDayZ не питаються.</p>
+ */
+final class NewBuildQuiz {
+
+    private static final Logger log = Logger.getLogger(NewBuildQuiz.class.getName());
+    private static final String FPS = "fps", FRIEND = "friend";
+    private static final int TILE_W = 170;
+
+    private NewBuildQuiz() {
+    }
+
+    private static String[] steps() {
+        return new String[]{tr("quiz.step1"), tr("quiz.step2"), tr("quiz.step3"), tr("quiz.step4")};
+    }
+
+    /** Вибір з опитувальника ванілі для збірки з завантажувачем, куди перемкнулось встановлення (назва збірки -> набори). */
+    private static final Map<String, Pending> PENDING = new java.util.concurrent.ConcurrentHashMap<String, Pending>();
+
+    private static final class Pending {
+        final Set<String> sets;
+        /** ванільна копія-заготовка, з якої прийшли: прибрати, коли нова збірка встановлена і вибрана */
+        final Instance drop;
+
+        Pending(Set<String> sets, Instance drop) {
+            this.sets = sets;
+            this.drop = drop;
+        }
+    }
+
+    /**
+     * Опитувальник (модальний). null: питати не треба чи «Просто гра»; {@link UiHooks#CANCEL}: вікно закрито;
+     * {@link UiHooks.Redirect}: ваніль з модами, ставити ту саму версію з завантажувачем.
+     */
+    static UiHooks.AfterInstall ask(Window owner, Launcher launcher, Instance instance) {
+        if (instance == null) return null;
+        Object decided = DECIDED.remove(instance.getName());
+        if (decided != null) return decided == PLAIN ? null : (UiHooks.AfterInstall) decided;
+        if (instance.isInstalled()) return null;
+        return askFresh(owner, launcher, instance);
+    }
+
+    /**
+     * Відповідь, дана ще до того, як збірку створено (копія з «Додати»), для збірки з назвою name: {@link #ask} поверне
+     * її без вікна. 28.11.2026 (власник закрив опитувальник хрестиком, і лишилась порожня «Minecraft 26.3 (2) (не
+     * встановлено до кінця)»): «Додати» на вже встановлену версію спершу робило копію, а вже потім питало.
+     */
+    private static final Map<String, Object> DECIDED = new java.util.concurrent.ConcurrentHashMap<String, Object>();
+    private static final Object PLAIN = new Object();
+
+    static void decided(String name, UiHooks.AfterInstall a) {
+        DECIDED.put(name, a == null ? PLAIN : a);
+    }
+
+    /**
+     * Опитувальник для нової збірки на основі base, ще до її створення (base може бути вже встановлена: це «Додати» ще
+     * одну таку саму). Значення як у {@link #ask}. Не питає офлайн і там, де наборів немає.
+     */
+    static UiHooks.AfterInstall askBeforeCopy(Window owner, Launcher launcher, Instance base) {
+        if (base == null || launcher.getInstances().isOffline()) return null;
+        return askFresh(owner, launcher, base);
+    }
+
+    private static UiHooks.AfterInstall askFresh(Window owner, Launcher launcher, Instance instance) {
+        Pending pending = PENDING.remove(instance.getName());
+        if (pending != null) {
+            Chosen c = new Chosen(pending.sets);
+            c.select = true;
+            c.drop = pending.drop;
+            return c;
+        }
+        UiHooks.AfterInstall a;
+        if (instance.isVanilla()) {
+            // 28.11.2026 (власник: «те саме в ванілу, але з кнопкою "Ні, я хочу повністю ванільну версію"»): моди
+            // працюють лише з завантажувачем, тож вибрані набори ставляться в ту саму версію з Fabric (або NeoForge,
+            // Forge, як у «Грі з другом»); ваніль лишається як є
+            String mc = InstanceCopies.minecraftVersionOf(instance);
+            Instance base = FriendPlayDialog.loaderFor(launcher, mc);
+            if (base == null) return null;
+            a = show(owner, instance.getTitle(), mc, InstanceCopies.kindTitleOf(base));
+            if (a instanceof Chosen) {
+                Instance target = base;
+                if (base.isInstalled()) {
+                    // ця версія з завантажувачем у гравця вже є (зі своїми модами): набори в окрему нову збірку
+                    try {
+                        target = copyOf(launcher, base, tr("quiz.vanillaCopyTitle", mc));
+                    } catch (Exception ex) {
+                        log.log(Level.WARNING, "Build quiz: copy of " + base.getName() + " failed", ex);
+                        com.skcraft.launcher.swing.SwingHelper.showErrorDialog(owner, tr("quiz.vanillaFailed"), tr("errorTitle"), ex);
+                        return UiHooks.CANCEL;
+                    }
+                }
+                // 28.11.2026 (власник: «все одно ставиться і ваніль, і поряд фабрік з модами»): «Додати» на вже
+                // встановлену версію спершу робить порожню ванільну копію, і вже на ній питає; гравець вибрав моди,
+                // тож ця копія зайва. Прибирається лише після встановлення нової збірки (Chosen.run): поки тієї в
+                // списку ще немає, список, не знайшовши вибраної збірки, падав на перший рядок, StalDayZ (власник,
+                // 28.11: «лаунчер почав перестрибувати через сталдейз»)
+                PENDING.put(target.getName(), new Pending(((Chosen) a).sets, instance));
+                a = new Redirect(target);
+                // вибір гравця тепер нова збірка: список, перечитуючись, тримається її, а не ванілі
+                remember(launcher, target.getName());
+            }
+        } else {
+            if (!ModSets.available(instance)) return null;
+            a = show(owner, instance.getTitle(), null, null);
+        }
+        log.info("Build quiz for " + instance.getName() + ": " + (a == UiHooks.CANCEL ? "closed" : a == null ? "plain"
+                : a instanceof Redirect ? "sets in " + ((Redirect) a).target.getName() : "sets"));
+        return a;
+    }
+
+    /**
+     * Нова порожня збірка на основі base (як «Гра з другом» для ванілі): лише інший завантажувач, без файлів.
+     * 28.11.2026 (власник: «"Необхідне оновлення" вічне, коли я під час встановлення модів на ванілу»): копія,
+     * прочитана просто з instance.json, не має адреси маніфесту гри (її ставить лише перечитування списку збірок), і
+     * Updater падав з «Необхідне оновлення», а кожна спроба робила ще одну копію. Адреса та сама, що в base.
+     */
+    /**
+     * Прибрати невстановлену копію-«заготовку» (copy-*, без жодного файлу гри): лише метадані Copier і порожня тека
+     * minecraft. Будь-що інше (світи, моди, налаштування) означає, що копія чиясь, і її не чіпаємо.
+     */
+    private static void dropEmptyCopy(Instance instance, java.io.File instancesDir) {
+        try {
+            if (instance.isInstalled() || instance.getName() == null
+                    || !instance.getName().toLowerCase(java.util.Locale.ROOT).startsWith(InstanceCopies.PREFIX)) return;
+            java.io.File dir = instance.getDir();
+            if (dir == null || !dir.isDirectory() || !dir.getParentFile().equals(instancesDir)) return;
+            java.util.Set<String> meta = new java.util.HashSet<String>(java.util.Arrays.asList(
+                    "instance.json", "copy-files.json", "minecraft", "fabric-loader.txt", "updates-check.json"));
+            java.io.File[] top = dir.listFiles();
+            if (top == null) return;
+            for (java.io.File f : top) if (!meta.contains(f.getName())) return;
+            java.io.File mc = new java.io.File(dir, "minecraft");
+            if (mc.exists()) {
+                try (java.util.stream.Stream<java.nio.file.Path> s = java.nio.file.Files.walk(mc.toPath())) {
+                    if (s.anyMatch(java.nio.file.Files::isRegularFile)) return;
+                }
+            }
+            try (java.util.stream.Stream<java.nio.file.Path> s = java.nio.file.Files.walk(dir.toPath())) {
+                java.util.List<java.nio.file.Path> all = new java.util.ArrayList<java.nio.file.Path>();
+                s.forEach(all::add);
+                java.util.Collections.reverse(all);
+                for (java.nio.file.Path p : all) java.nio.file.Files.deleteIfExists(p);
+            }
+            log.info("Build quiz: removed empty vanilla copy " + instance.getName());
+        } catch (Exception ex) {
+            log.log(Level.WARNING, "Build quiz: could not remove " + instance.getName(), ex);
+        }
+    }
+
+    private static Instance copyOf(Launcher launcher, Instance base, String title) throws Exception {
+        if (base.getManifestURL() == null) throw new java.io.IOException("No game manifest for " + base.getName());
+        String name = new InstanceCopies.Copier(launcher, base, title, java.util.EnumSet.noneOf(InstanceCopies.Part.class)).call();
+        java.io.File dir = new java.io.File(launcher.getInstancesDir(), name);
+        Instance made = com.skcraft.launcher.persistence.Persistence.load(new java.io.File(dir, "instance.json"), Instance.class);
+        made.setDir(dir);
+        made.setName(name);
+        made.setManifestURL(base.getManifestURL());
+        return made;
+    }
+
+    /** Запам'ятати збірку як останній вибір гравця в обох режимах списку («Встановлені», «Усі»). */
+    private static void remember(Launcher launcher, String name) {
+        com.skcraft.launcher.Configuration c = launcher.getConfig();
+        c.setLastInstance(name);
+        c.setLastInstanceInstalled(name);
+        c.setLastInstanceAll(name);
+    }
+
+    /** Вибрати збірку в списку головного вікна (після перечитування списку, щоб нова копія там уже була). */
+    static void show(String name) {
+        java.util.function.Consumer<String> s = UiHooks.showInstance;
+        if (s != null) SwingUtilities.invokeLater(() -> s.accept(name));
+    }
+
+    /** Ваніль з модами: ставиться target. */
+    static final class Redirect implements UiHooks.Redirect {
+        final Instance target;
+
+        Redirect(Instance target) {
+            this.target = target;
+        }
+
+        @Override
+        public Instance target() {
+            return target;
+        }
+
+        @Override
+        public void run(Window owner, Instance instance, Runnable then) {
+            then.run();
+        }
+    }
+
+    /** @param mc, loader для ванілі: версія гри і завантажувач, з яким підуть моди (інакше null) */
+    private static UiHooks.AfterInstall show(Window owner, String buildTitle, String mc, String loader) {
+        final boolean vanilla = loader != null;
+        final JDialog d = new JDialog(owner, tr("quiz.window"), Dialog.ModalityType.DOCUMENT_MODAL);
+        final JPanel p = KidUi.column();
+        p.add(KidUi.header(vanilla ? FunIcon.Kind.GRASS : FunIcon.Kind.PARTY, tr(vanilla ? "quiz.vanillaTitle" : "quiz.title"), // 28.11.2026: ваніль і модова збірка питають по-різному
+                vanilla ? tr("quiz.vanillaSub", mc, loader) : tr("quiz.sub", buildTitle)));
+        p.add(new KidUi.Stepper(steps(), 0), "gaptop 4");
+
+        final Map<String, KidUi.Tile> tiles = new LinkedHashMap<String, KidUi.Tile>();
+        tiles.put(FPS, new KidUi.Tile(FunIcon.Kind.ROCKET, tr("sets.kid.fps.title"), tr("sets.kid.fps"), TILE_W).selectable(true));
+        tiles.put(ModSets.COMFORT, new KidUi.Tile(FunIcon.Kind.WRENCH, tr("sets.comfort.title"), tr("sets.kid.comfort"), TILE_W).selectable(false));
+        tiles.put(ModSets.MAP, new KidUi.Tile(FunIcon.Kind.MAP, tr("sets.map.title"), tr("sets.kid.map"), TILE_W).selectable(false));
+        tiles.put(ModSets.SHADERS, new KidUi.Tile(FunIcon.Kind.SUN, tr("sets.shaders.title"), tr("sets.kid.shaders"), TILE_W).selectable(false));
+        tiles.put(ModSets.AMBIENCE, new KidUi.Tile(FunIcon.Kind.MUSIC, tr("sets.ambience.title"), tr("sets.kid.ambience"), TILE_W).selectable(false));
+        if (UiHooks.friendPlay != null) {
+            tiles.put(FRIEND, new KidUi.Tile(FunIcon.Kind.FRIENDS, tr("friend.title"), tr("sets.kid.friend"), TILE_W).selectable(false));
+        }
+        JPanel grid = new JPanel(new MigLayout("insets 0, wrap 3, gap 10 10, fillx", "[grow,fill,sg t][grow,fill,sg t][grow,fill,sg t]", "[fill]"));
+        grid.setOpaque(false);
+        for (KidUi.Tile t : tiles.values()) grid.add(t, "wmin 0");
+        p.add(grid, "gaptop 2");
+
+        final UiHooks.AfterInstall[] answer = {UiHooks.CANCEL};
+        final JButton go = KidUi.iconButton(LookUi.primary(new JButton(tr(vanilla ? "quiz.vanillaGo" : "quiz.go"))), FunIcon.Kind.PLAY);
+        Runnable count = () -> {
+            int n = 0;
+            for (KidUi.Tile t : tiles.values()) if (t.isSelected()) n++;
+            go.setText(n == 0 ? tr(vanilla ? "quiz.vanillaGoPlain" : "quiz.goPlain") : tr(vanilla ? "quiz.vanillaGo" : "quiz.go"));
+        };
+        for (KidUi.Tile t : tiles.values()) t.onChange(count);
+        JButton plain = vanilla ? KidUi.iconButton(LookUi.secondary(new JButton(tr("quiz.vanillaPlain"))), FunIcon.Kind.GRASS)
+                : LookUi.secondary(new JButton(tr("quiz.plain")));
+        plain.addActionListener(e -> {
+            answer[0] = null;
+            d.dispose();
+        });
+        go.addActionListener(e -> {
+            final Set<String> chosen = new LinkedHashSet<String>();
+            for (Map.Entry<String, KidUi.Tile> en : tiles.entrySet()) if (en.getValue().isSelected()) chosen.add(en.getKey());
+            answer[0] = chosen.isEmpty() ? null : new Chosen(chosen);
+            d.dispose();
+        });
+        JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[]push[]", "[34!]"));
+        row.setOpaque(false);
+        row.add(plain, "h 34!");
+        row.add(go, "h 34!");
+        p.add(KidUi.tipRow(FunIcon.Kind.BOX, tr("quiz.later")), "gaptop 2");
+        p.add(row, "gaptop 6, gapbottom 4");
+
+        d.setContentPane(p);
+        LookUi.decorate(d, owner);
+        d.getRootPane().setDefaultButton(go);
+        KidUi.refit(d);
+        // підписи плиток (html) і порада внизу знають свою висоту лише після першого показу: ще раз по місцю
+        SwingUtilities.invokeLater(() -> KidUi.refit(d));
+        d.setVisible(true);
+        return answer[0];
+    }
+
+    /**
+     * Вибране в опитувальнику: що поставити після встановлення гри. 28.11.2026 (власник: «щойно з нуля поставив фордж
+     * 26.3 і опитувальник не з'явився»): збірку ставлять і без запуску гри («Встановити» в «Додати», у меню, у вікні
+     * збірки: {@link InstanceManageDialog#installOnly}), тоді в кінці «Готово» замість «Граємо!».
+     */
+    static final class Chosen implements UiHooks.AfterInstall {
+        final Set<String> sets;
+        boolean play = true;
+        /** збірка прийшла з опитувальника ванілі: після встановлення вибрати її в списку */
+        boolean select;
+        /** ванільна копія-заготовка, яку прибрати після встановлення (див. ask) */
+        Instance drop;
+
+        Chosen(Set<String> sets) {
+            this.sets = sets;
+        }
+
+        @Override
+        public void run(Window owner, Instance instance, Runnable then) {
+            apply(owner, instance, sets, select ? () -> {
+                then.run();
+                if (drop != null) dropEmptyCopy(drop, instance.getDir().getParentFile());
+                show(instance.getName());
+            } : then, play);
+        }
+    }
+
+    /** Після встановлення гри: поставити вибране, показати результат, «Граємо!» (чи «Готово» без гри). */
+    private static void apply(Window owner, Instance instance, Set<String> chosen, Runnable then, boolean playAfter) {
+        final JDialog d = new JDialog(owner, tr("quiz.window"), Dialog.ModalityType.DOCUMENT_MODAL);
+        d.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+        final JPanel root = new JPanel(new BorderLayout());
+        root.setOpaque(false);
+        JPanel work = KidUi.column();
+        work.add(KidUi.header(FunIcon.Kind.BOX, tr("quiz.working"), tr("quiz.workingSub")));
+        work.add(new KidUi.Stepper(steps(), 2), "gaptop 4");
+        JProgressBar bar = new JProgressBar();
+        bar.setIndeterminate(true);
+        work.add(bar, "h 8!, gaptop 6");
+        final JLabel hint = new JLabel(" ");
+        hint.setForeground(com.gummer.launcher.look.LookTheme.palette().text2);
+        hint.setFont(hint.getFont().deriveFont(13f));
+        work.add(hint, "gapbottom 8");
+        root.add(work);
+        d.setContentPane(root);
+        LookUi.decorate(d, owner);
+        d.setMinimumSize(new Dimension(560, 10));
+        KidUi.refit(d);
+
+        final boolean[] launched = {false};
+        final Runnable go = () -> {
+            if (launched[0]) return;
+            launched[0] = true;
+            d.dispose();
+            if (chosen.contains(FRIEND) && UiHooks.friendPlay != null) UiHooks.friendPlay.run(owner, instance);
+            then.run();
+        };
+
+        new SwingWorker<List<String[]>, String>() {
+            @Override
+            protected List<String[]> doInBackground() {
+                // рядок результату: {іконка ok|none|fail, текст}
+                List<String[]> out = new ArrayList<String[]>();
+                for (String id : chosen) {
+                    if (FRIEND.equals(id)) continue;
+                    String title = FPS.equals(id) ? tr("sets.kid.fps.title") : tr("sets." + id + ".title");
+                    publish(title);
+                    try {
+                        List<String> got = new ArrayList<String>();
+                        if (FPS.equals(id)) {
+                            got.addAll(FpsPresets.installMods(instance).installed);
+                        } else {
+                            ModSets.Plan plan = ModSets.plan(instance, id);
+                            Set<String> groups = new LinkedHashSet<String>();
+                            for (ModSets.Group g : plan.groups) if (g.state == ModSets.State.READY) groups.add(g.id);
+                            if (!groups.isEmpty() || plan.pack != null) {
+                                ModSets.Result r = ModSets.install(instance, plan, groups, plan.pack != null);
+                                got.addAll(r.installed);
+                                if (r.pack != null) got.add(r.pack);
+                            }
+                        }
+                        out.add(got.isEmpty() ? new String[]{"none", tr("quiz.nothing", title)}
+                                : new String[]{"ok", tr("quiz.ok", title, String.join(", ", got))});
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    } catch (Exception ex) {
+                        log.log(Level.WARNING, "Build quiz: set " + id + " failed for " + instance.getName(), ex);
+                        out.add(new String[]{"fail", tr("quiz.failed", title)});
+                    }
+                }
+                return out;
+            }
+
+            @Override
+            protected void process(List<String> chunks) {
+                hint.setText(tr("quiz.doing", chunks.get(chunks.size() - 1)));
+            }
+
+            @Override
+            protected void done() {
+                List<String[]> res;
+                try {
+                    res = get();
+                } catch (Exception ex) {
+                    log.log(Level.WARNING, "Build quiz failed", ex);
+                    res = new ArrayList<String[]>();
+                }
+                JPanel p = KidUi.column();
+                p.add(KidUi.header(FunIcon.Kind.PARTY, tr("quiz.done"), tr("quiz.doneSub")));
+                p.add(new KidUi.Stepper(steps(), 3), "gaptop 4");
+                for (String[] r : res) {
+                    FunIcon.Kind icon = "ok".equals(r[0]) ? FunIcon.Kind.CHECK : "fail".equals(r[0]) ? FunIcon.Kind.CONFUSED : FunIcon.Kind.HAND;
+                    p.add(KidUi.tipRow(icon, r[1]));
+                }
+                if (chosen.contains(FRIEND)) p.add(KidUi.tipRow(FunIcon.Kind.FRIENDS, tr(playAfter ? "quiz.friendNext" : "quiz.friendNextClose")));
+                p.add(KidUi.tipRow(FunIcon.Kind.BOX, tr("quiz.later")));
+                JButton play = playAfter ? KidUi.iconButton(LookUi.primary(new JButton(tr("quiz.play"))), FunIcon.Kind.PLAY)
+                        : KidUi.iconButton(LookUi.primary(new JButton(tr("quiz.close"))), FunIcon.Kind.CHECK);
+                play.addActionListener(e -> go.run());
+                JPanel row = new JPanel(new MigLayout("insets 0", "push[]", "[34!]"));
+                row.setOpaque(false);
+                row.add(play, "h 34!");
+                p.add(row, "gaptop 6, gapbottom 4");
+                root.removeAll();
+                root.add(p);
+                d.getRootPane().setDefaultButton(play);
+                d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+                d.addWindowListener(new java.awt.event.WindowAdapter() {
+                    @Override
+                    public void windowClosed(java.awt.event.WindowEvent e) {
+                        go.run();
+                    }
+                });
+                KidUi.refit(d);
+            }
+        }.execute();
+        d.setVisible(true);
+    }
+}

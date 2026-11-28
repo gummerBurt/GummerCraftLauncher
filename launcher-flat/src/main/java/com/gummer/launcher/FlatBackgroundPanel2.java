@@ -43,7 +43,7 @@ import java.util.List;
 public class FlatBackgroundPanel2 extends JPanel {
 
     /** Тривалість переходу між збірками. */
-    private static final int FADE_MS = 420;
+    private static final int FADE_MS = 230; // 28.11.2026 (власник: «спробуй зараз» коротший перехід): 420 -> 230
 
     /** Логотип за замовчуванням: не ширший і не вищий за це (без збільшення понад власний розмір картинки). */
     private static final int LOGO_MAX_W = 440, LOGO_MAX_H = 116;

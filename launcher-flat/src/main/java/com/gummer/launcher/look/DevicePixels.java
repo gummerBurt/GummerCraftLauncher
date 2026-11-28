@@ -91,13 +91,52 @@ public final class DevicePixels {
      * створюються заново при перемиканні збірки, а картинки ті самі. Ключ це сама картинка (за тотожністю) і розміри,
      * тож різний масштаб екрана (вікно між моніторами) тримає обидві версії, а не перераховує їх по черзі.
      */
-    public static synchronized BufferedImage cached(Image src, int sx, int sy, int sw, int sh, int dw, int dh, boolean alpha) {
+    public static BufferedImage cached(final Image src, final int sx, final int sy, final int sw, final int sh, final int dw, final int dh, final boolean alpha) {
         java.util.List<Object> key = java.util.Arrays.<Object>asList(new Identity(src), sx, sy, sw, sh, dw, dh, alpha);
-        BufferedImage img = CACHE.get(key);
-        if (img != null) return img;
-        img = resize(src, sx, sy, sw, sh, dw, dh, alpha);
-        CACHE.put(key, img);
-        cacheBytes += 4L * img.getWidth() * img.getHeight();
+        java.util.concurrent.FutureTask<BufferedImage> task;
+        boolean mine = false;
+        synchronized (DevicePixels.class) {
+            BufferedImage img = CACHE.get(key);
+            if (img != null) return img;
+            task = INFLIGHT.get(key);
+            if (task == null) {
+                task = new java.util.concurrent.FutureTask<BufferedImage>(() -> resize(src, sx, sy, sw, sh, dw, dh, alpha));
+                INFLIGHT.put(key, task);
+                mine = true;
+            }
+        }
+        // 28.11.2026: масштабування поза замком. Раніше весь cached був synchronized, і поки фоновий потік рахував
+        // великий фон (prewarm, SCALER), потік інтерфейсу стояв навіть за готовим логотипом чи іконкою (проба старту:
+        // 170 мс блокувань у DevicePixels.cachedQuick). Та сама картинка рахується один раз, другий потік чекає її.
+        BufferedImage img = null;
+        try {
+            if (mine) task.run();
+            img = task.get();
+        } catch (java.util.concurrent.ExecutionException e) {
+            Throwable c = e.getCause();
+            if (c instanceof RuntimeException) throw (RuntimeException) c;
+            if (c instanceof Error) throw (Error) c;
+            throw new IllegalStateException(c);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return resize(src, sx, sy, sw, sh, dw, dh, alpha);
+        } finally {
+            if (mine) {
+                synchronized (DevicePixels.class) {
+                    INFLIGHT.remove(key);
+                    if (img != null) put(key, img);
+                }
+            }
+        }
+        return img;
+    }
+
+    /** Картинки, що зараз масштабуються (ключ як у CACHE); лише під замком класу. */
+    private static final java.util.Map<java.util.List<Object>, java.util.concurrent.FutureTask<BufferedImage>> INFLIGHT = new java.util.HashMap<>();
+
+    /** Покласти в кеш і викинути найдавніші понад межу; лише під замком класу. */
+    private static void put(java.util.List<Object> key, BufferedImage img) {
+        if (CACHE.put(key, img) == null) cacheBytes += 4L * img.getWidth() * img.getHeight();
         java.util.Iterator<java.util.Map.Entry<java.util.List<Object>, BufferedImage>> it = CACHE.entrySet().iterator();
         while (cacheBytes > CACHE_BYTES && CACHE.size() > 1 && it.hasNext()) {
             BufferedImage old = it.next().getValue();
@@ -105,7 +144,6 @@ public final class DevicePixels {
             cacheBytes -= 4L * old.getWidth() * old.getHeight();
             it.remove();
         }
-        return img;
     }
 
     /**
@@ -147,6 +185,11 @@ public final class DevicePixels {
                     break;
                 }
             }
+            // 28.11.2026: зовсім нова картинка (фон збірки зі скріншота чи панорами: у кожної збірки свій) теж не
+            // рахується в потоці інтерфейсу: поки якісна готується (20-40 мс), малюється сама картинка найближчим
+            // пікселем. Раніше перший показ кожної такої збірки масштабував фон тут же (проба перемикання: до 100 мс).
+            if (standIn == null && repaint != null && src instanceof BufferedImage
+                    && ((BufferedImage) src).getWidth() > 0 && ((BufferedImage) src).getHeight() > 0) standIn = (BufferedImage) src;
             if (standIn != null && PENDING.add(key)) {
                 final java.util.List<Object> k = key;
                 SCALER.execute(() -> {

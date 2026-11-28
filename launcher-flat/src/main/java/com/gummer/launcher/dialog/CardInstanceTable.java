@@ -169,7 +169,7 @@ public class CardInstanceTable extends InstanceTable {
     public TableCellRenderer getCellRenderer(int row, int column) {
         Object value = getValueAt(row, column);
         if (value instanceof String && ((String) value).startsWith("<html")) {
-            return htmlLabels.computeIfAbsent(value, v -> new javax.swing.table.DefaultTableCellRenderer() {
+            return htmlLabels.computeIfAbsent(value, v -> new com.gummer.launcher.swing.StableHtmlRenderer() { // 28.11.2026: без розбору HTML на кожному кадрі
                 @Override
                 public Component getTableCellRendererComponent(JTable table, Object v2, boolean sel, boolean focus, int r, int c) {
                     // колір і рамку ставить prepareRenderer; текст той самий, тож HTML не розбирається

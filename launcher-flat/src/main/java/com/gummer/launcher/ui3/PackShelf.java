@@ -391,6 +391,26 @@ public final class PackShelf extends JComponent implements Scrollable {
         return true;
     }
 
+    /**
+     * 28.11.2026: мініатюри спільні для всіх вікон Бібліотеки (вікно створюється наново після гри і при перемиканні
+     * вигляду, і кожне знову масштабувало всі обкладинки в потоці інтерфейсу, ~55 мс). Ключ: сама картинка (за
+     * тотожністю, як її тримають FrameImages і InstanceArt) і розмір; нова картинка фону дає новий запис, стара
+     * зникає разом з картинкою. Лише з потоку інтерфейсу.
+     */
+    private static final java.util.Map<Image, java.util.Map<Long, Image>> COVERS = new java.util.WeakHashMap<Image, java.util.Map<Long, Image>>();
+
+    public static Image coverCached(Image src, int w, int h) {
+        if (src == null) return null;
+        java.util.Map<Long, Image> bySize = COVERS.computeIfAbsent(src, k -> new java.util.HashMap<Long, Image>(2));
+        Long size = ((long) w << 32) | (h & 0xffffffffL);
+        Image out = bySize.get(size);
+        if (out == null && !bySize.containsKey(size)) {
+            out = cover(src, w, h);
+            bySize.put(size, out);
+        }
+        return out;
+    }
+
     /** Мініатюра під плитку: обрізка «cover», удвічі більша за плитку (чітко на екрані 150-200%). */
     public static Image cover(Image src, int w, int h) {
         if (src == null) return null;

@@ -22,7 +22,17 @@ public class CrispIcon implements Icon {
 
     private final BufferedImage source;
     private final int width, height;
-    private BufferedImage cached;
+    /**
+     * Готові картинки за фізичним розміром. 28.11.2026 (власник: гальмує «швидке перемикання між модпаками»): був один
+     * розмір, а та сама іконка малюється в кількох (рядок списку, вибрана картка, панель запуску), і кожен кадр
+     * перемикання наново зменшував її SCALE_AREA_AVERAGING. До 4 розмірів, найстаріший витісняється.
+     */
+    private final java.util.LinkedHashMap<Long, BufferedImage> cached = new java.util.LinkedHashMap<Long, BufferedImage>(8, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(java.util.Map.Entry<Long, BufferedImage> e) {
+            return size() > 4;
+        }
+    };
 
     public CrispIcon(Image source, int width, int height) {
         this.source = toBuffered(source);
@@ -78,7 +88,11 @@ public class CrispIcon implements Icon {
     private BufferedImage physical(int pw, int ph) {
         pw = Math.max(1, pw);
         ph = Math.max(1, ph);
-        if (cached != null && cached.getWidth() == pw && cached.getHeight() == ph) return cached;
+        final long key = ((long) pw << 32) | ph;
+        synchronized (cached) {
+            BufferedImage hit = cached.get(key);
+            if (hit != null) return hit;
+        }
         BufferedImage out;
         if (pw == source.getWidth() && ph == source.getHeight()) {
             out = source;
@@ -97,7 +111,9 @@ public class CrispIcon implements Icon {
             out = big.getWidth() == pw && big.getHeight() == ph ? big
                     : toBuffered(big.getScaledInstance(pw, ph, Image.SCALE_AREA_AVERAGING));
         }
-        cached = out;
+        synchronized (cached) {
+            cached.put(key, out);
+        }
         return out;
     }
 

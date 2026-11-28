@@ -23,6 +23,8 @@ import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.function.Consumer;
 
+import static com.gummer.launcher.dialog.KidUi.*;
+
 /**
  * 26.11.2026 (власник: «гра з другом ... зробимо з цього кіллерфічу ... максимально юзер френдлі для новачка/дитини»):
  * помічник «Гра з другом». Питає, чи друг в одній мережі, ставить і сам налаштовує мод ({@link FriendPlay}), пояснює
@@ -73,26 +75,6 @@ public final class FriendPlayDialog {
         d.setVisible(true);
     }
 
-    /**
-     * Розмір під поточну сторінку. Тексти з переносом (JTextArea) знають свою висоту лише після першої розкладки на
-     * потрібну ширину, тож перший pack дає зайве місце внизу; другий уже точний.
-     */
-    private static void refit(JDialog d) {
-        d.pack();
-        d.validate();
-        // 26.11.2026 (власник: «тут вікно занадто велике»): коли вікно вже показане, другий pack брав закешовані
-        // розміри розкладки з першого (текст ще без ширини, тобто вищий): «Готово» мало 554 px замість 358. Нова
-        // висота тексту кеш не скидає, тож скидаємо його самі для всього дерева.
-        invalidateAll(d.getContentPane());
-        d.pack();
-        d.setLocationRelativeTo(d.getOwner());
-    }
-
-    private static void invalidateAll(Component c) {
-        c.invalidate();
-        if (c instanceof Container) for (Component ch : ((Container) c).getComponents()) invalidateAll(ch);
-    }
-
     private static JPanel page(LookTheme.Palette pal, String title, String text, JComponent bottom) {
         JPanel p = new JPanel(new MigLayout("insets 20 22 18 22, wrap 1, gap 0 10, fillx", "[grow,fill]", ""));
         p.setOpaque(false);
@@ -116,200 +98,9 @@ public final class FriendPlayDialog {
     // картки замість двох однакових кнопок, смужка кроків, кроки в грі з цифрами та іконками, «Друг не бачить гру?» і
     // сторінка для того, кого кличуть. Іконки малює FunIcon: справжні емодзі Java показує лише чорно-білими.
 
-    private static final int W = 540;
-
-    private static JTextArea text(String s, float size, boolean dim) {
-        JTextArea a = LookUi.body(s, dim);
-        a.setFont(a.getFont().deriveFont(size));
-        return a;
-    }
-
-    /** Заголовок сторінки: велика іконка, назва і підзаголовок. */
-    private static JPanel header(FunIcon.Kind icon, String title, String sub) {
-        JPanel h = new JPanel(new MigLayout("insets 0, gap 14 2, fillx", "[][grow,fill]", "[]0[]"));
-        h.setOpaque(false);
-        h.add(FunIcon.label(icon, 52), "spany 2, aligny top");
-        h.add(LookUi.title(title, 21f), "wrap");
-        if (sub != null) h.add(text(sub, 13.5f, true), "w " + (W - 70) + "!, wmin 0");
-        return h;
-    }
-
-    private static JPanel column() {
-        JPanel p = new JPanel(new MigLayout("insets 20 22 18 22, wrap 1, gap 0 10, fillx", "[grow,fill]", ""));
-        p.setOpaque(false);
-        return p;
-    }
-
-    /** Смужка кроків «Як граємо, Ставлю мод, Заходимо в гру, Кличемо друга»: зроблені з галочкою, поточний кольором. */
-    private static final class Stepper extends JComponent {
-        private final int current;
-        private final String[] names = {SharedLocale.tr("friend.kid.step1"), SharedLocale.tr("friend.kid.step2"),
-                SharedLocale.tr("friend.kid.step3"), SharedLocale.tr("friend.kid.step4")};
-
-        Stepper(int current) {
-            this.current = current;
-            setPreferredSize(new Dimension(W, 54));
-            setMinimumSize(new Dimension(W, 54));
-            setFont(UIManager.getFont("Label.font").deriveFont(11.5f));
-        }
-
-        @Override
-        protected void paintComponent(Graphics g0) {
-            Graphics2D g = (Graphics2D) g0.create();
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            LookTheme.Palette pal = LookTheme.palette();
-            int n = names.length, d = 26, w = getWidth(), slot = w / n, cy = 15;
-            for (int i = 0; i < n - 1; i++) {
-                g.setColor(i < current ? new Color(0x2EB872) : pal.line);
-                g.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                g.drawLine(slot * i + slot / 2 + d / 2 + 4, cy, slot * (i + 1) + slot / 2 - d / 2 - 4, cy);
-            }
-            for (int i = 0; i < n; i++) {
-                int cx = slot * i + slot / 2;
-                if (i < current) {
-                    new FunIcon(FunIcon.Kind.CHECK, d).paintIcon(this, g, cx - d / 2, cy - d / 2);
-                } else if (i == current) {
-                    FunIcon.number(i + 1, d).paintIcon(this, g, cx - d / 2, cy - d / 2);
-                } else {
-                    g.setColor(pal.line);
-                    g.setStroke(new BasicStroke(2f));
-                    g.drawOval(cx - d / 2 + 1, cy - d / 2 + 1, d - 2, d - 2);
-                    g.setColor(pal.text3);
-                    FunIcon.centerText(g, getFont().deriveFont(Font.BOLD, 13f), String.valueOf(i + 1), cx, cy);
-                }
-                g.setFont(i == current ? getFont().deriveFont(Font.BOLD) : getFont());
-                g.setColor(i == current ? pal.text : pal.text3);
-                FontMetrics fm = g.getFontMetrics();
-                g.drawString(names[i], cx - fm.stringWidth(names[i]) / 2, cy + d / 2 + 16);
-            }
-            g.dispose();
-        }
-    }
-
-    /** Велика картка вибору: іконка, назва, підпис; підсвічується під мишею, натискається мишею, Enter і пробілом. */
-    private static JPanel choiceCard(FunIcon.Kind icon, String title, String sub, Runnable action) {
-        // [0] миша над карткою, [1] фокус прийшов з клавіатури (перший автоматичний фокус вікна рамкою не малюється)
-        final boolean[] hover = {false, false};
-        final int[] focusCount = {0};
-        final JPanel c = new JPanel(new MigLayout("insets 16 14 16 14, wrap 1, gap 0 6, align center top", "[center]", "")) {
-            @Override
-            protected void paintComponent(Graphics g0) {
-                Graphics2D g = (Graphics2D) g0.create();
-                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                LookTheme.Palette pal = LookTheme.palette();
-                boolean on = hover[0] || (hover[1] && isFocusOwner());
-                // фокус клавіатури лише рамкою: заливка на першій картці виглядала як уже зроблений вибір
-                g.setColor(hover[0] ? blend(pal.surface, pal.accent, .16f) : pal.surface);
-                g.fillRoundRect(1, 1, getWidth() - 3, getHeight() - 3, 22, 22);
-                g.setColor(on ? pal.accent : pal.line);
-                g.setStroke(new BasicStroke(on ? 2.5f : 1.5f));
-                g.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3, 22, 22);
-                g.dispose();
-            }
-        };
-        c.setOpaque(false);
-        c.setFocusable(true);
-        c.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        c.add(FunIcon.label(icon, 64));
-        c.add(LookUi.title(title, 16f), "gaptop 4");
-        JLabel s = new JLabel("<html><div style='text-align:center'>" + sub + "</div></html>");
-        s.setForeground(LookTheme.palette().text3);
-        s.setFont(s.getFont().deriveFont(12.5f));
-        s.setHorizontalAlignment(SwingConstants.CENTER);
-        c.add(s, "w 220!");
-        c.addMouseListener(new java.awt.event.MouseAdapter() {
-            @Override
-            public void mouseEntered(java.awt.event.MouseEvent e) {
-                hover[0] = true;
-                c.repaint();
-            }
-
-            @Override
-            public void mouseExited(java.awt.event.MouseEvent e) {
-                hover[0] = false;
-                c.repaint();
-            }
-
-            @Override
-            public void mouseClicked(java.awt.event.MouseEvent e) {
-                action.run();
-            }
-        });
-        c.addKeyListener(new java.awt.event.KeyAdapter() {
-            @Override
-            public void keyPressed(java.awt.event.KeyEvent e) {
-                if (e.getKeyCode() == java.awt.event.KeyEvent.VK_ENTER || e.getKeyCode() == java.awt.event.KeyEvent.VK_SPACE) action.run();
-            }
-        });
-        c.addFocusListener(new java.awt.event.FocusAdapter() {
-            @Override
-            public void focusGained(java.awt.event.FocusEvent e) {
-                hover[1] = ++focusCount[0] > 1;
-                c.repaint();
-            }
-
-            @Override
-            public void focusLost(java.awt.event.FocusEvent e) {
-                c.repaint();
-            }
-        });
-        return c;
-    }
-
-    private static Color blend(Color a, Color b, float t) {
-        return new Color(Math.round(a.getRed() + (b.getRed() - a.getRed()) * t), Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * t),
-                Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * t));
-    }
-
-    /** Рядок-перемикач: іконка, назва, підпис і галочка праворуч; клік будь-де по рядку перемикає. */
-    private static JPanel toggleRow(FunIcon.Kind icon, String title, String sub, String tip, final JCheckBox box) {
-        JPanel r = LookUi.card("insets 8 12 8 10, gap 12 0, fillx", "[][grow,fill][]", "[]0[]");
-        r.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        r.add(FunIcon.label(icon, 32), "spany 2");
-        r.add(LookUi.title(title, 13.5f));
-        box.setOpaque(false);
-        r.add(box, "spany 2, wrap");
-        JLabel s = new JLabel(sub);
-        s.setForeground(LookTheme.palette().text3);
-        s.setFont(s.getFont().deriveFont(12f));
-        r.add(s, "wmin 0");
-        if (tip != null) {
-            r.setToolTipText(tip);
-            box.setToolTipText(tip);
-        }
-        r.addMouseListener(new java.awt.event.MouseAdapter() {
-            @Override
-            public void mouseClicked(java.awt.event.MouseEvent e) {
-                box.doClick();
-            }
-        });
-        return r;
-    }
-
-    /** Крок у грі: кольорова цифра, іконка і одне-два речення. */
-    private static JPanel stepRow(int n, FunIcon.Kind icon, String s) {
-        JPanel r = new JPanel(new MigLayout("insets 0, gap 10 0, fillx", "[][][grow,fill]", "[top]"));
-        r.setOpaque(false);
-        r.add(new JLabel(FunIcon.number(n, 28)));
-        r.add(FunIcon.label(icon, 28));
-        r.add(text(s, 14f, false), "w " + (W - 90) + "!, wmin 0, gaptop 4");
-        return r;
-    }
-
-    /** Порада з іконкою (сторінка «Друг не бачить гру?» і нотатки під кроками). */
-    private static JPanel tipRow(FunIcon.Kind icon, String s) {
-        JPanel r = new JPanel(new MigLayout("insets 0, gap 10 0, fillx", "[][grow,fill]", "[top]"));
-        r.setOpaque(false);
-        r.add(FunIcon.label(icon, 22));
-        r.add(text(s, 13.5f, false), "w " + (W - 50) + "!, wmin 0, gaptop 2");
-        return r;
-    }
-
-    private static JButton iconButton(JButton b, FunIcon.Kind icon) {
-        b.setIcon(new FunIcon(icon, 18));
-        b.setIconTextGap(8);
-        return b;
+    private static Stepper stepper(int current) {
+        return new Stepper(new String[]{SharedLocale.tr("friend.kid.step1"), SharedLocale.tr("friend.kid.step2"),
+                SharedLocale.tr("friend.kid.step3"), SharedLocale.tr("friend.kid.step4")}, current);
     }
 
     private static void show(JDialog d, CardLayout cards, JPanel root, JPanel page, String name) {
@@ -325,7 +116,7 @@ public final class FriendPlayDialog {
                                   Instance instance, Runnable share) {
         JPanel p = column();
         p.add(header(FunIcon.Kind.FRIENDS, SharedLocale.tr("friend.kid.title"), SharedLocale.tr("friend.kid.intro")));
-        p.add(new Stepper(0), "gaptop 4");
+        p.add(stepper(0), "gaptop 4");
         p.add(LookUi.title(SharedLocale.tr("friend.kid.where"), 16f), "gaptop 4");
 
         final JCheckBox offline = new JCheckBox((String) null, true);
@@ -335,7 +126,7 @@ public final class FriendPlayDialog {
         java.util.function.Consumer<FriendPlay.Mode> go = mode -> {
             JPanel work = column();
             work.add(header(FunIcon.Kind.BOX, SharedLocale.tr("friend.kid.workingTitle"), SharedLocale.tr("friend.working")));
-            work.add(new Stepper(1), "gaptop 4");
+            work.add(stepper(1), "gaptop 4");
             JProgressBar bar = new JProgressBar();
             bar.setIndeterminate(true);
             work.add(bar, "h 8!, gaptop 6");
@@ -445,7 +236,7 @@ public final class FriendPlayDialog {
         if (offline && "mcwifipnp".equals(r.slug)) what.append(' ').append(SharedLocale.tr("friend.offlineWorlds", r.worldsConfigured));
         else if (offline && "e4all".equals(r.slug)) what.append(' ').append(SharedLocale.tr("friend.offlineE4all"));
         p.add(header(FunIcon.Kind.PARTY, SharedLocale.tr("friend.kid.readyTitle"), what.toString()));
-        p.add(new Stepper(2), "gaptop 4");
+        p.add(stepper(2), "gaptop 4");
         if (again != null) {
             JButton redo = LookUi.secondary(new JButton(SharedLocale.tr("friend.again")));
             redo.setToolTipText(SharedLocale.tr("friend.againTip"));
@@ -622,6 +413,9 @@ public final class FriendPlayDialog {
                     Instance made = com.skcraft.launcher.persistence.Persistence.load(new File(dir, "instance.json"), Instance.class);
                     made.setDir(dir);
                     made.setName(name);
+                    // 28.11.2026: без адреси маніфесту гри (її ставить лише перечитування списку) Updater падав з
+                    // «Необхідне оновлення»; та сама, що в збірки, з якої копія
+                    made.setManifestURL(base.getManifestURL() != null ? base.getManifestURL() : instance.getManifestURL());
                     int n = copyFromVanilla(instance, made.getContentDir());
                     log.info("Friend play: vanilla " + instance.getName() + " -> copy " + name + " on " + base.getName() + ", worlds " + n);
                     return made;

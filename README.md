@@ -81,12 +81,14 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.41.7
+## What's new in 1.41.8
 
-- **"Play with a friend" is clear for kids:** colour icons, steps, big "Right next to me" and "Far away" cards, "Friend can't see the game?" and "A friend is calling me" pages.
-- **The disconnect report names the real server,** and "Invalid session" on a server that is not ours is explained in a window, without a support request.
-- **Full texts** in the server password and game folder windows.
-- **What the launcher does, openly:** [SECURITY.md](SECURITY.md) (Ukrainian).
+- **"What shall we add?" on the first install:** a new Fabric, Quilt, Forge or NeoForge build offers mod sets right away; vanilla asks the same, or stays pure vanilla.
+- **Windows redesigned in the "Play with a friend" style:** import from other launchers, mod sets, build settings and deleting builds. "Delete all builds" no longer hangs.
+- **Own backgrounds for builds** (latest screenshot or the panorama of the game version), Main versions in their own section, memory up to 32 GB, the chosen FPS preset stays highlighted.
+- **Faster:** the build list and switching, mod sets, the start; a stable mod is no longer offered a beta as an update.
+
+**Also in 1.41.7:** "Play with a friend" is clear for kids; the disconnect report names the real server; full texts in the password and game folder windows; [SECURITY.md](SECURITY.md) (Ukrainian).
 
 **Also in 1.41.6:** Java installs even when an antivirus blocks the licence folder and moves to the backup folder by itself; a `/login` explanation when the server waited for a password; nicks without stray spaces or mixed alphabets.
 

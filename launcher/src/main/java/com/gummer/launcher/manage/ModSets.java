@@ -163,6 +163,110 @@ public final class ModSets {
         return FriendPlay.availability(instance) == FriendPlay.Availability.OK && FpsPresets.canAddMods(instance);
     }
 
+    /** Набори в порядку сторінки «Набори модів». */
+    public static final String[] ALL = {COMFORT, MAP, SHADERS, AMBIENCE};
+
+    /** Готові (чи ті, що рахуються) плани за збіркою і набором; {@link #planAsync}. */
+    private static final Map<String, Object[]> PLANS = new java.util.concurrent.ConcurrentHashMap<String, Object[]>();
+    /** Скільки план вважається свіжим, якщо моди збірки не мінялись. */
+    private static final long PLAN_FRESH_MS = 30 * 60_000;
+    private static final java.util.concurrent.ExecutorService PLANNER = java.util.concurrent.Executors.newFixedThreadPool(8, r -> {
+        Thread t = new Thread(r, "GummerCraft mod sets");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /**
+     * 28.11.2026 (власник: «зелений текст показується поступово, з великим кд»): план набору рахується наперед (з
+     * відкриттям «Керування збіркою», {@link #prefetch}) і пам'ятається, поки моди збірки не змінились; сторінка
+     * «Набори модів» бере готовий без «Перевіряю...». Майбутнє з планом (може бути вже готове).
+     */
+    public static java.util.concurrent.Future<Plan> planAsync(final Instance instance, final String setId) {
+        String key = instance.peekDir().getAbsolutePath() + "|" + setId;
+        long stamp = modsStamp(instance);
+        Object[] c = PLANS.get(key);
+        if (c != null && (Long) c[0] == stamp && System.currentTimeMillis() - (Long) c[1] < PLAN_FRESH_MS) {
+            @SuppressWarnings("unchecked")
+            java.util.concurrent.Future<Plan> f = (java.util.concurrent.Future<Plan>) c[2];
+            // збій (мережа) не тримаємо: наступного разу ще раз
+            if (!f.isDone() || !failed(f)) return f;
+        }
+        java.util.concurrent.Future<Plan> f = PLANNER.submit(() -> plan(instance, setId));
+        PLANS.put(key, new Object[]{stamp, System.currentTimeMillis(), f});
+        return f;
+    }
+
+    private static boolean failed(java.util.concurrent.Future<?> f) {
+        try {
+            f.get();
+            return false;
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    /**
+     * 28.11.2026 (власник: «щоб і з першого відкриття зелені фрази та числа одразу показались»): на старті лаунчера
+     * у фоні порахувати плани всіх наборів для всіх збірок, де є «Набори модів»; знайдене лягає в кеш на диску, тож і
+     * перше відкриття «Керування збіркою» бере готове. Нічого не чекає.
+     */
+    public static void prefetchAll(final Iterable<Instance> instances) {
+        final List<Instance> list = new ArrayList<Instance>();
+        for (Instance i : instances) list.add(i);
+        // 28.11.2026 ~18:50: усі збірки разом (раніше по одній): однакові пошуки різних збірок однієї версії йдуть в
+        // мережу один раз (ModSources.INFLIGHT), тож паралельно це не більше запитів, а швидше
+        Thread t = new Thread(() -> {
+            for (Instance i : list) {
+                try {
+                    if (i.peekDir() == null || !i.isInstalled() || !available(i)) continue;
+                    for (String id : ALL) planAsync(i, id);
+                } catch (RuntimeException e) {
+                    log.fine("Mod sets prefetch for " + i.getName() + " failed: " + e);
+                }
+            }
+        }, "GummerCraft mod sets prefetch");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+    }
+
+    /** {@link #prefetch} поза потоком інтерфейсу (перевірка «чи є набори» читає файли збірки). */
+    public static void prefetchLater(final Instance instance) {
+        if (instance == null || instance.peekDir() == null || !instance.isInstalled()) return;
+        PLANNER.submit(() -> prefetch(instance));
+    }
+
+    /** Почати рахувати плани всіх наборів збірки у фоні (нічого не чекає). */
+    public static void prefetch(Instance instance) {
+        if (instance == null || instance.peekDir() == null) return;
+        try {
+            if (!available(instance)) return;
+        } catch (RuntimeException e) {
+            return;
+        }
+        for (String id : ALL) planAsync(instance, id);
+    }
+
+    /** Забути плани збірки (після встановлення чи прибирання набору). */
+    public static void forgetPlans(Instance instance) {
+        String prefix = instance.peekDir().getAbsolutePath() + "|";
+        PLANS.keySet().removeIf(k -> k.startsWith(prefix));
+    }
+
+    /** Відбиток тек модів і шейдерпаків: змінився (поставили, видалили, вимкнули) - план перерахувати. */
+    private static long modsStamp(Instance instance) {
+        long s = 17;
+        for (File d : new File[]{InstanceMods.modsDir(instance), new File(instance.getContentDir(), "shaderpacks")}) {
+            File[] fs = d.listFiles();
+            s = s * 31 + d.lastModified();
+            if (fs != null) {
+                s = s * 31 + fs.length;
+                for (File f : fs) s = s * 31 + f.getName().hashCode() + f.lastModified();
+            }
+        }
+        return s;
+    }
+
     /** Порахувати план (мережа: Modrinth, CurseForge). Не з потоку інтерфейсу. */
     public static Plan plan(Instance instance, String setId) throws InterruptedException {
         Plan p = new Plan(setId);
@@ -173,6 +277,19 @@ public final class ModSets {
         Map<String, String> have = installedIds(instance);
         p.optifine = have.containsKey("optifine");
         Set<String> notOf = strings(config().path("notWithOptifine"));
+        if (loaders != null && game != null) {
+            // 28.11.2026: перші варіанти всіх груп шукаються одночасно, далі цикл бере готове (раніше по одному); запасні
+            // варіанти лише коли перший не підійшов (наперед усі: удвічі більше запитів, без кешу повільніше)
+            List<String> all = new ArrayList<String>();
+            for (JsonNode g : set.path("groups")) {
+                JsonNode option = g.path("pick").path(0);
+                if (option.isMissingNode()) continue;
+                for (JsonNode s : option.isArray() ? option : MAPPER.createArrayNode().add(option)) {
+                    if (!has(have.keySet(), s.asText())) all.add(s.asText());
+                }
+            }
+            ModSources.findAll(all, ModrinthBrowse.Kind.MOD, game, loaders);
+        }
         for (JsonNode g : set.path("groups")) {
             Group gr = new Group(g.path("id").asText(""));
             p.groups.add(gr);
@@ -217,6 +334,7 @@ public final class ModSets {
             List<String> tries = new ArrayList<String>(strings(packs.path(p.preset.name())));
             tries.addAll(strings(packs.path("fallback")));
             File dir = new File(instance.getContentDir(), "shaderpacks");
+            ModSources.findAll(tries, ModrinthBrowse.Kind.SHADER, game, sl);
             for (String slug : tries) {
                 ModSources.Found f = ModSources.find(slug, ModrinthBrowse.Kind.SHADER, game, sl);
                 if (f == null) continue;

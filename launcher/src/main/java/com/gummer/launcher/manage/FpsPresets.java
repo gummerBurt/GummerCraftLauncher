@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
@@ -121,7 +122,29 @@ public final class FpsPresets {
         Files.write(tmp.toPath(), out.toString().getBytes(StandardCharsets.UTF_8));
         Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
         log.info("FPS preset " + preset + " for " + instance.getName() + ": " + changed + " option(s) changed");
+        try {
+            Files.write(new File(content, CHOSEN).toPath(), preset.name().getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            log.log(Level.FINE, "Could not remember the FPS preset", e); // пресет застосовано, лише не підсвітиться
+        }
         return changed;
+    }
+
+    /**
+     * 28.11.2026 (власник: «щоб показувало що обрано, як у налаштуваннях інтерфейс і мова»): останній застосований
+     * пресет цієї збірки, поруч з options.txt; прибирається разом з «Повернути налаштування гри».
+     */
+    public static final String CHOSEN = "options.txt.preset";
+
+    /** Останній застосований пресет збірки або null (не застосовували, повернули налаштування чи файл битий). */
+    public static Preset chosen(Instance instance) {
+        File f = new File(instance.getContentDir(), CHOSEN);
+        if (!f.isFile()) return null;
+        try {
+            return Preset.valueOf(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim());
+        } catch (IOException | IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /** Копія options.txt перед першим пресетом (порожня, якщо файлу ще не було). */
@@ -179,6 +202,7 @@ public final class FpsPresets {
             Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
         }
         Files.deleteIfExists(backup.toPath());
+        Files.deleteIfExists(new File(content, CHOSEN).toPath());
         log.info("FPS preset options restored for " + instance.getName() + ": " + changed + " option(s)");
         return changed;
     }

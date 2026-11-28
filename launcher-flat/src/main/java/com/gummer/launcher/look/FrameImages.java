@@ -26,6 +26,9 @@ public final class FrameImages {
     /** Збірки з власним оформленням (є bg_ і logo_ у ui/frame). */
     private static final String[] KEYS = {"staldayz", "vanilla", "fabric", "quilt", "forge", "neoforge"};
 
+    /** Сторінки з власним фоном без лого (bg_ у ui/frame). */
+    private static final String[] PAGE_KEYS = {"desktop", "modrinth", "curseforge"};
+
     private static final Map<String, Optional<Image>> CACHE = new ConcurrentHashMap<String, Optional<Image>>();
     private static final AtomicBoolean WARMING = new AtomicBoolean();
 
@@ -81,6 +84,9 @@ public final class FrameImages {
                 get("ui/frame/bg_" + key + ".jpg");
                 get("ui/frame/logo_" + key + ".png");
             }
+            // 28.11.2026: і фони сторінок Modrinth, CurseForge та Робочого столу (лише фон, без лого): у класичному
+            // вигляді перший клік на Робочий стіл розпаковував bg_desktop.jpg у потоці інтерфейсу (~175 мс)
+            for (String key : PAGE_KEYS) get("ui/frame/bg_" + key + ".jpg");
             warmed = true;
         }, "GummerCraft frame images");
         t.setDaemon(true);

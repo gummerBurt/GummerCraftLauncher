@@ -30,7 +30,7 @@ import java.util.Properties;
 public class FlatBackgroundPanel3 extends JPanel {
 
     /** Тривалість переходу між збірками. */
-    private static final int FADE_MS = 300;
+    private static final int FADE_MS = 200; // 28.11.2026 (власник: «спробуй зараз» коротший перехід): 300 -> 200
 
     /** Що малюється для однієї збірки. */
     private static final class Scene {

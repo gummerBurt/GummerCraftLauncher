@@ -70,6 +70,7 @@ public class LaunchSupervisor {
 
             // Perform login
             final Session session;
+            boolean friendRan = false;
             if (options.getSession() != null) {
                 session = options.getSession();
             } else {
@@ -81,12 +82,32 @@ public class LaunchSupervisor {
                 // 26.11.2026: галочка «Грати з другом»: помічник ставить і налаштовує мод, далі звичайний запуск
                 com.gummer.launcher.ui.UiHooks.InstanceAction fp = com.gummer.launcher.ui.UiHooks.friendPlay;
                 if (friend[0] && fp != null) {
+                    friendRan = true;
                     fp.run(window, instance);
                     // 27.11.2026: ваніль з галочкою: помічник робить копію з завантажувачем і продовжує вже в ній, а сама
                     // ваніль не запускається (у ній гра з другом не працює)
                     if (instance.isVanilla()) return;
                 }
             }
+
+            // 28.11.2026: перше встановлення збірки версії чи завантажувача: опитувальник «Що додамо в гру?» (набори
+            // модів). Після «Гри з другом» не питаємо: гравець уже вибрав, навіщо збірка
+            com.gummer.launcher.ui.UiHooks.AfterInstall after = null;
+            com.gummer.launcher.ui.UiHooks.BuildQuiz quiz = com.gummer.launcher.ui.UiHooks.buildQuiz;
+            if (!instance.isInstalled() && !friendRan && quiz != null && !launcher.getInstances().isOffline()) {
+                after = quiz.ask(window, instance);
+                if (after == com.gummer.launcher.ui.UiHooks.CANCEL) return;
+                // ваніль з модами: ставимо і запускаємо ту саму версію з завантажувачем (вибір опитувальник пам'ятає)
+                if (after instanceof com.gummer.launcher.ui.UiHooks.Redirect) {
+                    Instance target = ((com.gummer.launcher.ui.UiHooks.Redirect) after).target();
+                    log.info("Build quiz: " + instance.getName() + " -> " + target.getName());
+                    listener.instancesUpdated();
+                    launch(new LaunchOptions.Builder().setWindow(window).setInstance(target).setSession(session)
+                            .setUpdatePolicy(options.getUpdatePolicy()).setListener(listener).build());
+                    return;
+                }
+            }
+            final com.gummer.launcher.ui.UiHooks.AfterInstall afterInstall = after;
 
             // If we have to update, we have to update
             if (!instance.isInstalled()) {
@@ -149,6 +170,10 @@ public class LaunchSupervisor {
                 Futures.addCallback(future, new FutureCallback<Instance>() {
                     @Override
                     public void onSuccess(Instance result) {
+                        if (afterInstall != null) {
+                            afterInstall.run(window, instance, () -> launch(window, instance, session, listener));
+                            return;
+                        }
                         launch(window, instance, session, listener);
                     }
 

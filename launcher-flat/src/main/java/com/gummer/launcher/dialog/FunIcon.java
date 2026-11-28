@@ -17,7 +17,11 @@ import java.awt.geom.*;
 public final class FunIcon implements Icon {
 
     public enum Kind {
-        HOUSE, GLOBE, FRIENDS, MIC, PARTY, SHIELD, SEND, COPY, HAND, CONFUSED, PLAY, ESC, CHAT, UNLOCK, BOX, CHECK, NUMBER, BACK
+        HOUSE, GLOBE, FRIENDS, MIC, PARTY, SHIELD, SEND, COPY, HAND, CONFUSED, PLAY, ESC, CHAT, UNLOCK, BOX, CHECK, NUMBER, BACK,
+        /** 28.11.2026: опитувальники імпорту, наборів модів і нової збірки */
+        ROCKET, MAP, SUN, MUSIC, WRENCH, FOLDER, GRASS,
+        /** 28.11.2026: редизайн налаштувань (ФПС, видалення, поділитися, копія) */
+        TRASH, BALANCE, STAR, COMPUTER, PALETTE
     }
 
     private final Kind kind;
@@ -34,7 +38,7 @@ public final class FunIcon implements Icon {
         this.number = number;
     }
 
-    /** Кругла кольорова цифра кроку (кольори по колу: зелений, синій, помаранчевий, фіолетовий, рожевий). */
+    /** Кругла зелена цифра кроку (28.11.2026, власник: «всі числа зробити одним кольором (зеленим)»). */
     public static FunIcon number(int n, int size) {
         return new FunIcon(Kind.NUMBER, size, n);
     }
@@ -54,7 +58,8 @@ public final class FunIcon implements Icon {
     }
 
     private static final Color SKIN = new Color(0xFFC983), SKIN_D = new Color(0xE0A15E), WHITE = Color.WHITE;
-    static final Color[] NUM = {new Color(0x2EB872), new Color(0x3D8BFD), new Color(0xFF9F1C), new Color(0x9B5DE5), new Color(0xF15BB5)};
+    /** Колір цифри кроку: один зелений для всіх (до 28.11.2026 по колу зелений, синій, помаранчевий, фіолетовий, рожевий). */
+    static final Color NUM = new Color(0x2EB872);
 
     @Override
     public void paintIcon(Component c, Graphics g0, int x, int y) {
@@ -83,6 +88,18 @@ public final class FunIcon implements Icon {
             case CHECK: check(g); break;
             case NUMBER: num(g); break;
             case BACK: back(g); break;
+            case ROCKET: rocket(g); break;
+            case MAP: map(g); break;
+            case SUN: sun(g); break;
+            case MUSIC: music(g); break;
+            case WRENCH: wrench(g); break;
+            case FOLDER: folder(g); break;
+            case GRASS: grass(g); break;
+            case TRASH: trash(g); break;
+            case BALANCE: balance(g); break;
+            case STAR: star(g); break;
+            case COMPUTER: computer(g); break;
+            case PALETTE: palette(g); break;
         }
         g.dispose();
     }
@@ -328,10 +345,241 @@ public final class FunIcon implements Icon {
     }
 
     private void num(Graphics2D g) {
-        g.setColor(NUM[Math.floorMod(number - 1, NUM.length)]);
+        g.setColor(NUM);
         g.fill(new Ellipse2D.Double(.02, .02, .96, .96));
         g.setColor(WHITE);
         centerText(g, new Font(Font.SANS_SERIF, Font.BOLD, 1).deriveFont(.56f), String.valueOf(number), .5, .5);
+    }
+
+    // ------------------------------------------------------------------ 28.11.2026: опитувальники
+
+    /** Ракета: «Більше ФПС». */
+    private static void rocket(Graphics2D g) {
+        Path2D flame = new Path2D.Double();
+        flame.moveTo(.3, .62); flame.lineTo(.38, .7); flame.lineTo(.12, .94); flame.lineTo(.06, .88); flame.closePath();
+        g.setColor(new Color(0xFF9F1C));
+        g.fill(flame);
+        g.setColor(new Color(0xFFD23F));
+        Path2D in = new Path2D.Double();
+        in.moveTo(.31, .66); in.lineTo(.34, .69); in.lineTo(.18, .86); in.lineTo(.15, .83); in.closePath();
+        g.fill(in);
+        Path2D body = new Path2D.Double();
+        body.moveTo(.94, .06); body.curveTo(.7, .06, .5, .2, .36, .44); body.lineTo(.56, .64); body.curveTo(.8, .5, .94, .3, .94, .06);
+        body.closePath();
+        g.setColor(new Color(0xE9EEF5));
+        g.fill(body);
+        g.setColor(new Color(0xE63946));
+        Path2D finL = new Path2D.Double();
+        finL.moveTo(.36, .44); finL.lineTo(.18, .42); finL.lineTo(.3, .3); finL.lineTo(.46, .32); finL.closePath();
+        g.fill(finL);
+        Path2D finR = new Path2D.Double();
+        finR.moveTo(.56, .64); finR.lineTo(.58, .82); finR.lineTo(.7, .7); finR.lineTo(.68, .54); finR.closePath();
+        g.fill(finR);
+        Path2D nose = new Path2D.Double();
+        nose.moveTo(.94, .06); nose.curveTo(.86, .06, .78, .08, .72, .11); nose.lineTo(.89, .28); nose.curveTo(.92, .22, .94, .14, .94, .06);
+        nose.closePath();
+        g.fill(nose);
+        g.setColor(new Color(0x3D8BFD));
+        g.fill(new Ellipse2D.Double(.58, .3, .14, .14));
+        g.setColor(WHITE);
+        g.fill(new Ellipse2D.Double(.61, .32, .05, .05));
+    }
+
+    /** Складена мапа з маршрутом і хрестиком: «Мапа». */
+    private static void map(Graphics2D g) {
+        double[] xs = {.06, .35, .65, .94};
+        Color[] c = {new Color(0xBDE7A6), new Color(0x9ED98A), new Color(0xBDE7A6)};
+        for (int i = 0; i < 3; i++) {
+            Path2D p = new Path2D.Double();
+            double t = i % 2 == 0 ? .14 : .2, b = i % 2 == 0 ? .8 : .86;
+            double t2 = i % 2 == 0 ? .2 : .14, b2 = i % 2 == 0 ? .86 : .8;
+            p.moveTo(xs[i], t); p.lineTo(xs[i + 1], t2); p.lineTo(xs[i + 1], b2); p.lineTo(xs[i], b); p.closePath();
+            g.setColor(c[i]);
+            g.fill(p);
+        }
+        g.setColor(new Color(0x6EC1FF));
+        g.fill(new Ellipse2D.Double(.6, .56, .22, .16));
+        g.setColor(new Color(0xE63946));
+        g.setStroke(new BasicStroke(.045f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1f, new float[]{.07f, .06f}, 0f));
+        Path2D route = new Path2D.Double();
+        route.moveTo(.16, .7); route.curveTo(.3, .5, .4, .72, .5, .5); route.curveTo(.56, .38, .66, .4, .72, .32);
+        g.draw(route);
+        stroke(g, .06f);
+        g.draw(new java.awt.geom.Line2D.Double(.7, .22, .82, .34));
+        g.draw(new java.awt.geom.Line2D.Double(.82, .22, .7, .34));
+    }
+
+    /** Сонце з променями: «Шейдери». */
+    private static void sun(Graphics2D g) {
+        g.setColor(new Color(0xFF9F1C));
+        stroke(g, .07f);
+        for (int i = 0; i < 8; i++) {
+            double a = Math.PI / 4 * i;
+            g.draw(new java.awt.geom.Line2D.Double(.5 + Math.cos(a) * .33, .5 + Math.sin(a) * .33, .5 + Math.cos(a) * .44, .5 + Math.sin(a) * .44));
+        }
+        g.setColor(new Color(0xFFD23F));
+        g.fill(new Ellipse2D.Double(.24, .24, .52, .52));
+        g.setColor(new Color(0xFFE98A));
+        g.fill(new Ellipse2D.Double(.32, .3, .2, .16));
+    }
+
+    /** Дві ноти: «Атмосфера і звук». */
+    private static void music(Graphics2D g) {
+        g.setColor(new Color(0x9B5DE5));
+        Path2D beam = new Path2D.Double();
+        beam.moveTo(.36, .2); beam.lineTo(.86, .08); beam.lineTo(.86, .2); beam.lineTo(.36, .32); beam.closePath();
+        g.fill(beam);
+        g.fill(new Rectangle2D.Double(.36, .2, .07, .52));
+        g.fill(new Rectangle2D.Double(.79, .1, .07, .5));
+        g.fill(new Ellipse2D.Double(.14, .64, .29, .22));
+        g.fill(new Ellipse2D.Double(.57, .52, .29, .22));
+        g.setColor(new Color(0xC9A7F2));
+        g.fill(new Ellipse2D.Double(.19, .67, .1, .07));
+        g.fill(new Ellipse2D.Double(.62, .55, .1, .07));
+    }
+
+    /** Гайковий ключ: «Зручність». */
+    private static void wrench(Graphics2D g) {
+        java.awt.geom.Area head = new java.awt.geom.Area(new Ellipse2D.Double(.5, .06, .44, .44));
+        head.subtract(new java.awt.geom.Area(new Rectangle2D.Double(.64, 0, .16, .3)));
+        head = head.createTransformedArea(java.awt.geom.AffineTransform.getRotateInstance(Math.PI / 4, .72, .28));
+        Path2D h = new Path2D.Double();
+        h.moveTo(.58, .34); h.lineTo(.66, .42); h.lineTo(.24, .9); h.curveTo(.2, .95, .1, .95, .08, .9);
+        h.curveTo(.04, .86, .06, .8, .1, .76); h.closePath();
+        head.add(new java.awt.geom.Area(h));
+        g.setColor(new Color(0x8A94A6));
+        g.fill(head);
+        g.setColor(new Color(0xC3CAD6));
+        g.fill(new Ellipse2D.Double(.12, .8, .07, .07));
+    }
+
+    /** Тека: «Вибрати теку вручну». */
+    private static void folder(Graphics2D g) {
+        g.setColor(new Color(0xE0A12E));
+        g.fill(new RoundRectangle2D.Double(.06, .18, .38, .2, .08, .08));
+        g.fill(new RoundRectangle2D.Double(.06, .26, .88, .6, .1, .1));
+        g.setColor(new Color(0xFFC94A));
+        Path2D front = new Path2D.Double();
+        front.moveTo(.06, .4); front.lineTo(.94, .4); front.lineTo(.94, .8);
+        front.curveTo(.94, .84, .92, .86, .88, .86); front.lineTo(.12, .86); front.curveTo(.08, .86, .06, .84, .06, .8);
+        front.closePath();
+        g.fill(front);
+    }
+
+    /** Блок трави: світи, «просто гра». */
+    private static void grass(Graphics2D g) {
+        Path2D top = new Path2D.Double();
+        top.moveTo(.5, .08); top.lineTo(.92, .28); top.lineTo(.5, .48); top.lineTo(.08, .28); top.closePath();
+        g.setColor(new Color(0x6CC24A));
+        g.fill(top);
+        Path2D l = new Path2D.Double();
+        l.moveTo(.08, .28); l.lineTo(.5, .48); l.lineTo(.5, .94); l.lineTo(.08, .74); l.closePath();
+        g.setColor(new Color(0x9C6B43));
+        g.fill(l);
+        Path2D r = new Path2D.Double();
+        r.moveTo(.92, .28); r.lineTo(.5, .48); r.lineTo(.5, .94); r.lineTo(.92, .74); r.closePath();
+        g.setColor(new Color(0x7E5433));
+        g.fill(r);
+        // трава звисає на боки
+        g.setColor(new Color(0x56A83A));
+        Path2D gl = new Path2D.Double();
+        gl.moveTo(.08, .28); gl.lineTo(.5, .48); gl.lineTo(.5, .58); gl.lineTo(.4, .52); gl.lineTo(.32, .52); gl.lineTo(.22, .44);
+        gl.lineTo(.14, .44); gl.lineTo(.08, .38); gl.closePath();
+        g.fill(gl);
+        g.setColor(new Color(0x4A9431));
+        Path2D gr = new Path2D.Double();
+        gr.moveTo(.92, .28); gr.lineTo(.5, .48); gr.lineTo(.5, .56); gr.lineTo(.6, .52); gr.lineTo(.68, .54); gr.lineTo(.78, .44);
+        gr.lineTo(.86, .44); gr.lineTo(.92, .36); gr.closePath();
+        g.fill(gr);
+    }
+
+
+    // ------------------------------------------------------------------ 28.11.2026: редизайн налаштувань
+
+    /** Кошик: видалення. */
+    private static void trash(Graphics2D g) {
+        g.setColor(new Color(0xE63946));
+        g.fill(new RoundRectangle2D.Double(.38, .06, .24, .12, .06, .06));
+        g.fill(new RoundRectangle2D.Double(.12, .14, .76, .12, .06, .06));
+        Path2D b = new Path2D.Double();
+        b.moveTo(.18, .3); b.lineTo(.82, .3); b.lineTo(.74, .9); b.curveTo(.73, .93, .71, .94, .68, .94);
+        b.lineTo(.32, .94); b.curveTo(.29, .94, .27, .93, .26, .9); b.closePath();
+        g.setColor(new Color(0xFF6B6B));
+        g.fill(b);
+        g.setColor(new Color(0xFFD6D6));
+        stroke(g, .055f);
+        for (double x : new double[]{.37, .5, .63}) g.draw(new Line2D.Double(x, .42, x, .82));
+    }
+
+    /** Терези: «Збалансовано». */
+    private static void balance(Graphics2D g) {
+        g.setColor(new Color(0x8A94A6));
+        g.fill(new RoundRectangle2D.Double(.46, .14, .08, .7, .04, .04));
+        g.fill(new RoundRectangle2D.Double(.28, .82, .44, .1, .06, .06));
+        stroke(g, .05f);
+        g.draw(new Line2D.Double(.12, .26, .88, .26));
+        g.setColor(new Color(0xFFD23F));
+        g.fill(new Ellipse2D.Double(.42, .08, .16, .16));
+        g.setColor(new Color(0x6EC1FF));
+        g.draw(new Line2D.Double(.14, .27, .05, .55));
+        g.draw(new Line2D.Double(.14, .27, .27, .55));
+        g.draw(new Line2D.Double(.86, .27, .73, .55));
+        g.draw(new Line2D.Double(.86, .27, .95, .55));
+        g.setColor(new Color(0x3D8BFD));
+        g.fill(new Arc2D.Double(.02, .4, .28, .28, 180, 180, Arc2D.CHORD));
+        g.fill(new Arc2D.Double(.7, .4, .28, .28, 180, 180, Arc2D.CHORD));
+    }
+
+    /** Зірка з блиском: «Красиво». */
+    private static void star(Graphics2D g) {
+        Path2D p = new Path2D.Double();
+        for (int i = 0; i < 10; i++) {
+            double a = -Math.PI / 2 + Math.PI / 5 * i, r = i % 2 == 0 ? .44 : .19;
+            double x = .5 + Math.cos(a) * r, y = .54 + Math.sin(a) * r;
+            if (i == 0) p.moveTo(x, y); else p.lineTo(x, y);
+        }
+        p.closePath();
+        g.setColor(new Color(0xFFD23F));
+        g.fill(p);
+        g.setColor(new Color(0xFF9F1C));
+        stroke(g, .03f);
+        g.draw(p);
+        g.setColor(new Color(0xFFF4C2));
+        g.fill(new Ellipse2D.Double(.42, .38, .1, .1));
+        g.setColor(new Color(0x9B5DE5));
+        g.fill(new Ellipse2D.Double(.82, .08, .1, .1));
+        g.fill(new Ellipse2D.Double(.08, .14, .07, .07));
+    }
+
+    /** Монітор: «Інший мій ПК». */
+    private static void computer(Graphics2D g) {
+        g.setColor(new Color(0x4A5568));
+        g.fill(new RoundRectangle2D.Double(.06, .12, .88, .6, .1, .1));
+        g.setColor(new Color(0x6EC1FF));
+        g.fill(new RoundRectangle2D.Double(.12, .18, .76, .48, .05, .05));
+        g.setColor(new Color(0x6CC24A));
+        Path2D hill = new Path2D.Double();
+        hill.moveTo(.12, .66); hill.curveTo(.3, .44, .46, .5, .56, .58); hill.curveTo(.66, .5, .78, .5, .88, .58); hill.lineTo(.88, .66); hill.closePath();
+        g.fill(hill);
+        g.setColor(new Color(0xFFD23F));
+        g.fill(new Ellipse2D.Double(.66, .24, .12, .12));
+        g.setColor(new Color(0x8A94A6));
+        g.fill(new Rectangle2D.Double(.44, .72, .12, .12));
+        g.fill(new RoundRectangle2D.Double(.28, .82, .44, .08, .06, .06));
+    }
+
+    /** Палітра художника: ресурспаки, вигляд. */
+    private static void palette(Graphics2D g) {
+        java.awt.geom.Area a = new java.awt.geom.Area(new Ellipse2D.Double(.06, .12, .88, .76));
+        a.subtract(new java.awt.geom.Area(new Ellipse2D.Double(.56, .56, .2, .18)));
+        g.setColor(new Color(0xF1D3A6));
+        g.fill(a);
+        Color[] c = {new Color(0xE63946), new Color(0xFFD23F), new Color(0x2EB872), new Color(0x3D8BFD), new Color(0x9B5DE5)};
+        double[][] xy = {{.2, .4}, {.34, .24}, {.54, .2}, {.72, .3}, {.26, .6}};
+        for (int i = 0; i < c.length; i++) {
+            g.setColor(c[i]);
+            g.fill(new Ellipse2D.Double(xy[i][0], xy[i][1], .14, .14));
+        }
     }
 
     /**

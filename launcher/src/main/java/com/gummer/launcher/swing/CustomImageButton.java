@@ -46,11 +46,36 @@ public class CustomImageButton extends JButton {
     }
 
     /** Замінити картинку кнопки (наприклад, кнопка соцмережі вибраної збірки); стан наведення зберігається. */
+    /**
+     * 28.11.2026 (власник: гальмує «швидке перемикання між модпаками»): вікно ставить картинку кнопки на кожен вибір
+     * збірки, і щоразу робились три нові іконки (попіксельна підсвітка, сіра копія, зменшення). Готові іконки за
+     * картинкою і розміром; картинки кнопок постійні (кеш FrameImages), тож їх кілька.
+     */
+    private static final java.util.Map<BufferedImage, Object[]> READY = new java.util.WeakHashMap<BufferedImage, Object[]>();
+    private BufferedImage shown;
+    private int shownW, shownH;
+
     public void setImage(BufferedImage icon, int width, int height) {
+        if (icon == shown && width == shownW && height == shownH) return;
         boolean hovered = getIcon() == hoverIcon;
-        defaultIcon = new com.skcraft.launcher.swing.CrispIcon(icon, width, height);
-        hoverIcon = new com.skcraft.launcher.swing.CrispIcon(getHoveredImage(icon), width, height);
-        setDisabledIcon(new com.skcraft.launcher.swing.CrispIcon(GrayFilter.createDisabledImage(icon), width, height));
+        Object[] r;
+        synchronized (READY) {
+            r = READY.get(icon);
+        }
+        if (r == null || (Integer) r[0] != width || (Integer) r[1] != height) {
+            r = new Object[]{width, height, new com.skcraft.launcher.swing.CrispIcon(icon, width, height),
+                    new com.skcraft.launcher.swing.CrispIcon(getHoveredImage(icon), width, height),
+                    new com.skcraft.launcher.swing.CrispIcon(GrayFilter.createDisabledImage(icon), width, height)};
+            synchronized (READY) {
+                READY.put(icon, r);
+            }
+        }
+        shown = icon;
+        shownW = width;
+        shownH = height;
+        defaultIcon = (Icon) r[2];
+        hoverIcon = (Icon) r[3];
+        setDisabledIcon((Icon) r[4]);
         setIcon(hovered ? hoverIcon : defaultIcon);
     }
 

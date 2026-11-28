@@ -145,7 +145,7 @@ public final class ForgeVersions {
             list.add(v);
         }
         for (List<String> list : out.values()) {
-            Collections.sort(list, ForgeVersions::compareVersions);
+            sortByVersion(list);
             Collections.reverse(list);
         }
         return out;
@@ -464,16 +464,20 @@ public final class ForgeVersions {
     }
 
     /** 1.21.1-52.1.20 -> 1.21.1 */
+    // 28.11.2026: скомпільовані один раз (тисячі версій на кожен прохід списку збірок)
+    private static final Pattern FORGE_MC = Pattern.compile("\\d+\\.\\d+(\\.\\d+)?");
+    private static final Pattern NEO_MC = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)(?:\\.(\\d+))?(?:-.*)?");
+
     static String forgeMc(String v) {
         int i = v.indexOf('-');
         if (i <= 0) return null;
         String mc = v.substring(0, i);
-        return mc.matches("\\d+\\.\\d+(\\.\\d+)?") ? mc : null;
+        return FORGE_MC.matcher(mc).matches() ? mc : null;
     }
 
     /** NeoForge: 21.1.77 -> 1.21.1, 21.0.5 -> 1.21, 26.3.0.100 -> 26.3, 26.1.2.126 -> 26.1.2 */
     static String neoMc(String v) {
-        Matcher m = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)(?:\\.(\\d+))?(?:-.*)?").matcher(v);
+        Matcher m = NEO_MC.matcher(v);
         if (!m.matches()) return null;
         int a = Integer.parseInt(m.group(1));
         int b = Integer.parseInt(m.group(2));
@@ -494,6 +498,57 @@ public final class ForgeVersions {
         int minor = p.length > 1 ? Integer.parseInt(p[1]) : 0;
         int patch = p.length > 2 ? Integer.parseInt(p[2]) : 0;
         return minor > 7 || (minor == 7 && patch >= 10);
+    }
+
+    /**
+     * 28.11.2026: те саме впорядкування, що {@link #compareVersions}, але кожна версія розбирається один раз,
+     * а не в кожному порівнянні (тисячі версій Forge: split і regex на кожне порівняння брали ~80 мс на старті).
+     */
+    static void sortByVersion(List<String> list) {
+        final Map<String, VersionKey> keys = new HashMap<String, VersionKey>(list.size() * 2);
+        for (String v : list) {
+            if (!keys.containsKey(v)) keys.put(v, new VersionKey(v));
+        }
+        Collections.sort(list, (x, y) -> keys.get(x).compareTo(keys.get(y)));
+    }
+
+    private static final class VersionKey {
+        final String[] parts;
+        final long[] nums;
+        final boolean[] numeric;
+
+        VersionKey(String v) {
+            parts = v.split("[.\\-+]");
+            nums = new long[parts.length];
+            numeric = new boolean[parts.length];
+            for (int i = 0; i < parts.length; i++) {
+                numeric[i] = isDigits(parts[i]);
+                if (numeric[i]) nums[i] = Long.parseLong(parts[i]);
+            }
+        }
+
+        int compareTo(VersionKey o) {
+            for (int i = 0; i < Math.max(parts.length, o.parts.length); i++) {
+                boolean pn = i < parts.length && numeric[i];
+                boolean qn = i < o.parts.length && o.numeric[i];
+                int c;
+                if (pn && qn) c = Long.compare(nums[i], o.nums[i]);
+                else if (pn) c = 1;
+                else if (qn) c = -1;
+                else c = (i < parts.length ? parts[i] : "").compareTo(i < o.parts.length ? o.parts[i] : "");
+                if (c != 0) return c;
+            }
+            return 0;
+        }
+
+        private static boolean isDigits(String s) {
+            if (s.isEmpty()) return false;
+            for (int i = 0; i < s.length(); i++) {
+                char ch = s.charAt(i);
+                if (ch < '0' || ch > '9') return false;
+            }
+            return true;
+        }
     }
 
     static int compareVersions(String x, String y) {

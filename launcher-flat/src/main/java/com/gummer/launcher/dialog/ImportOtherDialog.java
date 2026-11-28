@@ -75,72 +75,83 @@ public final class ImportOtherDialog {
                 SharedLocale.tr("settings.danger.gb"), SharedLocale.tr("settings.danger.mb")) : "");
     }
 
+    /**
+     * 28.11.2026 (власник: «переведи в подібний стиль як у грі з другом тепер і імпорт з інших лаунчерів - з
+     * опитувальником»): заголовок з іконкою, смужка кроків (Шукаю, Вибираєш, Переношу), знайдені збірки картками з
+     * галочкою (клік по всій картці), «Копіювати світи» рядком з іконкою, «Вибрати теку вручну» з іконкою теки. Замість
+     * абзацу пояснення одне речення. Логіка пошуку і переносу ({@link LauncherImport}) та сама.
+     */
     private static void open(Window owner, Launcher launcher, Consumer<String> onImported) {
         final JDialog d = new JDialog(owner, SharedLocale.tr("import.title"), Dialog.ModalityType.DOCUMENT_MODAL);
-        LookTheme.Palette pal = LookTheme.palette();
-        JPanel root = new JPanel(new MigLayout("insets 18 20 16 20, wrap 1, gap 0 8, fill", "[grow,fill]", "[][][grow,fill][][]"));
-        root.setBackground(pal.surface);
-        root.add(LookUi.title(SharedLocale.tr("import.title"), 16f));
-        root.add(LookUi.body(SharedLocale.tr("import.hint"), true), "w 520!, wmin 0");
+        final LookTheme.Palette pal = LookTheme.palette();
+        final JPanel root = KidUi.column();
+        root.add(KidUi.header(FunIcon.Kind.BOX, SharedLocale.tr("import.kid.title"), SharedLocale.tr("import.kid.sub")));
+        final String[] steps = {SharedLocale.tr("import.kid.step1"), SharedLocale.tr("import.kid.step2"), SharedLocale.tr("import.kid.step3")};
+        final JPanel stepHolder = new JPanel(new BorderLayout());
+        stepHolder.setOpaque(false);
+        stepHolder.add(new KidUi.Stepper(steps, 0));
+        root.add(stepHolder, "gaptop 4");
+        root.add(LookUi.title(SharedLocale.tr("import.kid.what"), 16f), "gaptop 2");
 
-        final JPanel list = new JPanel(new MigLayout("insets 4, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
+        final JPanel list = new JPanel(new MigLayout("insets 2, wrap 1, gap 0 8, fillx", "[grow,fill]", ""));
         list.setOpaque(false);
         final Map<LauncherImport.Found, JCheckBox> boxes = new LinkedHashMap<LauncherImport.Found, JCheckBox>();
         final Map<LauncherImport.Found, JLabel> subs = new java.util.concurrent.ConcurrentHashMap<LauncherImport.Found, JLabel>();
-        final JButton go = LookUi.primary(new JButton(SharedLocale.tr("import.go")));
+        final JButton go = KidUi.iconButton(LookUi.primary(new JButton(SharedLocale.tr("import.kid.go"))), FunIcon.Kind.PLAY);
         go.putClientProperty("FlatLaf.styleClass", null);
         Runnable refreshGo = () -> {
-            boolean any = false;
-            for (JCheckBox b : boxes.values()) any |= b.isSelected();
-            go.setEnabled(any);
+            int n = 0;
+            for (JCheckBox b : boxes.values()) if (b.isSelected()) n++;
+            go.setEnabled(n > 0);
+            go.setText(n > 1 ? SharedLocale.tr("import.kid.goN", n) : SharedLocale.tr("import.kid.go"));
         };
         Consumer<List<LauncherImport.Found>> fill = found -> {
             if (boxes.isEmpty()) list.removeAll(); // напис «Шукаю...» або «не знайдено»
             for (LauncherImport.Found f : found) {
                 if (boxes.containsKey(f) || containsSame(boxes, f)) continue;
-                JPanel row = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 0, fillx", "[grow,fill]", ""));
-                row.setOpaque(false);
-                JCheckBox b = new JCheckBox(f.title);
+                JCheckBox b = new JCheckBox((String) null);
                 b.setOpaque(false);
-                b.setFont(b.getFont().deriveFont(Font.BOLD));
                 JLabel sub = new JLabel(subText(f));
                 subs.put(f, sub);
-                sub.setForeground(pal.text3);
-                sub.setFont(sub.getFont().deriveFont(12f));
-                row.add(b);
-                row.add(sub, "gapleft 26");
-                if (f.problem != null) {
-                    b.setEnabled(false);
-                    JTextArea why = LookUi.body(SharedLocale.tr("import.problem." + f.problem), true);
-                    row.add(why, "gapleft 26, wmin 0");
-                } else {
-                    b.setSelected(!f.dotMinecraft); // .minecraft часто спільна на всі версії: лише якщо гравець сам вибере
-                    b.addActionListener(e -> refreshGo.run());
-                }
+                list.add(buildRow(f, b, sub, refreshGo), "wmin 0");
+                if (f.problem == null) b.setSelected(!f.dotMinecraft); // .minecraft часто спільна на всі версії: лише якщо гравець сам вибере
                 boxes.put(f, b);
-                list.add(row, "wmin 0");
             }
             if (boxes.isEmpty()) {
-                list.add(LookUi.body(SharedLocale.tr("import.none"), true), "wmin 0");
+                list.add(KidUi.tipRow(FunIcon.Kind.CONFUSED, SharedLocale.tr("import.kid.none")), "wmin 0");
+            } else {
+                stepHolder.removeAll();
+                stepHolder.add(new KidUi.Stepper(steps, 1));
+                stepHolder.revalidate();
+                stepHolder.repaint();
             }
             refreshGo.run();
             list.revalidate();
             list.repaint();
         };
-        list.add(LookUi.body(SharedLocale.tr("import.searching"), true), "wmin 0");
+        JPanel searching = new JPanel(new MigLayout("insets 6 0 6 0, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
+        searching.setOpaque(false);
+        JProgressBar bar = new JProgressBar();
+        bar.setIndeterminate(true);
+        searching.add(bar, "h 8!");
+        JLabel sl = new JLabel(SharedLocale.tr("import.kid.searching"));
+        sl.setForeground(pal.text2);
+        searching.add(sl);
+        list.add(searching, "wmin 0");
         JScrollPane scroll = new JScrollPane(list);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.setOpaque(false);
         scroll.getViewport().setOpaque(false);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
-        root.add(scroll, "h 120:300:360, wmin 0");
+        scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        root.add(scroll, "hmin 70, hmax 300, wmin 0");
 
-        final JCheckBox worlds = new JCheckBox(SharedLocale.tr("import.worlds"), true);
-        worlds.setOpaque(false);
-        root.add(worlds);
+        final JCheckBox worlds = new JCheckBox((String) null, true);
+        root.add(KidUi.toggleRow(FunIcon.Kind.GRASS, SharedLocale.tr("import.kid.worlds"), SharedLocale.tr("import.kid.worldsSub"), null, worlds), "gaptop 2");
 
-        JButton pick = LookUi.secondary(new JButton(SharedLocale.tr("import.pick")));
+        JButton pick = KidUi.iconButton(LookUi.secondary(new JButton(SharedLocale.tr("import.pick"))), FunIcon.Kind.FOLDER);
         pick.putClientProperty("FlatLaf.styleClass", null);
+        pick.setToolTipText(SharedLocale.tr("import.kid.pickTip"));
         JButton cancel = LookUi.secondary(new JButton(SharedLocale.tr("button.cancel")));
         cancel.putClientProperty("FlatLaf.styleClass", null);
         JPanel buttons = new JPanel(new MigLayout("insets 0, gap 8", "[]push[][]", "[34!]"));
@@ -148,7 +159,7 @@ public final class ImportOtherDialog {
         buttons.add(pick, "h 34!");
         buttons.add(cancel, "h 34!");
         buttons.add(go, "h 34!");
-        root.add(buttons, "gaptop 6");
+        root.add(buttons, "gaptop 6, gapbottom 4");
 
         pick.addActionListener(e -> {
             File dir = new com.gummer.launcher.swing.NativeFileDialog(d).title(SharedLocale.tr("import.pickTitle")).openFolder();
@@ -212,10 +223,41 @@ public final class ImportOtherDialog {
         });
 
         d.setContentPane(root);
+        LookUi.decorate(d, owner);
         d.pack();
-        d.setMinimumSize(new Dimension(560, 300));
+        d.setMinimumSize(new Dimension(600, 300));
         d.setLocationRelativeTo(owner);
         d.setVisible(true);
+    }
+
+    /** Картка знайденої збірки: іконка, назва, «звідки · версія · розмір», галочка праворуч; клік по картці перемикає. */
+    private static JPanel buildRow(LauncherImport.Found f, final JCheckBox b, JLabel sub, Runnable changed) {
+        LookTheme.Palette pal = LookTheme.palette();
+        JPanel r = LookUi.card("insets 8 12 8 10, gap 12 0, fillx", "[][grow,fill][]", "[]0[]");
+        r.add(FunIcon.label(f.problem == null ? FunIcon.Kind.BOX : FunIcon.Kind.CONFUSED, 32), "spany 2");
+        JLabel t = LookUi.title(f.title, 14f);
+        r.add(t, "wmin 0");
+        r.add(b, "spany 2, wrap");
+        sub.setForeground(pal.text3);
+        sub.setFont(sub.getFont().deriveFont(12f));
+        r.add(sub, "wmin 0");
+        if (f.problem != null) {
+            b.setEnabled(false);
+            t.setForeground(pal.text3);
+            JTextArea why = LookUi.body(SharedLocale.tr("import.problem." + f.problem), true);
+            why.setFont(why.getFont().deriveFont(12f));
+            r.add(why, "newline, skip 1, spanx 2, wmin 0");
+            return r;
+        }
+        r.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.addActionListener(e -> changed.run());
+        r.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                b.doClick();
+            }
+        });
+        return r;
     }
 
     private static boolean containsSame(Map<LauncherImport.Found, JCheckBox> boxes, LauncherImport.Found f) {

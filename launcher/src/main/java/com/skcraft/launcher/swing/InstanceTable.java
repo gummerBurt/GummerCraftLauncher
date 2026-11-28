@@ -148,7 +148,7 @@ public class InstanceTable extends DefaultTable {
             if (value instanceof String && ((String) value).startsWith("<html")) {
                 DefaultTableCellRenderer r = htmlLabels.get(value);
                 if (r == null) {
-                    r = new DefaultTableCellRenderer.UIResource();
+                    r = new com.gummer.launcher.swing.StableHtmlRenderer.UIResource(); // 28.11.2026: без розбору HTML на кожному кадрі
                     htmlLabels.put(value, r);
                 }
                 return r;

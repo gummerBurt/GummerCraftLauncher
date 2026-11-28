@@ -58,6 +58,31 @@ public class FlatLauncherFrame3 extends LauncherFrameFlat3 {
         updatePackBackground();
     }
 
+    /**
+     * Свій фон збірки у «Встановлених»: свій чи картинка модпака (InstanceArt), інакше (28.11.2026, власник: «скріншот +
+     * панорама») останній скріншот цієї збірки чи панорама її версії гри (AutoBackground, готується у фоні; коли готова,
+     * фон оновлюється, якщо збірка ще вибрана). У «Усі» null: там оформлення завантажувача.
+     */
+    private java.awt.image.BufferedImage packArt(final com.skcraft.launcher.Instance selected) {
+        if (!launcher.getConfig().isInstalledOnly()) return null;
+        com.gummer.launcher.manage.ModSets.prefetchLater(selected); // 28.11.2026: набори вибраної збірки наперед (нова збірка теж)
+        java.awt.image.BufferedImage own = com.gummer.launcher.manage.InstanceArt.background(selected);
+        if (own != null) return own;
+        if (!com.gummer.launcher.manage.AutoBackground.isWarmed()) {
+            java.util.List<com.skcraft.launcher.Instance> all;
+            synchronized (launcher.getInstances()) {
+                all = new java.util.ArrayList<com.skcraft.launcher.Instance>(launcher.getInstances().getInstances());
+            }
+            com.gummer.launcher.manage.AutoBackground.warmOnce(all, launcher.getAssets().getDir());
+            com.gummer.launcher.manage.ModSets.prefetchAll(all); // 28.11.2026: «Набори модів» з першого відкриття вже з написами
+        }
+        return com.gummer.launcher.manage.AutoBackground.of(selected, launcher.getAssets().getDir(), () -> {
+            // за назвою: тихе оновлення списку тим часом дає нові об'єкти збірок
+            com.skcraft.launcher.Instance now = getSelectedInstance();
+            if (now != null && selected.getName() != null && selected.getName().equals(now.getName())) updatePackBackground();
+        });
+    }
+
     private void updatePackBackground() {
         if (backgroundPanel == null) return;
         com.skcraft.launcher.Instance selected = getSelectedInstance();
@@ -79,7 +104,7 @@ public class FlatLauncherFrame3 extends LauncherFrameFlat3 {
         String look = FlatBackgroundPanel3.lookKey(selected);
         // 17.11.2026 ~23:35 (власник: «Усі хибно підтягує картинки з модпаків ... цим бекграундам місце у встановлених»):
         // у «Усі» рядок розділу показує оформлення свого завантажувача, навіть якщо у виборі версії модпак; свій фон лише у «Встановлених»
-        backgroundPanel.showPack(look, !firstSelection, launcher.getConfig().isInstalledOnly() ? com.gummer.launcher.manage.InstanceArt.background(selected) : null);
+        backgroundPanel.showPack(look, !firstSelection, packArt(selected));
         showPackButtons(look != null ? look.toLowerCase(java.util.Locale.ROOT) : null);
         firstSelection = false;
 

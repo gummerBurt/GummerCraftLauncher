@@ -200,34 +200,16 @@ public class ConfigurationDialogFlat extends JDialog {
     private void initComponents() {
         LookTheme.Palette pal = LookTheme.palette();
 
-        // мова
-        JComboBox<Lang> languageSelector = new JComboBox<>(Lang.values());
-        languageSelector.setSelectedItem(Lang.getFromName(launcher.getConfig().getLang()));
-        languageSelector.setRenderer(new DefaultListCellRenderer() {
-            @Override
-            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
-                                                          boolean isSelected, boolean cellHasFocus) {
-                JLabel label = (JLabel) super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
-                if (value instanceof Lang) {
-                    Lang langValue = (Lang) value;
-                    label.setText(" " + langValue.getName() + "  " + langValue.getTranslataor());
-                    label.setIcon(flagIcons.get(langValue));
-                }
-                label.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 16));
-                return label;
-            }
-        });
-
         Properties launcherProps = launcher.getProperties();
 
         // ---------------------------------------------------------- Загальні
         JPanel general = page();
         JPanel lookCard = section(SharedLocale.tr("settings.look.title"), SharedLocale.tr("settings.look.desc"));
-        lookCard.add(createLookBox(), "growx 0, gaptop 6");
+        lookCard.add(createLookTiles(), "gaptop 8, wmin 0");
         general.add(lookCard);
 
         JPanel langCard = section(SharedLocale.tr("settings.lang.title"), SharedLocale.tr("settings.lang.desc"));
-        langCard.add(languageSelector, "growx 0, gaptop 6");
+        langCard.add(createLangTiles(), "gaptop 8, wmin 0");
         general.add(langCard);
 
         JPanel dirCard = section(SharedLocale.tr("settings.dir.title"), SharedLocale.tr("settings.dir.desc"));
@@ -371,19 +353,6 @@ public class ConfigurationDialogFlat extends JDialog {
         content.add(buttonsPanel, BorderLayout.SOUTH);
         setContentPane(content);
         nav.select(0);
-
-        languageSelector.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                I18n.changeLang((Lang) Lang.values()[languageSelector.getSelectedIndex()], launcher);
-                save();
-                SelfRestart.restartRequiredDialog(
-                    ConfigurationDialogFlat.class,
-                    SharedLocale.tr("options.needrestartforsuretitle"),
-                    SharedLocale.tr("options.needrestartforsure")
-                );
-            }
-        });
 
         logButton.addActionListener(e -> ConsoleFrame.showMessagesColor(config.isConsoleUseColors()));
 
@@ -667,25 +636,14 @@ public class ConfigurationDialogFlat extends JDialog {
                     SharedLocale.tr("settings.danger.title"), JOptionPane.WARNING_MESSAGE);
             return;
         }
-        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-        launcher.getExecutor().submit(() -> {
-            final com.gummer.launcher.util.Uninstall.Plan plan;
-            long backups = 0;
-            File base = launcher.getBaseDir();
-            if (everything) {
-                plan = com.gummer.launcher.util.Uninstall.everything(base, bootstrapDirFor(base), ownAppDir(base));
-                com.gummer.launcher.util.Uninstall.addLinuxShortcuts(plan);
-            } else {
-                plan = com.gummer.launcher.util.Uninstall.builds(base, false);
-                File wb = new File(base, com.gummer.launcher.manage.Worlds.BACKUPS);
-                backups = wb.isDirectory() ? com.gummer.launcher.util.Uninstall.size(wb) : 0;
-            }
-            final long backupBytes = backups;
-            SwingUtilities.invokeLater(() -> {
-                setCursor(Cursor.getDefaultCursor());
-                showDeleteDialog(everything, plan, backupBytes);
-            });
-        });
+        // 28.11.2026: вікно одразу, розмір і план рахуються в ньому; видалення з лічильником і помилкою в лог (DeleteDialog)
+        final File base = launcher.getBaseDir();
+        DeleteDialog.show(this, launcher, everything, () -> {
+            if (!everything) return com.gummer.launcher.util.Uninstall.builds(base, false);
+            com.gummer.launcher.util.Uninstall.Plan plan = com.gummer.launcher.util.Uninstall.everything(base, bootstrapDirFor(base), ownAppDir(base));
+            com.gummer.launcher.util.Uninstall.addLinuxShortcuts(plan);
+            return plan;
+        }, everything ? null : new File(base, com.gummer.launcher.manage.Worlds.BACKUPS));
     }
 
     /** Тека bootstrap.yml у Документах: лише якщо вона вказує саме на цю теку даних (портативний лаунчер чужу не чіпає). */
@@ -710,88 +668,6 @@ public class ConfigurationDialogFlat extends JDialog {
         } catch (Exception e) {
             return null;
         }
-    }
-
-    private static String size(long bytes) {
-        return com.gummer.launcher.util.Uninstall.human(bytes, SharedLocale.tr("settings.danger.gb"),
-                SharedLocale.tr("settings.danger.mb"));
-    }
-
-    private void showDeleteDialog(boolean everything, com.gummer.launcher.util.Uninstall.Plan plan, long backupBytes) {
-        String k = everything ? "settings.danger.all" : "settings.danger.builds";
-        JPanel body = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 8, fillx", "[grow,fill]", ""));
-        body.setOpaque(false);
-        body.add(LookUi.body(SharedLocale.tr(k + "Text"), true), "w 460!, wmin 0");
-        JLabel sizeLabel = new JLabel(SharedLocale.tr("settings.danger.size", size(plan.bytes)));
-        sizeLabel.setFont(sizeLabel.getFont().deriveFont(Font.BOLD));
-        body.add(sizeLabel, "gaptop 4");
-        final JCheckBox withBackups = new JCheckBox(SharedLocale.tr("settings.danger.backups", size(backupBytes)));
-        withBackups.setOpaque(false);
-        if (!everything && backupBytes > 0) {
-            body.add(withBackups);
-            withBackups.addActionListener(e -> sizeLabel.setText(SharedLocale.tr("settings.danger.size",
-                    size(plan.bytes + (withBackups.isSelected() ? backupBytes : 0)))));
-        }
-        JCheckBox sure = new JCheckBox(SharedLocale.tr("settings.danger.confirm"));
-        sure.setOpaque(false);
-        body.add(sure, "gaptop 6");
-
-        JButton delete = LookUi.dangerSolid(new JButton(SharedLocale.tr("settings.danger.delete")));
-        delete.setEnabled(false);
-        JButton cancel = LookUi.secondary(new JButton(SharedLocale.tr("button.cancel")));
-        sure.addActionListener(e -> delete.setEnabled(sure.isSelected()));
-        JOptionPane pane = new JOptionPane(body, JOptionPane.WARNING_MESSAGE, JOptionPane.DEFAULT_OPTION, null,
-                new Object[]{delete, cancel}, cancel);
-        JDialog d = pane.createDialog(this, SharedLocale.tr(k + "Title"));
-        delete.addActionListener(e -> pane.setValue(delete));
-        cancel.addActionListener(e -> pane.setValue(cancel));
-        d.setVisible(true);
-        d.dispose();
-        if (pane.getValue() != delete || !sure.isSelected()) return;
-        if (com.gummer.launcher.util.Uninstall.RUNNING_GAMES.get() > 0) { // гру могли запустити, поки вікно було відкрите
-            JOptionPane.showMessageDialog(this, SharedLocale.tr("settings.danger.gameRunning"),
-                    SharedLocale.tr("settings.danger.title"), JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-        if (everything) deleteEverything(plan);
-        else deleteBuilds(withBackups.isSelected());
-    }
-
-    private void deleteBuilds(boolean withBackups) {
-        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-        launcher.getExecutor().submit(() -> {
-            // 19.11.2026: значення відеокарти в реєстрі, які записав лаунчер, прибрати разом з Java, для якої вони
-            com.gummer.launcher.util.Gpu.forgetAll(launcher.getBaseDir());
-            int failed = com.gummer.launcher.util.Uninstall.deleteNow(
-                    com.gummer.launcher.util.Uninstall.builds(launcher.getBaseDir(), withBackups));
-            SwingUtilities.invokeLater(() -> {
-                setCursor(Cursor.getDefaultCursor());
-                String msg = failed == 0 ? SharedLocale.tr("settings.danger.buildsDone")
-                        : SharedLocale.tr("settings.danger.buildsPartial", failed);
-                JOptionPane.showMessageDialog(this, msg, SharedLocale.tr("settings.danger.builds"),
-                        failed == 0 ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE);
-                // у пам'яті лишились списки збірок і кешів: найпростіше і найнадійніше почати з чистого запуску
-                if (!SelfRestart.relaunchBootstrap()) {
-                    JOptionPane.showMessageDialog(this, SharedLocale.tr("settings.danger.reopen"),
-                            SharedLocale.tr("settings.danger.builds"), JOptionPane.INFORMATION_MESSAGE);
-                    System.exit(0);
-                }
-            });
-        });
-    }
-
-    private void deleteEverything(com.gummer.launcher.util.Uninstall.Plan plan) {
-        try {
-            com.gummer.launcher.util.Gpu.forgetAll(launcher.getBaseDir()); // 19.11.2026: записи відеокарти в реєстрі
-            com.gummer.launcher.util.Uninstall.deleteAfterExit(plan);
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(this, SharedLocale.tr("settings.danger.failed", String.valueOf(e.getMessage())),
-                    SharedLocale.tr("settings.danger.all"), JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-        JOptionPane.showMessageDialog(this, SharedLocale.tr("settings.danger.allBye"), SharedLocale.tr("settings.danger.all"),
-                JOptionPane.INFORMATION_MESSAGE);
-        System.exit(0);
     }
 
     /** Картка розділу з заголовком і (необов'язково) поясненням. */
@@ -822,24 +698,229 @@ public class ConfigurationDialogFlat extends JDialog {
     /**
      * Вибір вигляду лаунчера (16.11.2026): Liquid Glass, Класика, Бібліотека. Зміна зберігає налаштування
      * (як вибір мови) і одразу перевідкриває головне вікно в новому вигляді, без перезапуску лаунчера.
+     * 28.11.2026 (власник: редизайн у стилі «Гри з другом»): замість випадного списку три плитки з мініатюрою кожного
+     * вигляду ({@link LookThumb}); дія та сама.
      */
-    private JComboBox<String> createLookBox() {
+    private JComponent createLookTiles() {
         final String[] ids = {com.gummer.launcher.FancyLauncher.LOOK_GLASS, com.gummer.launcher.FancyLauncher.LOOK_CLASSIC,
                 com.gummer.launcher.FancyLauncher.LOOK_LIBRARY};
         final String[] names = {SharedLocale.tr("options.look.glass"), SharedLocale.tr("options.look.classic"),
                 SharedLocale.tr("options.look.library")};
-        final JComboBox<String> box = new JComboBox<>(names);
+        final String[] subs = {SharedLocale.tr("settings.look.kid.glass"), SharedLocale.tr("settings.look.kid.classic"),
+                SharedLocale.tr("settings.look.kid.library")};
+        JPanel grid = new JPanel(new MigLayout("insets 0, gap 10 10, fillx", "[grow,fill,sg l][grow,fill,sg l][grow,fill,sg l]", "[fill]"));
+        grid.setOpaque(false);
+        final java.util.List<KidUi.Tile> tiles = new ArrayList<>();
+        for (int i = 0; i < ids.length; i++) {
+            KidUi.Tile t = new KidUi.Tile(new LookThumb(ids[i]), names[i], subs[i], 150);
+            t.setToolTipText(SharedLocale.tr("options.look.tooltip"));
+            tiles.add(t);
+            grid.add(t, "wmin 0");
+        }
         int current = java.util.Arrays.asList(ids).indexOf(config.getLauncherLook());
-        box.setSelectedIndex(current >= 0 ? current : 0);
-        box.setToolTipText(SharedLocale.tr("options.look.tooltip"));
-        box.addActionListener(e -> {
-            String chosen = ids[Math.max(0, box.getSelectedIndex())];
-            if (chosen.equals(config.getLauncherLook())) return;
-            config.setLauncherLook(chosen);
-            save(); // зберігає всі налаштування і закриває діалог
-            com.gummer.launcher.FancyLauncher.reopenLauncherWindow(launcher, LauncherFrameFlat.rootFrame);
-        });
-        return box;
+        KidUi.Tile.radio(tiles, current >= 0 ? current : 0);
+        for (int i = 0; i < ids.length; i++) {
+            final String chosen = ids[i];
+            final KidUi.Tile t = tiles.get(i);
+            t.onChange(() -> {
+                if (!t.isSelected() || chosen.equals(config.getLauncherLook())) return;
+                config.setLauncherLook(chosen);
+                save(); // зберігає всі налаштування і закриває діалог
+                com.gummer.launcher.FancyLauncher.reopenLauncherWindow(launcher, LauncherFrameFlat.rootFrame);
+            });
+        }
+        return grid;
+    }
+
+    /**
+     * 28.11.2026: мова плитками з прапором (раніше випадний список). Зміна, як і раніше: мова зберігається, і лаунчер
+     * пропонує перезапуск.
+     */
+    private JComponent createLangTiles() {
+        final Lang[] langs = Lang.values();
+        JPanel grid = new JPanel(new MigLayout("insets 0, gap 10 10, fillx", "[grow,fill,sg g][grow,fill,sg g][grow,fill,sg g]", "[fill]"));
+        grid.setOpaque(false);
+        final java.util.List<KidUi.Tile> tiles = new ArrayList<>();
+        for (Lang l : langs) {
+            String by = l.getTranslataor();
+            KidUi.Tile t = new KidUi.Tile(new JLabel(new FlagIcon(l, 64, 44)), l.getName(), by == null || by.trim().isEmpty() ? null : by, 150);
+            tiles.add(t);
+            grid.add(t, "wmin 0");
+        }
+        Lang now = Lang.getFromName(launcher.getConfig().getLang());
+        KidUi.Tile.radio(tiles, Math.max(0, java.util.Arrays.asList(langs).indexOf(now)));
+        for (int i = 0; i < langs.length; i++) {
+            final Lang l = langs[i];
+            final KidUi.Tile t = tiles.get(i);
+            t.onChange(() -> {
+                if (!t.isSelected() || l == Lang.getFromName(launcher.getConfig().getLang())) return;
+                I18n.changeLang(l, launcher);
+                save();
+                SelfRestart.restartRequiredDialog(
+                    ConfigurationDialogFlat.class,
+                    SharedLocale.tr("options.needrestartforsuretitle"),
+                    SharedLocale.tr("options.needrestartforsure")
+                );
+            });
+        }
+        return grid;
+    }
+
+    /**
+     * 28.11.2026: прапор мови, намальований кодом (файли прапорів 22x16 px, збільшені на плитку були б розмиті).
+     * Невідома мова: звичайний файл прапора.
+     */
+    static final class FlagIcon implements Icon {
+        private final Lang lang;
+        private final int w, h;
+
+        FlagIcon(Lang lang, int w, int h) {
+            this.lang = lang;
+            this.w = w;
+            this.h = h;
+        }
+
+        @Override
+        public int getIconWidth() {
+            return w;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return h;
+        }
+
+        @Override
+        public void paintIcon(Component c, Graphics g0, int x, int y) {
+            Graphics2D g = (Graphics2D) g0.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.translate(x, y);
+            java.awt.geom.RoundRectangle2D frame = new java.awt.geom.RoundRectangle2D.Double(0, 0, w, h, 10, 10);
+            Shape old = g.getClip();
+            g.clip(frame);
+            if (lang == Lang.UKRAINIAN) {
+                g.setColor(new Color(0x0057B7));
+                g.fillRect(0, 0, w, h / 2);
+                g.setColor(new Color(0xFFD700));
+                g.fillRect(0, h / 2, w, h - h / 2);
+            } else if (lang == Lang.ENGLISH) {
+                // як у файлі en_us: смуги і синій кут з зірками
+                for (int i = 0; i < 13; i++) {
+                    g.setColor(i % 2 == 0 ? new Color(0xB22234) : Color.WHITE);
+                    int y0 = (int) Math.round(h * i / 13.0), y1 = (int) Math.round(h * (i + 1) / 13.0);
+                    g.fillRect(0, y0, w, y1 - y0);
+                }
+                int cw = (int) Math.round(w * .42), ch = (int) Math.round(h * 7 / 13.0);
+                g.setColor(new Color(0x3C3B6E));
+                g.fillRect(0, 0, cw, ch);
+                g.setColor(Color.WHITE);
+                for (int r = 0; r < 4; r++) {
+                    for (int k = 0; k < 5; k++) {
+                        double sx = cw * (k + .5 + (r % 2) * .5) / 5.5, sy = ch * (r + .6) / 4.4;
+                        if (sx < cw - 2) g.fill(new java.awt.geom.Ellipse2D.Double(sx - 1.5, sy - 1.5, 3, 3));
+                    }
+                }
+            } else {
+                ImageIcon icon = flagIcons.get(lang);
+                if (icon != null) g.drawImage(icon.getImage(), 0, 0, w, h, null);
+            }
+            g.setClip(old);
+            g.setColor(new Color(0, 0, 0, 60));
+            g.setStroke(new BasicStroke(1f));
+            g.draw(new java.awt.geom.RoundRectangle2D.Double(.5, .5, w - 1, h - 1, 10, 10));
+            g.dispose();
+        }
+    }
+
+    /**
+     * 28.11.2026: мініатюра вигляду лаунчера на плитці: схема головного вікна кожного вигляду, намальована кодом
+     * (не знімок: знімок справжнього вікна залежав би від фону вибраної збірки і мови), звірено зі знімками справжніх
+     * вікон 28.11. Скло: напівпрозора панель зліва з кольоровими кнопками і великий «ЗАПУСК»; Класика: суцільна панель
+     * зліва і смуга знизу з «Грати»; Бібліотека: кнопки зверху, «Грати» ліворуч і стрічка карток збірок знизу.
+     */
+    static final class LookThumb extends JComponent {
+        private final String look;
+
+        LookThumb(String look) {
+            this.look = look;
+            setPreferredSize(new Dimension(120, 74));
+        }
+
+        @Override
+        protected void paintComponent(Graphics g0) {
+            Graphics2D g = (Graphics2D) g0.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            LookTheme.Palette p = LookTheme.of(look);
+            int w = getWidth(), h = getHeight();
+            java.awt.geom.RoundRectangle2D frame = new java.awt.geom.RoundRectangle2D.Double(0, 0, w - 1, h - 1, 12, 12);
+            Shape old = g.getClip();
+            g.clip(frame);
+            Color acc = p.accent;
+            // спільне: фон збірки (небо, море, берег) на все вікно, як у справжніх вікнах
+            g.setPaint(new GradientPaint(0, 0, new Color(0x8FB8DE), 0, h * .55f, new Color(0xC9DCEB)));
+            g.fillRect(0, 0, w, h);
+            g.setColor(new Color(0x4F7FA6));
+            g.fillRect(0, (int) (h * .55), w, h);
+            g.setColor(new Color(0x8A6A45));
+            g.fillPolygon(new int[]{(int) (w * .55), (int) (w * .75), w, w}, new int[]{h, (int) (h * .58), (int) (h * .58), h}, 4);
+            g.setColor(Color.WHITE);
+            Color green = new Color(0x3C8A2A);
+            if (p.glass()) {
+                // напівпрозора панель зліва зі списком і кольоровими кнопками, лого вгорі, великий «ЗАПУСК» праворуч унизу
+                g.setColor(new Color(40, 44, 50, 200));
+                g.fillRect(0, 0, 30, h);
+                g.setColor(new Color(255, 255, 255, 70));
+                for (int i = 0; i < 5; i++) g.fillRoundRect(3, 5 + i * 8, 24, 5, 3, 3);
+                g.setColor(new Color(0x2AA1E8));
+                g.fillRoundRect(3, h - 24, 24, 5, 2, 2);
+                g.setColor(new Color(0x5865F2));
+                g.fillRoundRect(3, h - 17, 24, 5, 2, 2);
+                g.setColor(new Color(0xF5D90A));
+                g.fillRoundRect(3, h - 10, 24, 5, 2, 2);
+                g.setColor(Color.WHITE);
+                g.fillRoundRect(w / 2 - 6, 5, 28, 6, 2, 2);
+                g.setColor(new Color(0x5DB436));
+                g.fillRoundRect(w - 30, h - 16, 26, 12, 3, 3);
+            } else if (p.library()) {
+                // кнопки зверху, «Грати» ліворуч унизу, стрічка карток збірок під ним
+                g.setColor(new Color(20, 22, 26, 210));
+                for (int i = 0; i < 4; i++) g.fillRoundRect(4 + i * 11, 4, 9, 6, 2, 2);
+                for (int i = 0; i < 3; i++) g.fillRoundRect(w - 46 + i * 14, 4, 12, 6, 2, 2);
+                g.setColor(Color.WHITE);
+                g.fillRoundRect(5, h - 36, 24, 5, 2, 2);
+                g.setColor(green);
+                g.fillRoundRect(5, h - 28, 22, 8, 3, 3);
+                g.setColor(new Color(15, 16, 19, 200));
+                g.fillRect(0, h - 15, w, 15);
+                Color[] art = {new Color(0x6CC24A), new Color(0x9C6B43), new Color(0x5AA9E6), new Color(0xE3B24F), new Color(0x8A94A6), new Color(0x2E7D4F), new Color(0x9B5DE5)};
+                int cw = (w - 8) / 7;
+                for (int k = 0; k < 7; k++) {
+                    g.setColor(art[k]);
+                    g.fillRoundRect(4 + k * cw, h - 12, cw - 2, 9, 2, 2);
+                }
+                g.setColor(Color.WHITE);
+                g.drawRoundRect(4 + 4 * cw, h - 12, cw - 2, 9, 2, 2);
+            } else {
+                // суцільна темна панель зліва зі списком, смуга знизу з «Грати» праворуч, кнопки вгорі праворуч
+                g.setColor(p.surface);
+                g.fillRect(0, 0, 32, h);
+                g.fillRect(32, h - 14, w - 32, 14);
+                g.setColor(p.line);
+                g.drawLine(32, 0, 32, h);
+                g.setColor(p.surface3);
+                for (int i = 0; i < 6; i++) g.fillRoundRect(4, 5 + i * 9, 24, 5, 2, 2);
+                g.setColor(green);
+                g.fillRoundRect(w - 26, h - 12, 22, 10, 3, 3);
+                g.setColor(new Color(20, 22, 26, 220));
+                for (int i = 0; i < 4; i++) g.fillRoundRect(w - 52 + i * 12, 4, 10, 6, 2, 2);
+                g.setColor(Color.WHITE);
+                g.fillRoundRect(w / 2 - 2, 9, 26, 6, 2, 2);
+            }
+            g.setClip(old);
+            g.setColor(new Color(0, 0, 0, 70));
+            g.draw(frame);
+            g.dispose();
+        }
     }
 
     public void save() {

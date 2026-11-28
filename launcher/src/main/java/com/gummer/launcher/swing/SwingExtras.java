@@ -130,8 +130,9 @@ public final class SwingExtras {
 
         // Configure slider bounds and tick spacing based on available system memory.
         if (totalMemoryGB > 6) {
-            // Use wider (2 GB) intervals if system memory is high, up to a 16 GB cap.
-            maxMemoryGB = Math.min(16, totalMemoryGB);
+            // 28.11.2026: межа 16 -> 32 ГБ (гравці дуже просили). Обсяг ПК округлюємо до найближчого ГБ,
+            // бо ПК з 32 ГБ система показує як ~31,8 ГБ і вниз виходило 31 (а на 16 ГБ лише 15).
+            maxMemoryGB = Math.min(32, (int) Math.round(totalMemoryMB / 1024.0));
             memorySlider.setMinimum(minMemoryGB * 1024);
             memorySlider.setMaximum(maxMemoryGB * 1024);
             memorySlider.setMajorTickSpacing(2 * 1024);
@@ -161,8 +162,15 @@ public final class SwingExtras {
         // Create a label table that displays the tick marks in GB.
         Hashtable<Integer, JLabel> labelTable = new Hashtable<>();
         int tickStep = totalMemoryGB > 6 ? 2 : 1;
-        for (int i = minMemoryGB; i <= maxMemoryGB; i += tickStep) {
-            labelTable.put(i * 1024, new JLabel(i + " GB"));
+        if (maxMemoryGB > 16) {
+            // до 32 ГБ підписи через 4 ГБ (2, 8, 12 ... 32), інакше 16 підписів злипаються; 4 не підписуємо, бо
+            // у вузькій картці «2 GB» і «4 GB» налазять одне на одне
+            labelTable.put(minMemoryGB * 1024, new JLabel(minMemoryGB + " GB"));
+            for (int i = 8; i <= maxMemoryGB; i += 4) labelTable.put(i * 1024, new JLabel(i + " GB"));
+        } else {
+            for (int i = minMemoryGB; i <= maxMemoryGB; i += tickStep) {
+                labelTable.put(i * 1024, new JLabel(i + " GB"));
+            }
         }
         memorySlider.setLabelTable(labelTable);
 

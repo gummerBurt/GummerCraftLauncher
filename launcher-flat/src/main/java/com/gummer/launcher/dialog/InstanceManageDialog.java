@@ -413,18 +413,20 @@ public class InstanceManageDialog extends JDialog {
             }
             final JTextField copyName = new JTextField(tr("manage.copy.defaultTitle", InstanceCopies.kindTitleOf(instance)));
             copyCard.add(copyName, "wmin 0, h 32!, gaptop 6");
-            final JCheckBox mods = check(tr("manage.copy.mods"), true);
-            final JCheckBox settings = check(tr("manage.copy.settings"), true);
-            final JCheckBox worlds = check(tr("manage.copy.worlds"), false);
-            final JCheckBox packs = check(tr("manage.copy.packs"), true);
-            JPanel checks = new JPanel(new MigLayout("insets 0, wrap 2, gap 16 2, fillx", "[grow,fill][grow,fill]", ""));
+            // 28.11.2026 (власник: редизайн у стилі «Гри з другом»): «Що копіюємо?» плитками-галочками замість галочок
+            copyCard.add(LookUi.title(tr("manage.copy.kid.what"), 14f), "gaptop 8");
+            final KidUi.Tile mods = new KidUi.Tile(FunIcon.Kind.BOX, tr("manage.copy.kid.mods"), tr("manage.copy.kid.modsSub"), 200).selectable(true);
+            final KidUi.Tile settings = new KidUi.Tile(FunIcon.Kind.WRENCH, tr("manage.copy.kid.settings"), tr("manage.copy.kid.settingsSub"), 200).selectable(true);
+            final KidUi.Tile packs = new KidUi.Tile(FunIcon.Kind.PALETTE, tr("manage.copy.kid.packs"), tr("manage.copy.kid.packsSub"), 200).selectable(true);
+            final KidUi.Tile worlds = new KidUi.Tile(FunIcon.Kind.GRASS, tr("manage.copy.kid.worlds"), tr("manage.copy.kid.worldsSub"), 200).selectable(false);
+            JPanel checks = new JPanel(new MigLayout("insets 0, wrap 2, gap 10 10, fillx", "[grow,fill,sg c][grow,fill,sg c]", "[fill]"));
             checks.setOpaque(false);
             checks.add(mods, "wmin 0");
             checks.add(settings, "wmin 0");
             checks.add(packs, "wmin 0");
             checks.add(worlds, "wmin 0");
             copyCard.add(checks, "wmin 0, gaptop 4");
-            JButton make = LookUi.primary(new JButton(tr("manage.copy.make")));
+            JButton make = KidUi.iconButton(LookUi.primary(new JButton(tr("manage.copy.make"))), FunIcon.Kind.COPY);
             make.putClientProperty("FlatLaf.styleClass", null);
             JPanel row = new JPanel(new MigLayout("insets 0, fillx", "[]push", "[34!]"));
             row.setOpaque(false);
@@ -644,65 +646,101 @@ public class InstanceManageDialog extends JDialog {
 
     private JPanel fpsCard() {
         final JPanel c = card();
-        c.add(LookUi.title(tr("fps.title"), 15f));
-        c.add(LookUi.body(tr("fps.text"), true), "wmin 0");
-        final JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[][]push", "[32!]"));
+        // 28.11.2026 (власник: редизайн у стилі «Гри з другом»): замість списку, «Застосувати» і абзацу три плитки;
+        // клік по плитці одразу застосовує пресет, порада для цього ПК підписана на своїй плитці
+        JPanel head = new JPanel(new MigLayout("insets 0, gap 12 0, fillx", "[][grow,fill]", "[]0[]"));
+        head.setOpaque(false);
+        head.add(FunIcon.label(FunIcon.Kind.ROCKET, 40), "spany 2, aligny top");
+        head.add(LookUi.title(tr("fps.title"), 16f), "wrap");
+        head.add(LookUi.body(tr("fps.kid.sub"), true), "wmin 0");
+        c.add(head, "wmin 0");
+        final com.gummer.launcher.manage.FpsPresets.Preset[] presets = com.gummer.launcher.manage.FpsPresets.Preset.values();
+        final FunIcon.Kind[] icons = {FunIcon.Kind.ROCKET, FunIcon.Kind.BALANCE, FunIcon.Kind.STAR};
+        final java.util.List<KidUi.Tile> tiles = new ArrayList<KidUi.Tile>();
+        JPanel grid = new JPanel(new MigLayout("insets 0, gap 10 10, fillx", "[grow,fill,sg f][grow,fill,sg f][grow,fill,sg f]", "[fill]"));
+        grid.setOpaque(false);
+        for (int i = 0; i < presets.length; i++) {
+            String id = presets[i].name().toLowerCase(java.util.Locale.ROOT);
+            KidUi.Tile t = new KidUi.Tile(icons[Math.min(i, icons.length - 1)], tr("fps.preset." + id), tr("fps.kid." + id), 160);
+            tiles.add(t);
+            grid.add(t, "wmin 0");
+        }
+        // 28.11.2026: вибраний раніше пресет підсвічений, як вибраний вигляд і мова в налаштуваннях лаунчера
+        // (radio не викликає слухачів, тож пресет не застосовується вдруге)
+        com.gummer.launcher.manage.FpsPresets.Preset was = com.gummer.launcher.manage.FpsPresets.chosen(instance);
+        KidUi.Tile.radio(tiles, was != null ? was.ordinal() : -1);
+        c.add(grid, "gaptop 8, wmin 0");
+        final JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[]push", "[30!]"));
         row.setOpaque(false);
         // 24.11.2026: wmin 0, інакше ряд тримав свою останню ширину як мінімальну, і коли з'являлась смуга прокрутки
         // (картка «Відеокарта» додається вже після першої розкладки), уся сторінка вилазила за правий край
-        c.add(row, "gaptop 6, wmin 0");
-        final com.gummer.launcher.manage.FpsPresets.Preset[] presets = com.gummer.launcher.manage.FpsPresets.Preset.values();
-        final JComboBox<String> pick = new JComboBox<String>();
-        for (com.gummer.launcher.manage.FpsPresets.Preset pr : presets) pick.addItem(tr("fps.preset." + pr.name().toLowerCase(java.util.Locale.ROOT)));
-        pick.setSelectedIndex(1);
-        row.add(pick, "h 32!");
-        JButton apply = LookUi.secondary(new JButton(tr("fps.apply")));
-        apply.addActionListener(e -> {
-            com.gummer.launcher.manage.FpsPresets.Preset pr = presets[pick.getSelectedIndex()];
-            try {
-                int n = com.gummer.launcher.manage.FpsPresets.applyOptions(instance, pr);
-                SwingHelper.showMessageDialog(this, tr("fps.applied", (String) pick.getSelectedItem(), n), tr("fps.title"), null, JOptionPane.INFORMATION_MESSAGE);
-            } catch (IOException ex) {
-                SwingHelper.showErrorDialog(this, tr("fps.failed", String.valueOf(ex.getMessage())), tr("fps.title"));
-            }
-        });
-        row.add(apply, "h 32!");
+        c.add(row, "gaptop 6, wmin 0, hidemode 3");
         // 18.11.2026: «Повернути налаштування гри» (те, що міняли пресети, як було до першого пресета)
-        final JButton restore = LookUi.secondary(new JButton(tr("fps.restore")));
-        restore.setVisible(com.gummer.launcher.manage.FpsPresets.canRestoreOptions(instance));
+        final JButton restore = KidUi.iconButton(LookUi.secondary(new JButton(tr("fps.restore"))), FunIcon.Kind.BACK);
+        restore.putClientProperty("FlatLaf.styleClass", null);
+        restore.setToolTipText(tr("fps.restoreConfirm"));
+        row.add(restore, "h 30!");
+        final Runnable restoreVisible = () -> {
+            boolean can = com.gummer.launcher.manage.FpsPresets.canRestoreOptions(instance);
+            restore.setVisible(can);
+            row.setVisible(can);
+            c.revalidate();
+        };
+        restoreVisible.run();
+        final int[] advised = {-1};
+        final Runnable statuses = () -> {
+            for (int i = 0; i < tiles.size(); i++) {
+                KidUi.Tile t = tiles.get(i);
+                if (t.isSelected()) t.setStatus(tr("fps.kid.applied"), true);
+                else if (i == advised[0]) t.setStatus(tr("fps.kid.advised"), false);
+                else t.setStatus(null, false);
+            }
+        };
+        statuses.run(); // 28.11.2026: «Застосовано» на вибраному раніше пресеті одразу, не чекаючи поради
+        for (int i = 0; i < tiles.size(); i++) {
+            final int idx = i;
+            final KidUi.Tile t = tiles.get(i);
+            t.onChange(() -> {
+                if (!t.isSelected()) return;
+                com.gummer.launcher.manage.FpsPresets.Preset pr = presets[idx];
+                try {
+                    int n = com.gummer.launcher.manage.FpsPresets.applyOptions(instance, pr);
+                    toast(tr("fps.kid.appliedToast", tr("fps.preset." + pr.name().toLowerCase(java.util.Locale.ROOT)), n));
+                } catch (IOException ex) {
+                    t.setSelected(false);
+                    SwingHelper.showErrorDialog(this, tr("fps.failed", String.valueOf(ex.getMessage())), tr("fps.title"));
+                }
+                statuses.run();
+                restoreVisible.run();
+            });
+        }
         restore.addActionListener(e -> {
             if (!SwingHelper.confirmDialog(this, tr("fps.restoreConfirm"), tr("fps.title"))) return;
             try {
                 int n = com.gummer.launcher.manage.FpsPresets.restoreOptions(instance);
-                restore.setVisible(false);
-                row.revalidate();
-                SwingHelper.showMessageDialog(this, tr("fps.restored", n), tr("fps.title"), null, JOptionPane.INFORMATION_MESSAGE);
+                for (KidUi.Tile t : tiles) {
+                    if (t.isSelected()) {
+                        // зняти вибір без повторного застосування (слухач реагує лише на вибір)
+                        t.setSelected(false);
+                    }
+                }
+                statuses.run();
+                restoreVisible.run();
+                toast(tr("fps.restored", n));
             } catch (IOException ex) {
                 SwingHelper.showErrorDialog(this, tr("fps.failed", String.valueOf(ex.getMessage())), tr("fps.title"));
             }
         });
-        apply.addActionListener(e -> {
-            restore.setVisible(com.gummer.launcher.manage.FpsPresets.canRestoreOptions(instance));
-            row.revalidate();
-        });
-        row.add(restore, "h 32!");
-        // 18.11.2026: порада пресета за пам'яттю і відеокартою ПК (реєстр читається у фоні), вибирається в списку
-        final JTextArea advice = LookUi.body("", true);
-        advice.setVisible(false);
-        c.add(advice, "wmin 0, gaptop 4");
-        final boolean[] touched = {false};
-        pick.addActionListener(e -> touched[0] = true);
+        // 18.11.2026: порада пресета за пам'яттю і відеокартою ПК (реєстр читається у фоні); 28.11.2026: напис на плитці,
+        // а чому саме вона, у підказці плитки
         final java.util.function.Consumer<com.gummer.launcher.manage.FpsPresets.Advice> showAdvice = a -> {
             String title = tr("fps.preset." + a.preset.name().toLowerCase(java.util.Locale.ROOT));
             java.util.List<String> why = new ArrayList<String>();
             if (a.ramGb > 0) why.add(tr("fps.advice.ram", a.ramGb));
             if (a.gpu != null) why.add(a.gpu);
-            advice.setText(why.isEmpty() ? tr("fps.adviceShort", title) : tr("fps.advice", title, String.join(", ", why)));
-            advice.setVisible(true);
-            if (!touched[0]) {
-                pick.setSelectedIndex(a.preset.ordinal());
-                touched[0] = false;
-            }
+            advised[0] = a.preset.ordinal();
+            if (advised[0] < tiles.size()) tiles.get(advised[0]).setToolTipText(why.isEmpty() ? tr("fps.adviceShort", title) : tr("fps.advice", title, String.join(", ", why)));
+            statuses.run();
             c.revalidate();
             c.repaint();
         };
@@ -969,6 +1007,19 @@ public class InstanceManageDialog extends JDialog {
     public static void installOnly(final Window owner, final Launcher launcher, final Instance instance, final Runnable done) {
         if (instance == null) return;
         final boolean wasInstalled = instance.isInstalled();
+        // 28.11.2026: перше встановлення без гри теж з опитувальником «Що додамо в гру?» (раніше лише перед «Грати»)
+        com.gummer.launcher.ui.UiHooks.AfterInstall after = null;
+        if (!wasInstalled && !launcher.getInstances().isOffline()) {
+            after = NewBuildQuiz.ask(owner, launcher, instance);
+            if (after == com.gummer.launcher.ui.UiHooks.CANCEL) return;
+            if (after instanceof com.gummer.launcher.ui.UiHooks.Redirect) {
+                // ваніль з модами: замість ванілі ставиться та сама версія з завантажувачем
+                installOnly(owner, launcher, ((com.gummer.launcher.ui.UiHooks.Redirect) after).target(), done);
+                return;
+            }
+            if (after instanceof NewBuildQuiz.Chosen) ((NewBuildQuiz.Chosen) after).play = false;
+        }
+        final com.gummer.launcher.ui.UiHooks.AfterInstall afterInstall = after;
         com.skcraft.launcher.update.Updater updater = new com.skcraft.launcher.update.Updater(launcher, instance);
         updater.setOnline(true);
         ObservableFuture<Instance> future = new ObservableFuture<Instance>(launcher.getExecutor().submit(updater), updater);
@@ -978,9 +1029,13 @@ public class InstanceManageDialog extends JDialog {
         future.addListener(() -> {
             try {
                 future.get();
-                showNotification(LauncherFrameFlat.rootFrame, LauncherFrameFlat.class, Notification.Type.SUCCESS,
-                        SharedLocale.tr(wasInstalled ? "manage.install.updated" : "manage.install.done", instance.getTitle()));
-                if (done != null) done.run();
+                Runnable finish = () -> {
+                    showNotification(LauncherFrameFlat.rootFrame, LauncherFrameFlat.class, Notification.Type.SUCCESS,
+                            SharedLocale.tr(wasInstalled ? "manage.install.updated" : "manage.install.done", instance.getTitle()));
+                    if (done != null) done.run();
+                };
+                if (afterInstall != null) afterInstall.run(owner, instance, finish);
+                else finish.run();
             } catch (Exception ignored) {
                 // помилку показав addErrorDialogCallback
             }
@@ -2204,24 +2259,28 @@ public class InstanceManageDialog extends JDialog {
     private JPanel shaderHelperCard() {
         final JPanel c = card();
         c.setVisible(false);
-        c.add(LookUi.title(tr("shaders.helper.title"), 15f));
+        // 28.11.2026 (власник: редизайн у стилі «Гри з другом»): заголовок «Хочеш шейдери?» з сонцем і дві плитки-кнопки
+        // замість заголовка і звичайних кнопок; що і коли пропонується, як і раніше
+        JPanel head = new JPanel(new MigLayout("insets 0, gap 12 0, fillx", "[][grow,fill]", "[]0[]"));
+        head.setOpaque(false);
+        head.add(FunIcon.label(FunIcon.Kind.SUN, 44), "spany 2, aligny top");
+        head.add(LookUi.title(tr("shaders.kid.title"), 16f), "wrap");
         final JTextArea text = LookUi.body("", true);
-        c.add(text, "wmin 0");
-        final JPanel row = new JPanel(new MigLayout("insets 0, gap 8, hidemode 3", "[][]push", "[32!]"));
+        head.add(text, "wmin 0");
+        c.add(head, "wmin 0");
+        final JPanel row = new JPanel(new MigLayout("insets 0, gap 10 10, hidemode 3, fillx", "[grow,fill,sg h][grow,fill,sg h]", "[fill]"));
         row.setOpaque(false);
-        final JButton install = LookUi.primary(new JButton(tr("shaders.helper.install")));
-        install.setFocusable(false);
+        final KidUi.Tile install = new KidUi.Tile(FunIcon.Kind.BOX, tr("shaders.kid.install"), tr("shaders.kid.installSub"), 220);
         final String mc = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
         final Instance fabric = FriendPlayDialog.fabricFor(launcher, mc);
-        final JButton toFabric = LookUi.secondary(new JButton(tr("shaders.helper.toFabric", mc == null ? "" : mc)));
-        toFabric.setFocusable(false);
+        final KidUi.Tile toFabric = new KidUi.Tile(FunIcon.Kind.SEND, tr("shaders.helper.toFabric", mc == null ? "" : mc), tr("shaders.kid.toFabricSub"), 220);
         toFabric.setToolTipText(tr("shaders.helper.toFabricTip"));
         install.setVisible(false);
         toFabric.setVisible(false);
-        row.add(install, "h 32!");
-        row.add(toFabric, "h 32!");
-        c.add(row, "gaptop 6, wmin 0");
-        toFabric.addActionListener(e -> moveToFabric(fabric, toFabric));
+        row.add(install, "wmin 0, hidemode 3");
+        row.add(toFabric, "wmin 0, hidemode 3");
+        c.add(row, "gaptop 8, wmin 0");
+        toFabric.onClick(() -> moveToFabric(fabric, toFabric));
         if (instance.isVanilla()) {
             text.setText(tr("shaders.helper.vanilla", mc == null ? "" : mc));
             toFabric.setVisible(fabric != null);
@@ -2260,12 +2319,12 @@ public class InstanceManageDialog extends JDialog {
                 c.revalidate();
             }
         }.execute();
-        install.addActionListener(e -> {
+        install.onClick(() -> {
             final com.gummer.launcher.manage.ModSets.Plan pl = plan[0];
             if (pl == null) return;
             if (!SwingHelper.confirmDialog(this, tr("shaders.helper.confirm", pl.group("shaderMod").titles()), tr("shaders.helper.title"))) return;
             install.setEnabled(false);
-            install.setText(tr("crash.action.working"));
+            install.setStatus(tr("crash.action.working"), false);
             new SwingWorker<com.gummer.launcher.manage.ModSets.Result, Void>() {
                 @Override
                 protected com.gummer.launcher.manage.ModSets.Result doInBackground() throws Exception {
@@ -2274,7 +2333,7 @@ public class InstanceManageDialog extends JDialog {
 
                 @Override
                 protected void done() {
-                    install.setText(tr("shaders.helper.install"));
+                    install.setStatus(null, false);
                     install.setEnabled(true);
                     com.gummer.launcher.manage.ModSets.Result r;
                     try {
@@ -2297,7 +2356,7 @@ public class InstanceManageDialog extends JDialog {
     }
 
     /** 26.11.2026: світи і налаштування гри в збірку Fabric тієї ж версії (як у «Грі з другом»), далі її «Шейдери». */
-    private void moveToFabric(final Instance fabric, final JButton button) {
+    private void moveToFabric(final Instance fabric, final JComponent button) {
         if (fabric == null) return;
         button.setEnabled(false);
         new SwingWorker<Integer, Void>() {
@@ -3118,15 +3177,20 @@ public class InstanceManageDialog extends JDialog {
                     });
                     row.add(play, "gapleft 8, h 28!");
                 }
-                final JButton backup = LookUi.secondary(new JButton(tr("manage.worlds.backup")));
-                backup.addActionListener(e -> backupWorld(w, backup));
-                row.add(backup, "gapleft 6, h 28!");
-                final JButton copy = LookUi.secondary(new JButton(tr("manage.worlds.copyTo")));
-                copy.addActionListener(e -> copyWorldMenu(w, copy));
-                row.add(copy, "gapleft 6, h 28!");
-                JButton open = LookUi.secondary(new JButton(tr("manage.worlds.open")));
-                open.addActionListener(e -> SwingHelper.browseDir(w, this));
-                row.add(open, "gapleft 6, h 28!");
+                // 28.11.2026 (власник: редизайн у стилі «Гри з другом»): клік по світу відкриває «Що зробити?» з плитками
+                // (грати, бекап, копіювати в іншу збірку, відкрити теку) замість чотирьох кнопок у рядку; «Грати» лишається
+                // і тут, бо це найчастіше
+                JButton more = KidUi.iconButton(LookUi.secondary(new JButton(tr("manage.worlds.kid.more"))), FunIcon.Kind.HAND);
+                more.addActionListener(e -> worldActions(w));
+                row.add(more, "gapleft 6, h 28!");
+                row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                row.setToolTipText(tr("manage.worlds.kid.tip"));
+                row.addMouseListener(new java.awt.event.MouseAdapter() {
+                    @Override
+                    public void mouseClicked(java.awt.event.MouseEvent e) {
+                        if (SwingUtilities.isLeftMouseButton(e)) worldActions(w);
+                    }
+                });
                 worldsList.add(row, "wmin 0");
             }
         }
@@ -3134,29 +3198,123 @@ public class InstanceManageDialog extends JDialog {
         worldsList.repaint();
     }
 
-    /** Бекап світу у фоні; кнопка показує, що йде запис. */
-    private void backupWorld(final File world, final JButton button) {
-        button.setEnabled(false);
-        button.setText(tr("manage.worlds.backingUp"));
-        new SwingWorker<File, Void>() {
-            @Override
-            protected File doInBackground() throws Exception {
-                return com.gummer.launcher.manage.Worlds.backup(launcher, instance, world);
-            }
-
-            @Override
-            protected void done() {
-                button.setEnabled(true);
-                button.setText(tr("manage.worlds.backup"));
-                try {
-                    File zip = get();
-                    toast(tr("manage.worlds.backedUp", world.getName(), Math.max(1, zip.length() / (1024 * 1024))));
-                } catch (Exception e) {
-                    Throwable t = e.getCause() != null ? e.getCause() : e;
-                    SwingHelper.showErrorDialog(InstanceManageDialog.this, tr("manage.worlds.failed", String.valueOf(t.getMessage())), tr("manage.worlds.title"));
+    /**
+     * 28.11.2026: вікно «Що зробити зі світом?»: плитки «Грати» (якщо збірка вміє заходити одразу у світ), «Бекап»,
+     * «Копіювати в іншу збірку» (далі збірки картками) і «Відкрити теку». Дії ті самі, що були кнопками в рядку.
+     */
+    private void worldActions(final File w) {
+        final JDialog d = new JDialog(this, w.getName(), Dialog.ModalityType.DOCUMENT_MODAL);
+        final JPanel root = KidUi.column();
+        root.add(KidUi.header(FunIcon.Kind.GRASS, w.getName(), tr("manage.worlds.kid.what")));
+        JPanel grid = new JPanel(new MigLayout("insets 0, gap 10 10, wrap 2, fillx", "[grow,fill,sg w][grow,fill,sg w]", "[fill]"));
+        grid.setOpaque(false);
+        if (host != null && instance.isInstalled() && com.gummer.launcher.manage.Worlds.canQuickPlay(instance)) {
+            grid.add(new KidUi.Tile(FunIcon.Kind.PLAY, tr("manage.worlds.play"), tr("manage.worlds.kid.playSub"), 230).onClick(() -> {
+                d.dispose();
+                dispose();
+                host.playWorld(instance, w.getName());
+            }), "wmin 0");
+        }
+        final KidUi.Tile backup = new KidUi.Tile(FunIcon.Kind.SHIELD, tr("manage.worlds.backup"), tr("manage.worlds.kid.backupSub"), 230);
+        backup.onClick(() -> {
+            backup.setEnabled(false);
+            backup.setStatus(tr("manage.worlds.backingUp"), false);
+            new SwingWorker<File, Void>() {
+                @Override
+                protected File doInBackground() throws Exception {
+                    return com.gummer.launcher.manage.Worlds.backup(launcher, instance, w);
                 }
+
+                @Override
+                protected void done() {
+                    backup.setEnabled(true);
+                    try {
+                        File zip = get();
+                        backup.setStatus(tr("manage.worlds.kid.backupDone"), true);
+                        toast(tr("manage.worlds.backedUp", w.getName(), Math.max(1, zip.length() / (1024 * 1024))));
+                    } catch (Exception e) {
+                        backup.setStatus(null, false);
+                        Throwable t = e.getCause() != null ? e.getCause() : e;
+                        SwingHelper.showErrorDialog(d, tr("manage.worlds.failed", String.valueOf(t.getMessage())), tr("manage.worlds.title"));
+                    }
+                }
+            }.execute();
+        });
+        grid.add(backup, "wmin 0");
+        grid.add(new KidUi.Tile(FunIcon.Kind.COPY, tr("manage.worlds.kid.copy"), tr("manage.worlds.kid.copySub"), 230)
+                .onClick(() -> worldTargets(d, w)), "wmin 0");
+        grid.add(new KidUi.Tile(FunIcon.Kind.FOLDER, tr("manage.worlds.open"), tr("manage.worlds.kid.openSub"), 230)
+                .onClick(() -> SwingHelper.browseDir(w, d)), "wmin 0");
+        root.add(grid, "gaptop 4, wmin 0");
+        JButton close = LookUi.secondary(new JButton(tr("friend.close")));
+        close.putClientProperty("FlatLaf.styleClass", null);
+        close.addActionListener(e -> d.dispose());
+        JPanel buttons = new JPanel(new MigLayout("insets 0", "push[]", "[34!]"));
+        buttons.setOpaque(false);
+        buttons.add(close, "h 34!");
+        root.add(buttons, "gaptop 6, gapbottom 4");
+        d.setContentPane(root);
+        d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+        LookUi.decorate(d, this);
+        KidUi.refit(d);
+        d.setVisible(true);
+    }
+
+    /** «Куди копіюємо?»: інші встановлені збірки картками; у старішу гру лише після попередження (як у меню «Копіювати в...»). */
+    private void worldTargets(final JDialog d, final File world) {
+        final String from = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
+        List<Instance> targets = new ArrayList<Instance>();
+        synchronized (launcher.getInstances()) {
+            for (Instance i : launcher.getInstances().getInstances()) {
+                if (i == instance || com.skcraft.launcher.swing.InstanceTableModel.isBrowser(i)) continue;
+                if (!i.isLocal() || !i.isInstalled() || i.getDir().equals(instance.getDir())) continue;
+                targets.add(i);
             }
-        }.execute();
+        }
+        final Container before = d.getContentPane();
+        final JPanel root = KidUi.column();
+        root.add(KidUi.header(FunIcon.Kind.COPY, tr("manage.worlds.kid.whereTitle"), tr("manage.worlds.kid.whereSub", world.getName())));
+        JPanel grid = new JPanel(new MigLayout("insets 2, gap 10 10, wrap 3, fillx", "[grow,fill,sg t][grow,fill,sg t][grow,fill,sg t]", "[fill]"));
+        grid.setOpaque(false);
+        if (targets.isEmpty()) root.add(KidUi.tipRow(FunIcon.Kind.CONFUSED, tr("manage.worlds.noTargets")), "wmin 0");
+        for (final Instance t : targets) {
+            final String to = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(t);
+            String title = t.getTitle();
+            if (title.length() > 28) title = title.substring(0, 27) + "...";
+            KidUi.Tile tile = new KidUi.Tile(FunIcon.Kind.GRASS, title,
+                    to != null ? "Minecraft " + to : null, 150);
+            tile.setToolTipText(t.getTitle());
+            tile.onClick(() -> {
+                if (com.gummer.launcher.manage.Worlds.compareGame(to, from) < 0
+                        && !SwingHelper.confirmDialog(d, tr("manage.worlds.olderGame", world.getName(), from, to), tr("manage.worlds.title"))) {
+                    return;
+                }
+                d.dispose();
+                copyWorld(world, t);
+            });
+            grid.add(tile, "wmin 0");
+        }
+        if (!targets.isEmpty()) {
+            JScrollPane scroll = new JScrollPane(grid);
+            scroll.setBorder(BorderFactory.createEmptyBorder());
+            scroll.setOpaque(false);
+            scroll.getViewport().setOpaque(false);
+            scroll.getVerticalScrollBar().setUnitIncrement(16);
+            scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+            root.add(scroll, "hmax 420, wmin 0");
+        }
+        JButton back = KidUi.iconButton(LookUi.secondary(new JButton(tr("manage.worlds.kid.back"))), FunIcon.Kind.BACK);
+        back.putClientProperty("FlatLaf.styleClass", null);
+        back.addActionListener(e -> {
+            d.setContentPane(before);
+            KidUi.refit(d);
+        });
+        JPanel buttons = new JPanel(new MigLayout("insets 0", "[]push", "[34!]"));
+        buttons.setOpaque(false);
+        buttons.add(back, "h 34!");
+        root.add(buttons, "gaptop 6, gapbottom 4");
+        d.setContentPane(root);
+        KidUi.refit(d);
     }
 
     /** Меню бекапів збірки: відновити (у нову теку) або відкрити теку бекапів. */
@@ -3206,39 +3364,6 @@ public class InstanceManageDialog extends JDialog {
                 }
             }
         }.execute();
-    }
-
-    /** «Копіювати в...»: інші встановлені збірки; у старішу гру лише після попередження. */
-    private void copyWorldMenu(final File world, JComponent anchor) {
-        JPopupMenu menu = new JPopupMenu();
-        final String from = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
-        List<Instance> targets = new ArrayList<Instance>();
-        synchronized (launcher.getInstances()) {
-            for (Instance i : launcher.getInstances().getInstances()) {
-                if (i == instance || com.skcraft.launcher.swing.InstanceTableModel.isBrowser(i)) continue;
-                if (!i.isLocal() || !i.isInstalled() || i.getDir().equals(instance.getDir())) continue;
-                targets.add(i);
-            }
-        }
-        if (targets.isEmpty()) {
-            JMenuItem none = new JMenuItem(tr("manage.worlds.noTargets"));
-            none.setEnabled(false);
-            menu.add(none);
-        }
-        for (final Instance t : targets) {
-            final String to = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(t);
-            String label = t.getTitle() + (to != null && !t.getTitle().contains(to) ? "  (" + to + ")" : "");
-            JMenuItem item = new JMenuItem(label);
-            item.addActionListener(e -> {
-                if (com.gummer.launcher.manage.Worlds.compareGame(to, from) < 0
-                        && !SwingHelper.confirmDialog(this, tr("manage.worlds.olderGame", world.getName(), from, to), tr("manage.worlds.title"))) {
-                    return;
-                }
-                copyWorld(world, t);
-            });
-            menu.add(item);
-        }
-        menu.show(anchor, 0, anchor.getHeight());
     }
 
     private void copyWorld(final File world, final Instance target) {
@@ -3577,29 +3702,42 @@ public class InstanceManageDialog extends JDialog {
     /** 17.11.2026: «Поділитися збіркою»: зберегти .mrpack (моди посиланнями на Modrinth) і відкрити чужий. */
     private JPanel shareCard() {
         JPanel c = card();
-        c.add(LookUi.title(tr("manage.share.title"), 15f));
+        // 28.11.2026 (власник: редизайн у стилі «Гри з другом»): замість двох абзаців і двох кнопок питання «Кому даєш?»
+        // з двома плитками: другу (.mrpack, моди посиланнями) і на інший свій ПК (.zip, усі моди всередині). Файли ті самі
+        JPanel head = new JPanel(new MigLayout("insets 0, gap 12 0, fillx", "[][grow,fill]", "[]0[]"));
+        head.setOpaque(false);
+        head.add(FunIcon.label(FunIcon.Kind.SEND, 40), "spany 2, aligny top");
+        head.add(LookUi.title(tr("manage.share.title"), 16f), "wrap");
         boolean can = com.gummer.launcher.modrinth.MrpackExport.canExport(instance);
         // 20.11.2026: «не встановлено» лише коли справді не встановлено; встановлена, але без відомої версії завантажувача: noLoader
-        c.add(LookUi.body(tr(can ? (instance.isVanilla() ? "manage.share.hintVanilla" : "manage.share.hint")
-                : !(instance.isBuiltIn() || instance.isCopy()) ? "manage.share.notForModpacks"
+        head.add(LookUi.body(can ? tr("manage.share.kid.sub")
+                : tr(!(instance.isBuiltIn() || instance.isCopy()) ? "manage.share.notForModpacks"
                 : !instance.isInstalled() ? "manage.share.notInstalled" : "manage.share.noLoader"), true), "wmin 0");
-        if (can && !instance.isVanilla()) c.add(LookUi.body(tr("manage.share.zipHint"), true), "wmin 0, gaptop 4"); // 17.11.2026
-        final JCheckBox packs = check(tr("manage.share.packs"), false);
+        c.add(head, "wmin 0");
+        final JCheckBox packs = new JCheckBox((String) null);
         JPanel row = new JPanel(new MigLayout("insets 0, gap 8, fillx", "[][][]push", "[34!]"));
         row.setOpaque(false);
         if (can) {
-            c.add(packs, "wmin 0, gaptop 4");
-            JButton export = LookUi.primary(new JButton(tr("manage.share.export")));
-            export.putClientProperty("FlatLaf.styleClass", null);
-            export.addActionListener(e -> exportPack(packs.isSelected(), false));
-            row.add(export, "h 34!");
-            // 17.11.2026 (власник: «нехай гравці зможуть експортувати її і в зіпці»): усі моди всередині файлу
-            JButton zip = LookUi.secondary(new JButton(tr("manage.share.exportZip")));
-            zip.setToolTipText(tr("manage.share.zipTip"));
-            zip.addActionListener(e -> exportPack(packs.isSelected(), true));
-            if (!instance.isVanilla()) row.add(zip, "h 34!"); // 20.11.2026: у Vanilla модів немає, .zip був би тим самим файлом
+            c.add(LookUi.title(tr("manage.share.kid.who"), 14f), "gaptop 8");
+            JPanel grid = new JPanel(new MigLayout("insets 0, gap 10 10, fillx", "[grow,fill,sg s][grow,fill,sg s]", "[fill]"));
+            grid.setOpaque(false);
+            KidUi.Tile friend = new KidUi.Tile(FunIcon.Kind.FRIENDS, tr("manage.share.kid.friend"),
+                    tr(instance.isVanilla() ? "manage.share.kid.friendVanilla" : "manage.share.kid.friendSub"), 220)
+                    .onClick(() -> exportPack(packs.isSelected(), false));
+            friend.setToolTipText(tr("manage.share.export"));
+            grid.add(friend, "wmin 0");
+            // 17.11.2026 (власник: «нехай гравці зможуть експортувати її і в зіпці»): усі моди всередині файлу.
+            // 20.11.2026: у Vanilla модів немає, .zip був би тим самим файлом
+            if (!instance.isVanilla()) {
+                KidUi.Tile own = new KidUi.Tile(FunIcon.Kind.COMPUTER, tr("manage.share.kid.ownPc"), tr("manage.share.kid.ownPcSub"), 220)
+                        .onClick(() -> exportPack(packs.isSelected(), true));
+                own.setToolTipText(tr("manage.share.zipTip"));
+                grid.add(own, "wmin 0");
+            }
+            c.add(grid, "wmin 0, gaptop 2");
+            c.add(KidUi.toggleRow(FunIcon.Kind.PALETTE, tr("manage.share.kid.packs"), tr("manage.share.kid.packsSub"), null, packs), "wmin 0, gaptop 4");
         }
-        JButton imp = LookUi.secondary(new JButton(tr("manage.share.import")));
+        JButton imp = KidUi.iconButton(LookUi.secondary(new JButton(tr("manage.share.import"))), FunIcon.Kind.FOLDER);
         imp.addActionListener(e -> importPack());
         row.add(imp, "h 34!");
         c.add(row, "gaptop 6");

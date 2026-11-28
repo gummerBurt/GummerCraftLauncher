@@ -165,10 +165,18 @@ public final class Uninstall {
 
     /** Видалити одразу (для збірок). @return скільки файлів не вдалося видалити (зайняті) */
     public static int deleteNow(Plan p) {
+        return deleteNow(p, null);
+    }
+
+    /**
+     * 28.11.2026: те саме з лічильником видалених файлів (вікно видалення показує, що робота йде: 30+ ГБ збірок це
+     * сотні тисяч файлів і кілька хвилин; до цього було лише крутіння курсора).
+     */
+    public static int deleteNow(Plan p, java.util.concurrent.atomic.AtomicLong deleted) {
         int[] failed = {0};
         for (File f : p.delete) {
             if (holdsOwnJava(f)) continue;
-            deleteTree(f, failed);
+            deleteTree(f, failed, deleted);
         }
         for (File d : p.removeIfEmpty) {
             String[] left = d.list();
@@ -177,13 +185,16 @@ public final class Uninstall {
         return failed[0];
     }
 
-    private static void deleteTree(File f, int[] failed) {
+    private static void deleteTree(File f, int[] failed, java.util.concurrent.atomic.AtomicLong deleted) {
         // посилання (junction, symlink) не розгортаємо: видаляється саме посилання, не те, на що воно вказує
         if (f.isDirectory() && !isLink(f)) {
             File[] kids = f.listFiles();
-            if (kids != null) for (File k : kids) deleteTree(k, failed);
+            if (kids != null) for (File k : kids) deleteTree(k, failed, deleted);
         }
-        if (f.exists() && !f.delete()) failed[0]++;
+        if (f.exists()) {
+            if (!f.delete()) failed[0]++;
+            else if (deleted != null) deleted.incrementAndGet();
+        }
     }
 
     private static boolean isLink(File f) {

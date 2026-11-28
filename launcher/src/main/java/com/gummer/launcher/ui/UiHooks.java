@@ -47,6 +47,37 @@ public final class UiHooks {
     /** 26.11.2026: помічник «Гра з другом» (галочка у вікні вибору акаунта перед запуском), модальний. */
     public static volatile InstanceAction friendPlay;
 
+    /**
+     * 28.11.2026 (власник: «під час встановлення збірки версії чи лоадера запитати, чи хоче ... встановити якийсь набір
+     * модів»): опитувальник перед першим встановленням збірки. Повертає, що зробити після встановлення (null: нічого,
+     * {@link #CANCEL}: гравець закрив вікно, не встановлювати).
+     */
+    public interface BuildQuiz {
+        AfterInstall ask(Window owner, Instance instance);
+    }
+
+    /** Дія після успішного встановлення, у потоці інтерфейсу; {@code then} запускає гру (рівно один раз). */
+    public interface AfterInstall {
+        void run(Window owner, Instance instance, Runnable then);
+    }
+
+    /**
+     * 28.11.2026: опитувальник ванілі з вибраними модами: ставити не ваніль, а {@link #target()} (та сама версія з
+     * завантажувачем), з тим самим вибором. Запуск перемикається на неї.
+     */
+    public interface Redirect extends AfterInstall {
+        Instance target();
+    }
+
+    /** Відповідь опитувальника «закрив вікно»: збірку не встановлювати. */
+    public static final AfterInstall CANCEL = (owner, instance, then) -> {
+    };
+
+    public static volatile BuildQuiz buildQuiz;
+
+    /** 28.11.2026: перечитати список збірок і вибрати збірку на ім'я (після опитувальника ванілі з модами). */
+    public static volatile java.util.function.Consumer<String> showInstance;
+
     private UiHooks() {
     }
 }

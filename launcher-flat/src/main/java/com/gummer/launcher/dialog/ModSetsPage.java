@@ -27,21 +27,30 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
 
 /**
  * 26.11.2026 (власник: «Набори модів» у «Керуванні збіркою», «робимо вже», ТЗ «Лаунчер - робоча/НАБОРИ-МОДІВ.md»):
- * підвкладка «Набори модів» розділу «Моди», між «Мої моди» і «Знайти моди». Картки: «Гра з другом» (помічник
+ * підвкладка «Набори модів» розділу «Моди», між «Мої моди» і «Знайти моди». Набори: «Гра з другом» (помічник
  * {@link FriendPlayDialog}), «ФПС» (та сама картка, що в «Продуктивності»), «Зручність», «Мапа», «Шейдери»,
  * «Атмосфера і звук» ({@link ModSets}). Що є саме для цієї збірки, рахується у фоні при першому відкритті: кожна група
  * своєю галочкою, наявні аналоги позначено «уже є», чого немає під цю гру, сіре з поясненням.
+ *
+ * <p>28.11.2026 (власник: «вкладку "набори модів" теж переведи в такий стиль, щоб піздюк не мусів скролити і читати
+ * сухий текст»): спершу сітка плиток (велика іконка, назва, один рядок і стан: «можна додати 3», «поставлено», «немає
+ * для цієї гри»), усе видно без прокрутки. Клік по плитці відкриває сам набір з галочками і кнопкою «Назад»; «Гра з
+ * другом» одразу відкриває помічника.</p>
  */
 final class ModSetsPage extends JPanel {
 
     private static final Logger log = Logger.getLogger(ModSetsPage.class.getName());
     private static final String[] SETS = {ModSets.COMFORT, ModSets.MAP, ModSets.SHADERS, ModSets.AMBIENCE};
+    private static final FunIcon.Kind[] ICONS = {FunIcon.Kind.WRENCH, FunIcon.Kind.MAP, FunIcon.Kind.SUN, FunIcon.Kind.MUSIC};
+    private static final int TILE_W = 190;
 
     private final Window owner;
     private final Instance instance;
     private final LookTheme.Palette pal = LookTheme.palette();
     private final Runnable changed;
     private final List<SetCard> cards = new ArrayList<SetCard>();
+    private final JPanel grid;
+    private KidUi.Tile fpsTile;
     private boolean loaded;
 
     /**
@@ -50,40 +59,106 @@ final class ModSetsPage extends JPanel {
      * @param changed після встановлення чи прибирання: перечитати «Мої моди»
      */
     ModSetsPage(Window owner, Instance instance, Runnable friend, JComponent fps, Runnable changed) {
-        super(new MigLayout("insets 0, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
+        super(new BorderLayout());
         setOpaque(false);
         this.owner = owner;
         this.instance = instance;
         this.changed = changed;
-        JPanel head = card();
-        head.add(LookUi.title(tr("sets.title"), 15f));
-        head.add(LookUi.body(tr("sets.text"), true), "wmin 0");
-        add(head, "wmin 0");
+        grid = new JPanel(new MigLayout("insets 4 0 0 0, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
+        grid.setOpaque(false);
+        JPanel head = new JPanel(new MigLayout("insets 0, gap 14 2, fillx", "[][grow,fill]", "[]0[]"));
+        head.setOpaque(false);
+        head.add(FunIcon.label(FunIcon.Kind.BOX, 44), "spany 2, aligny top");
+        head.add(LookUi.title(tr("sets.title"), 18f), "wrap");
+        head.add(LookUi.body(tr("sets.kid.sub"), true), "wmin 0");
+        grid.add(head, "wmin 0");
+
+        JPanel tiles = new JPanel(new MigLayout("insets 0, wrap 3, gap 10 10, fillx",
+                "[grow,fill,sg t][grow,fill,sg t][grow,fill,sg t]", "[fill]"));
+        tiles.setOpaque(false);
         if (friend != null) {
-            JPanel c = card();
-            c.add(LookUi.title(tr("friend.title"), 15f));
-            c.add(LookUi.body(tr("sets.friend.text"), true), "wmin 0");
-            JButton b = LookUi.secondary(new JButton(tr("friend.button")));
-            b.setFocusable(false);
-            b.addActionListener(e -> friend.run());
-            JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[][]push", "[32!]"));
-            row.setOpaque(false);
-            row.add(b, "h 32!");
+            KidUi.Tile t = new KidUi.Tile(FunIcon.Kind.FRIENDS, tr("friend.title"), tr("sets.kid.friend"), TILE_W).onClick(friend);
+            tiles.add(t, "wmin 0");
+            friendTile = t;
+        }
+        if (fps != null) {
+            fpsTile = new KidUi.Tile(FunIcon.Kind.ROCKET, tr("sets.kid.fps.title"), tr("sets.kid.fps"), TILE_W)
+                    .onClick(() -> open(null, null, null, fps));
+            tiles.add(fpsTile, "wmin 0");
+        }
+        for (int i = 0; i < SETS.length; i++) {
+            final SetCard c = new SetCard(SETS[i]);
+            cards.add(c);
+            final FunIcon.Kind icon = ICONS[i];
+            c.tile = new KidUi.Tile(icon, tr("sets." + SETS[i] + ".title"), tr("sets.kid." + SETS[i]), TILE_W)
+                    .onClick(() -> open(icon, tr("sets." + c.id + ".title"), tr("sets." + c.id + ".text"), c));
+            tiles.add(c.tile, "wmin 0");
+        }
+        // 28.11.2026 (власник: «зелений текст показується поступово, з великим кд»): плани всіх наборів рахуються
+        // одразу з відкриттям вікна (паралельно, знайдене пам'ятається на диску), а готові показуються без «Перевіряю...»
+        ModSets.prefetch(instance);
+        // з кешем на диску план це десятки мілісекунд: трохи почекати, щоб плитки відкрились уже з написами, а не
+        // з «Перевіряю...» (не довше за 400 мс на всі разом, далі як було)
+        long until = System.currentTimeMillis() + 400;
+        for (SetCard c : cards) c.showIfReady(until);
+        grid.add(tiles, "wmin 0");
+        if (friend != null) {
             // 26.11.2026 (власник: «кнопку "видалити моди мультиплеєра", котра видалятиме моди для ігор з другом. Про всяк»)
             JButton rm = LookUi.secondary(new JButton(tr("sets.friend.remove")));
             rm.setFocusable(false);
             rm.setToolTipText(tr("sets.friend.removeTip"));
             rm.addActionListener(e -> removeFriendMods());
-            row.add(rm, "h 32!");
-            c.add(row, "gaptop 6, wmin 0");
-            add(c, "wmin 0");
+            JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[]push", "[30!]"));
+            row.setOpaque(false);
+            row.add(rm, "h 30!");
+            grid.add(row, "wmin 0");
         }
-        if (fps != null) add(fps, "wmin 0");
-        for (String id : SETS) {
-            SetCard c = new SetCard(id);
-            cards.add(c);
-            add(c, "wmin 0");
+        add(grid, BorderLayout.CENTER);
+        fpsStatus();
+        // стан «Гри з другом» з фонової перевірки, яку вже тримає список збірок (значок), без очікування
+        if (friendTile != null && com.gummer.launcher.manage.FriendReady.of(instance)) friendTile.setStatus(tr("sets.kid.friendReady"), true);
+    }
+
+    private KidUi.Tile friendTile;
+
+    /** Відкрити набір (замість сітки): «Назад», заголовок з іконкою (якщо є) і вміст. */
+    private void open(FunIcon.Kind icon, String title, String text, JComponent body) {
+        JPanel p = new JPanel(new MigLayout("insets 4 0 0 0, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
+        p.setOpaque(false);
+        JButton back = KidUi.iconButton(LookUi.secondary(new JButton(tr("sets.kid.back"))), FunIcon.Kind.BACK);
+        back.setFocusable(false);
+        back.addActionListener(e -> {
+            fpsStatus();
+            swap(grid);
+        });
+        p.add(back, "h 32!, growx 0");
+        if (icon != null) {
+            JPanel head = new JPanel(new MigLayout("insets 0, gap 14 2, fillx", "[][grow,fill]", "[]0[]"));
+            head.setOpaque(false);
+            head.add(FunIcon.label(icon, 44), "spany 2, aligny top");
+            head.add(LookUi.title(title, 18f), "wrap");
+            head.add(LookUi.body(text, true), "wmin 0");
+            p.add(head, "wmin 0");
         }
+        p.add(body, "wmin 0");
+        swap(p);
+    }
+
+    private void swap(JComponent c) {
+        removeAll();
+        add(c, BorderLayout.CENTER);
+        revalidate();
+        repaint();
+        // сторінка в прокрутці вікна: на початок, інакше після довгого набору сітка відкривалась би з середини
+        JViewport vp = (JViewport) SwingUtilities.getAncestorOfClass(JViewport.class, this);
+        if (vp != null) vp.setViewPosition(new Point(0, 0));
+    }
+
+    /** Стан плитки ФПС: моди для ФПС уже поставлено чи ні. */
+    private void fpsStatus() {
+        if (fpsTile == null) return;
+        boolean has = !com.gummer.launcher.manage.FpsPresets.addedMods(instance).isEmpty();
+        fpsTile.setStatus(has ? tr("sets.kid.installed") : null, true);
     }
 
     /** Перше відкриття вкладки: порахувати, що є для збірки (кожен набір окремо, у фоні). */
@@ -91,6 +166,23 @@ final class ModSetsPage extends JPanel {
         if (loaded) return;
         loaded = true;
         for (SetCard c : cards) c.load();
+        if (friendTile != null) {
+            new SwingWorker<Boolean, Void>() {
+                @Override
+                protected Boolean doInBackground() {
+                    return com.gummer.launcher.manage.FriendPlay.hasFriendMod(instance);
+                }
+
+                @Override
+                protected void done() {
+                    try {
+                        friendTile.setStatus(get() ? tr("sets.kid.friendReady") : null, true);
+                    } catch (Exception ignored) {
+                        // без стану
+                    }
+                }
+            }.execute();
+        }
     }
 
     /** «Видалити моди мультиплеєра»: знайти моди гри з другом, показати їх і видалити після «так». */
@@ -144,6 +236,15 @@ final class ModSetsPage extends JPanel {
         return b;
     }
 
+    /** 28.11.2026: рядок групи: назва жирним, моди сірим (раніше «Назва: моди» одним кольором). */
+    private String rowText(String name, String what) {
+        return "<html><b>" + esc(name) + "</b>&nbsp;&nbsp;<span style='color:" + LookUi.hex(pal.text3) + "'>" + esc(what) + "</span></html>";
+    }
+
+    private static String esc(String s) {
+        return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
     static String loaderTitle(String[] loaders) {
         if (loaders == null || loaders.length == 0) return "?";
         String l = loaders[0];
@@ -160,6 +261,7 @@ final class ModSetsPage extends JPanel {
         final Map<String, JCheckBox> boxes = new LinkedHashMap<String, JCheckBox>();
         JCheckBox packBox;
         ModSets.Plan plan;
+        KidUi.Tile tile;
 
         SetCard(String id) {
             super(new BorderLayout());
@@ -167,10 +269,8 @@ final class ModSetsPage extends JPanel {
             setOpaque(false);
             JPanel c = card();
             add(c, BorderLayout.CENTER);
-            c.add(LookUi.title(tr("sets." + id + ".title"), 15f));
-            c.add(LookUi.body(tr("sets." + id + ".text"), true), "wmin 0");
             rows.setOpaque(false);
-            c.add(rows, "wmin 0, gaptop 6");
+            c.add(rows, "wmin 0");
             status = LookUi.body(tr("sets.checking"), true);
             status.setFont(status.getFont().deriveFont(12f));
             c.add(status, "wmin 0, gaptop 2, hidemode 3");
@@ -187,11 +287,37 @@ final class ModSetsPage extends JPanel {
             remove.addActionListener(e -> remove());
         }
 
+        /** План уже пораховано (наперед чи раніше): показати одразу; інакше «Перевіряю...» до {@link #load}. */
+        void showIfReady(long until) {
+            java.util.concurrent.Future<ModSets.Plan> f = ModSets.planAsync(instance, id);
+            try {
+                long wait = until - System.currentTimeMillis();
+                ModSets.Plan p = wait > 0 ? f.get(wait, java.util.concurrent.TimeUnit.MILLISECONDS) : f.isDone() ? f.get() : null;
+                if (p != null) {
+                    show(p);
+                    return;
+                }
+            } catch (Exception ignored) {
+                // не встигло чи збій: покаже load
+            }
+            tile.setStatus(tr("sets.kid.checking"), false);
+        }
+
         void load() {
+            final java.util.concurrent.Future<ModSets.Plan> f = ModSets.planAsync(instance, id);
+            if (f.isDone() && plan != null) {
+                try {
+                    ModSets.Plan p = f.get();
+                    if (p != plan) show(p);
+                    return;
+                } catch (Exception ignored) {
+                    // далі як завжди
+                }
+            }
             new SwingWorker<ModSets.Plan, Void>() {
                 @Override
                 protected ModSets.Plan doInBackground() throws Exception {
-                    return ModSets.plan(instance, id);
+                    return f.get();
                 }
 
                 @Override
@@ -201,6 +327,7 @@ final class ModSetsPage extends JPanel {
                     } catch (Exception ex) {
                         log.log(Level.WARNING, "Mod set plan failed: " + id, ex);
                         status.setText(tr("sets.failed"));
+                        tile.setStatus(tr("sets.kid.failed"), false);
                     }
                 }
             }.execute();
@@ -216,13 +343,13 @@ final class ModSetsPage extends JPanel {
                 String name = tr("sets." + id + "." + g.id);
                 JCheckBox b;
                 if (g.state == ModSets.State.READY) {
-                    b = check(name + ": " + g.titles(), true);
+                    b = check(rowText(name, g.titles()), true);
                     boxes.put(g.id, b);
                 } else if (g.state == ModSets.State.HAVE) {
-                    b = check(name + ": " + tr("sets.have", g.titles()), true);
+                    b = check(rowText(name, tr("sets.have", g.titles())), true);
                     b.setEnabled(false);
                 } else {
-                    b = check(name + ": " + tr("sets.none", loader, game != null ? game : "?"), false);
+                    b = check(rowText(name, tr("sets.none", loader, game != null ? game : "?")), false);
                     b.setEnabled(false);
                 }
                 b.addActionListener(e -> updateInstall());
@@ -248,7 +375,14 @@ final class ModSetsPage extends JPanel {
             }
             status.setText(note == null ? "" : note);
             status.setVisible(note != null);
-            remove.setVisible(!ModSets.added(instance, id).isEmpty());
+            boolean added = !ModSets.added(instance, id).isEmpty();
+            remove.setVisible(added);
+            // стан на плитці сітки
+            int can = p.count(ModSets.State.READY) + (packBox != null ? 1 : 0);
+            if (added && can == 0) tile.setStatus(tr("sets.kid.installed"), true);
+            else if (can > 0) tile.setStatus(tr("sets.kid.can", can), true);
+            else if (p.count(ModSets.State.NONE) == p.groups.size()) tile.setStatus(tr("sets.kid.none"), false);
+            else tile.setStatus(tr("sets.kid.allHave"), false);
             updateInstall();
             revalidate();
             repaint();

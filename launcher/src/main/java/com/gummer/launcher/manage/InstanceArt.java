@@ -53,11 +53,11 @@ public final class InstanceArt {
     }
 
     public static File iconFile(Instance instance) {
-        return new File(instance.getDir(), ICON);
+        return new File(instance.peekDir(), ICON); // 28.11.2026: з малювання рядків, без звертання до диска
     }
 
     public static File backgroundFile(Instance instance) {
-        return new File(instance.getDir(), BACKGROUND);
+        return new File(instance.peekDir(), BACKGROUND);
     }
 
     /** Своя іконка копії (128x128) або null. */
@@ -70,9 +70,28 @@ public final class InstanceArt {
         return supported(instance) ? load(backgroundFile(instance)) : null;
     }
 
+    /** Шлях -> коли востаннє дивились на диск (load кличеться з малювання кожного рядка на кожен кадр). */
+    private static final java.util.Map<String, Long> CHECKED = new java.util.concurrent.ConcurrentHashMap<String, Long>();
+    /** Як часто перевіряти файл картинки на диску; свою картинку ставлять через setIcon/setBackground, вони скидають. */
+    private static final long RECHECK_MS = 2000;
+
     private static BufferedImage load(File f) {
-        if (!f.isFile()) return null;
         String key = f.getAbsolutePath();
+        long now = System.currentTimeMillis();
+        Long seen = CHECKED.get(key);
+        if (seen != null && now - seen < RECHECK_MS) {
+            synchronized (CACHE) {
+                Object[] c = CACHE.get(key);
+                return c != null ? (BufferedImage) c[2] : null;
+            }
+        }
+        CHECKED.put(key, now);
+        if (!f.isFile()) {
+            synchronized (CACHE) {
+                CACHE.remove(key);
+            }
+            return null;
+        }
         long len = f.length(), mod = f.lastModified();
         synchronized (CACHE) {
             Object[] c = CACHE.get(key);
@@ -96,14 +115,17 @@ public final class InstanceArt {
         int s = Math.min(src.getWidth(), src.getHeight());
         BufferedImage square = src.getSubimage((src.getWidth() - s) / 2, (src.getHeight() - s) / 2, s, s);
         BufferedImage out = scale(square, Math.min(ICON_SIZE, s), Math.min(ICON_SIZE, s), true);
+        instance.getDir(); // тека збірки має бути (iconFile її не створює)
         File target = iconFile(instance);
         File tmp = new File(target.getPath() + ".tmp");
         if (!ImageIO.write(out, "png", tmp)) throw new IOException("PNG");
         Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        CHECKED.remove(target.getAbsolutePath());
     }
 
     /** Поставити фон: більший за 2560x1440 зменшується зі збереженням пропорцій, зберігається як JPG. */
     public static void setBackground(Instance instance, File source) throws IOException {
+        instance.getDir();
         writeBackground(read(source), backgroundFile(instance));
     }
 
@@ -115,11 +137,13 @@ public final class InstanceArt {
         File tmp = new File(target.getPath() + ".tmp");
         writeJpeg(out, tmp, 0.9f);
         Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        CHECKED.remove(target.getAbsolutePath());
     }
 
     /** Прибрати свою іконку чи фон (повернеться оформлення типу збірки). */
     public static void clear(File f) throws IOException {
         Files.deleteIfExists(f.toPath());
+        CHECKED.remove(f.getAbsolutePath());
     }
 
     private static BufferedImage read(File source) throws IOException {

@@ -98,6 +98,18 @@ public final class CatalogInstall {
             }
             if (answer != 1) return;
         }
+        // 28.11.2026 (власник закрив опитувальник хрестиком, і лишилась порожня «Minecraft 26.3 (2) (не встановлено до
+        // кінця)»): спершу «Що додамо в гру?», а копія лише після відповіді. Закрив: нічого не створюється. Ваніль з
+        // модами: ставиться та сама версія з завантажувачем, ванільна копія не потрібна
+        final com.gummer.launcher.ui.UiHooks.AfterInstall pre = NewBuildQuiz.askBeforeCopy(owner, launcher, selected);
+        if (pre == com.gummer.launcher.ui.UiHooks.CANCEL) return;
+        if (pre instanceof com.gummer.launcher.ui.UiHooks.Redirect) {
+            final Instance target = ((com.gummer.launcher.ui.UiHooks.Redirect) pre).target();
+            InstanceManageDialog.installOnly(owner, launcher, target, () -> {
+                if (done != null) done.accept(target.getName());
+            });
+            return;
+        }
         int next = existing.size() + 1;
         final String title = SharedLocale.tr("launcher.catalog.copyTitle", InstanceCopies.kindTitleOf(selected), next);
         final InstanceCopies.Copier copier = new InstanceCopies.Copier(launcher, selected, title,
@@ -112,6 +124,7 @@ public final class CatalogInstall {
                 // копія створюється «не встановленою» (гра доставляється при першому запуску): доставляємо відразу, щоб у
                 // «Встановлених» на ній була кнопка «Запуск». Бібліотеки вже на диску від оригіналу, тож це швидко
                 Instance copy = reload != null ? reload.apply(name) : null;
+                NewBuildQuiz.decided(name, pre); // опитувальник уже був: на копії не питати вдруге
                 if (copy != null) {
                     InstanceManageDialog.installOnly(owner, launcher, copy, () -> {
                         if (done != null) done.accept(name);

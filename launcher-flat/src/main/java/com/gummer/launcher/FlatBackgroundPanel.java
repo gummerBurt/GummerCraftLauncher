@@ -69,7 +69,7 @@ public class FlatBackgroundPanel extends JPanel {
         return Math.max(VIEW_CENTER_X, (getWidth() + sidebarW + 2 * VIEW_CENTER_X - 1180 - SIDEBAR_BASE_W) / 2);
     }
     /** Тривалість переходу між збірками. */
-    private static final int FADE_MS = 450;
+    private static final int FADE_MS = 240; // 28.11.2026 (власник: «спробуй зараз» коротший перехід): 450 -> 240
     /** Дизайн 1.35: ширина бічної панелі (скляна смуга над фоном замість суцільної borders.png). */
     private static final int SIDEBAR_BASE_W = 220;
     /**
@@ -269,6 +269,16 @@ public class FlatBackgroundPanel extends JPanel {
                 String key = (String) kl[0];
                 Properties layout = (Properties) kl[1];
                 try {
+                    // 28.11.2026: і логотип збірки під розмір екрана (перший показ кожного масштабувався в потоці
+                    // інтерфейсу, проба перемикання: ~40 мс за прохід)
+                    Image lg = "default".equals(key) ? null : cached("ui/frame/logo_" + key + ".png");
+                    if (lg == null) lg = defaultLogo;
+                    if (!isBrowserLook(key) && lg != null && lg.getWidth(null) > 0 && lg.getHeight(null) > 0) {
+                        Scene ls = new Scene(key, defaultBackground, false, lg, layout);
+                        double sc = Math.min((double) LOGO_W / lg.getWidth(null), (double) LOGO_H / lg.getHeight(null)) * ls.logoScale();
+                        com.gummer.launcher.look.DevicePixels.cached(lg, com.gummer.launcher.look.DevicePixels.px(Math.round(lg.getWidth(null) * sc), ds),
+                                com.gummer.launcher.look.DevicePixels.px(Math.round(lg.getHeight(null) * sc), ds), true);
+                    }
                     Image bg = "default".equals(key) ? null : cached("ui/frame/bg_" + key + ".jpg");
                     String from = layout.getProperty("background.from");
                     if (bg == null && from != null && from.matches("[a-z0-9_.-]+")) bg = cached("ui/frame/bg_" + from + ".jpg");
@@ -661,7 +671,9 @@ public class FlatBackgroundPanel extends JPanel {
     private static final Map<java.util.List<Object>, BufferedImage> glassCache = new java.util.LinkedHashMap<java.util.List<Object>, BufferedImage>(16, 0.75F, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<java.util.List<Object>, BufferedImage> eldest) {
-            return size() > 12; // 18.11.2026: 8 збірок з оформленням наперед (prewarmScenes) плюс свої фони
+            // 18.11.2026: 8 збірок з оформленням наперед (prewarmScenes) плюс свої фони; 28.11.2026: 24, бо тепер у
+            // кожної збірки свій фон (AutoBackground), а смуга скла лише ~1 МБ
+            return size() > 24;
         }
     };
 
@@ -678,6 +690,13 @@ public class FlatBackgroundPanel extends JPanel {
             // 16.11.2026: сцена створюється заново при кожному перемиканні, а розмите скло те саме: тримаємо кілька
             java.util.List<Object> key = java.util.Arrays.<Object>asList(scene.background, stamp);
             glass = glassCache.get(key);
+            // і для попередньої сцени: при швидкому перемиканні вона сама могла не встигнути отримати скло
+            if (glass == null && previous != null && fade < 1.0F) {
+                // 28.11.2026: новий фон під час переходу (у кожної збірки свій скріншот чи панорама): скло рахується у
+                // фоні (10-30 мс), а перші кадри переходу (новий фон ще майже прозорий) обходяться без нього
+                glassLater(key, scene.background, scene.bgDev, scene.background != null ? backgroundRect(scene, scene.background) : null, sidebarW, getHeight());
+                return;
+            }
             if (glass == null) {
                 glass = makeGlass(scene);
                 glassCache.put(key, glass);
@@ -687,6 +706,33 @@ public class FlatBackgroundPanel extends JPanel {
         }
         g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.min(1.0F, alpha)));
         g2.drawImage(glass, 0, 0, null);
+    }
+
+    private static final java.util.Set<java.util.List<Object>> GLASS_PENDING = new java.util.HashSet<java.util.List<Object>>();
+    private static final java.util.concurrent.ExecutorService GLASS = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "GummerCraft glass");
+        t.setDaemon(true);
+        t.setPriority(Thread.NORM_PRIORITY - 1);
+        return t;
+    });
+
+    /** Скло для ключа у фоновому потоці; коли готове, у кеш і перемалювати. Лише з потоку інтерфейсу. */
+    private void glassLater(final java.util.List<Object> key, final Image background, final BufferedImage bgDev, final Rectangle r, final int side, final int h) {
+        if (!GLASS_PENDING.add(key)) return;
+        GLASS.execute(() -> {
+            BufferedImage made = null;
+            try {
+                made = makeGlass(background, bgDev, r, side, h);
+            } catch (RuntimeException | OutOfMemoryError ignored) {
+                // порахується в наступному кадрі вже не під час переходу
+            }
+            final BufferedImage glass = made;
+            SwingUtilities.invokeLater(() -> {
+                GLASS_PENDING.remove(key);
+                if (glass != null && !glassCache.containsKey(key)) glassCache.put(key, glass);
+                repaint();
+            });
+        });
     }
 
     /** Смуга фону 0..sidebarW, розмита (зменшення і збільшення з інтерполяцією, тричі) і затемнена. */

@@ -139,6 +139,15 @@ public final class ModUpdates {
                 if (now.path("id").asText("").equals(next.path("id").asText(""))) continue;
                 // новіша лише за датою: поставлену руками бету не міняємо на старіший реліз
                 if (next.path("date_published").asText("").compareTo(now.path("date_published").asText("")) <= 0) continue;
+                // 28.11.2026 (власник: «ставлю ванілу і набори модів, все ставиться, але вони одразу хочуть апдейт (3
+                // моди)»): version_files/update віддає найновішу будь-яку, і стабільні Fabric API, JEI, Sodium, які
+                // щойно поставив лаунчер (він бере стабільні), одразу «оновлювались» на бети. Стабільну міняємо лише на
+                // новішу стабільну; бету, поставлену руками, як і раніше на найновішу
+                if ("release".equals(now.path("version_type").asText("release"))
+                        && !"release".equals(next.path("version_type").asText("release"))) {
+                    next = newerRelease(now, game, loaders);
+                    if (next == null) continue;
+                }
                 JsonNode primary = primaryFile(next);
                 if (primary == null) continue;
                 if (e.getKey().equalsIgnoreCase(primary.path("hashes").path("sha1").asText(""))) continue;
@@ -259,6 +268,25 @@ public final class ModUpdates {
         }
     }
 
+    /**
+     * Найновіша стабільна версія того самого проєкту під цю гру і завантажувач, опублікована пізніше за now, або null.
+     * Окремий запит лише для модів, де стоїть стабільна, а найновіша бета (зазвичай кілька).
+     */
+    private static JsonNode newerRelease(JsonNode now, String game, String[] loaders) throws IOException, InterruptedException {
+        String project = now.path("project_id").asText("");
+        if (!project.matches("[A-Za-z0-9]+")) return null;
+        StringBuilder l = new StringBuilder("[");
+        for (int i = 0; i < loaders.length; i++) l.append(i > 0 ? "," : "").append('"').append(loaders[i]).append('"');
+        JsonNode versions = ModrinthBrowse.getJson(API + "project/" + project + "/version?game_versions="
+                + ModrinthBrowse.enc("[\"" + game + "\"]") + "&loaders=" + ModrinthBrowse.enc(l.append(']').toString()));
+        long after = dateOf(now.path("date_published").asText(""));
+        for (JsonNode v : versions) { // від найновішої
+            if (dateOf(v.path("date_published").asText("")) <= after) return null;
+            if ("release".equals(v.path("version_type").asText(""))) return v;
+        }
+        return null;
+    }
+
     /** Дата ISO (Modrinth «2026-11-21T10:00:00.123Z», CurseForge «2026-11-21T10:00:00.12Z») у мс; не розібрано: 0. */
     static long dateOf(String iso) {
         try {
@@ -323,7 +351,9 @@ public final class ModUpdates {
             int cur = e.getValue();
             // новіший файл має більший ID. Спершу новіший стабільний; якщо новішого стабільного немає, найновіший
             // будь-який (так само робить Modrinth version_files/update); на старіший файл нічого не міняємо
-            int next = lf[0] > cur ? lf[0] : lf[1] > cur ? lf[1] : 0;
+            // 28.11.2026 (власник: «ставлю ванілу і набори модів, все ставиться, але вони одразу хочуть апдейт»): якщо
+            // стоїть сам найновіший стабільний, новіша бета не оновлення (лаунчер ставить стабільні, ModrinthBrowse.install)
+            int next = lf[0] > cur ? lf[0] : lf[0] == cur ? 0 : lf[1] > cur ? lf[1] : 0;
             if (next > 0) {
                 nextFile.put(e.getKey(), next);
                 ids.add(next);

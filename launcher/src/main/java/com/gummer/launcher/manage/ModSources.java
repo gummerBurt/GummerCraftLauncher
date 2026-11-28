@@ -26,6 +26,11 @@ import java.util.logging.Logger;
  * <p>
  * Для модів, яких на Modrinth немає зовсім, slug {@code cf:Назва мода} шукає лише на CurseForge за назвою.
  * Результат пошуку пам'ятається до кінця запуску (ключ slug, гра, завантажувачі).
+ * <p>
+ * 28.11.2026 (власник: «зелений текст показується поступово, з великим кд», «багато де тепер видно шо шось
+ * підгружається»): кожен мод це 2 запити до Modrinth (і пошук на CurseForge, якщо там немає), і набори питали їх по
+ * одному, щоразу після запуску лаунчера наново. Тепер знайдене ще й лежить на диску ({@code cache/mod-sources.json}:
+ * знайдене 24 год, «ніде немає» 6 год), а {@link #findAll} шукає кілька модів одночасно.
  */
 public final class ModSources {
 
@@ -34,6 +39,42 @@ public final class ModSources {
     /** Позначка «ніде немає» у пам'яті пошуку. */
     private static final Found NONE = new Found(null, false);
     private static final Map<String, Found> CACHE = new ConcurrentHashMap<String, Found>();
+    /**
+     * Скільки знайдене на диску свіже: мод з'являється чи зникає під версію рідко. Старіше (до {@link #DISK_KEEP_MS})
+     * однаково віддається одразу, а у фоні перевіряється наново (28.11.2026, власник: «зелені фрази та числа одразу»).
+     */
+    private static final long DISK_FOUND_MS = 24L * 3600_000, DISK_NONE_MS = 6L * 3600_000, DISK_KEEP_MS = 30L * 24 * 3600_000;
+    /** Що вже перевіряється наново у фоні (застаріле з диска). */
+    private static final java.util.Set<String> REFRESHING = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /**
+     * 28.11.2026 ~18:50 (власник: «6,4 с ... це задохуя ... придумати як це оптимізувати»): пошук, що вже йде; другий
+     * запит того самого (інший план, інша збірка тієї ж версії) чекає на нього, а не йде в мережу вдруге.
+     */
+    private static final Map<String, java.util.concurrent.CompletableFuture<Found>> INFLIGHT =
+            new ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<Found>>();
+    /**
+     * Картки проєктів Modrinth за slug (малими), однакові для всіх версій гри: беруться одним запитом на всі
+     * ({@code projects?ids=}) замість запиту на кожен мод. {@link #MISSING}: на Modrinth такого немає.
+     */
+    private static final Map<String, JsonNode> PROJECTS = new ConcurrentHashMap<String, JsonNode>();
+    private static final JsonNode MISSING = com.fasterxml.jackson.databind.node.NullNode.getInstance();
+    /** Запис кешу на диск не на кожну знахідку, а раз за пачку (холодний старт це десятки знахідок поспіль). */
+    private static final java.util.concurrent.ScheduledExecutorService SAVER = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "GummerCraft mod sources save");
+        t.setDaemon(true);
+        return t;
+    });
+    private static boolean saveQueued;
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+    private static final Object DISK_LOCK = new Object();
+    private static com.fasterxml.jackson.databind.node.ObjectNode disk;
+    private static File diskFile;
+    /** Пошук кількох модів одночасно ({@link #findAll}): Modrinth і CurseForge витримують кілька запитів паралельно. */
+    private static final java.util.concurrent.ExecutorService POOL = java.util.concurrent.Executors.newFixedThreadPool(6, r -> {
+        Thread t = new Thread(r, "GummerCraft mod sources");
+        t.setDaemon(true);
+        return t;
+    });
 
     private ModSources() {
     }
@@ -62,9 +103,214 @@ public final class ModSources {
         String key = slug + "|" + kind + "|" + game + "|" + (loaders == null ? "" : String.join(",", loaders));
         Found c = CACHE.get(key);
         if (c != null) return c == NONE ? null : c;
-        Found f = findNow(slug, kind, game, loaders);
-        CACHE.put(key, f == null ? NONE : f);
-        return f;
+        c = fromDisk(key);
+        if (c != null) {
+            CACHE.put(key, c);
+            if (stale(key)) refresh(key, slug, kind, game, loaders);
+            return c == NONE ? null : c;
+        }
+        java.util.concurrent.CompletableFuture<Found> mine = new java.util.concurrent.CompletableFuture<Found>();
+        java.util.concurrent.CompletableFuture<Found> running = INFLIGHT.putIfAbsent(key, mine);
+        if (running != null) {
+            try {
+                return running.get();
+            } catch (java.util.concurrent.ExecutionException e) {
+                return null;
+            }
+        }
+        try {
+            Found f = findNow(slug, kind, game, loaders);
+            CACHE.put(key, f == null ? NONE : f);
+            toDisk(key, f);
+            mine.complete(f);
+            return f;
+        } catch (InterruptedException | RuntimeException e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            INFLIGHT.remove(key, mine);
+        }
+    }
+
+    /** Застарілу відповідь з диска перевірити наново у фоні; нова замінить її для наступних планів. */
+    private static void refresh(final String key, final String slug, final ModrinthBrowse.Kind kind, final String game, final String[] loaders) {
+        if (!REFRESHING.add(key)) return;
+        POOL.submit(() -> {
+            try {
+                Found f = findNow(slug, kind, game, loaders);
+                CACHE.put(key, f == null ? NONE : f);
+                toDisk(key, f);
+            } catch (Exception e) {
+                log.fine("Mod source refresh failed: " + e);
+            } finally {
+                REFRESHING.remove(key);
+            }
+        });
+    }
+
+    private static boolean stale(String key) {
+        synchronized (DISK_LOCK) {
+            com.fasterxml.jackson.databind.node.ObjectNode d = disk();
+            JsonNode e = d != null ? d.get(key) : null;
+            if (e == null) return false;
+            long age = System.currentTimeMillis() - e.path("at").asLong(0);
+            return age > (e.path("none").asBoolean(false) ? DISK_NONE_MS : DISK_FOUND_MS);
+        }
+    }
+
+    /** Чи відповідь уже є (у пам'яті чи на диску): тоді {@link #find} не піде в мережу. */
+    public static boolean known(String slug, ModrinthBrowse.Kind kind, String game, String[] loaders) {
+        String key = slug + "|" + kind + "|" + game + "|" + (loaders == null ? "" : String.join(",", loaders));
+        if (CACHE.containsKey(key)) return true;
+        Found c = fromDisk(key);
+        if (c != null) CACHE.put(key, c);
+        return c != null;
+    }
+
+    /**
+     * Знайти одразу кілька модів паралельно (6 потоків), щоб далі {@link #find} брав готове. Не з потоку інтерфейсу і не з
+     * потоку цього пулу.
+     */
+    public static void findAll(java.util.Collection<String> slugs, final ModrinthBrowse.Kind kind, final String game, final String[] loaders)
+            throws InterruptedException {
+        List<java.util.concurrent.Future<?>> jobs = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+        List<String> todo = new java.util.ArrayList<String>();
+        for (String slug : new java.util.LinkedHashSet<String>(slugs)) if (!known(slug, kind, game, loaders)) todo.add(slug);
+        projects(todo);
+        for (final String slug : todo) {
+            jobs.add(POOL.submit(() -> {
+                try {
+                    find(slug, kind, game, loaders);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+        }
+        for (java.util.concurrent.Future<?> j : jobs) {
+            try {
+                j.get();
+            } catch (java.util.concurrent.ExecutionException e) {
+                log.info("Mod source lookup failed: " + e.getCause());
+            }
+        }
+    }
+
+    /**
+     * Картки всіх ще невідомих проєктів одним запитом ({@code projects?ids=["a","b"]}, slug теж годиться). Чого немає у
+     * відповіді, того немає на Modrinth. Збій мережі: нічого не записуємо, {@link #findNow} спитає поштучно.
+     */
+    private static void projects(List<String> slugs) throws InterruptedException {
+        List<String> want = new java.util.ArrayList<String>();
+        for (String s : slugs) if (!s.startsWith("cf:") && !PROJECTS.containsKey(lower(s))) want.add(s);
+        for (int from = 0; from < want.size(); from += 100) {
+            List<String> part = want.subList(from, Math.min(want.size(), from + 100));
+            try {
+                StringBuilder ids = new StringBuilder("[");
+                for (int i = 0; i < part.size(); i++) ids.append(i > 0 ? "," : "").append('"').append(part.get(i).replace("\"", "")).append('"');
+                JsonNode arr = ModrinthBrowse.getJson(API + "projects?ids=" + ModrinthBrowse.enc(ids.append(']').toString()));
+                for (JsonNode p : arr) {
+                    PROJECTS.put(lower(p.path("slug").asText("")), p);
+                    PROJECTS.put(lower(p.path("id").asText("")), p);
+                }
+                for (String s : part) PROJECTS.putIfAbsent(lower(s), MISSING);
+            } catch (IOException e) {
+                log.info("Mod source: projects lookup failed: " + e.getMessage());
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- кеш на диску
+
+    private static com.fasterxml.jackson.databind.node.ObjectNode disk() {
+        Launcher l = CurseBrowse.shared();
+        File f = l != null ? new File(new File(l.getBaseDir(), "cache"), "mod-sources.json") : null;
+        if (f == null) return null;
+        if (disk == null || !f.equals(diskFile)) {
+            diskFile = f;
+            disk = null;
+            try {
+                if (f.isFile()) {
+                    JsonNode n = JSON.readTree(f);
+                    if (n instanceof com.fasterxml.jackson.databind.node.ObjectNode) disk = (com.fasterxml.jackson.databind.node.ObjectNode) n;
+                }
+            } catch (Exception e) {
+                log.fine("Mod sources cache unreadable, starting over: " + e);
+            }
+            if (disk == null) disk = JSON.createObjectNode();
+        }
+        return disk;
+    }
+
+    private static Found fromDisk(String key) {
+        synchronized (DISK_LOCK) {
+            com.fasterxml.jackson.databind.node.ObjectNode d = disk();
+            if (d == null) return null;
+            JsonNode e = d.get(key);
+            if (e == null) return null;
+            boolean none = e.path("none").asBoolean(false);
+            long age = System.currentTimeMillis() - e.path("at").asLong(0);
+            if (age < 0 || age > DISK_KEEP_MS) return null; // старіше за свіже теж годиться: find перевірить у фоні
+            if (none) return NONE;
+            ModrinthBrowse.Hit h = new ModrinthBrowse.Hit();
+            h.id = e.path("id").asText(null);
+            h.slug = e.path("slug").asText(null);
+            h.title = e.path("title").asText(null);
+            h.author = e.path("author").asText(null);
+            h.description = e.path("description").asText(null);
+            h.iconUrl = e.path("iconUrl").asText(null);
+            h.pageUrl = e.path("pageUrl").asText(null);
+            if (h.id == null) return null;
+            return new Found(h, e.path("curse").asBoolean(false));
+        }
+    }
+
+    private static void toDisk(String key, Found f) {
+        synchronized (DISK_LOCK) {
+            com.fasterxml.jackson.databind.node.ObjectNode d = disk();
+            if (d == null) return;
+            com.fasterxml.jackson.databind.node.ObjectNode e = d.putObject(key);
+            e.put("at", System.currentTimeMillis());
+            if (f == null || f.hit == null) {
+                e.put("none", true);
+            } else {
+                e.put("curse", f.curse);
+                if (f.hit.id != null) e.put("id", f.hit.id);
+                if (f.hit.slug != null) e.put("slug", f.hit.slug);
+                if (f.hit.title != null) e.put("title", f.hit.title);
+                if (f.hit.author != null) e.put("author", f.hit.author);
+                if (f.hit.description != null) e.put("description", f.hit.description);
+                if (f.hit.iconUrl != null) e.put("iconUrl", f.hit.iconUrl);
+                if (f.hit.pageUrl != null) e.put("pageUrl", f.hit.pageUrl);
+            }
+            // застарілі записи геть, щоб файл не ріс без меж
+            long now = System.currentTimeMillis();
+            for (java.util.Iterator<Map.Entry<String, JsonNode>> it = d.fields(); it.hasNext(); ) {
+                if (now - it.next().getValue().path("at").asLong(0) > DISK_KEEP_MS) it.remove();
+            }
+            if (!saveQueued) {
+                saveQueued = true;
+                SAVER.schedule(ModSources::save, 400, java.util.concurrent.TimeUnit.MILLISECONDS);
+            }
+        }
+    }
+
+    private static void save() {
+        synchronized (DISK_LOCK) {
+            saveQueued = false;
+            com.fasterxml.jackson.databind.node.ObjectNode d = disk;
+            if (d == null || diskFile == null) return;
+            try {
+                diskFile.getParentFile().mkdirs();
+                File tmp = new File(diskFile.getPath() + ".tmp");
+                JSON.writeValue(tmp, d);
+                if (!tmp.renameTo(diskFile)) {
+                    diskFile.delete();
+                    if (!tmp.renameTo(diskFile)) tmp.delete();
+                }
+            } catch (Exception ex) {
+                log.fine("Mod sources cache not saved: " + ex);
+            }
+        }
     }
 
     private static Found findNow(String slug, ModrinthBrowse.Kind kind, String game, String[] loaders) throws InterruptedException {
@@ -74,7 +320,9 @@ public final class ModSources {
             cfName = slug.substring(3).trim();
         } else {
             try {
-                JsonNode p = ModrinthBrowse.getJson(API + "project/" + ModrinthBrowse.enc(slug));
+                JsonNode p = PROJECTS.get(lower(slug));
+                if (p == MISSING) throw new IOException("not in the projects lookup");
+                if (p == null) p = ModrinthBrowse.getJson(API + "project/" + ModrinthBrowse.enc(slug));
                 mr = new ModrinthBrowse.Hit();
                 mr.id = p.path("id").asText(slug);
                 mr.slug = p.path("slug").asText(slug);
@@ -178,6 +426,11 @@ public final class ModSources {
     /** Для журналу і тестів: забути знайдене (наприклад, після зміни версії гри збірки). */
     public static void forget() {
         CACHE.clear();
+        PROJECTS.clear();
+        synchronized (DISK_LOCK) {
+            com.fasterxml.jackson.databind.node.ObjectNode d = disk();
+            if (d != null) d.removeAll();
+        }
     }
 
     static String lower(String s) {

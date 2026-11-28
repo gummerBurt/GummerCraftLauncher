@@ -57,6 +57,8 @@ public class FancyLauncher {
             try {
                 com.gummer.launcher.util.Json.newMapper();
                 Class.forName("com.skcraft.launcher.persistence.Persistence");
+                // 28.11.2026: JNA (dwmapi, user32) для першого вікна теж у фоні
+                com.gummer.launcher.look.WinAnim.warmUp();
             } catch (Throwable ignored) {
                 // не біда: завантажаться там, де потрібні
             }
@@ -72,6 +74,10 @@ public class FancyLauncher {
                     UIManager.getLookAndFeelDefaults().put("ClassLoader", FancyLauncher.class.getClassLoader());
 
                     Launcher launcher = Launcher.createFromArguments(args);
+                    // 28.11.2026: фон останньої збірки (скріншот чи панорама, AutoBackground) читається з кешу у фоні,
+                    // поки будується вікно; раніше це було в потоці інтерфейсу на першому кадрі (~45 мс)
+                    if (launcher.getConfig().isInstalledOnly())
+                        com.gummer.launcher.manage.AutoBackground.preload(launcher.getAssets().getDir(), launcher.getConfig().getLastInstance());
                     SwingHelper.setSwingProperties(tr("launcher.appTitle", launcher.getVersion()));
 
                     try {

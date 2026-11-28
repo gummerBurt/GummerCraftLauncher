@@ -55,8 +55,9 @@ public final class FriendReady {
 
     /** Чи готова збірка (з кешу; перша відповідь false, справжня приходить через {@link #setChanged}). */
     public static boolean of(Instance instance) {
-        if (instance == null || !instance.isLocal() || !instance.isInstalled() || instance.getDir() == null) return false;
-        String key = instance.getDir().getAbsolutePath();
+        // 28.11.2026: peekDir, не getDir: це кличеться з малювання кожного рядка списку на кожен кадр (getDir іде на диск)
+        if (instance == null || !instance.isLocal() || !instance.isInstalled() || instance.peekDir() == null) return false;
+        String key = instance.peekDir().getAbsolutePath();
         Entry e = cache.get(key);
         if (e == null) {
             Entry n = new Entry();
@@ -75,8 +76,8 @@ public final class FriendReady {
 
     /** Перевірити одразу (після помічника чи «Видалити моди мультиплеєра»). */
     public static void recheck(Instance instance) {
-        if (instance == null || instance.getDir() == null) return;
-        Entry e = cache.get(instance.getDir().getAbsolutePath());
+        if (instance == null || instance.peekDir() == null) return;
+        Entry e = cache.get(instance.peekDir().getAbsolutePath());
         if (e != null) {
             e.modsTime = Long.MIN_VALUE;
             e.checkedAt = 0;

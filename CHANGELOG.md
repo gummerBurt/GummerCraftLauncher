@@ -4,6 +4,19 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.41.8
+
+- **«Що додамо в гру?» при першому встановленні.** Нова збірка Fabric, Quilt, Forge чи NeoForge одразу пропонує набори: «Більше ФПС», «Зручність», «Мапа», «Шейдери», «Атмосфера та звук», «Гра з другом». Для ванілі те саме питання з кнопкою «Ні, я хочу повністю ванільну версію»: якщо вибрати моди, ставиться та сама версія гри з завантажувачем, ваніль не ставиться. «Додати» ще одну таку саму збірку спершу питає, а хрестик нічого не створює.
+- **Вікна в стилі «Гри з другом».** Імпорт з інших лаунчерів, «Набори модів», «Налаштування збірки» (продуктивність, копія, передача збірки, шейдери, світи) та видалення збірок: плитки з іконками, кроки, зрозумілі підписи. Логіка та сама.
+- **Кнопка видалення більше не зависає.** «Видалити всі збірки» крутила курсор і не показувала вікно, якщо підрахунок розміру падав; тепер вікно з'являється одразу, а розмір рахується в ньому.
+- **Пресет ФПС запам'ятовується.** Вибраний пресет збірки підсвічений з «Застосовано» і після перезапуску лаунчера.
+- **Свої фони у збірок.** Збірка без свого фону показує останній скріншот з неї, інакше панораму головного меню своєї версії гри.
+- **Версії Main окремим розділом** у «Встановлених», зі згортанням.
+- **Пам'ять до 32 ГБ** для гри, якщо стільки є в ПК.
+- **Оновлення модів без бет.** Стабільна версія мода пропонується до заміни лише на новішу стабільну, а не на бету.
+- **Швидше.** Список збірок і перемикання між ними (кадр вікна 33 -> 6 мс), «Набори модів» без очікування, старт трохи швидший, перехід фону між збірками вдвічі коротший.
+- **Тексти.** Українські тексти лаунчера переписано простіше і за єдиним стилем.
+
 ## 1.41.7
 
 - **«Гра з другом» зрозуміла дітям.** Помічник переписано: кольорові іконки, смужка з чотирьох кроків, великі картки «Поруч зі мною» і «Далеко, у себе вдома», кроки в грі з номерами, сторінки «Друг не бачить гру?» (перевірка по черзі) і «Мене кличе друг. Що робити?». Логіка встановлення та сама.
@@ -380,6 +393,8 @@
 ---
 
 ## English changelog
+
+**1.41.8:** "What shall we add?" on the first install of a Fabric, Quilt, Forge or NeoForge build (FPS, comfort, map, shaders, ambience, play with a friend); for vanilla the same question with "No, I want pure vanilla", and choosing mods installs the same game version with a loader instead of vanilla. "Add" for another copy asks first, closing the window creates nothing. The import from other launchers, mod sets, build settings (performance, copy, sharing, shaders, worlds) and the delete windows are redesigned in the "Play with a friend" style, same logic. "Delete all builds" no longer hangs on a spinning cursor. The chosen FPS preset stays highlighted. Builds without their own background show their latest screenshot or the main menu panorama of their game version. Main versions get their own collapsible section. Up to 32 GB of memory. A stable mod is only offered a newer stable version, not a beta. Faster build list and switching (window frame 33 -> 6 ms), mod sets without waiting, a slightly faster start and a twice shorter background fade. Simpler Ukrainian texts.
 
 **1.41.7:** "Play with a friend" is clear for kids: colour icons, a four-step bar, big "Right next to me" and "Far away" cards, numbered in-game steps, "Friend can't see the game?" and "A friend is calling me" pages, same install logic. The disconnect report names the real server: the launcher takes the address from the last `Connecting to` line of the game log (the `gcreport` mini mod 1.0.1 does the same). "Invalid session" on a server that is not ours shows an explanation (that server only lets in players with a Minecraft license, our servers are working) instead of opening a support request. The "server waited too long for your password" and "game folder is in a wrong place" windows show their full text again (a broken line break in the language file cut them after the first sentence). `SECURITY.md` explains openly what the launcher does and does not do.
 

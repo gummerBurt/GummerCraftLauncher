@@ -39,8 +39,24 @@ public class InstanceTableModel extends AbstractTableModel {
      * зміни файлу: раніше картинка читалась і зменшувалась на кожне малювання рядка.
      */
     private Icon packIcon(Instance instance) {
-        File f = new File(instance.getDir(), com.gummer.launcher.modrinth.MrpackPacks.PACK_ICON);
-        if (!f.isFile()) f = new File(instance.getContentDir(), "icon.png");
+        // 28.11.2026 (власник: гальмує прокрутка і перемикання): кличеться з малювання кожного рядка на кожен кадр;
+        // на диск не частіше ніж раз на 2 с на збірку, peekDir замість getDir
+        String rowKey = String.valueOf(instance.peekDir());
+        long now = System.currentTimeMillis();
+        synchronized (packIcons) {
+            Object[] r = packIcons.get(rowKey);
+            if (r != null && now - (Long) r[0] < 2000) return (Icon) r[1];
+        }
+        Icon got = packIconFromDisk(instance);
+        synchronized (packIcons) {
+            packIcons.put(rowKey, new Object[]{now, got});
+        }
+        return got;
+    }
+
+    private Icon packIconFromDisk(Instance instance) {
+        File f = new File(instance.peekDir(), com.gummer.launcher.modrinth.MrpackPacks.PACK_ICON);
+        if (!f.isFile()) f = new File(new File(instance.peekDir(), "minecraft"), "icon.png");
         if (!f.isFile()) return null;
         String key = f.getAbsolutePath();
         long mod = f.lastModified();
@@ -549,6 +565,7 @@ public class InstanceTableModel extends AbstractTableModel {
                 }
             }
             for (List<Instance> list : byKey.values()) rows.addAll(list);
+            splitMain();
             collapseRows();
             // 25.11.2026: «Робочий стіл» першим рядком, лише коли є що показати (порожні «Встановлені» лишаються з одним
             // «+ Додати збірку», на це спирається картка EmptyInstalled)
@@ -594,10 +611,42 @@ public class InstanceTableModel extends AbstractTableModel {
      */
     public boolean revealSectionOf(Instance instance) {
         if (!isCollapsible() || instance == null || isBrowser(instance)) return false;
-        if (!collapsedSections.remove(installedSectionOf(instance))) return false;
+        if (!collapsedSections.remove(listSectionOf(instance))) return false;
         if (collapsedSave != null) collapsedSave.run();
         update();
         return true;
+    }
+
+    /**
+     * 28.11.2026 (власник: «додай можливість окремо згортати версії Main для тих в кого їх багато»): у «Встановлених»
+     * версії Main (група main) свій розділ зі своїм підписом і стрілкою, коли їх дві і більше; з однією все як було,
+     * у розділі ГаммерКрафт. Лише для показу списку: {@link #installedSectionOf} не міняється (на нього спираються
+     * «Гра з другом» і «Робочий стіл»).
+     */
+    private boolean mainSplit;
+
+    /** Розділ рядка в списку «Встановлених»: як {@link #installedSectionOf}, але версії Main окремо ({@link #mainSplit}). */
+    public String listSectionOf(Instance instance) {
+        String s = installedSectionOf(instance);
+        return mainSplit && "gummercraft".equals(s) && isMainBuild(instance) ? "main" : s;
+    }
+
+    /** Версія Main: група main, або стара версія, якої вже немає в списку модпаків (orphaned, без групи), main-*. */
+    private static boolean isMainBuild(Instance i) {
+        return "main".equals(i.getGroup()) || i.isOrphaned() && i.getName() != null && i.getName().startsWith("main-");
+    }
+
+    /** Рішення про окремий розділ Main і його місце: одразу після решти збірок ГаммерКрафт (StalDayZ та інші). */
+    private void splitMain() {
+        List<Instance> main = new ArrayList<Instance>();
+        for (Instance i : rows) if (!isBrowser(i) && "gummercraft".equals(installedSectionOf(i)) && isMainBuild(i)) main.add(i);
+        mainSplit = main.size() >= 2;
+        if (!mainSplit) return;
+        int first = rows.indexOf(main.get(0));
+        rows.removeAll(main);
+        int at = first;
+        for (int k = 0; k < rows.size(); k++) if ("gummercraft".equals(installedSectionOf(rows.get(k)))) at = k + 1;
+        rows.addAll(Math.min(at, rows.size()), main);
     }
 
     /** Розділ збірки в «Встановлених»: gummercraft (модпаки з CDN), vanilla, fabric, quilt, forge, neoforge або other. */
@@ -637,7 +686,7 @@ public class InstanceTableModel extends AbstractTableModel {
 
     /** Розділ рядка згорнутий (для стрілки біля підпису). */
     public boolean isSectionCollapsed(Instance instance) {
-        return isCollapsible() && instance != null && collapsedSections.contains(installedSectionOf(instance));
+        return isCollapsible() && instance != null && collapsedSections.contains(listSectionOf(instance));
     }
 
     /** Над рядком row стоїть підпис розділу «Встановлених», який згортається кліком. */
@@ -650,7 +699,7 @@ public class InstanceTableModel extends AbstractTableModel {
     /** Згорнути чи розгорнути розділ рядка row, зберегти і перебудувати список. */
     public void toggleSectionAt(int row) {
         if (!isToggleCaptionAt(row)) return;
-        String key = installedSectionOf(getInstanceAt(row));
+        String key = listSectionOf(getInstanceAt(row));
         if (!collapsedSections.remove(key)) collapsedSections.add(key);
         if (collapsedSave != null) collapsedSave.run();
         update();
@@ -681,7 +730,7 @@ public class InstanceTableModel extends AbstractTableModel {
         for (java.util.Iterator<Instance> it = rows.iterator(); it.hasNext(); ) {
             Instance i = it.next();
             if (isBrowser(i)) continue;
-            String s = installedSectionOf(i);
+            String s = listSectionOf(i);
             if (!collapsedSections.contains(s)) continue;
             if (seen.add(s)) collapsedStubs.add(i);
             else it.remove();
@@ -695,8 +744,8 @@ public class InstanceTableModel extends AbstractTableModel {
     public String installedCaption(Instance instance, Instance previous) {
         if (!installedOnly || instance == null || isBrowser(instance)) return null;
         if (isBrowser(previous)) previous = null; // 25.11.2026: під «Робочим столом» перший розділ теж з підписом
-        String s = installedSectionOf(instance);
-        if (previous != null && s.equals(installedSectionOf(previous))) return null;
+        String s = listSectionOf(instance);
+        if (previous != null && s.equals(listSectionOf(previous))) return null;
         return SharedLocale.tr("launcher.installed.section." + s);
     }
 
