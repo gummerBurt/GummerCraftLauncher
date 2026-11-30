@@ -152,11 +152,18 @@ public final class ImportOtherDialog {
         JButton pick = KidUi.iconButton(LookUi.secondary(new JButton(SharedLocale.tr("import.pick"))), FunIcon.Kind.FOLDER);
         pick.putClientProperty("FlatLaf.styleClass", null);
         pick.setToolTipText(SharedLocale.tr("import.kid.pickTip"));
+        // 29.11.2026 (власник: «велика кнопка "Імпорт збірки" - там теж варто додати імпорт через .mrpack, це перше місце
+        // куди пішов мій брат імпортувати збірку»): файл модпака Modrinth чи CurseForge, як «Імпортувати збірку Modrinth
+        // або CurseForge» у меню списку (друг надіслав файл з «Передати збірку другу»)
+        JButton packFile = KidUi.iconButton(LookUi.secondary(new JButton(SharedLocale.tr("import.packFile"))), FunIcon.Kind.BOX);
+        packFile.putClientProperty("FlatLaf.styleClass", null);
+        packFile.setToolTipText(SharedLocale.tr("import.packFileTip"));
         JButton cancel = LookUi.secondary(new JButton(SharedLocale.tr("button.cancel")));
         cancel.putClientProperty("FlatLaf.styleClass", null);
-        JPanel buttons = new JPanel(new MigLayout("insets 0, gap 8", "[]push[][]", "[34!]"));
+        JPanel buttons = new JPanel(new MigLayout("insets 0, gap 8", "[][]push[][]", "[34!]"));
         buttons.setOpaque(false);
         buttons.add(pick, "h 34!");
+        buttons.add(packFile, "h 34!");
         buttons.add(cancel, "h 34!");
         buttons.add(go, "h 34!");
         root.add(buttons, "gaptop 6, gapbottom 4");
@@ -193,6 +200,13 @@ public final class ImportOtherDialog {
                 });
             });
         });
+        packFile.addActionListener(e -> {
+            File file = new com.gummer.launcher.swing.NativeFileDialog(d).title(SharedLocale.tr("mrpack.chooseTitle"))
+                    .filter("Modrinth, CurseForge (.mrpack, .zip)", "mrpack", "zip").openFile();
+            if (file == null) return;
+            d.dispose();
+            importPackFile(owner, launcher, file, onImported);
+        });
         cancel.addActionListener(e -> d.dispose());
         go.addActionListener(e -> {
             final List<LauncherImport.Found> chosen = new ArrayList<LauncherImport.Found>();
@@ -225,7 +239,7 @@ public final class ImportOtherDialog {
         d.setContentPane(root);
         LookUi.decorate(d, owner);
         d.pack();
-        d.setMinimumSize(new Dimension(600, 300));
+        d.setMinimumSize(new Dimension(720, 300));
         d.setLocationRelativeTo(owner);
         d.setVisible(true);
     }
@@ -266,6 +280,25 @@ public final class ImportOtherDialog {
                     && o.loader.equals(f.loader)) return true;
         }
         return false;
+    }
+
+    /** Файл модпака (.mrpack Modrinth чи .zip CurseForge): той самий імпорт, що з меню списку збірок. */
+    private static void importPackFile(Window owner, Launcher launcher, File file, Consumer<String> onImported) {
+        final com.gummer.launcher.modrinth.MrpackPacks importer = new com.gummer.launcher.modrinth.MrpackPacks();
+        com.google.common.util.concurrent.ListenableFuture<String> task = launcher.getExecutor().submit(
+                () -> importer.importFile(launcher, file));
+        ObservableFuture<String> future = new ObservableFuture<String>(task, importer);
+        ProgressDialog.showProgress(owner, future, SharedLocale.tr("mrpack.progressTitle"), SharedLocale.tr("mrpack.progressText", file.getName()));
+        SwingHelper.addErrorDialogCallback(owner, future);
+        future.addListener(() -> {
+            try {
+                String name = task.get();
+                if (name != null) launcher.getConfig().setLastInstance(name);
+                onImported.accept(name);
+            } catch (Exception ignored) {
+                onImported.accept(null); // помилку вже показав addErrorDialogCallback
+            }
+        }, SwingExecutor.INSTANCE);
     }
 
     private static void run(Window owner, Launcher launcher, List<LauncherImport.Found> chosen, boolean worlds,

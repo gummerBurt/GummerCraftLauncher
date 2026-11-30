@@ -83,7 +83,13 @@ public class LaunchSupervisor {
                 com.gummer.launcher.ui.UiHooks.InstanceAction fp = com.gummer.launcher.ui.UiHooks.friendPlay;
                 if (friend[0] && fp != null) {
                     friendRan = true;
-                    fp.run(window, instance);
+                    // 29.11.2026: «Граємо!» лише позначає збірку (світ відкриється для мережі сам, LanAgent), запуск іде далі тут
+                    com.gummer.launcher.lan.LanAgent.launchFollows = true;
+                    try {
+                        fp.run(window, instance);
+                    } finally {
+                        com.gummer.launcher.lan.LanAgent.launchFollows = false;
+                    }
                     // 27.11.2026: ваніль з галочкою: помічник робить копію з завантажувачем і продовжує вже в ній, а сама
                     // ваніль не запускається (у ній гра з другом не працює)
                     if (instance.isVanilla()) return;
@@ -185,6 +191,24 @@ public class LaunchSupervisor {
                         // 1.32: оновлення впало через мережу, а збірка вже встановлена - можна грати її (без інтернету)
                         if (com.skcraft.launcher.dialog.AccountSelectDialog.isNetworkFailure(t)) {
                             log.log(Level.WARNING, "Update failed, offering the installed version", t);
+                            // 30.11.2026 (тікет #168): StalDayZ звіряє моди на вході, і зі старою збіркою сервер не пускає
+                            // (гравець бачив лише «Від'єднано»). Тут не «грати встановлену», а «ще раз» чи одиночна гра
+                            if (com.gummer.launcher.manage.InstanceMods.packModsLocked(instance)) {
+                                Object[] choice = {tr("launcher.updateFailedServer.retry"), tr("launcher.updateFailedServer.solo"),
+                                        tr("button.cancel")};
+                                int r = JOptionPane.showOptionDialog(window, tr("launcher.updateFailedServer", instance.getTitle()),
+                                        tr("launcher.updateFailedServerTitle"), JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
+                                        null, choice, choice[0]);
+                                if (r == 0) {
+                                    log.info("Update failed: retrying " + instance.getName());
+                                    LaunchSupervisor.this.launch(new LaunchOptions.Builder().setWindow(window).setInstance(instance)
+                                            .setSession(session).setUpdatePolicy(options.getUpdatePolicy()).setListener(listener).build());
+                                } else if (r == 1) {
+                                    log.info("Update failed: playing the installed " + instance.getName() + " offline");
+                                    launch(window, instance, session, listener);
+                                }
+                                return;
+                            }
                             if (SwingHelper.confirmDialog(window,
                                     tr("launcher.updateOfflineFallback", instance.getTitle()),
                                     tr("launcher.updateOfflineFallbackTitle"))) {

@@ -1411,6 +1411,7 @@ public class InstanceManageDialog extends JDialog {
             filterMods();
             loadSides();
             loadUpdates(); // 17.11.2026: паралельно з позначками сторін, а не після них (кнопка «Оновити все» на ~1 с раніше)
+            loadPages();
             modsList.revalidate();
             modsList.repaint();
         };
@@ -1462,6 +1463,48 @@ public class InstanceManageDialog extends JDialog {
      * 17.11.2026: новіші версії своїх модів гравця (Modrinth за sha1, два запити на весь список), у фоні після позначок.
      * Моди модпака не перевіряються: їх оновлює модпак.
      */
+    private SwingWorker<?, ?> pagesLoader;
+
+    /**
+     * 29.11.2026 (власник: «в списку модів гравця варто додавати лінки на ці моди модрінту або курсфорджу, якщо це
+     * можливо»): модам без адреси в jar «Сайт мода» веде на сторінку того самого файлу на Modrinth чи CurseForge
+     * ({@link com.gummer.launcher.manage.ModPages}), з'являється, щойно знайдеться.
+     */
+    private void loadPages() {
+        if (pagesLoader != null) pagesLoader.cancel(true);
+        final List<ModRow> rows = new ArrayList<ModRow>();
+        final List<File> files = new ArrayList<File>();
+        for (ModRow r : modRows) {
+            if (r.info.url != null || r.page != null) continue;
+            rows.add(r);
+            files.add(r.mod.file);
+        }
+        if (files.isEmpty()) return;
+        final int gen = modsGen;
+        SwingWorker<java.util.Map<File, String>, Void> w = new SwingWorker<java.util.Map<File, String>, Void>() {
+            @Override
+            protected java.util.Map<File, String> doInBackground() throws Exception {
+                return com.gummer.launcher.manage.ModPages.resolve(files);
+            }
+
+            @Override
+            protected void done() {
+                if (isCancelled() || gen != modsGen) return;
+                try {
+                    java.util.Map<File, String> got = get();
+                    for (ModRow r : rows) {
+                        String url = got.get(r.mod.file);
+                        if (url != null) r.showPage(url);
+                    }
+                } catch (Exception ignored) {
+                    // без мережі просто без посилань
+                }
+            }
+        };
+        pagesLoader = w;
+        w.execute();
+    }
+
     private void loadUpdates() {
         if (updatesLoader != null) updatesLoader.cancel(true);
         pendingUpdates.clear();
@@ -1900,6 +1943,33 @@ public class InstanceManageDialog extends JDialog {
         final JLabel warn = new JLabel();
         private JPanel sideLine;
         private JLabel side;
+        /** Рядок «файл · розмір · Сайт мода · Видалити» і знайдена сторінка мода ({@link #loadPages}). */
+        private JPanel meta;
+        String page;
+
+        /** «Сайт мода» на сторінку Modrinth чи CurseForge (у jar адреси немає), перед «Видалити». */
+        void showPage(String url) {
+            if (page != null || info.url != null || meta == null) return;
+            page = url;
+            meta.add(siteLink(url), 1);
+            meta.revalidate();
+            meta.repaint();
+        }
+
+        private JLabel siteLink(final String url) {
+            JLabel site = new JLabel(tr("manage.mods.site"));
+            site.setFont(site.getFont().deriveFont(12f));
+            site.setForeground(pal.accent);
+            site.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            site.setToolTipText(url);
+            site.addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseClicked(MouseEvent e) {
+                    SwingHelper.openURL(url, InstanceManageDialog.this);
+                }
+            });
+            return site;
+        }
 
         private JLabel update;
 
@@ -1974,7 +2044,7 @@ public class InstanceManageDialog extends JDialog {
                 add(xrayWarning(), "skip 1, wmin 0, wrap"); // 24.11.2026: червона позначка X-ray і в «Моїх модах»
             }
 
-            JPanel meta = new JPanel(new MigLayout("insets 0, gap 10", "[]", "[]"));
+            meta = new JPanel(new MigLayout("insets 0, gap 10", "[]", "[]"));
             meta.setOpaque(false);
             // 25.11.2026: дата появи мода в теці (для «Спершу нові»)
             String added = mod.added > 0 ? " · " + tr("manage.mods.added", java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(new java.util.Date(mod.added))) : "";
@@ -1983,20 +2053,7 @@ public class InstanceManageDialog extends JDialog {
             warn.setFont(warn.getFont().deriveFont(Font.BOLD, 12f));
             warn.setForeground(new Color(0xE5, 0x6B, 0x5D));
             warn.setVisible(false);
-            if (info.url != null) {
-                JLabel site = new JLabel(tr("manage.mods.site"));
-                site.setFont(site.getFont().deriveFont(12f));
-                site.setForeground(pal.accent);
-                site.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-                site.setToolTipText(info.url);
-                site.addMouseListener(new MouseAdapter() {
-                    @Override
-                    public void mouseClicked(MouseEvent e) {
-                        SwingHelper.openURL(info.url, InstanceManageDialog.this);
-                    }
-                });
-                meta.add(site);
-            }
+            if (info.url != null) meta.add(siteLink(info.url));
             // 25.11.2026 (власник: «щоб моди в списку модів можна було не лише вимикати, а й видаляти»): лише свої моди
             // гравця; мод модпаку повернеться з першим оновленням чи перевіркою збірки, його вимикають
             if (mod.source == InstanceMods.Source.OWN && !mod.locked) {

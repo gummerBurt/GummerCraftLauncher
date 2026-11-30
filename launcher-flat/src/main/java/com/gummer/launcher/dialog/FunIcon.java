@@ -233,20 +233,29 @@ public final class FunIcon implements Icon {
         for (double yy = .38; yy < .8; yy += .13) g.draw(new Line2D.Double(.33, yy, .67, yy));
     }
 
+    /**
+     * Піднята долоня. 30.11.2026 (власник: «зламаний емодзі»): до того пальці, долоня і великий палець малювались окремими
+     * шматками, великий палець стирчав убік обрубком. Тепер одна суцільна фігура (Area) з тонким контуром і лініями між
+     * пальцями, як у звичайних емодзі.
+     */
     private static void hand(Graphics2D g) {
+        Area a = new Area();
+        double[][] fingers = {{.24, .17, .14}, {.395, .07, .145}, {.555, .1, .14}, {.705, .21, .13}};
+        for (double[] f : fingers) a.add(new Area(new RoundRectangle2D.Double(f[0], f[1], f[2], .6, f[2], f[2])));
+        a.add(new Area(new RoundRectangle2D.Double(.24, .4, .595, .55, .36, .36)));
+        AffineTransform th = new AffineTransform();
+        th.translate(.33, .78);
+        th.rotate(-.72);
+        a.add(new Area(th.createTransformedShape(new RoundRectangle2D.Double(-.08, -.36, .16, .4, .16, .16))));
         g.setColor(SKIN);
-        double[][] fingers = {{.27, .22, .5}, {.41, .1, .6}, {.55, .12, .58}, {.69, .22, .48}};
-        for (double[] f : fingers) g.fill(new RoundRectangle2D.Double(f[0], f[1], .13, f[2], .13, .13));
-        g.fill(new RoundRectangle2D.Double(.27, .45, .55, .48, .3, .3));
-        AffineTransform t = g.getTransform();
-        g.rotate(-.7, .2, .62);
-        g.fill(new RoundRectangle2D.Double(.08, .55, .32, .14, .14, .14));
-        g.setTransform(t);
+        g.fill(a);
         g.setColor(SKIN_D);
-        stroke(g, .025f);
-        g.draw(new Line2D.Double(.41, .45, .41, .55));
-        g.draw(new Line2D.Double(.55, .45, .55, .55));
-        g.draw(new Line2D.Double(.69, .45, .69, .55));
+        stroke(g, .035f);
+        g.draw(a);
+        stroke(g, .03f);
+        g.draw(new Line2D.Double(.3875, .4, .3875, .49));
+        g.draw(new Line2D.Double(.5475, .4, .5475, .47));
+        g.draw(new Line2D.Double(.7, .4, .7, .49));
     }
 
     private static void confused(Graphics2D g) {

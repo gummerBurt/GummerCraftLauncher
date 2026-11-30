@@ -195,6 +195,49 @@ public final class DisconnectReport {
                 || r.contains("неправильний пароль") || r.contains("неверный пароль") || r.contains("wrong password");
     }
 
+    private static final java.util.regex.Pattern WRONG_CASE =
+            java.util.regex.Pattern.compile("join using username ([A-Za-z0-9_]{1,16}), not ([A-Za-z0-9_]{1,16})", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * 30.11.2026 (тікет #167): AuthMe не пускає нік, що відрізняється від зареєстрованого лише регістром («You should join
+     * using username Danik, not danik»). Повертає {правильний нік, нік гравця} або null.
+     */
+    public String[] wrongCaseNick() {
+        return wrongCaseNick(reason);
+    }
+
+    static String[] wrongCaseNick(String text) {
+        if (text == null) return null;
+        java.util.regex.Matcher m = WRONG_CASE.matcher(text);
+        if (!m.find() || !m.group(1).equalsIgnoreCase(m.group(2)) || m.group(1).equals(m.group(2))) return null;
+        return new String[]{m.group(1), m.group(2)};
+    }
+
+    private static final java.util.regex.Pattern PORT_ONLY = java.util.regex.Pattern.compile("\\d{1,5}");
+
+    /**
+     * 30.11.2026 (тікет #174): у «Гру з другом» чи список серверів ввели лише порт (54778) без адреси. Гра шукає сервер з
+     * таким ім'ям і пише «Невідомий хост». true, якщо адреса складається лише з цифр (порт 25565, дописаний грою, не рахуємо).
+     */
+    public static boolean isPortOnly(String address) {
+        if (address == null) return false;
+        String a = address.trim();
+        if (a.endsWith(":25565")) a = a.substring(0, a.length() - 6);
+        return PORT_ONLY.matcher(a).matches();
+    }
+
+    /**
+     * Остання адреса з {@code Connecting to <host>, <port>} у шматку логу, якщо вона лише з цифр (тікет #174), інакше null.
+     * Шматок може бути будь-яким кінцем логу: шукаємо лише повні рядки.
+     */
+    public static String portOnlyConnect(String logChunk) {
+        if (logChunk == null) return null;
+        java.util.regex.Matcher m = CONNECTING.matcher(logChunk);
+        String found = null;
+        while (m.find()) found = PORT_ONLY.matcher(m.group(1)).matches() ? m.group(1) : null;
+        return found;
+    }
+
     /** Текст звернення «забув пароль» для цього відключення. */
     public String passwordText(String fallbackNick) {
         String n = !nick.isEmpty() ? nick : (fallbackNick != null && !fallbackNick.trim().isEmpty() ? fallbackNick.trim() : "?");

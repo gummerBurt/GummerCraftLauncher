@@ -33,6 +33,11 @@ import java.util.UUID;
  * <p>Пароль ніде не зберігається: після входу лишається лише токен (30 днів) у {@code launcher-ui.json}.
  * Зміна пароля в грі чи адміном робить токен недійсним, тоді лаунчер просить увійти знову.</p>
  *
+ * <p>30.11.2026 (власник прийняв після розбору безпеки входу в гру без пароля): токен на Windows зберігається
+ * зашифрованим DPAPI ({@code CryptProtectData}, ключ облікового запису Windows), тож скопійований на інший ПК чи
+ * іншому користувачу файл налаштувань токена не віддає. Старий відкритий токен перешифровується при першому читанні.
+ * Не вийшло розшифрувати: як вихід з акаунта.</p>
+ *
  * <p>Лише модуль {@code launcher}: класи {@code launcher-shared} старий exe (bootstrap 1.29-1.31) підміняє своїми.</p>
  */
 public final class ServerAccount {
@@ -83,8 +88,10 @@ public final class ServerAccount {
     public static final class AccountException extends IOException {
         public final String code;
         public final int retryAfter;
+        /** 29.11.2026: для {@code upload_offset} скільки байт уже на сервері, інакше -1. */
+        public long have = -1;
 
-        AccountException(String code, int retryAfter, Throwable cause) {
+        public AccountException(String code, int retryAfter, Throwable cause) {
             super(code, cause);
             this.code = code;
             this.retryAfter = retryAfter;
@@ -120,10 +127,51 @@ public final class ServerAccount {
 
     // ------------------------------------------------------------------ збережений вхід
 
+    private static final String DPAPI = "dpapi:";
+    /** Останній розшифрований токен (DPAPI на кожне читання не смикаємо: saved() питають часто). */
+    private static volatile String[] plainCache;
+
+    /** Токен для запису: на Windows зашифрований DPAPI, інакше як є. */
+    static String protect(String token) {
+        if (token == null || token.isEmpty() || !com.sun.jna.Platform.isWindows()) return token;
+        try {
+            byte[] enc = com.sun.jna.platform.win32.Crypt32Util.cryptProtectData(token.getBytes(StandardCharsets.UTF_8));
+            return DPAPI + java.util.Base64.getEncoder().encodeToString(enc);
+        } catch (Throwable t) {
+            java.util.logging.Logger.getLogger(ServerAccount.class.getName()).info("DPAPI protect failed: " + t);
+            return token;
+        }
+    }
+
+    /** Токен з налаштувань: розшифрований, або "" (зашифрований іншим ПК чи користувачем). */
+    static String unprotect(String stored) {
+        if (stored == null || !stored.startsWith(DPAPI)) return stored == null ? "" : stored;
+        String[] c = plainCache;
+        if (c != null && c[0].equals(stored)) return c[1];
+        try {
+            byte[] dec = com.sun.jna.platform.win32.Crypt32Util.cryptUnprotectData(java.util.Base64.getDecoder().decode(stored.substring(DPAPI.length())));
+            String plain = new String(dec, StandardCharsets.UTF_8);
+            plainCache = new String[]{stored, plain};
+            return plain;
+        } catch (Throwable t) {
+            java.util.logging.Logger.getLogger(ServerAccount.class.getName()).info("DPAPI unprotect failed: " + t);
+            return "";
+        }
+    }
+
     /** Збережений вхід або null (немає чи прострочений). */
     public static Login saved() {
-        String token = LauncherPrefs.getString(K_TOKEN, "");
-        if (token.isEmpty()) return null;
+        String stored = LauncherPrefs.getString(K_TOKEN, "");
+        if (stored.isEmpty()) return null;
+        String token = unprotect(stored);
+        if (token.isEmpty()) {
+            forget();
+            return null;
+        }
+        if (!stored.startsWith(DPAPI)) {
+            String p = protect(token);
+            if (!p.equals(token)) LauncherPrefs.set(K_TOKEN, p);
+        }
         long exp;
         try {
             exp = Long.parseLong(LauncherPrefs.getString(K_EXPIRES, "0"));
@@ -141,7 +189,7 @@ public final class ServerAccount {
         LauncherPrefs.set(K_NICK, l.nick);
         LauncherPrefs.set(K_UUID, l.uuid);
         LauncherPrefs.set(K_EXPIRES, String.valueOf(l.expires));
-        LauncherPrefs.set(K_TOKEN, l.token);
+        LauncherPrefs.set(K_TOKEN, protect(l.token));
     }
 
     /** Вийти: забути токен (на сервері нічого не міняється). */
@@ -166,6 +214,39 @@ public final class ServerAccount {
         return l;
     }
 
+    /**
+     * 30.11.2026: одноразовий дозвіл увійти в гру без {@code /login} (дія {@code ticket}, {@code launcherApi.php}).
+     * {@code kind}: {@code dz} StalDayZ (секрет іде грі, див. {@link LoginTicket}), {@code gc} GummerCraft (сервер
+     * запам'ятовує лише нік і адресу). Персоналу сервер дозволу не дає ({@code staff}).
+     */
+    public String ticket(Login login, String kind) throws IOException {
+        JsonNode n = post(Target.STALDAYZ, "ticket", form("token", login.token, "kind", kind), 6000);
+        return n.path("ticket").asText("");
+    }
+
+    /**
+     * 30.11.2026: «Вийти на всіх пристроях»: сервер робить недійсними всі видані раніше токени і дозволи на вхід, цей
+     * пристрій отримує новий токен і лишається в акаунті.
+     */
+    public Login logoutAll(Login login) throws IOException {
+        JsonNode n = post(Target.STALDAYZ, "logout_all", form("token", login.token), TIMEOUT_MS);
+        Login l = loginFrom(n);
+        remember(l);
+        return l;
+    }
+
+    /**
+     * 30.11.2026 (варіант 1 пункту «у гру без пароля»): новий пароль гри за токеном, без старого пароля. Сервер міняє
+     * хеш AuthMe (діє на StalDayZ і GummerCraft одразу), старі токени гаснуть, цьому пристрою новий. Персоналу сервер
+     * відмовляє ({@code staff_password}): вони міняють пароль у грі зі старим.
+     */
+    public Login newPassword(Login login, String password) throws IOException {
+        JsonNode n = post(Target.STALDAYZ, "password", form("token", login.token, "password", password), TIMEOUT_MS);
+        Login l = loginFrom(n);
+        remember(l);
+        return l;
+    }
+
     public Status status(Target target, Login login) throws IOException {
         JsonNode n = post(target, "status", form("token", login.token), TIMEOUT_MS);
         return new Status(n.path("nick").asText(login.nick), n.path("uuid").asText(login.uuid), n.path("skin").asBoolean(false));
@@ -178,6 +259,18 @@ public final class ServerAccount {
      */
     public JsonNode profile(Login login) throws IOException {
         return post(Target.STALDAYZ, "profile", form("token", login.token), TIMEOUT_MS);
+    }
+
+    /**
+     * 29.11.2026: друзі і запрошення в гру (дії {@code /api/launcher/s/<дія>}, {@code launcherSocial.php} на node01):
+     * state, add, answer, cancel, remove, bye. Див. {@link Friends}.
+     */
+    public JsonNode social(Login login, String action, int timeoutMs, String... kv) throws IOException {
+        String[] all = new String[kv.length + 2];
+        all[0] = "token";
+        all[1] = login.token;
+        System.arraycopy(kv, 0, all, 2, kv.length);
+        return post(Target.GUMMERCRAFT, "s/" + action, form(all), timeoutMs);
     }
 
     public void uploadSkin(Target target, Login login, byte[] png, boolean slim) throws IOException {
@@ -245,6 +338,11 @@ public final class ServerAccount {
         return new Login(token, n.path("nick").asText(""), n.path("uuid").asText(""), n.path("expires").asLong(0));
     }
 
+    /** 29.11.2026: повна адреса дії соцмережі ({@code /api/launcher/s/<дія>}) для {@link FriendTransfer}. */
+    String socialUrl(String action) {
+        return base(Target.GUMMERCRAFT) + "/s/" + action;
+    }
+
     private String base(Target target) {
         String v = properties == null ? null : properties.getProperty(target.property);
         v = v == null || v.trim().isEmpty() ? target.fallback : v.trim();
@@ -277,7 +375,7 @@ public final class ServerAccount {
         TrustedTls.install();
         try {
             conn = (HttpURLConnection) new URL(base(target) + "/" + action).openConnection();
-            conn.setConnectTimeout(TIMEOUT_MS);
+            conn.setConnectTimeout(Math.min(TIMEOUT_MS, timeout));
             conn.setReadTimeout(timeout);
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);

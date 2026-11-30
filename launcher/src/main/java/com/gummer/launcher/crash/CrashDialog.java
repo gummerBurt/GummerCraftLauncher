@@ -116,7 +116,26 @@ public final class CrashDialog {
         }.execute();
     }
 
-    /** Оновити мод (чи застарілу залежність) до новішої версії з Modrinth під цю гру; старий файл замінюється. */
+    /**
+     * 30.11.2026 (тікет #142): сторінка модпака, з якого зроблено збірку (Modrinth за id проекту, CurseForge за числом),
+     * або null: збірка не з модпака чи id невідомий.
+     */
+    static String packPage(Instance instance) {
+        try {
+            if (!instance.isMrpack()) return null;
+            com.fasterxml.jackson.databind.JsonNode info = com.gummer.launcher.modrinth.MrpackPacks.info(instance);
+            String id = info == null ? null : info.path("projectId").asText(null);
+            if (id == null || id.isEmpty()) return null;
+            if (com.gummer.launcher.curseforge.CurseBrowse.isCurseId(id)) {
+                String n = id.substring(com.gummer.launcher.curseforge.CurseBrowse.ID_PREFIX.length());
+                return n.matches("[0-9]+") ? "https://www.curseforge.com/projects/" + n : null;
+            }
+            return id.matches("[A-Za-z0-9]+") ? "https://modrinth.com/modpack/" + id : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     /** Заголовок причини: деталь у дужках і, для нових причин, назви модів і версії ({@link #args}). */
     private static String title(CrashAnalyzer.Diagnosis d, String detail) {
         return tr("crash." + d.key + ".title", args(d, detail));
@@ -128,7 +147,56 @@ public final class CrashDialog {
      */
     private static Object[] args(CrashAnalyzer.Diagnosis d, String detail) {
         return new Object[]{detail, d.modName != null ? d.modName : "?", d.depName != null ? d.depName : "?",
-                d.depVersion != null ? d.depVersion : "?", d.modFor != null ? d.modFor : "?", d.gameVersion != null ? d.gameVersion : "?"};
+                d.depVersion != null ? d.depVersion : "?", d.modFor != null ? d.modFor : "?", d.gameVersion != null ? d.gameVersion : "?",
+                // 29.11.2026: {6} скільки вільно на диску, {7} диск, {8} порожні конфіги через кому
+                d.freeBytes >= 0 ? DiskCheck.human(d.freeBytes) : "?", d.drive != null ? d.drive : "?", blankNames(d)};
+    }
+
+    /** 29.11.2026: назви порожніх конфігів для тексту («waila_plugins.json5, sodium-options.json»). */
+    private static String blankNames(CrashAnalyzer.Diagnosis d) {
+        java.util.List<String> names = new java.util.ArrayList<String>();
+        for (String path : d.blankConfigs) names.add(path.substring(path.lastIndexOf('/') + 1));
+        return names.isEmpty() ? "?" : String.join(", ", names);
+    }
+
+    /** 29.11.2026 (тікети #164-#166): відновити порожні конфіги з модпака (чи прибрати чужі) і сказати, що зроблено. */
+    private static void repairConfigs(final JDialog dialog, final Window owner, final Instance instance, final JButton b) {
+        final String label = b.getText();
+        b.setEnabled(false);
+        b.setText(tr("crash.action.working"));
+        new SwingWorker<java.util.List<ConfigRepair.Fix>, Void>() {
+            @Override
+            protected java.util.List<ConfigRepair.Fix> doInBackground() {
+                return ConfigRepair.repair(instance);
+            }
+
+            @Override
+            protected void done() {
+                java.util.List<ConfigRepair.Fix> fixes;
+                try {
+                    fixes = get();
+                } catch (Exception ex) {
+                    fixes = java.util.Collections.emptyList();
+                }
+                java.util.List<String> restored = new java.util.ArrayList<String>(), moved = new java.util.ArrayList<String>();
+                for (ConfigRepair.Fix f : fixes) (f.restored ? restored : moved).add(f.name());
+                if (fixes.isEmpty()) {
+                    b.setText(label);
+                    b.setEnabled(true);
+                    JOptionPane.showMessageDialog(dialog, tr("crash.blankConfig.failed"), tr("crash.windowTitle"), JOptionPane.WARNING_MESSAGE);
+                    return;
+                }
+                dialog.dispose();
+                StringBuilder msg = new StringBuilder();
+                if (!restored.isEmpty()) msg.append(tr("crash.blankConfig.restored", String.join(", ", restored)));
+                if (!moved.isEmpty()) {
+                    if (msg.length() > 0) msg.append("\n");
+                    msg.append(tr("crash.blankConfig.moved", String.join(", ", moved)));
+                }
+                msg.append("\n").append(tr("crash.blankConfig.again"));
+                JOptionPane.showMessageDialog(owner, msg.toString(), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+            }
+        }.execute();
     }
 
     /**
@@ -204,6 +272,11 @@ public final class CrashDialog {
     }
 
     private static void updateMod(final JDialog dialog, final Instance instance, final java.io.File file, final JButton b) {
+        updateMod(dialog, instance, file, b, tr("crash.updateMod.none"));
+    }
+
+    /** noneText: що сказати, якщо новішої версії немає (29.11.2026: для modLoaderApi своє пояснення). */
+    private static void updateMod(final JDialog dialog, final Instance instance, final java.io.File file, final JButton b, final String noneText) {
         final String label = b.getText();
         b.setEnabled(false);
         b.setText(tr("crash.action.working"));
@@ -234,7 +307,7 @@ public final class CrashDialog {
                 }
                 if (v == null) {
                     b.setText(label);
-                    JOptionPane.showMessageDialog(dialog, tr("crash.updateMod.none"), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                    JOptionPane.showMessageDialog(dialog, noneText, tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
                     return;
                 }
                 dialog.dispose();
@@ -303,7 +376,7 @@ public final class CrashDialog {
     /** Причини в модах: для них кнопка «Моди збірки». */
     private static final java.util.Set<String> MOD_KEYS = new java.util.HashSet<String>(java.util.Arrays.asList(
             "duplicateMod", "modConflict", "mixin", "missingDep", "depTooOld", "modCrash", "modClassMissing",
-            "modBreaksMod", "modSuspect", "modStack"));
+            "modBreaksMod", "modSuspect", "modStack", "modLoaderApi"));
     /** Причини, де стара порада радить перевстановити пак: для збірок зі своїми модами є інша (adviceOwn). */
     private static final java.util.Set<String> OWN_ADVICE = new java.util.HashSet<String>(java.util.Arrays.asList(
             "duplicateMod", "modConflict", "mixin"));
@@ -356,7 +429,18 @@ public final class CrashDialog {
         final java.util.List<com.gummer.launcher.manage.AutoFixLog.Fix> autoFixes = ownMods
                 ? com.gummer.launcher.manage.AutoFixLog.pending(instance) : java.util.Collections.<com.gummer.launcher.manage.AutoFixLog.Fix>emptyList();
         final String adviceKey = "loaderTooOld".equals(d.key) && !loaderButton ? "crash.loaderTooOld.adviceManual"
-                : ownMods && OWN_ADVICE.contains(d.key) ? "crash." + d.key + ".adviceOwn" : "crash." + d.key + ".advice";
+                : ownMods && OWN_ADVICE.contains(d.key) ? "crash." + d.key + ".adviceOwn"
+                // 29.11.2026: на повному диску мод лишив порожній конфіг: сказати, що лаунчер відновить його сам
+                : "disk".equals(d.key) && d.freeBytes < 0 ? "crash.disk.adviceUnknown"
+                // місце закінчилось під час гри, а зараз його вже досить: не писати «вільно лише»
+                : "disk".equals(d.key) && d.freeBytes >= DiskCheck.TIGHT ? "crash.disk.adviceWas"
+                : "disk".equals(d.key) && !d.blankConfigs.isEmpty() ? "crash.disk.adviceConfig"
+                // 30.11.2026 (тікет #171): виліт у коді OpenGL під час гри: ширша порада про драйвер
+                : "driver".equals(d.key) && d.glCrash ? "crash.driver.adviceGl"
+                // 30.11.2026 (тікет #142): мод, на який посилаються дані світу, є, але не тієї версії; чи без назви даних
+                : "worldDataMissing".equals(d.key) && d.modPresent ? "crash.worldDataMissing.adviceHave"
+                : "worldDataMissing".equals(d.key) && d.depName == null ? "crash.worldDataMissing.adviceNoPack"
+                : "crash." + d.key + ".advice";
         String html = "<html><div style=\"width: 440px\">"
                 + "<span style=\"font-size: 15px\"><b>" + SwingHelper.htmlEscape(tr("crash.headline", instance.getTitle())) + "</b></span><br><br>"
                 + "<b>" + SwingHelper.htmlEscape(title(d, detail)) + "</b><br>"
@@ -497,6 +581,24 @@ public final class CrashDialog {
                     });
                 }
                 break;
+            case FREE_DISK:
+                // 29.11.2026 (тікети #164-#166): вікно «Звільнити місце» (що прибере сам лаунчер, найбільші збірки,
+                // «Очищення диска Windows»)
+                if (launcher != null) {
+                    final com.skcraft.launcher.Launcher l = launcher;
+                    primary = new JButton(tr("disk.action.clean"));
+                    primary.addActionListener(e -> DiskCheck.showCleanup(dialog, l, instance.getContentDir()));
+                }
+                break;
+            case REPAIR_CONFIG:
+                // 29.11.2026 (тікети #164-#166): порожні конфіги: з модпака заново, чужі в .gummer/broken-config
+                if (!d.blankConfigs.isEmpty()) {
+                    final JButton fix = new JButton(tr("crash.action.repairConfig"));
+                    fix.setToolTipText(tr("crash.action.repairConfigTip"));
+                    fix.addActionListener(e -> repairConfigs(dialog, owner, instance, fix));
+                    primary = fix;
+                }
+                break;
             case UPDATE_LOADER:
                 // 25.11.2026 (тікет #122): найменша стабільна версія, не нижча за ту, яку назвав сам завантажувач
                 if (loaderButton) {
@@ -516,6 +618,18 @@ public final class CrashDialog {
                 break;
             default:
                 break;
+        }
+        // 30.11.2026 (тікет #142): дані світу посилаються на мод, якого немає: поруч із «Перевстановити» сторінка модпака
+        // (там видно, чи цей мод треба ставити окремо)
+        if ("worldDataMissing".equals(d.key)) {
+            final String page = packPage(instance);
+            if (page != null) {
+                JButton b = new JButton(tr("crash.action.packPage"));
+                b.setToolTipText(page);
+                b.addActionListener(e -> SwingHelper.openURL(page, dialog));
+                if (primary == null) primary = b;
+                else buttons.add(b);
+            }
         }
         // 25.11.2026 (тікет #122): гра впала після того, як лаунчер сам оновив моди перед запуском: повернути як було.
         // Головна дія лише якщо іншої немає; відкочене лаунчер більше сам не оновлює (AutoFixLog)
@@ -545,11 +659,14 @@ public final class CrashDialog {
         }
         final java.io.File updatable = "depTooOld".equals(d.key) ? d.depFile
                 : "modCrash".equals(d.key) || "mixin".equals(d.key) || "modClassMissing".equals(d.key)
-                        || "modSuspect".equals(d.key) || "modStack".equals(d.key) ? d.modFile : null;
+                        || "modSuspect".equals(d.key) || "modStack".equals(d.key) || "modLoaderApi".equals(d.key) ? d.modFile : null;
         if (ownMods && updatable != null) {
             String name = "depTooOld".equals(d.key) ? d.depId : d.modName;
             final JButton upd = new JButton(tr("crash.action.updateMod", name != null ? name : updatable.getName()));
-            upd.addActionListener(e -> updateMod(dialog, instance, updatable, upd));
+            // 29.11.2026 (тікет #162): версії під цей Forge немає: сказати прямо і що робити
+            final String none = "modLoaderApi".equals(d.key) ? tr("crash.modLoaderApi.noUpdate", name != null ? name : updatable.getName())
+                    : tr("crash.updateMod.none");
+            upd.addActionListener(e -> updateMod(dialog, instance, updatable, upd, none));
             if ("depTooOld".equals(d.key)) {
                 if (primary != null) buttons.add(primary);
                 primary = upd;

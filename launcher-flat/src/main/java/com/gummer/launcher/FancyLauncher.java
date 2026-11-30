@@ -74,6 +74,32 @@ public class FancyLauncher {
                     UIManager.getLookAndFeelDefaults().put("ClassLoader", FancyLauncher.class.getClassLoader());
 
                     Launcher launcher = Launcher.createFromArguments(args);
+                    // 29.11.2026: налаштування (там і збережений вхід на ГаммерКрафт) до служб акаунта; раніше їх читав
+                    // лише конструктор вікна, і кеш акаунта та друзів на старті часто не бачив входу: профіль і друзі з
+                    // диска не читались, вікно «Акаунт ГК» чекало мережу (власник: «на секунду немає ніякої інформації»)
+                    com.gummer.launcher.prefs.LauncherPrefs.init(launcher.getBaseDir());
+                    // 29.11.2026: друзі (зелений кружечок у друзів, поки лаунчер відкритий), лише з акаунтом GummerCraft
+                    com.gummer.launcher.account.Friends.start(launcher.getProperties(), launcher.getBaseDir());
+                    // 29.11.2026: дані вікна «Акаунт ГК» (профіль, скіни, розмови) наперед у фоні, щоб воно відкривалось заповненим
+                    com.gummer.launcher.account.AccountCache.start(launcher.getProperties(), launcher.getBaseDir());
+                    // 30.11.2026: голови скінів друзів для аватарок («Друзі», «Повідомлення»), у фоні з кешем на диску
+                    com.gummer.launcher.account.FriendHeads.start(launcher.getProperties(), launcher.getBaseDir());
+                    // 29.11.2026: сповіщення про друзів (поверх гри, зі звуком) і відповіді підтримки під час гри
+                    com.gummer.launcher.dialog.FriendNotices.start(launcher);
+                    com.gummer.launcher.dialog.GameSupportWatch.start(launcher);
+                    // і класи вікна «Акаунт ГК» у фоні через 3 с після старту: перше відкриття на ~130 мс швидше (проба 29.11)
+                    Thread warm = new Thread(() -> {
+                        try {
+                            Thread.sleep(3000);
+                            for (String n : new String[]{"ServerAccountDialog", "MessagesPanel", "FriendsPanel", "AccountUi", "KidUi", "FunIcon", "SkinRender", "FriendInvite"})
+                                Class.forName("com.gummer.launcher.dialog." + n);
+                        } catch (Throwable ignored) {
+                            // лише прискорення: без нього вікно відкриється як і раніше
+                        }
+                    }, "GummerCraft account warm-up");
+                    warm.setDaemon(true);
+                    warm.setPriority(Thread.MIN_PRIORITY);
+                    warm.start();
                     // 28.11.2026: фон останньої збірки (скріншот чи панорама, AutoBackground) читається з кешу у фоні,
                     // поки будується вікно; раніше це було в потоці інтерфейсу на першому кадрі (~45 мс)
                     if (launcher.getConfig().isInstalledOnly())

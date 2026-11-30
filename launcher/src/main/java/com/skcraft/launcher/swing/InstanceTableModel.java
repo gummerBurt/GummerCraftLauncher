@@ -478,7 +478,17 @@ public class InstanceTableModel extends AbstractTableModel {
             return members;
         }
         if (installedOnly) {
-            return members; // «Встановлені»: кожна збірка окремим рядком, вибору версії немає
+            // 29.11.2026 (власник: «Окремо зверху стоїть збірка StalDayZ а під нею збірка GummerCraft Main. Коли гравець
+            // клацає на Main, він обирає конкретну версію так само, як і у вкладці "Додати" - з випадаючого меню»):
+            // у «Встановлених» версії Main одним рядком, у виборі версії лише встановлені. Решта збірок окремими рядками
+            if (MAIN_GROUP.equals(instance.getGroup()) && !instance.isBuiltIn()) {
+                synchronized (instances) {
+                    for (Instance i : instances.getInstances()) {
+                        if (MAIN_GROUP.equals(i.getGroup()) && !i.isOrphaned() && !i.isBuiltIn() && i.isLocal()) members.add(i);
+                    }
+                }
+            }
+            return members;
         }
         if (instance.isBuiltIn()) {
             // 20.11.2026 (власник: в «Додати інсталяцію» ваніль і завантажувачі «можна буде лише встановити і не буде
@@ -564,8 +574,24 @@ public class InstanceTableModel extends AbstractTableModel {
                     if (instance.isLocal()) list.add(instance);
                 }
             }
-            for (List<Instance> list : byKey.values()) rows.addAll(list);
-            splitMain();
+            for (Map.Entry<String, List<Instance>> e : byKey.entrySet()) {
+                List<Instance> list = e.getValue();
+                // 29.11.2026: версії Main одним рядком (вибрана версія), як у «Додати»; див. getGroupMembers
+                if (("g:" + MAIN_GROUP).equals(e.getKey()) && list.size() >= 2 && !list.get(0).isBuiltIn()) rows.add(chosenOf(list));
+                else rows.addAll(list);
+            }
+            // 29.11.2026: розділ суцільний, на місці свого першого рядка. Стара версія Main, якої вже немає в списку
+            // модпаків (orphaned main-*, без групи), стояла в кінці списку з другим підписом «ГаммерКрафт»; тепер одразу
+            // під рядком Main
+            Map<String, List<Instance>> bySection = new java.util.LinkedHashMap<String, List<Instance>>();
+            for (Instance i : rows) {
+                String sec = installedSectionOf(i);
+                List<Instance> l = bySection.get(sec);
+                if (l == null) bySection.put(sec, l = new ArrayList<Instance>());
+                l.add(i);
+            }
+            rows.clear();
+            for (List<Instance> l : bySection.values()) rows.addAll(l);
             collapseRows();
             // 25.11.2026: «Робочий стіл» першим рядком, лише коли є що показати (порожні «Встановлені» лишаються з одним
             // «+ Додати збірку», на це спирається картка EmptyInstalled)
@@ -617,36 +643,15 @@ public class InstanceTableModel extends AbstractTableModel {
         return true;
     }
 
+    /** Група версій Main у списку модпаків v2. */
+    private static final String MAIN_GROUP = "main";
+
     /**
-     * 28.11.2026 (власник: «додай можливість окремо згортати версії Main для тих в кого їх багато»): у «Встановлених»
-     * версії Main (група main) свій розділ зі своїм підписом і стрілкою, коли їх дві і більше; з однією все як було,
-     * у розділі ГаммерКрафт. Лише для показу списку: {@link #installedSectionOf} не міняється (на нього спираються
-     * «Гра з другом» і «Робочий стіл»).
+     * Розділ рядка в списку «Встановлених». 28.11.2026 версії Main мали тут свій розділ, 29.11.2026 його прибрано: власник
+     * «Категорія одна - ГаммерКрафт», версії Main одним рядком з вибором версії ({@link #getGroupMembers}).
      */
-    private boolean mainSplit;
-
-    /** Розділ рядка в списку «Встановлених»: як {@link #installedSectionOf}, але версії Main окремо ({@link #mainSplit}). */
     public String listSectionOf(Instance instance) {
-        String s = installedSectionOf(instance);
-        return mainSplit && "gummercraft".equals(s) && isMainBuild(instance) ? "main" : s;
-    }
-
-    /** Версія Main: група main, або стара версія, якої вже немає в списку модпаків (orphaned, без групи), main-*. */
-    private static boolean isMainBuild(Instance i) {
-        return "main".equals(i.getGroup()) || i.isOrphaned() && i.getName() != null && i.getName().startsWith("main-");
-    }
-
-    /** Рішення про окремий розділ Main і його місце: одразу після решти збірок ГаммерКрафт (StalDayZ та інші). */
-    private void splitMain() {
-        List<Instance> main = new ArrayList<Instance>();
-        for (Instance i : rows) if (!isBrowser(i) && "gummercraft".equals(installedSectionOf(i)) && isMainBuild(i)) main.add(i);
-        mainSplit = main.size() >= 2;
-        if (!mainSplit) return;
-        int first = rows.indexOf(main.get(0));
-        rows.removeAll(main);
-        int at = first;
-        for (int k = 0; k < rows.size(); k++) if ("gummercraft".equals(installedSectionOf(rows.get(k)))) at = k + 1;
-        rows.addAll(Math.min(at, rows.size()), main);
+        return installedSectionOf(instance);
     }
 
     /** Розділ збірки в «Встановлених»: gummercraft (модпаки з CDN), vanilla, fabric, quilt, forge, neoforge або other. */
@@ -1034,9 +1039,14 @@ public class InstanceTableModel extends AbstractTableModel {
         if (isNamedHere(instance)) {
             // копія, збірка Modrinth чи перейменована версія: її назва, поруч сіра версія гри
             String v = derivedVersionOf(instance);
-            return line(part("#d6d8dc", pickerTitleOf(instance)), part(GREY, v));
+            return line(part("#d6d8dc", pickerTitleOf(instance)), part(GREY, v), part(GREY, groupPlayTime(instance)));
         }
-        return line(part(GREY, pickerTitleOf(instance)));
+        return line(part(GREY, pickerTitleOf(instance)), part(GREY, groupPlayTime(instance)));
+    }
+
+    /** 29.11.2026: «Награно 12 год» за всі версії групи (Main, StalDayZ, Vanilla одним рядком). */
+    private String groupPlayTime(Instance instance) {
+        return com.gummer.launcher.util.PlayTime.label(com.gummer.launcher.util.PlayTime.sum(getGroupMembers(instance)));
     }
 
     /** Підпис версії під назвою групи: «Main 1.21» у групі «Main» -> «1.21». */
@@ -1056,7 +1066,8 @@ public class InstanceTableModel extends AbstractTableModel {
 
     /** Назва групи для рядка (зі списку v2), або null, якщо пак показується сам по собі. */
     private String groupTitleFor(Instance instance) {
-        if (!grouped || installedOnly || instance.getGroup() == null || getGroupMembers(instance).size() < 2) {
+        if (!grouped || installedOnly && !MAIN_GROUP.equals(instance.getGroup()) || instance.getGroup() == null
+                || getGroupMembers(instance).size() < 2) {
             return null;
         }
         String title = instances.getGroupTitles().get(instance.getGroup());
@@ -1474,8 +1485,13 @@ public class InstanceTableModel extends AbstractTableModel {
         }
         // 17.11.2026 (власник: «перевір що ніде нічого не вилазить»): у вузькому списку «Встановлені» «Fabric 26.2 ·
         // (потрібне оновлення)» скорочувалось до «(потрібне...»; розділ і так у заголовку групи, тож лишається стан
-        if (where != null && state != null) return line(state);
-        return line(part(GREY, where), state);
+        // 29.11.2026: «Награно 2 год 15 хв» (лише «Встановлені»)
+        // 30.11.2026 (власник: «це не буде заважати повідомленням про апдейти?»): у вузькому списку line() скорочує
+        // найдовшу частину, тож поруч з «(доступне оновлення)» награний час міг обрізати саме стан. Коли є стан
+        // (оновлення, не встановлено до кінця), час не показуємо: він важливіший лише за версію.
+        String[] played = installedOnly && state == null ? part(GREY, com.gummer.launcher.util.PlayTime.label(instance.getPlaySeconds())) : null;
+        if (where != null && state != null) return line(state, played);
+        return line(part(GREY, where), state, played);
     }
 
 }

@@ -37,6 +37,14 @@ public final class SupportUnread {
 
     static final int FIRST_MS = 1500;
     static final int EVERY_MS = 60_000;
+    /**
+     * 30.11.2026 (власник: «пишу тести - ні сповіщення, ні звуку, ні спливаючого вікна, ні навіть індикатора»): раз на
+     * хвилину це до 60 с тиші після відповіді, і гравець вирішує, що нічого не прийшло. Поки розмова «гаряча»
+     * ({@link #hot}), перевірка раз на {@value} мс.
+     */
+    static final int HOT_MS = 10_000;
+    /** Гаряча розмова: останнє повідомлення свіже, або гравець чекає відповіді (його повідомлення останнє) не довше доби. */
+    static final long HOT_RECENT_MS = 30 * 60 * 1000L, HOT_WAITING_MS = 24 * 60 * 60 * 1000L;
 
     private final Window frame;
     private final SupportService service;
@@ -49,6 +57,20 @@ public final class SupportUnread {
     private static boolean popupOpen;
     private int last;
     private boolean busy;
+    /** Останній спостерігач (вікно лаунчера перестворюється після гри і при зміні вигляду). */
+    private static SupportUnread current;
+
+    /**
+     * 30.11.2026 (власник: «коли я клацаю "підтримка" зі сповіщення нехай індикатор в підтримці обнуляється одразу»):
+     * чат відкрито чи він перед очима: число на «Підтримці» зникає одразу, а не з наступною перевіркою (до 10 с).
+     * Лише з потоку Swing.
+     */
+    static void readNow() {
+        SupportUnread u = current;
+        if (u == null) return;
+        u.last = 0;
+        u.onCount.accept(0);
+    }
 
     /**
      * @param onCount    у потоці Swing: скільки непрочитаних (0: значок сховати)
@@ -65,7 +87,9 @@ public final class SupportUnread {
         this.selected = selected;
         this.onCount = onCount;
         this.onNewReply = onNewReply;
-        timer = new Timer(EVERY_MS, e -> check());
+        current = this;
+        // до першої вдалої перевірки часто: на старті вікно ще не видно, і перша спроба пропускається (тоді чекали хвилину)
+        timer = new Timer(HOT_MS, e -> check());
         timer.setInitialDelay(FIRST_MS);
         timer.start();
         frame.addWindowListener(new WindowAdapter() {
@@ -77,7 +101,9 @@ public final class SupportUnread {
     }
 
     private void check() {
-        if (SupportDialog.isOpen()) {
+        // 30.11.2026: відкрите, але у фоні вікно чату вже не «прочитало все»: значок рахуємо далі (сповіщення тоді
+        // дає саме вікно чату, тут лише число на кнопці)
+        if (SupportDialog.isWatched()) {
             last = 0;
             onCount.accept(0);
             return;
@@ -87,24 +113,48 @@ public final class SupportUnread {
         new SwingWorker<List<SupportMessage>, Void>() {
             @Override
             protected List<SupportMessage> doInBackground() throws Exception {
-                return service.unreadReplyMessages();
+                return service.messages();
             }
 
             @Override
             protected void done() {
                 busy = false;
                 try {
-                    List<SupportMessage> unread = get();
-                    int n = SupportDialog.isOpen() ? 0 : unread.size();
+                    List<SupportMessage> all = get();
+                    List<SupportMessage> unread = unread(all, service.getState().lastSeenMessageId);
+                    timer.setDelay(hot(all, System.currentTimeMillis()) ? HOT_MS : EVERY_MS);
+                    int n = SupportDialog.isWatched() ? 0 : unread.size();
                     onCount.accept(n);
-                    if (n > last) onNewReply.run();
+                    boolean chatOpen = SupportDialog.isOpen();
+                    if (n != last) {
+                        log.info("Support: " + n + " unread repl" + (n == 1 ? "y" : "ies") + (chatOpen ? ", chat open in the background" : "")
+                                + (frame.isActive() ? "" : ", launcher in the background") + ", next check in " + timer.getDelay() / 1000 + " s");
+                    }
+                    if (n > last && !chatOpen) onNewReply.run();
                     last = n;
-                    if (n > 0) popup(unread.get(unread.size() - 1), n);
+                    if (n > 0 && !chatOpen) popup(unread.get(unread.size() - 1), n);
                 } catch (Exception e) {
                     log.log(Level.INFO, "Support: could not check replies: " + e);
                 }
             }
         }.execute();
+    }
+
+    /** Непрочитані відповіді адміна з усіх повідомлень (як {@link SupportService#unreadReplyMessages}), від старих до нових. */
+    static List<SupportMessage> unread(List<SupportMessage> all, long seen) {
+        List<SupportMessage> out = new java.util.ArrayList<SupportMessage>();
+        for (SupportMessage m : all) {
+            if (!m.isFromPlayer() && m.messageType == 1 && m.id > seen) out.add(m);
+        }
+        return out;
+    }
+
+    /** Чи перевіряти часто ({@link #HOT_MS}): останнє повідомлення розмови свіже, або воно від гравця і він чекає відповіді. */
+    static boolean hot(List<SupportMessage> all, long now) {
+        if (all.isEmpty()) return false;
+        SupportMessage newest = all.get(all.size() - 1);
+        long age = now - newest.createdAt;
+        return age < HOT_RECENT_MS || newest.isFromPlayer() && age < HOT_WAITING_MS;
     }
 
     /** Вікно з текстом найновішої відповіді: «Відкрити чат» або «Пізніше». */
@@ -113,6 +163,23 @@ public final class SupportUnread {
         popupShownId = newest.id;
         String body = newest.content != null ? newest.content.trim() : "";
         if (body.isEmpty() && !newest.attachments.isEmpty()) body = com.skcraft.launcher.util.SharedLocale.tr("support.popupAttachment");
+        // 30.11.2026: лаунчер у фоні чи згорнутий: вікно з відповіддю з'явилось би за браузером без звуку. Тоді картка
+        // поверх усього зі звуком, клік відкриває чат; значок на «Підтримці» лишається, поки відповідь не прочитано
+        if (!frame.isActive()) {
+            log.info("Support: new reply " + newest.id + ", launcher in the background: corner card");
+            String shortBody = body.replaceAll("\\s+", " ");
+            if (shortBody.length() > 140) shortBody = shortBody.substring(0, 140) + "...";
+            Toasts.show(FunIcon.Kind.CHAT, com.skcraft.launcher.util.SharedLocale.tr("notify.supportTitle"), shortBody, () -> {
+                if (frame instanceof Frame && (((Frame) frame).getExtendedState() & Frame.ICONIFIED) != 0) {
+                    ((Frame) frame).setExtendedState(((Frame) frame).getExtendedState() & ~Frame.ICONIFIED);
+                }
+                frame.toFront();
+                SupportDialog.showFor(frame, service, selected);
+            });
+            return;
+        }
+        log.info("Support: new reply " + newest.id + ": window with the reply");
+        Toasts.chime();
         if (body.length() > 700) body = body.substring(0, 700) + "...";
         String who = newest.senderName != null && !newest.senderName.trim().isEmpty()
                 ? newest.senderName.trim() : com.skcraft.launcher.util.SharedLocale.tr("support.popupAdmin");

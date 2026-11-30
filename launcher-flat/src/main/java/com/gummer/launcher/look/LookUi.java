@@ -104,6 +104,26 @@ public final class LookUi {
             public Component.BaselineResizeBehavior getBaselineResizeBehavior() {
                 return Component.BaselineResizeBehavior.CONSTANT_ASCENT;
             }
+
+            // 30.11.2026 (власник: «робиться лінія скролу в "запрошення в гру"»): текст з переносом віддає бажану
+            // висоту для своєї поточної ширини, а на першій розкладці ширина ще 0 (слово на рядок). Батьківська
+            // панель запам'ятовувала цю висоту, і без нової розкладки картка лишалась завищеною (у прокрутці
+            // з'являлась смуга). Коли ширина стала іншою і висота для неї не та, що дали, просимо ще одну розкладку.
+            // Не частіше 6 разів на текст: від гойдання ширини (смуга прокрутки то є, то немає) не зациклиться
+            private int laidW = -1;
+            private int fixes;
+
+            @Override
+            public void setBounds(int x, int y, int w, int h) {
+                super.setBounds(x, y, w, h);
+                if (w > 0 && w != laidW && getLineWrap() && fixes < 6) {
+                    laidW = w;
+                    if (getPreferredSize().height != h) {
+                        fixes++;
+                        SwingUtilities.invokeLater(this::revalidate);
+                    }
+                }
+            }
         };
         a.setLineWrap(true);
         a.setWrapStyleWord(true);

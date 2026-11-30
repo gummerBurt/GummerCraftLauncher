@@ -80,6 +80,7 @@ final class AccountChip2 extends JPanel {
             }
         });
         setToolTipText(tr("tooltip.serverAccount"));
+        FriendBadge.follow(this); // 30.11.2026: число новин від друзів, як на «Підтримці»
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         addMouseListener(new MouseAdapter() {
             @Override
@@ -106,7 +107,21 @@ final class AccountChip2 extends JPanel {
         refresh();
     }
 
-    /** Перечитати збережений вхід: нік, голова скіна (у фоні). */
+    private final Runnable cacheListener = () -> SwingUtilities.invokeLater(this::refresh);
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        com.gummer.launcher.account.AccountCache.addListener(cacheListener);
+    }
+
+    @Override
+    public void removeNotify() {
+        com.gummer.launcher.account.AccountCache.removeListener(cacheListener);
+        super.removeNotify();
+    }
+
+    /** Перечитати збережений вхід: нік, голова скіна (з AccountCache, без мережі). */
     void refresh() {
         final int id = ++refreshId;
         ServerAccount.Login login = ServerAccount.saved();
@@ -117,26 +132,21 @@ final class AccountChip2 extends JPanel {
             icon.setIcon(login.uuid != null && login.uuid.equals(headUuid) && headIcon != null ? headIcon : userIcon);
             text.setText(login.nick);
             final String uuid = login.uuid;
-            Thread t = new Thread(() -> {
-                // 14.11.2026: скін з того сервера, де він справді є (раніше лише StalDayZ, тож у кого скін лише на GummerCraft, був Стів)
-                byte[] png = new ServerAccount(launcher.getProperties()).ownSkin(login);
-                BufferedImage head = null;
-                try {
-                    if (png != null) head = head(ImageIO.read(new ByteArrayInputStream(png)));
-                } catch (Exception ignored) {
-                    // без голови лишається значок
-                }
-                final BufferedImage h = head;
-                SwingUtilities.invokeLater(() -> {
-                    if (id == refreshId && h != null) {
-                        headUuid = uuid;
-                        headIcon = new com.skcraft.launcher.swing.CrispIcon(h, HEAD, HEAD);
-                        icon.setIcon(headIcon);
-                    }
-                });
-            }, "account-chip");
-            t.setDaemon(true);
-            t.start();
+            // 29.11.2026: голова з AccountCache (той самий скін, що у вікні акаунта), а не три запити до серверів на
+            // кожне відкриття вікна; кеш оновлюється у фоні і сам кличе refresh() (addNotify)
+            BufferedImage skin = com.gummer.launcher.account.AccountCache.ownSkin();
+            BufferedImage head = null;
+            try {
+                if (skin != null) head = head(skin);
+            } catch (RuntimeException ignored) {
+                // без голови лишається значок
+            }
+            final BufferedImage h = head;
+            if (h != null) {
+                headUuid = uuid;
+                headIcon = new com.skcraft.launcher.swing.CrispIcon(h, HEAD, HEAD);
+                icon.setIcon(headIcon);
+            }
         }
         revalidate();
         repaint();
@@ -168,5 +178,27 @@ final class AccountChip2 extends JPanel {
         if (isFocusOwner()) com.gummer.launcher.ui2.Ui.focusRing(g2, getWidth(), getHeight(), arc);
         g2.dispose();
         super.paintComponent(g);
+    }
+
+    /** 30.11.2026: червоне число (заявки, запрошення, повідомлення від друзів) поверх тексту плашки. */
+    @Override
+    protected void paintChildren(Graphics g) {
+        super.paintChildren(g);
+        Graphics2D g2 = (Graphics2D) g.create();
+        try {
+            FriendBadge.paint(this, g2, com.gummer.launcher.ui2.Ui.BG);
+        } finally {
+            g2.dispose();
+        }
+    }
+
+    @Override
+    public String getToolTipText() {
+        return FriendBadge.tooltip(super.getToolTipText());
+    }
+
+    @Override
+    public Insets getInsets() {
+        return FriendBadge.insets(this, super.getInsets());
     }
 }

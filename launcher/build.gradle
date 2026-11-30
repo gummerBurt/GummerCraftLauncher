@@ -112,3 +112,12 @@ task checkLangFiles {
     }
 }
 processResources.dependsOn checkLangFiles
+
+// 29.11.2026: java-агент «Гри з другом» (модуль lan-agent) лежить у jar лаунчера як ресурс, LanAgent копіює його перед запуском гри
+processResources {
+    // .bin, бо shadowJar не кладе в jar лаунчера вкладені *.jar з ресурсів
+    from(project(':lan-agent').tasks.named('jar')) {
+        into 'com/gummer/launcher/lan'
+        rename { 'gummer-lan-agent.bin' }
+    }
+}

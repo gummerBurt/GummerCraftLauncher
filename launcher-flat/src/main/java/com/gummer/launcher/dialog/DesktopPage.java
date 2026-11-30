@@ -181,6 +181,9 @@ public final class DesktopPage extends JPanel {
             String v = model.versionLabelOf(i);
             boolean num = !v.isEmpty() && Character.isDigit(v.charAt(0));
             it.sub = i.isVanilla() && !num ? loader : num ? loader + " " + v : loader;
+            // 29.11.2026: скільки награно на збірці
+            String played = com.gummer.launcher.util.PlayTime.duration(i.getPlaySeconds());
+            if (!played.isEmpty()) it.sub += " · " + played;
             it.sortTitle = it.title;
             it.added = addedAt(i);
             it.date = it.added > 0 ? df.format(new Date(it.added)) : "";

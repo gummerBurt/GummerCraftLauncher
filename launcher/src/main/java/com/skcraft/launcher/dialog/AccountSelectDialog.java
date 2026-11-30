@@ -101,6 +101,15 @@ public class AccountSelectDialog extends JDialog {
         setButtonSize(addMojangButton);
         setButtonSize(addMicrosoftButton);
         setButtonSize(removeSelected);
+        // 29.11.2026 (власник: «кілька людей мене питало, нашо там майкрософт»): під назвою дрібно, для кого ця кнопка
+        java.awt.Color subColor = UIManager.getColor("Label.disabledForeground");
+        String sub = subColor != null ? String.format("#%06X", subColor.getRGB() & 0xFFFFFF) : "#9A9A9A";
+        addMicrosoftButton.setText("<html><div style='text-align:center'>" + SharedLocale.tr("accounts.addMicrosoft")
+                + "<br><span style='font-size:85%;color:" + sub + "'>" + SharedLocale.tr("accounts.addMicrosoftSub") + "</span></div></html>");
+        Dimension tall = new Dimension(minButtonWidth, minButtonHeight + 16);
+        addMicrosoftButton.setPreferredSize(tall);
+        addMicrosoftButton.setMinimumSize(tall);
+        addMicrosoftButton.setMaximumSize(new Dimension(Integer.MAX_VALUE, tall.height));
 
         // --- Account List Panel ---
         JScrollPane accountPane = new JScrollPane(accountList);

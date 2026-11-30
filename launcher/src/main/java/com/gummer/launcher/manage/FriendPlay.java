@@ -87,6 +87,10 @@ public final class FriendPlay {
         /** slug цього мода (mcwifipnp, e4all, ...) */
         public String slug;
         public boolean alreadyHad;
+        /** 29.11.2026: мод для офлайн-входу друга поруч з e4mc (у e4mc свого нема), або null */
+        public String offlineMod;
+        /** slug цього мода (mcwifipnp, offlinelan, ...) */
+        public String offlineSlug;
         /** 26.11.2026: мод уже стояв до відкриття помічника (нічого не ставили, лише показуємо кроки) */
         public boolean preexisting;
         /** спосіб гри для {@link #existing} */
@@ -128,11 +132,35 @@ public final class FriendPlay {
                 r.manualPage = E4MC_RETRO_PAGE;
             }
         }
+        // 29.11.2026 (власник: «щоб ... офлайн мод ставився автоматично»): через інтернет без e4all (e4mc, World Host)
+        // ретранслятор лише пересилає з'єднання на «Відкрити для мережі», а в самого e4mc перевірки ліцензії не вимкнути.
+        // Друг без ліцензії: поруч ставимо мод для мережі з офлайн-входом (LAN World Plug-n-Play чи запасні) і
+        // налаштовуємо його так само, як для гри поруч. e4all має свій offlineMode, йому це не треба.
+        if (mode == Mode.INTERNET && offlineFriend && r.slug != null && !"e4all".equals(r.slug)) {
+            String lan = firstPresent(have, LAN_IDS);
+            String lanSlug = lan != null ? slugOfId(lan) : null;
+            if (lan == null) {
+                for (String slug : LAN_MODS) {
+                    String title = installOne(slug, game, loaders, dir, r);
+                    if (title != null) {
+                        r.offlineMod = title;
+                        lanSlug = slug;
+                        break;
+                    }
+                }
+            } else {
+                r.offlineMod = titleOf(lanSlug);
+            }
+            if (lanSlug != null) {
+                r.offlineSlug = lanSlug;
+                configure(instance, lanSlug, r, offlineFriend);
+            }
+        }
         if (voice) {
             String v = firstPresent(have, VOICE_IDS);
             r.voice = v != null ? v : installOne(VOICE, game, loaders, dir, r);
         }
-        if (r.slug != null) configure(instance, r, offlineFriend);
+        if (r.slug != null) configure(instance, r.slug, r, offlineFriend);
         FriendReady.recheck(instance); // 26.11.2026: значок «готово до гри з другом» у списку і на «Робочому столі»
         log.info("Friend play " + mode + " for " + instance.getName() + ": " + r.mod + (r.alreadyHad ? " (had)" : "")
                 + ", voice " + r.voice + ", files " + r.installedFiles + ", notes " + r.notes + ", worlds " + r.worldsConfigured);
@@ -169,12 +197,12 @@ public final class FriendPlay {
 
     // ------------------------------------------------------------------ автоконфіг
 
-    private static void configure(Instance instance, Result r, boolean offlineFriend) {
+    private static void configure(Instance instance, String slug, Result r, boolean offlineFriend) {
         File game = instance.getContentDir();
         try {
-            if ("mcwifipnp".equals(r.slug)) r.worldsConfigured = configureWifiPnp(new File(game, "saves"), offlineFriend);
-            else if ("e4all".equals(r.slug)) configureE4all(new File(game, "config"), offlineFriend);
-            else if ("lan-server-properties".equals(r.slug)) configureLsp(new File(game, "config"), offlineFriend);
+            if ("mcwifipnp".equals(slug)) r.worldsConfigured = configureWifiPnp(new File(game, "saves"), offlineFriend);
+            else if ("e4all".equals(slug)) configureE4all(new File(game, "config"), offlineFriend);
+            else if ("lan-server-properties".equals(slug)) configureLsp(new File(game, "config"), offlineFriend);
         } catch (IOException e) {
             log.warning("Friend play config failed: " + e);
         }

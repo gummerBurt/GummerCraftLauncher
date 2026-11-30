@@ -377,7 +377,7 @@ public final class ModUpdates {
     }
 
     /** Дані файлів CurseForge; файл, якого вже немає (автор прибрав), просто пропускається. */
-    private static List<com.gummer.launcher.curseforge.CurseForge.FileInfo> lookupSome(com.skcraft.launcher.Launcher launcher, List<Integer> ids)
+    static List<com.gummer.launcher.curseforge.CurseForge.FileInfo> lookupSome(com.skcraft.launcher.Launcher launcher, List<Integer> ids)
             throws IOException, InterruptedException {
         try {
             return com.gummer.launcher.curseforge.CurseForge.lookup(launcher, ids);

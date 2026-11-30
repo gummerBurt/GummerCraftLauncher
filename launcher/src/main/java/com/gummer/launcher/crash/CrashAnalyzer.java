@@ -50,6 +50,10 @@ public final class CrashAnalyzer {
          * попередню версію B ({@link com.gummer.launcher.manage.ModSwap}), запасний варіант вимкнути A із залежними.
          */
         FIX_OTHER_MOD,
+        /** 29.11.2026 (тікети #164-#166): мало місця на диску: вікно «Звільнити місце» ({@link DiskCheck#showCleanup}). */
+        FREE_DISK,
+        /** 29.11.2026 (тікети #164-#166): порожні конфіги модів: докачати з модпака чи прибрати ({@link ConfigRepair#repair}). */
+        REPAIR_CONFIG,
         /** Без особливої дії: лише підтримка. */
         NONE
     }
@@ -92,6 +96,21 @@ public final class CrashAnalyzer {
         /** 27.11.2026: modSuspect: для якої версії гри зроблено мод (з його версії, «+mc26.2») і на якій збірка. */
         public String modFor;
         public String gameVersion;
+        /** 29.11.2026: disk: вільно на диску збірки (байти, -1 невідомо) і корінь диска. */
+        public long freeBytes = -1;
+        public String drive;
+        /** 29.11.2026: blankConfig і disk: порожні конфіги модів (шляхи від теки гри). */
+        public java.util.List<String> blankConfigs = java.util.Collections.emptyList();
+        /**
+         * 30.11.2026 (тікет #171): driver: Java впала в коді OpenGL під час гри (кадр {@code org.lwjgl.opengl} у
+         * hs_err), тож порада ширша: чисте встановлення драйвера, Threaded optimization, віртуальні монітори.
+         */
+        public boolean glCrash;
+        /**
+         * 30.11.2026 (тікет #142): worldDataMissing: мод, на який посилаються дані збірки ({@link #modName}), у збірці
+         * все ж є (тоді не та його версія), і назва набору даних ({@link #depName}, наприклад «KubeJS Resource Pack»).
+         */
+        public boolean modPresent;
 
         Diagnosis(String key, Action action, String detail, File source) {
             this(key, action, detail, source, null);
@@ -154,7 +173,15 @@ public final class CrashAnalyzer {
         // 19.11.2026: старий Minecraft і кирилиця в шляху: першим, бо такий виліт інакше схожий на пошкоджені файли
         Diagnosis path = oldGamePath(instance, t, source);
         if (path != null) return path;
-        Diagnosis d = match(t, source);
+        // 30.11.2026 (тікет #142): текст самого звіту про збій окремо: помилки, яких у ньому немає, гра пережила
+        Diagnosis d = match(t, source, crash != null ? tail(crash) : null);
+        // 29.11.2026 (тікети #164-#166): лаунчер сам міряє вільне місце і шукає порожні конфіги модів. На повному диску
+        // мод не дописав свій конфіг (WTHIT), а помилки запису в лозі немає: моди її ковтають, і раніше було «невідомо»
+        Diagnosis space = lowDisk(instance, d, source);
+        if (space != null) return space;
+        Diagnosis blank = blankConfig(instance, d, source);
+        if (blank != null) return blank;
+        if (d != null && "worldDataMissing".equals(d.key)) return withDataMod(instance, d);
         boolean accessViolation = exitCode == -1073741819 || exitCode == -1073740791;
         if ((d != null && "driver".equals(d.key)) || (d == null && accessViolation)) {
             Diagnosis early = earlyWindow(instance, t, source);
@@ -177,6 +204,56 @@ public final class CrashAnalyzer {
         Diagnosis suspect = suspect(instance, withoutQuietLines(t), source);
         if (suspect != null) return withRecent(instance, suspect);
         return withRecent(instance, new Diagnosis("unknown", Action.NONE, null, source));
+    }
+
+    /** Причини, які мало місця на диску (менше {@link DiskCheck#TIGHT}) пояснює краще, ніж вони самі. */
+    private static final java.util.Set<String> SPACE_WEAK = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "corrupt", "brokenConfig", "brokenFmlConfig", "disk", "modCrash", "unknown"));
+    /** Причини, певніші за мало місця навіть на майже повному диску: Java не стартувала з інших причин. */
+    private static final java.util.Set<String> SPACE_STRONGER = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "jvmArg", "launcherLocked", "memoryTooHigh", "javaVersion", "macArch"));
+
+    /**
+     * 29.11.2026: мало місця на диску збірки. Менше {@link DiskCheck#LOW}: головна причина (крім {@link #SPACE_STRONGER});
+     * менше {@link DiskCheck#TIGHT}: лише замість невизначених причин ({@link #SPACE_WEAK}). Рядок ОС «There is not
+     * enough space» у лозі теж стає цією причиною з кнопкою, навіть якщо місце вже звільнили.
+     */
+    static Diagnosis lowDisk(Instance instance, Diagnosis d, File source) {
+        File dir = instance.getContentDir();
+        long free = DiskCheck.free(dir);
+        boolean text = d != null && "disk".equals(d.key);
+        boolean hard = free >= 0 && free < DiskCheck.LOW && (d == null || !SPACE_STRONGER.contains(d.key));
+        boolean soft = free >= 0 && free < DiskCheck.TIGHT && (d == null || SPACE_WEAK.contains(d.key));
+        if (!text && !hard && !soft) return null;
+        Diagnosis out = new Diagnosis("disk", Action.FREE_DISK, null, source);
+        out.freeBytes = free;
+        out.drive = DiskCheck.drive(dir);
+        try {
+            out.blankConfigs = ConfigRepair.find(instance);
+        } catch (RuntimeException ignored) {
+            // без списку конфігів
+        }
+        return out;
+    }
+
+    /** Причини, які порожній конфіг мода пояснює краще (мод упав, читаючи порожній файл). */
+    private static final java.util.Set<String> BLANK_WEAK = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "corrupt", "brokenConfig", "brokenFmlConfig", "modCrash"));
+
+    /** 29.11.2026: порожні конфіги модів, коли певнішої причини немає: кнопка відновити (з модпака) чи прибрати. */
+    static Diagnosis blankConfig(Instance instance, Diagnosis d, File source) {
+        if (d != null && !BLANK_WEAK.contains(d.key)) return null;
+        java.util.List<String> blanks;
+        try {
+            blanks = ConfigRepair.find(instance);
+        } catch (RuntimeException e) {
+            return null;
+        }
+        if (blanks.isEmpty()) return null;
+        String first = blanks.get(0).substring(blanks.get(0).lastIndexOf('/') + 1);
+        Diagnosis out = new Diagnosis("blankConfig", Action.REPAIR_CONFIG, blanks.size() > 1 ? first + " +" + (blanks.size() - 1) : first, source);
+        out.blankConfigs = blanks;
+        return out;
     }
 
     /** Fabric сам називає потрібну версію: «Replace mod 'Fabric Loader' (fabricloader) 0.16.0 with version 0.17.2 or later.» */
@@ -378,6 +455,76 @@ public final class CrashAnalyzer {
 
     /** Пошук відомих причин у тексті звіту чи лога. Пакетний доступ для перевірки. */
     static Diagnosis match(String t, File source) {
+        return match(t, source, null);
+    }
+
+    /**
+     * 30.11.2026 (тікет #142): мод, на який посилаються дані збірки, у ній таки є (не та версія). Мод шукається і серед
+     * модів модпаку, які не можна вимкнути: тут важливо лише, чи він є.
+     */
+    private static Diagnosis withDataMod(Instance instance, Diagnosis d) {
+        try {
+            String id = d.modName.toLowerCase(java.util.Locale.ROOT);
+            for (com.gummer.launcher.manage.InstanceMods.Mod m : com.gummer.launcher.manage.InstanceMods.list(instance)) {
+                if (m.enabled && com.gummer.launcher.manage.ModInfo.of(m.file).provides.contains(id)) {
+                    d.modPresent = true;
+                    break;
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // як «мода немає»
+        }
+        return d;
+    }
+
+    /**
+     * 30.11.2026 (тікет #142, Cube Warper: «Failed to get element incision:carrion» у
+     * {@code hexahedron:worldgen/configured_feature/carrion_maw.json from pack KubeJS Resource Pack [data]}): дані світу
+     * (датапак, KubeJS) посилаються на мод, якого немає, і гра падає на створенні чи завантаженні світу. Мод це простір
+     * імен з посилання; «minecraft» і простір імен самого файлу пропускаються.
+     */
+    private static final Pattern REGISTRY_ELEMENT = Pattern.compile("Failed to get element ([a-z0-9_.\\-]+):([a-z0-9_./\\-]+)");
+    private static final Pattern REGISTRY_PACK = Pattern.compile("Failed to parse ([a-z0-9_.\\-]+):\\S+ from pack ([^\\r\\n\\[]+?)\\s*\\[");
+
+    static Diagnosis worldDataMissing(String t, File source) {
+        if (!t.contains("Failed to load registries due to above errors") && !t.contains("Registry loading errors")) return null;
+        Matcher el = REGISTRY_ELEMENT.matcher(t);
+        Matcher pack = REGISTRY_PACK.matcher(t);
+        String packName = null, own = null;
+        if (pack.find()) {
+            own = pack.group(1);
+            packName = pack.group(2).trim();
+        }
+        while (el.find()) {
+            String ns = el.group(1);
+            if ("minecraft".equals(ns) || ns.equals(own)) continue;
+            Diagnosis d = new Diagnosis("worldDataMissing", Action.REINSTALL, ns, source, null, ns);
+            d.depName = packName;
+            return d;
+        }
+        return null;
+    }
+
+    /**
+     * 30.11.2026 (тікет #171): Java впала в нативному коді, а верхній Java-кадр у hs_err це виклик OpenGL чи вікна
+     * LWJGL (Sodium малював чанки: {@code GL32C.nglMultiDrawElementsBaseVertex}). Сам драйвер у стеку буває без назви
+     * DLL (лише адреса), тож {@link #DRIVER_DLL} його не бачив і причина була «невідомо».
+     */
+    private static final Pattern HS_FIRST_JAVA_FRAME = Pattern.compile(
+            "\\nJava frames:[^\\n]*\\n[Jj]\\s+(?:[0-9]+\\s+)?(?:c[12]\\s+)?(?:\\S+/)?([A-Za-z0-9_$.]+)\\.[A-Za-z0-9_$<>]+\\(");
+
+    static boolean glFrame(String t) {
+        if (!t.contains("EXCEPTION_ACCESS_VIOLATION") && !t.contains("SIGSEGV")) return false;
+        Matcher m = HS_FIRST_JAVA_FRAME.matcher(t);
+        while (m.find()) {
+            String cls = m.group(1);
+            if (cls.startsWith("org.lwjgl.opengl.") || cls.startsWith("org.lwjgl.glfw.") || cls.startsWith("org.lwjgl.system.JNI")) return true;
+        }
+        return false;
+    }
+
+    /** @param crashText текст свіжого звіту про збій або null (звіту немає) */
+    static Diagnosis match(String t, File source, String crashText) {
         // 20.11.2026: без рядків журналу рівня INFO, WARN, DEBUG і TRACE. Гра пише туди нешкідливі речі, які збігались
         // із причинами: попередження Mixin «... from mod sspb::...» (тест: вбита ззовні гра показала «вбив мод Sodium
         // Shadowy Path Blocks»), необов'язкова сумісність з NoClassDefFoundError. Справжня причина буває в ERROR, FATAL,
@@ -421,6 +568,11 @@ public final class CrashAnalyzer {
                 || t.contains("GLX: Failed to load GLX") || t.contains("Failed to load libGL")
                 || DRIVER_DLL.matcher(t).find()) {
             return new Diagnosis("driver", Action.DRIVERS, null, source);
+        }
+        if (glFrame(t)) {
+            Diagnosis gl = new Diagnosis("driver", Action.DRIVERS, null, source);
+            gl.glCrash = true;
+            return gl;
         }
         // 25.11.2026 (тікет #122): моди вимагають новіший завантажувач. Вище «застарілої залежності»: Fabric пише це тими
         // самими словами («requires version 0.17.2 or later of mod 'Fabric Loader'»), і порада оновити мод тут хибна
@@ -470,6 +622,14 @@ public final class CrashAnalyzer {
             if (path.endsWith("'") || path.endsWith(",")) path = path.substring(0, path.length() - 1);
             return new Diagnosis("accessDenied", Action.WINDOWS_PROTECTION, path, source);
         }
+        // 30.11.2026 (тікет #142): дані світу посилаються на мод, якого немає. Вище помилок класів: у такому лозі буває
+        // NoClassDefFoundError, який мод сам зловив, а гра пішла далі
+        Diagnosis data = worldDataMissing(t, source);
+        if (data != null) return data;
+        // 30.11.2026 (тікет #142): є звіт про збій, а NoClassDefFoundError у ньому немає: цю помилку мод зловив сам
+        // («[AllTheLeaks/]: Failed to instantiate constructor»), і гра працювала далі. Причиною її не брати
+        final boolean classErrorFatal = crashText == null || crashText.contains("NoClassDefFoundError")
+                || crashText.contains("ClassNotFoundException");
         // 27.11.2026 (тікет #139): міксин мода A не вставився в клас іншого мода B («... in veil.neoforge.mixins.json:
         // compat.sodium.DefaultFluidRendererMixin from mod veil failed injection check»): винна пара, а не лише A
         Diagnosis breaks = modBreaksMod(strict, source);
@@ -481,17 +641,36 @@ public final class CrashAnalyzer {
         // 25.11.2026: мод звертається до класу іншого мода, якого немає (див. withClassOwner): перший рядок стеку після
         // NoClassDefFoundError у коді мода, а не гри чи завантажувача, і бракує не класу самої гри
         Matcher ncd = Pattern.compile("NoClassDefFoundError: ([A-Za-z0-9_$./]+)[^\\n]*\\n\\s*at (?:[A-Za-z0-9_.\\-]+/{1,2})?([A-Za-z0-9_$.]+)\\.[A-Za-z0-9_$<>]+\\(").matcher(strict);
-        while (ncd.find()) {
+        while (classErrorFatal && ncd.find()) {
             String missing = ncd.group(1).replace('/', '.');
-            if (missing.startsWith("net.minecraft.") || missing.startsWith("com.mojang.") || platformClass(ncd.group(2))) continue;
+            // 29.11.2026 (тікет #162): бракує класу самого завантажувача: не «мод не підходить іншому моду», а мод під іншу
+            // версію Forge чи NeoForge (правило modLoaderApi нижче)
+            if (missing.startsWith("net.minecraft.") || missing.startsWith("com.mojang.") || missing.startsWith("net.minecraftforge.")
+                    || missing.startsWith("net.neoforged.") || platformClass(ncd.group(2))) continue;
             return new Diagnosis("modClassMissing", Action.NONE, ncd.group(2) + " → " + missing, source);
         }
-        if (t.contains("java.util.zip.ZipException") || t.contains("zip END header not found") || t.contains("Invalid or corrupt jarfile")
-                || strict.contains("java.lang.NoClassDefFoundError") || t.contains("java.lang.ClassNotFoundException: net.minecraft")) {
-            return new Diagnosis("corrupt", Action.REINSTALL, null, source);
-        }
-        if (t.contains("There is not enough space on the disk") || t.contains("No space left on device")) {
+        // 29.11.2026: вище «пошкоджених файлів»: на повному диску файли недописані, і причина саме в місці
+        if (t.contains("There is not enough space on the disk") || t.contains("No space left on device")
+                || t.contains("Not enough space on the disk")) {
             return new Diagnosis("disk", Action.NONE, null, source);
+        }
+        // 29.11.2026 (тікет #162, Kotlin For Forge 6.0.0 у Forge 1.21.11-61.2.4): моду бракує класу самого Forge чи
+        // NeoForge («ClassNotFoundException: net.minecraftforge.eventbus.api.IEventExceptionHandler»): мод зроблений під
+        // іншу версію завантажувача. Раніше будь-який NoClassDefFoundError був «файли пошкоджені». Лише коли завантажувач
+        // назвав мод («Kotlin For Forge has class loading errors»), інакше це справді можуть бути пошкоджені файли Forge
+        Matcher api = Pattern.compile("(?:NoClassDefFoundError|ClassNotFoundException): (net[./](?:minecraftforge|neoforged)[./][A-Za-z0-9_$./]+)").matcher(t);
+        if (api.find()) {
+            Matcher who = Pattern.compile("ModLoadingException: ([^\r\n]+?) has (?:class loading errors|failed to load correctly)"
+                    + "|Failed to create mod instance\\. ModID: ([A-Za-z0-9_\\-]+)").matcher(t);
+            if (who.find()) {
+                Diagnosis m = new Diagnosis("modLoaderApi", Action.NONE, firstGroup(who).trim(), source);
+                m.missingClass = api.group(1).replace('/', '.');
+                return m;
+            }
+        }
+        if (t.contains("java.util.zip.ZipException") || t.contains("zip END header not found") || t.contains("Invalid or corrupt jarfile")
+                || classErrorFatal && strict.contains("java.lang.NoClassDefFoundError") || t.contains("java.lang.ClassNotFoundException: net.minecraft")) {
+            return new Diagnosis("corrupt", Action.REINSTALL, null, source);
         }
         // 19.11.2026 (власник: «Зламаний конфіг моду. -- імба, давай»): Forge не зміг прочитати файл конфігу (часто
         // порожній після вимкнення світла чи вильоту під час збереження). Лише фатальний ConfigLoadingException: якщо
@@ -747,14 +926,17 @@ public final class CrashAnalyzer {
      */
     private static Diagnosis withMod(Instance instance, Diagnosis d) {
         if (d.detail != null && ("missingDep".equals(d.key) || "depTooOld".equals(d.key))) return withDependent(instance, d);
-        if (d.detail == null || !("mixin".equals(d.key) || "modCrash".equals(d.key) || "modSuspect".equals(d.key))) return d;
+        if (d.detail == null || !("mixin".equals(d.key) || "modCrash".equals(d.key) || "modSuspect".equals(d.key)
+                || "modLoaderApi".equals(d.key))) return d;
         try {
             String id = d.detail.toLowerCase(java.util.Locale.ROOT);
             for (com.gummer.launcher.manage.InstanceMods.Mod m : com.gummer.launcher.manage.InstanceMods.list(instance)) {
                 if (!m.enabled || m.locked) continue;
                 com.gummer.launcher.manage.ModInfo info = com.gummer.launcher.manage.ModInfo.of(m.file);
                 if (info.provides.contains(id) || info.name != null && info.name.equalsIgnoreCase(d.detail)) {
-                    return new Diagnosis(d.key, Action.DISABLE_MOD, info.name != null ? info.name : d.detail, d.source, m.file);
+                    Diagnosis out = new Diagnosis(d.key, Action.DISABLE_MOD, info.name != null ? info.name : d.detail, d.source, m.file);
+                    out.missingClass = d.missingClass;
+                    return out;
                 }
             }
         } catch (RuntimeException ignored) {

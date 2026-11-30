@@ -57,6 +57,20 @@ public class AccountList implements ListModel<SavedSession> {
 	}
 
 	/**
+	 * 30.11.2026 (тікет #167): інший акаунт на місці старого (локальний акаунт з виправленим регістром ніка). equals
+	 * порівнює нік, тож {@link #update} тут не підходить. Старого немає: новий іде в кінець.
+	 */
+	public synchronized void replace(SavedSession old, SavedSession replacement) {
+		int index = accounts.indexOf(old);
+		if (index < 0) {
+			add(replacement);
+			return;
+		}
+		accounts.set(index, replacement);
+		listeners.contentsChanged(new ListDataEvent(this, ListDataEvent.CONTENTS_CHANGED, index, index));
+	}
+
+	/**
 	 * 14.11.2026 (власник): акаунт, яким щойно зайшли в гру, переноситься на початок списку, тож список іде
 	 * від останнього використаного. Окремої дати не зберігаємо: порядок у файлі і є історія використання.
 	 */

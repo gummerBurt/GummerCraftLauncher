@@ -295,6 +295,7 @@ public final class InstanceCopies {
                 copy.setName(target.getName());
                 copy.setCopyOf(base != null ? base[0] : source.getKindName());
                 copy.setCustomTitle(title);
+                copy.setPlaySeconds(0); // 29.11.2026: час гри копія рахує з нуля
                 copy.setVersion(base != null ? base[0].substring(com.gummer.launcher.fabric.FabricVersions.PREFIX.length()) : source.getVersion());
                 copy.setJavaRuntime(source.getJavaRuntime());
                 // Java і пам'ять як в оригіналі; гра доставиться при першому запуску (бібліотеки вже на диску)

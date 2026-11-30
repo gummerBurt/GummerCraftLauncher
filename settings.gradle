@@ -3,6 +3,7 @@ rootProject.name = 'GCLaucnher'
 include 'launcher',
         'launcher-flat',
         'launcher-shared',
+        'lan-agent',
         //'launcher-fancy',
         'launcher-builder',
         'launcher-bootstrap',

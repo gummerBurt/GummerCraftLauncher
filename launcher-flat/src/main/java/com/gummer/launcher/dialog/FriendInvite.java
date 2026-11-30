@@ -1,0 +1,394 @@
+package com.gummer.launcher.dialog;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.gummer.launcher.account.FriendJoin;
+import com.gummer.launcher.account.FriendPackCheck;
+import com.gummer.launcher.account.FriendTransfer;
+import com.gummer.launcher.account.Friends;
+import com.gummer.launcher.account.Friends.Invite;
+import com.gummer.launcher.manage.FriendPlay;
+import com.gummer.launcher.manage.ModrinthBrowse;
+import com.gummer.launcher.modrinth.MrpackExport;
+import com.gummer.launcher.modrinth.MrpackPacks;
+import com.google.common.util.concurrent.ListenableFuture;
+import com.skcraft.concurrency.ObservableFuture;
+import com.skcraft.concurrency.ProgressObservable;
+import com.skcraft.launcher.Instance;
+import com.skcraft.launcher.Launcher;
+import com.skcraft.launcher.dialog.ProgressDialog;
+import com.skcraft.launcher.util.SwingExecutor;
+import lombok.extern.java.Log;
+import net.miginfocom.swing.MigLayout;
+
+import javax.swing.*;
+import java.awt.*;
+import java.io.File;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Consumer;
+import java.util.logging.Level;
+
+import static com.skcraft.launcher.util.SharedLocale.tr;
+
+/**
+ * 29.11.2026, друзі етап 3: збірка їде до друга.
+ *
+ * <p>{@link #send}: той, хто кличе. Поставити мод для гри через інтернет (e4mc, як «Гра з другом»), якщо його ще нема;
+ * файл збірки ({@link MrpackExport}: моди з Modrinth і CurseForge посиланнями, решта jar, конфіги і ресурспаки у файлі);
+ * запрошення на сервері; файл на сервер ({@link FriendTransfer}). Не вийшло надіслати: запрошення скасовується.</p>
+ *
+ * <p>{@link #install}: друг. Скачати файл, перевірити ({@link FriendPackCheck}: шляхи, типи файлів, ознаки шкідників,
+ * пошук jar на Modrinth і CurseForge), попередити про моди не з Modrinth і CurseForge, встановити як збірку Modrinth
+ * ({@link MrpackPacks}) і запам'ятати, яка збірка відповідає збірці друга ({@link FriendJoin}).</p>
+ */
+@Log
+final class FriendInvite {
+
+    private FriendInvite() {
+    }
+
+    // ------------------------------------------------------------------ надіслати
+
+    /** Покликати {@code who} у збірку {@code in}: з вікном прогресу; {@code done} у потоці інтерфейсу після успіху. */
+    static void send(Window owner, Launcher launcher, Instance in, String who, Runnable done) {
+        SendTask task = new SendTask(launcher, in, who);
+        run(owner, launcher, task, tr("friends.sendTitle"), tr("friends.sendText", who, in.getTitle()), ok -> {
+            // 29.11.2026: наступний запуск цієї збірки сам відкриє світ для мережі і пустить друга без ліцензії (LanAgent)
+            com.gummer.launcher.lan.LanAgent.hostOnNextLaunch(in.getName(), true);
+            JOptionPane.showMessageDialog(owner, tr("friends.inviteSent", who, in.getTitle()) + "\n\n" + tr("friends.inviteAutoOpen"),
+                    tr("friends.invite"), JOptionPane.INFORMATION_MESSAGE);
+            if (done != null) done.run();
+        });
+    }
+
+    /**
+     * 29.11.2026: «Пустити» посеред гри другу, в якого ще немає цієї збірки: та сама відправка, що і «Запросити в гру»,
+     * але без вікна «Тепер запусти збірку» (гра вже йде, світ відкриває агент); наприкінці лише сповіщення.
+     */
+    static void sendForJoin(Window owner, Launcher launcher, Instance in, String who) {
+        SendTask task = new SendTask(launcher, in, who);
+        run(owner, launcher, task, tr("friends.sendTitle"), tr("friends.sendText", who, in.getTitle()), ok ->
+                Toasts.show(FunIcon.Kind.SEND, tr("friends.join.packSentTitle", who), tr("friends.join.packSent", who, in.getTitle()), null));
+    }
+
+    /**
+     * Картка «Зі списку друзів» у «Грі з другом»: вибрати друга і покликати його в цю збірку. Без входу в акаунт ГК
+     * чи без друзів: підказка, що зробити.
+     */
+    static void pickFriendAndSend(Window owner, Launcher launcher, Instance in, Runnable done) {
+        if (com.gummer.launcher.account.ServerAccount.saved() == null) {
+            JOptionPane.showMessageDialog(owner, panel(tr("friends.needLogin"), null), tr("friends.invite"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        Friends.State s = Friends.state();
+        if (s == null || s.friends.isEmpty()) {
+            JOptionPane.showMessageDialog(owner, panel(s == null ? tr("friends.noNet") : tr("friends.noFriendsYet"), null),
+                    tr("friends.invite"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        java.util.List<Friends.Friend> sorted = new java.util.ArrayList<Friends.Friend>(s.friends);
+        sorted.sort((a, b) -> a.online != b.online ? (a.online ? -1 : 1) : a.nick.compareToIgnoreCase(b.nick));
+        JComboBox<Friends.Friend> box = new JComboBox<Friends.Friend>(sorted.toArray(new Friends.Friend[0]));
+        box.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> l, Object v, int idx, boolean sel, boolean focus) {
+                Friends.Friend f = (Friends.Friend) v;
+                String text = f == null ? "" : f.nick + "   (" + tr(f.online ? "friends.online" : "friends.offline") + ")";
+                return super.getListCellRendererComponent(l, text, idx, sel, focus);
+            }
+        });
+        JPanel p = panel(tr("friends.pickFriend", in.getTitle()), null);
+        p.add(box, "gaptop 6");
+        JTextArea how = new JTextArea(tr("friends.inviteHow"));
+        how.setLineWrap(true);
+        how.setWrapStyleWord(true);
+        how.setEditable(false);
+        how.setOpaque(false);
+        p.add(how, "gaptop 10, wmin 0");
+        JTextArea relay = new JTextArea(tr("friends.relayNote"));
+        relay.setLineWrap(true);
+        relay.setWrapStyleWord(true);
+        relay.setEditable(false);
+        relay.setOpaque(false);
+        relay.setFont(relay.getFont().deriveFont(12f));
+        p.add(relay, "gaptop 6, wmin 0");
+        Object[] options = {tr("friends.inviteSend"), tr("friends.cancel")};
+        int r = JOptionPane.showOptionDialog(owner, p, tr("friends.invite"), JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
+        Friends.Friend f = (Friends.Friend) box.getSelectedItem();
+        if (r != 0 || f == null) return;
+        send(owner, launcher, in, f.nick, done);
+    }
+
+    static final class SendTask implements Callable<String>, ProgressObservable {
+        private final Launcher launcher;
+        private final Instance in;
+        private final String who;
+        private volatile String status = tr("friends.stepPrepare");
+        private volatile double progress = -1;
+        private volatile ProgressObservable inner;
+
+        SendTask(Launcher launcher, Instance in, String who) {
+            this.launcher = launcher;
+            this.in = in;
+            this.who = who;
+        }
+
+        @Override
+        public String call() throws Exception {
+            // 1. мод для гри через інтернет: без нього друг не зайде (світ не відкриється для інтернету)
+            if (!FriendPlay.hasFriendMod(in)) {
+                status = tr("friends.stepMod");
+                FriendPlay.setup(in, FriendPlay.Mode.INTERNET, true, false);
+            }
+            // 2. файл збірки: спершу з ресурспаками і шейдерами, завеликий: без них
+            File tmp = new File(launcher.getTemporaryDir(), "friend-" + System.currentTimeMillis() + ".mrpack");
+            tmp.getParentFile().mkdirs();
+            String id = null;
+            try {
+                export(tmp, true);
+                if (tmp.length() > FriendTransfer.MAX_SIZE) {
+                    log.info("Friend pack with resource packs is " + tmp.length() + " bytes, exporting without them");
+                    export(tmp, false);
+                }
+                if (tmp.length() > FriendTransfer.MAX_SIZE) throw FriendTransfer.error("pack_too_big");
+                // 3. запрошення
+                inner = null;
+                status = tr("friends.stepInvite");
+                progress = -1;
+                String[] ld = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, in);
+                String mc = ModrinthBrowse.gameVersionOf(in);
+                JsonNode resp = Friends.act("invite", "nick", who, "pack", in.getTitle(), "pack_id", in.getName(),
+                        "mc", mc == null ? "" : mc, "loader", ld == null || ld.length == 0 ? "" : ld[0]);
+                id = resp.path("id").asText("");
+                if (id.isEmpty()) throw FriendTransfer.error("server_error");
+                // 4. файл на сервер
+                final long total = tmp.length();
+                status = tr("friends.stepUpload", mb(0), mb(total));
+                progress = 0;
+                FriendTransfer.upload(id, tmp, have -> {
+                    status = tr("friends.stepUpload", mb(have), mb(total));
+                    progress = total > 0 ? (double) have / total : -1;
+                });
+                id = null; // успіх: не скасовувати
+                Friends.refreshNow();
+                return "ok";
+            } finally {
+                tmp.delete();
+                if (id != null) cancelQuietly(id);
+            }
+        }
+
+        private void export(File tmp, boolean packs) throws Exception {
+            MrpackExport ex = new MrpackExport(in, tmp, packs, false);
+            ex.launcher = launcher;
+            inner = ex;
+            ex.call();
+        }
+
+        @Override
+        public double getProgress() {
+            ProgressObservable i = inner;
+            return i != null ? i.getProgress() : progress;
+        }
+
+        @Override
+        public String getStatus() {
+            ProgressObservable i = inner;
+            return i != null ? tr("friends.stepExport") + " " + i.getStatus() : status;
+        }
+    }
+
+    private static void cancelQuietly(String id) {
+        try {
+            Friends.act("invite_cancel", "id", id);
+        } catch (Exception e) {
+            log.log(Level.INFO, "Could not cancel the invite after a failed upload", e);
+        }
+    }
+
+    static String mb(long bytes) {
+        return String.format(java.util.Locale.ROOT, "%.1f", bytes / 1048576.0);
+    }
+
+    // ------------------------------------------------------------------ встановити
+
+    /** Встановити збірку з запрошення {@code i} (його вже прийнято, файл на сервері). */
+    static void install(Window owner, Launcher launcher, Invite i) {
+        CheckTask check = new CheckTask(launcher, i);
+        run(owner, launcher, check, tr("friends.installTitle"), tr("friends.installText", i.nick, i.pack),
+                report -> afterCheck(owner, launcher, i, check, report));
+    }
+
+    static final class CheckTask implements Callable<FriendPackCheck.Report>, ProgressObservable {
+        private final Launcher launcher;
+        private final Invite i;
+        final File dir;
+        private volatile String status = tr("friends.stepDownload", mb(0), "?");
+        private volatile double progress = -1;
+
+        CheckTask(Launcher launcher, Invite i) {
+            this.launcher = launcher;
+            this.i = i;
+            this.dir = new File(launcher.getTemporaryDir(), "friend-pack-" + System.currentTimeMillis());
+        }
+
+        @Override
+        public FriendPackCheck.Report call() throws Exception {
+            dir.mkdirs();
+            File file = new File(dir, "pack.mrpack");
+            final long total = i.packSize;
+            FriendTransfer.download(i.id, i.packSize, i.packSha, file, got -> {
+                status = tr("friends.stepDownload", mb(got), total > 0 ? mb(total) : "?");
+                progress = total > 0 ? (double) got / total : -1;
+            });
+            status = tr("friends.stepCheck");
+            progress = -1;
+            FriendPackCheck.Report r = FriendPackCheck.check(file, dir);
+            file.delete();
+            Friends.refreshNow();
+            return r;
+        }
+
+        @Override
+        public double getProgress() {
+            return progress;
+        }
+
+        @Override
+        public String getStatus() {
+            return status;
+        }
+    }
+
+    private static void afterCheck(Window owner, Launcher launcher, Invite i, CheckTask check, FriendPackCheck.Report r) {
+        if (r.blocked()) {
+            String why = !r.malware.isEmpty() ? tr("friends.packMalware", i.nick, String.join("\n", r.malware))
+                    : tr("friends.packBroken", i.nick);
+            JOptionPane.showMessageDialog(owner, panel(why, null), tr("friends.installTitle"), JOptionPane.ERROR_MESSAGE);
+            cleanup(check.dir);
+            return;
+        }
+        if (!r.unknown.isEmpty() || !r.suspicious.isEmpty()) {
+            StringBuilder names = new StringBuilder();
+            for (FriendPackCheck.Unknown u : r.unknown) names.append("• ").append(u.name).append('\n');
+            for (String x : r.suspicious) names.append("⚠ ").append(x).append('\n');
+            String text = r.unknown.isEmpty() ? "" : tr("friends.packUnknown", i.nick, r.unknown.size());
+            if (!r.suspicious.isEmpty()) text += (text.isEmpty() ? "" : "\n\n") + tr("friends.packSuspicious", i.nick);
+            Object[] options = {tr("friends.packInstallAnyway"), tr("friends.cancel")};
+            int a = JOptionPane.showOptionDialog(owner, panel(text, names.toString().trim()),
+                    tr("friends.installTitle"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[1]);
+            if (a != 0) {
+                cleanup(check.dir);
+                return;
+            }
+        }
+        File clean = r.clean;
+        MrpackPacks importer = new MrpackPacks();
+        ListenableFuture<String> task = launcher.getExecutor().submit(() -> importer.importFile(launcher, clean));
+        ObservableFuture<String> future = new ObservableFuture<String>(task, importer);
+        ProgressDialog.showProgress(owner, future, tr("friends.installTitle"), tr("mrpack.progressText", i.pack));
+        future.addListener(() -> {
+            cleanup(check.dir);
+            String name;
+            try {
+                name = task.get();
+            } catch (Exception e) {
+                showError(owner, e);
+                return;
+            }
+            if (name == null) return;
+            FriendJoin.remember(i.id, i.nick, i.pack, name);
+            launcher.getConfig().setLastInstance(name);
+            Consumer<String> show = com.gummer.launcher.ui.UiHooks.showInstance;
+            if (show != null) show.accept(name);
+            Friends.refreshNow();
+            String extra = r.removed.isEmpty() ? "" : tr("friends.packRemoved", r.removed.size());
+            // 30.11.2026 (власник: «вікно з індикаторами ... щоб гравець побачив, коли його друг відкриє світ»): замість
+            // тексту «Готово! ... натисни «Приєднатись до друга»» вікно саме чекає світ друга і заходить
+            FriendWait.afterInstall(owner, launcher, i, name, extra);
+        }, SwingExecutor.INSTANCE);
+    }
+
+    private static void cleanup(File dir) {
+        File[] files = dir.listFiles();
+        if (files != null) for (File f : files) {
+            if (f.isDirectory()) cleanup(f);
+            else f.delete();
+        }
+        dir.delete();
+    }
+
+    // ------------------------------------------------------------------ приєднатись
+
+    /** Моя збірка для цього запрошення (встановлена з нього раніше) або null. */
+    static Instance installedFor(Launcher launcher, Invite i) {
+        if (launcher == null) return null;
+        com.skcraft.launcher.InstanceList all = launcher.getInstances();
+        String name = FriendJoin.instanceFor(i.id, i.nick, i.pack, n -> find(all, n) != null);
+        return name == null ? null : find(all, name);
+    }
+
+    private static Instance find(com.skcraft.launcher.InstanceList all, String name) {
+        for (int k = 0; k < all.size(); k++) {
+            Instance in = all.get(k);
+            if (name.equals(in.getName()) && in.isLocal()) return in;
+        }
+        return null;
+    }
+
+    /** Запустити мою збірку і одразу зайти у світ друга. */
+    static void join(Window owner, Instance mine, String address) {
+        Consumer<Instance> launch = com.gummer.launcher.ui.UiHooks.launchInstance;
+        if (launch == null) {
+            JOptionPane.showMessageDialog(owner, tr("friends.joinManual", address), tr("friends.join"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        FriendJoin.joinOnNextLaunch(mine.getName(), address);
+        if (owner != null) owner.dispose();
+        launch.accept(mine);
+    }
+
+    // ------------------------------------------------------------------ спільне
+
+    private static <T> void run(Window owner, Launcher launcher, Callable<T> work, String title, String text, Consumer<T> ok) {
+        ListenableFuture<T> task = launcher.getExecutor().submit(work);
+        ObservableFuture<T> future = new ObservableFuture<T>(task, (ProgressObservable) work);
+        ProgressDialog.showProgress(owner, future, title, text);
+        future.addListener(() -> {
+            T r;
+            try {
+                r = task.get();
+            } catch (Exception e) {
+                showError(owner, e);
+                return;
+            }
+            ok.accept(r);
+        }, SwingExecutor.INSTANCE);
+    }
+
+    private static void showError(Window owner, Exception e) {
+        Throwable t = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
+        if (t instanceof CancellationException || t instanceof InterruptedException) return;
+        JOptionPane.showMessageDialog(owner, FriendsPanel.errorText(t), tr("friends.tab"), JOptionPane.WARNING_MESSAGE);
+    }
+
+    private static JPanel panel(String text, String list) {
+        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, fillx", "[440:440:,grow,fill]", ""));
+        JTextArea t = new JTextArea(text);
+        t.setLineWrap(true);
+        t.setWrapStyleWord(true);
+        t.setEditable(false);
+        t.setOpaque(false);
+        t.setBorder(null);
+        p.add(t, "wmin 0");
+        if (list != null) {
+            JTextArea l = new JTextArea(list, Math.min(8, list.split("\n").length), 30);
+            l.setEditable(false);
+            JScrollPane sp = new JScrollPane(l);
+            p.add(sp, "gaptop 8");
+        }
+        return p;
+    }
+}

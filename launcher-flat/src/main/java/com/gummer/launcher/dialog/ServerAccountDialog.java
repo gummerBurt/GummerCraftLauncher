@@ -1,6 +1,9 @@
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.account.AccountCache;
 import com.gummer.launcher.account.ServerAccount;
+import com.gummer.launcher.look.LookTheme;
+import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.account.ServerAccount.AccountException;
 import com.gummer.launcher.account.ServerAccount.Login;
 import com.gummer.launcher.account.ServerAccount.Target;
@@ -72,9 +75,32 @@ public class ServerAccountDialog extends JDialog {
     /** Панелі скінів поточного входу: перед закриттям питаємо про вибраний, але не завантажений скін. */
     private final List<SkinPanel> skinPanels = new ArrayList<SkinPanel>();
     private boolean openSkins;
+    /** 29.11.2026: сторінка скінів показана; розмір вікна кабінету до переходу на неї (повертається «Назад»). */
+    private boolean onSkins;
+    private Dimension cabinetSize;
+    /** Розмір вікна з конструктора (під екран): {@link #fitContent} збільшує від нього, а не від уже збільшеного. */
+    private Dimension baseSize;
+    private JPanel skinsPage;
+    /** Вхід, для якого сторінку скінів буде побудовано при першому показі. */
+    private Login skinsLogin;
     /** Закрито: відповіді, що прийшли пізніше, не чіпають вікно. Не isDisplayable(): швидка відповідь могла прийти
      *  ще до першого показу вікна і губилась (голова в кабінеті на пробі 13.11). */
     private volatile boolean closed;
+    /** 29.11.2026: розділи після входу (кабінет, друзі, заявки, запрошення) або null. */
+    private AccountUi.Pills nav;
+    private final Runnable tabsListener = () -> SwingUtilities.invokeLater(this::updateTabTitles);
+    /**
+     * 29.11.2026 (власник: «бачу як контент підвантажується на очах та скаче»): кабінет, голова, фігурка і скіни
+     * беруться з {@link AccountCache} одразу при побудові; свіже приходить у фоні і міняє лише вміст.
+     */
+    private final Runnable cacheListener = () -> SwingUtilities.invokeLater(this::fromCache);
+    private JLabel headLabel;
+    private JLabel figureLabel;
+    private JPanel cabinetBody;
+    /** Що зараз показано (щоб однакові дані не перебудовували вікно). */
+    private JsonNode shownProfile;
+    private java.awt.image.BufferedImage shownOwn;
+    private boolean cabinetFailed;
 
     // вхід
     private final JTextField loginNick = new JTextField(18);
@@ -96,19 +122,47 @@ public class ServerAccountDialog extends JDialog {
     }
 
     /**
+     * 29.11.2026 (власник: «перша підгрузка занадто довга - на секунду немає ніякої інформації. нехай підгрузка розділу
+     * "аккаунт на гаммеркрафті" відбувається під час запуску лаунчера»): вікно будується наперед, невидимим, через кілька
+     * секунд після появи головного вікна (дані вже в {@link AccountCache} з диска і сервера). Перше відкриття лише
+     * показує готове вікно. Закриття вікно ховає, а не руйнує ({@link #closeAsked}), тож наступні теж миттєві. Нове
+     * головне вікно (після гри, зміна вигляду) руйнує старе разом з цим, і тоді воно будується знову.
+     */
+    public static void prebuild(Window owner, Launcher launcher, SupportService support, Supplier<Instance> selectedInstance, Runnable onChange) {
+        if (open != null && open.isDisplayable() && open.getOwner() == owner) return;
+        if (owner == null || !owner.isDisplayable()) return;
+        long t0 = System.nanoTime();
+        if (open != null) open.dispose();
+        open = new ServerAccountDialog(owner, launcher, support, selectedInstance, onChange);
+        open.addNotify(); // вікно ОС і розкладка без показу: перший показ нічого не будує
+        open.validate();
+        log.info("Account window prebuilt in " + (System.nanoTime() - t0) / 1_000_000 + " ms");
+    }
+
+    /**
      * @param forSkin відкрито кнопкою «Змінити скін»: без входу над формою підказка, навіщо входити
      */
     public static void showFor(Window owner, Launcher launcher, SupportService support, Supplier<Instance> selectedInstance,
                                Runnable onChange, boolean forSkin) {
-        if (open == null || !open.isDisplayable()) {
+        if (open == null || !open.isDisplayable() || open.getOwner() != owner) {
+            if (open != null) open.dispose();
             open = new ServerAccountDialog(owner, launcher, support, selectedInstance, onChange);
+        } else {
+            // 29.11.2026: вікно вже збудоване наперед (prebuild) чи сховане після закриття: лише свіже у фоні
+            AccountCache.refresh();
+            com.gummer.launcher.account.Friends.refreshNow();
+            if (!open.isVisible()) {
+                // як нове: розділ «Мій акаунт» і по центру головного вікна (воно могло переїхати)
+                if (open.nav != null) open.nav.select(0);
+                open.setLocationRelativeTo(owner);
+            }
         }
         if (forSkin && ServerAccount.saved() == null) {
             open.loginStatus.setForeground(UIManager.getColor("Label.foreground"));
             open.loginStatus.setText("<html>" + SwingHelper.htmlEscape(tr("serverAccount.skinLoginHint")) + "</html>");
         }
         // 1.33 (власник 13.11): «Змінити скін» одразу на скіни, «Аккаунт на ГаммерКрафті» на особистий кабінет
-        open.inner.show(open.accountCard, forSkin ? "skins" : "cabinet");
+        open.showPage(forSkin ? "skins" : "cabinet");
         open.openSkins = forSkin;
         open.setVisible(true);
         open.toFront();
@@ -128,14 +182,18 @@ public class ServerAccountDialog extends JDialog {
                 closeAsked();
             }
         });
+        com.gummer.launcher.account.Friends.addListener(tabsListener);
+        AccountCache.addListener(cacheListener);
         root.add(buildSignedOut(), "out");
+        accountCard.setOpaque(false);
         root.add(accountCard, "in");
         setContentPane(root);
         // UIScale: на Java 8 FlatLaf сам збільшує шрифти під масштаб Windows, а розмір у пікселях лишався б малим
         // 16.11.2026: не більше за екран, стиль вигляду лаунчера
-        Dimension size = com.gummer.launcher.look.LookTheme.fitToScreen(this, UIScale.scale(640), UIScale.scale(600), 460, 420);
+        Dimension size = com.gummer.launcher.look.LookTheme.fitToScreen(this, UIScale.scale(860), UIScale.scale(600), 460, 420);
         setSize(size);
-        setMinimumSize(new Dimension(Math.min(UIScale.scale(560), size.width), Math.min(UIScale.scale(480), size.height)));
+        baseSize = size;
+        setMinimumSize(new Dimension(Math.min(UIScale.scale(560), size.width), Math.min(UIScale.scale(380), size.height)));
         com.gummer.launcher.look.LookUi.decorate(this, owner);
         setLocationRelativeTo(owner);
 
@@ -149,52 +207,97 @@ public class ServerAccountDialog extends JDialog {
 
     // ------------------------------------------------------------------ не увійшов
 
-    private JPanel buildSignedOut() {
-        JPanel p = new JPanel(new MigLayout("insets 18 20 16 20, wrap 1, fillx", "[0:0:,grow,fill]", ""));
-        p.add(title(tr("serverAccount.title")));
-        p.add(wrapText(tr("serverAccount.intro"), false), "gapbottom 10");
+    /**
+     * 29.11.2026, редизайн «для дітей»: заголовок з великою іконкою, дві плитки «Увійти» / «Створити акаунт» замість
+     * вкладок, під ними форма в картці (підписи над полями, велика зелена кнопка), підказка з іконкою. Поля, кнопки і
+     * перевірки ті самі.
+     */
+    private JComponent buildSignedOut() {
+        JPanel p = KidUi.column();
+        p.add(KidUi.header(FunIcon.Kind.UNLOCK, tr("serverAccount.title"), null));
+        p.add(KidUi.text(tr("serverAccount.intro"), 13.5f, true), "wmin 0");
 
-        JTabbedPane tabs = new JTabbedPane();
-        tabs.addTab(tr("serverAccount.loginTab"), buildLogin());
-        tabs.addTab(tr("serverAccount.registerTab"), buildRegister());
-        p.add(tabs, "grow, pushy");
-        return p;
+        final CardLayout forms = new CardLayout();
+        final JPanel formCards = new JPanel(forms);
+        formCards.setOpaque(false);
+        formCards.add(buildLogin(), "login");
+        formCards.add(buildRegister(), "register");
+
+        final KidUi.Tile login = new KidUi.Tile(FunIcon.Kind.PLAY, tr("serverAccount.kid.loginTile"), tr("serverAccount.kid.loginSub"), 196);
+        final KidUi.Tile register = new KidUi.Tile(FunIcon.Kind.STAR, tr("serverAccount.kid.registerTile"), tr("serverAccount.kid.registerSub"), 196);
+        java.util.List<KidUi.Tile> tiles = java.util.Arrays.asList(login, register);
+        KidUi.Tile.radio(tiles, 0);
+        login.onChange(() -> {
+            forms.show(formCards, "login");
+            loginNick.requestFocusInWindow();
+        });
+        register.onChange(() -> {
+            forms.show(formCards, "register");
+            regNick.requestFocusInWindow();
+        });
+        // плитки стовпчиком ліворуч, форма праворуч: так і реєстрація з трьома полями влазить без прокрутки
+        JPanel choice = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 10, fillx", "[grow,fill]", ""));
+        choice.setOpaque(false);
+        choice.add(login, "sg tile");
+        choice.add(register, "sg tile");
+        p.add(choice, "split 2, w 196!, aligny top, gaptop 4, growx 0");
+        p.add(formCards, "gaptop 4, gapleft 12, growx, wmin 0, aligny top");
+
+        JScrollPane scroll = new JScrollPane(p, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
+        return scroll;
+    }
+
+    /** Картка форми: підпис над полем, поле, ще підпис і поле, велика кнопка. */
+    private static JPanel formCard() {
+        return LookUi.card("insets 16 18 16 18, wrap 1, fillx, gap 0 6", "[0:0:,grow,fill]", "");
     }
 
     private JPanel buildLogin() {
-        JPanel p = new JPanel(new MigLayout("insets 14 12 10 12, wrap 2, fillx", "[right][0:0:,grow,fill]", ""));
-        p.add(new JLabel(tr("serverAccount.nick")));
-        p.add(loginNick);
-        p.add(new JLabel(tr("serverAccount.password")));
-        p.add(loginPass);
-        p.add(loginButton, "skip, split 2, growx, gaptop 6");
-        JButton forgot = linkButton(tr("serverAccount.forgot"));
+        JPanel box = new JPanel(new MigLayout("insets 0, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", ""));
+        box.setOpaque(false);
+        JPanel p = formCard();
+        p.add(AccountUi.label(tr("serverAccount.nick")));
+        p.add(AccountUi.field(loginNick, null), "h 38!");
+        p.add(AccountUi.label(tr("serverAccount.password")), "gaptop 6");
+        p.add(AccountUi.field(loginPass, null), "h 38!");
+        p.add(KidUi.iconButton(LookUi.primary(loginButton), FunIcon.Kind.PLAY), "h 42!, gaptop 12");
+        loginStatus.setFont(loginStatus.getFont().deriveFont(Font.BOLD, 12.5f));
+        p.add(loginStatus, "wmin 0, gaptop 2");
+        JButton forgot = AccountUi.link(tr("serverAccount.forgot"));
         forgot.addActionListener(e -> forgotPassword(loginNick.getText().trim()));
-        p.add(forgot, "growx 0, gaptop 6, gapleft 12");
-        p.add(loginStatus, "skip, gaptop 6");
-        p.add(wrapText(tr("serverAccount.loginHint"), true), "newline, span 2, growx, wmin 0, alignx left, gaptop 10");
+        p.add(forgot, "growx 0, alignx center");
+        box.add(p);
+        box.add(AccountUi.tip(FunIcon.Kind.SHIELD, tr("serverAccount.loginHint")), "wmin 0");
 
         loginNick.setText(com.gummer.launcher.prefs.LauncherPrefs.getString("serverAccountNick", ""));
         loginButton.addActionListener(e -> doLogin());
         loginPass.addActionListener(e -> doLogin());
-        return p;
+        return box;
     }
 
     private JPanel buildRegister() {
-        JPanel p = new JPanel(new MigLayout("insets 14 12 10 12, wrap 2, fillx", "[right][0:0:,grow,fill]", ""));
-        p.add(new JLabel(tr("serverAccount.nick")));
-        p.add(regNick);
-        p.add(new JLabel(tr("serverAccount.password")));
-        p.add(regPass);
-        p.add(new JLabel(tr("serverAccount.password2")));
-        p.add(regPass2);
-        p.add(regButton, "skip, gaptop 6");
-        p.add(regStatus, "skip, gaptop 6");
-        p.add(wrapText(tr("serverAccount.registerRules"), true), "newline, span 2, growx, wmin 0, alignx left, gaptop 10");
+        JPanel box = new JPanel(new MigLayout("insets 0, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", ""));
+        box.setOpaque(false);
+        JPanel p = formCard();
+        p.add(AccountUi.label(tr("serverAccount.nick")));
+        p.add(AccountUi.field(regNick, null), "h 38!");
+        p.add(AccountUi.label(tr("serverAccount.password")), "gaptop 6");
+        p.add(AccountUi.field(regPass, null), "h 38!");
+        p.add(AccountUi.label(tr("serverAccount.password2")), "gaptop 6");
+        p.add(AccountUi.field(regPass2, null), "h 38!");
+        p.add(KidUi.iconButton(LookUi.primary(regButton), FunIcon.Kind.STAR), "h 42!, gaptop 12");
+        regStatus.setFont(regStatus.getFont().deriveFont(Font.BOLD, 12.5f));
+        p.add(regStatus, "wmin 0, gaptop 2");
+        box.add(p);
+        box.add(AccountUi.tip(FunIcon.Kind.CHECK, tr("serverAccount.registerRules")), "wmin 0");
 
         regButton.addActionListener(e -> doRegister());
         regPass2.addActionListener(e -> doRegister());
-        return p;
+        return box;
     }
 
     private void doLogin() {
@@ -275,39 +378,119 @@ public class ServerAccountDialog extends JDialog {
     private void showAccount(Login login, boolean skinsFirst) {
         accountCard.removeAll();
         skinPanels.clear();
-        accountCard.add(buildCabinet(login), "cabinet");
-        accountCard.add(buildSkins(login), "skins");
+        // 29.11.2026: після входу розділи «Мій акаунт» (кабінет), «Друзі», «Заявки в друзі», «Куди мене покликали».
+        // Редизайн «для дітей» того ж дня: зверху голова скіна і нік, під ними великі «таблетки» з лічильниками
+        // замість вкладок, одна кнопка «Закрити» внизу для всіх розділів.
+        JPanel shell = new JPanel(new MigLayout("insets 16 20 14 20, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", "[][][grow,fill][]"));
+        shell.setOpaque(false);
+        JLabel head = new JLabel(new AccountUi.Avatar(login.nick, 52, null, false));
+        headLabel = head;
+        shownOwn = null;
+        shownProfile = null;
+        cabinetFailed = false;
+        JPanel top = new JPanel(new MigLayout("insets 0, gap 14 0, fillx", "[][grow,fill]", "[]0[]"));
+        top.setOpaque(false);
+        top.add(head, "spany 2, aligny center");
+        top.add(LookUi.title(login.nick, 21f), "wrap");
+        top.add(KidUi.text(tr("serverAccount.kid.subtitle"), 13f, true), "wmin 0");
+        shell.add(top);
+
+        final CardLayout sections = new CardLayout();
+        final JPanel content = new JPanel(sections);
+        content.setOpaque(false);
+        JLabel figure = new JLabel();
+        content.add(buildCabinet(login, figure), "0");
+        // 29.11.2026: «Друзі», «Заявки», «Куди мене покликали» і «Повідомлення» будуються при першому показі, а не
+        // всі разом при відкритті вікна (перше відкриття швидше). Дані в них уже є (Friends, AccountCache), тож
+        // розділ з'являється одразу заповненим.
+        final JComponent[] built = new JComponent[5];
+        final AccountUi.Pills[] pillsRef = new AccountUi.Pills[1];
+        final java.util.function.IntFunction<JComponent> section = i -> {
+            if (built[i] == null) {
+                if (i == 4) {
+                    // особисті повідомлення між друзями окремою вкладкою (власник 29.11)
+                    built[i] = new MessagesPanel();
+                } else {
+                    FriendsPanel fp = new FriendsPanel(i == 1 ? FriendsPanel.Mode.FRIENDS : i == 2 ? FriendsPanel.Mode.REQUESTS
+                            : FriendsPanel.Mode.INVITES, launcher, null);
+                    if (i == 1) fp.setOnMessage(nick -> {
+                        pillsRef[0].select(4);
+                        ((MessagesPanel) built[4]).open(nick);
+                    });
+                    built[i] = fp;
+                }
+                content.add(built[i], String.valueOf(i));
+            }
+            return built[i];
+        };
+        AccountUi.Pills pills = new AccountUi.Pills(i -> {
+            if (i > 0) section.apply(i);
+            sections.show(content, String.valueOf(i));
+        });
+        pillsRef[0] = pills;
+        pills.add(FunIcon.Kind.HOUSE, tr("friends.tabAccount"));
+        pills.add(FunIcon.Kind.FRIENDS, tr("friends.tab"), true);
+        pills.add(FunIcon.Kind.HAND, tr("friends.tabRequests"), true);
+        pills.add(FunIcon.Kind.PARTY, tr("friends.tabInvites"), true);
+        pills.add(FunIcon.Kind.CHAT, tr("friends.tabMessages"), true);
+        pills.select(0);
+        shell.add(pills);
+        shell.add(content, "grow, pushy, gaptop 2");
+        JButton close = LookUi.secondary(new JButton(tr("serverAccount.close")));
+        close.addActionListener(e -> closeAsked());
+        shell.add(close, "growx 0, alignx right, h 34!");
+        nav = pills;
+        updateTabTitles();
+
+        accountCard.add(shell, "cabinet");
+        // сторінка скінів теж при першому показі (showPage)
+        skinsPage = null;
+        skinsLogin = login;
+        // усе, що вже є в кеші, одразу; свіже з сервера тихо у фоні (fromCache на кожну зміну)
+        fromCache();
+        AccountCache.refresh();
+        com.gummer.launcher.account.Friends.refreshNow();
         accountCard.revalidate();
         accountCard.repaint();
-        inner.show(accountCard, skinsFirst ? "skins" : "cabinet");
+        showPage(skinsFirst ? "skins" : "cabinet");
         cards.show(root, "in");
         fitContent();
         changed();
     }
 
-    /** Сторінка скінів: як було до кабінету, плюс «Назад до кабінету». */
+    /** Сторінка скінів: заголовок з іконкою, дві картки серверів, «Назад до кабінету». */
     private JPanel buildSkins(Login login) {
-        JPanel p = new JPanel(new MigLayout("insets 18 20 16 20, wrap 1, fillx", "[0:0:,grow,fill]", ""));
-        p.add(title(tr("serverAccount.signedInAs", login.nick)));
-        p.add(wrapText(tr("serverAccount.signedInHint", login.nick), false), "gapbottom 6");
+        JPanel p = new JPanel(new MigLayout("insets 16 20 14 20, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", ""));
+        p.setOpaque(false);
+        JPanel h = new JPanel(new MigLayout("insets 0, gap 14 2, fillx", "[][0:0:,grow,fill]", "[]0[]"));
+        h.setOpaque(false);
+        h.add(FunIcon.label(FunIcon.Kind.PALETTE, 52), "spany 2, aligny top");
+        h.add(LookUi.title(tr("serverAccount.kid.skinsTitle"), 21f), "wrap");
+        h.add(KidUi.text(tr("serverAccount.signedInHint", login.nick), 13f, true), "wmin 0");
+        p.add(h);
 
-        JPanel skins = new JPanel(new GridLayout(1, 2, 14, 0));
+        // картки однакової ширини, висота кожної за своїм вмістом (без скіна картка коротка)
+        JPanel skins = new JPanel(new MigLayout("insets 0, gap 12 0, fillx", "[0:0:,grow,fill,sg c][0:0:,grow,fill,sg c]", "[top]"));
+        skins.setOpaque(false);
         for (Target t : new Target[]{Target.STALDAYZ, Target.GUMMERCRAFT}) {
             SkinPanel sp = new SkinPanel(t, login);
             skinPanels.add(sp);
-            skins.add(sp);
+            JPanel c = LookUi.card("insets 0, fill", "[grow,fill]", "[grow,fill]");
+            c.add(sp);
+            skins.add(c, "aligny top");
         }
-        p.add(skins, "grow, pushy, gaptop 8");
-        p.add(wrapText(tr("serverAccount.skinHint"), true), "gaptop 8");
+        // 29.11.2026 (власник: «вікно варто зменшити до активної частини»): картки по висоті вмісту, вікно під них
+        p.add(skins, "growx, aligny top, gaptop 2");
+        p.add(AccountUi.tip(FunIcon.Kind.GLOBE, tr("serverAccount.skinHint")), "wmin 0");
 
-        JButton back = new JButton(tr("serverAccount.cabinetBack"));
+        JButton back = KidUi.iconButton(LookUi.secondary(new JButton(tr("serverAccount.cabinetBack"))), FunIcon.Kind.BACK);
         back.addActionListener(e -> {
-            if (skinsSettled()) inner.show(accountCard, "cabinet");
+            if (skinsSettled()) showPage("cabinet");
         });
-        JButton close = new JButton(tr("serverAccount.close"));
+        JButton close = LookUi.secondary(new JButton(tr("serverAccount.close")));
         close.addActionListener(e -> closeAsked());
-        p.add(back, "split 2, growx 0, gaptop 10");
-        p.add(close, "growx 0, gapleft push, gaptop 10");
+        p.add(back, "split 2, growx 0, h 34!, gaptop 2");
+        p.add(close, "growx 0, gapleft push, h 34!, gaptop 2");
         return p;
     }
 
@@ -316,129 +499,218 @@ public class ServerAccountDialog extends JDialog {
     /**
      * Особистий кабінет (власник 13.11): дані гравця з серверів (дія profile): коли створено акаунт, перший і
      * останній вхід, скільки награно і на яких серверах, VIP і політ з датою кінця, PvP, регіони (якщо сервер їх знає).
+     *
+     * <p>29.11.2026, редизайн «для дітей»: ліворуч картка з фігуркою свого скіна і кнопками («Змінити скін», «Забув
+     * пароль?», «Вийти»), праворуч плитки фактів і картки розділів.</p>
+     *
+     * @param figure фігурка скіна: показ ставить {@link #showAccount}, коли скін завантажиться
      */
-    private JPanel buildCabinet(Login login) {
-        JPanel p = new JPanel(new MigLayout("insets 18 20 16 20, wrap 1, fillx", "[0:0:,grow,fill]", ""));
-        JLabel head = new JLabel();
-        JLabel nick = title(login.nick);
-        JLabel sub = new JLabel(tr("serverAccount.cabinet"));
-        sub.setForeground(UIManager.getColor("Label.disabledForeground"));
-        JPanel top = new JPanel(new MigLayout("insets 0, gap 12 0", "[][grow]", "[]0[]"));
-        top.add(head, "spany 2, w 56!, h 56!");
-        top.add(sub, "wrap, aligny bottom");
-        top.add(nick, "aligny top");
-        p.add(top, "gapbottom 8");
+    private JPanel buildCabinet(Login login, JLabel figure) {
+        // 30.11.2026 (власник: «розтягни трохи ці вікна, між ними взагалі зазору нема»): з вибором аватарки картка
+        // ліворуч потребує ~230 px, а колонка була 190: картка вилазила за неї і налазила на плитки праворуч, плитка
+        // «GummerCraft» обрізалась. Колонка під вміст, зазор 8 як між плитками по вертикалі.
+        JPanel p = new JPanel(new MigLayout("insets 2 0 0 0, gap 8 0, fill", "[236!,fill][0:0:,grow,fill]", "[top]"));
+        p.setOpaque(false);
 
-        JPanel body = new JPanel(new MigLayout("insets 0, wrap 1, fillx", "[0:0:,grow,fill]", ""));
-        body.add(muted(tr("serverAccount.cabinetLoading")));
-        JScrollPane scroll = new JScrollPane(body, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-        scroll.setBorder(BorderFactory.createEmptyBorder());
-        scroll.getVerticalScrollBar().setUnitIncrement(16);
-        p.add(scroll, "grow, pushy");
-
-        JButton skin = new JButton(tr("serverAccount.cabinetChangeSkin"));
-        skin.setBackground(new Color(0x3C, 0x9A, 0x3C));
-        skin.setForeground(Color.WHITE);
-        skin.addActionListener(e -> inner.show(accountCard, "skins"));
-        JButton forgot = linkButton(tr("serverAccount.forgot"));
-        forgot.addActionListener(e -> forgotPassword(login.nick));
-        JButton logout = new JButton(tr("serverAccount.logout"));
+        JPanel me = LookUi.card("insets 14 12 14 12, wrap 1, gap 0 8, fillx", "[grow,fill]", "");
+        figure.setHorizontalAlignment(SwingConstants.CENTER);
+        figure.setIcon(FunIcon.label(FunIcon.Kind.GRASS, 96).getIcon());
+        figureLabel = figure;
+        me.add(figure, "h 170!, gapbottom 4");
+        JButton skin = KidUi.iconButton(LookUi.primary(new JButton(tr("serverAccount.cabinetChangeSkin"))), FunIcon.Kind.PALETTE);
+        skin.addActionListener(e -> showPage("skins"));
+        me.add(skin, "h 38!");
+        // 30.11.2026: чию голову скіна друзі бачать аватаркою («Друзі», «Повідомлення»)
+        me.add(new AvatarPicker(), "gaptop 6, gapbottom 4, wmin 0");
+        // 30.11.2026: новий пароль гри одразу тут, без звернення (раніше «Забув пароль?» відкривало підтримку)
+        JButton forgot = LookUi.secondary(new JButton(tr("serverAccount.newPassword")));
+        forgot.addActionListener(e -> NewPasswordDialog.open(this, launcher, () -> forgotPassword(login.nick)));
+        me.add(forgot, "h 32!");
+        JButton logout = LookUi.danger(new JButton(tr("serverAccount.logout")));
         logout.addActionListener(e -> {
+            com.gummer.launcher.account.Friends.signingOut();
             ServerAccount.forget();
+            AccountCache.clear();
             loginNick.setText(login.nick);
             cards.show(root, "out");
             changed();
         });
-        JButton close = new JButton(tr("serverAccount.close"));
-        close.addActionListener(e -> closeAsked());
-        p.add(skin, "split 4, growx 0, gaptop 10");
-        p.add(forgot, "growx 0, gaptop 10");
-        p.add(logout, "growx 0, gapleft push, gaptop 10");
-        p.add(close, "growx 0, gaptop 10");
+        me.add(logout, "h 32!");
+        // 30.11.2026 (власник прийняв після розбору безпеки входу без пароля): усі інші копії входу (інший ПК, старий
+        // скопійований лаунчер) стають недійсними, цей лаунчер лишається в акаунті з новим токеном
+        JButton everywhere = AccountUi.link(tr("serverAccount.logoutAll"));
+        everywhere.addActionListener(e -> logoutEverywhere());
+        me.add(everywhere, "growx 0, alignx center");
+        p.add(me);
 
-        background(() -> {
-            byte[] png = api.ownSkin(login);
-            BufferedImage img = png == null ? null : ImageIO.read(new ByteArrayInputStream(png));
-            return img == null ? null : SkinRender.face(img, 56);
-        }, img -> {
-            if (img != null) head.setIcon(new ImageIcon(img));
-        }, ex -> { /* без голови */ });
-        background(() -> api.profile(login), n -> fillCabinet(body, n), ex -> {
-            if (ex instanceof AccountException && ((AccountException) ex).isTokenInvalid()) {
-                signedOut();
-                return;
-            }
-            body.removeAll();
-            body.add(wrapText(tr("serverAccount.cabinetError", errorText(ex)), false));
-            body.revalidate();
-            body.repaint();
-        });
+        JPanel body = new JPanel(new MigLayout("insets 0 0 4 0, wrap 1, fillx, gap 0 8", "[0:0:,grow,fill]", ""));
+        body.setOpaque(false);
+        cabinetBody = body;
+        JScrollPane scroll = new JScrollPane(body, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
+        scroll.setPreferredSize(new Dimension(UIScale.scale(300), UIScale.scale(200)));
+        p.add(scroll, "grow, push");
+
+        // кешу ще немає (перший вхід): заповнювач тієї ж форми, що і кабінет (плитки і картки), а не напис, після
+        // якого все розсувається
+        if (AccountCache.profile() == null) skeleton(body);
         return p;
     }
 
-    private void fillCabinet(JPanel body, JsonNode n) {
+    /** Кабінет без даних: сірі плитки і картки розміру справжніх, з написом «Завантажую...». */
+    private static void skeleton(JPanel body) {
+        body.removeAll();
+        JPanel facts = new JPanel(new MigLayout("insets 0, gap 8 8, fillx, wrap 2", "[0:0:,grow,fill,sg f][0:0:,grow,fill,sg f]", ""));
+        facts.setOpaque(false);
+        facts.add(AccountUi.factTile(FunIcon.Kind.GRASS, "...", tr("serverAccount.cabinetFirstJoin")));
+        facts.add(AccountUi.factTile(FunIcon.Kind.PLAY, "...", tr("serverAccount.cabinetLastLogin")));
+        facts.add(AccountUi.factTile(FunIcon.Kind.STAR, "...", tr("serverAccount.cabinetTotal")), "span 2");
+        body.add(facts);
+        JPanel sc = sectionCard(FunIcon.Kind.MAP, tr("serverAccount.cabinetServers"));
+        sc.add(muted(tr("serverAccount.cabinetLoading")), "span, h 96!");
+        body.add(sc, "gaptop 2");
+        JPanel pc = sectionCard(FunIcon.Kind.SHIELD, tr("serverAccount.cabinetPerks"));
+        pc.add(muted(" "), "span, h 60!");
+        body.add(pc);
+        body.revalidate();
+        body.repaint();
+    }
+
+    /**
+     * 29.11.2026: показати те, що є в {@link AccountCache}: голова і фігурка свого скіна, кабінет, картки скінів.
+     * Однакове не чіпається (без перебудови і стрибків), нове міняє лише вміст.
+     */
+    private void fromCache() {
+        if (closed || headLabel == null) return;
+        String err = AccountCache.error();
+        if ("token_invalid".equals(err) && ServerAccount.saved() == null) {
+            headLabel = null;
+            signedOut();
+            return;
+        }
+        java.awt.image.BufferedImage img = AccountCache.ownSkin();
+        if (img != null && img != shownOwn) {
+            shownOwn = img;
+            headLabel.setIcon(new ImageIcon(SkinRender.face(img, UIScale.scale(52))));
+            figureLabel.setIcon(new ImageIcon(SkinRender.front(img, SkinRender.looksSlim(img), Math.max(4, UIScale.scale(5)))));
+            figureLabel.setText(null);
+        }
+        JsonNode n = AccountCache.profile();
+        if (n != null && !n.equals(shownProfile)) {
+            shownProfile = n;
+            cabinetFailed = false;
+            fillCabinet(cabinetBody, n);
+        } else if (n == null && err != null && shownProfile == null && !cabinetFailed) {
+            // немає ні кешу, ні мережі: пояснення замість вічного «Завантажую»
+            cabinetFailed = true;
+            cabinetBody.removeAll();
+            cabinetBody.add(AccountUi.empty(FunIcon.Kind.CONFUSED, tr("serverAccount.cabinetError", new AccountException(err, 0, null).text())));
+            cabinetBody.revalidate();
+            cabinetBody.repaint();
+        }
+        for (SkinPanel sp : skinPanels) sp.fromCache();
+    }
+
+    void fillCabinet(JPanel body, JsonNode n) {
         body.removeAll();
         boolean stats = n.path("stats").asBoolean(false);
-        JPanel facts = new JPanel(new MigLayout("insets 0, wrap 2, gap 16 4", "[][grow]", ""));
+        JPanel facts = new JPanel(new MigLayout("insets 0, gap 8 8, fillx, wrap 2", "[0:0:,grow,fill,sg f][0:0:,grow,fill,sg f]", ""));
+        facts.setOpaque(false);
         // 14.11.2026: «Акаунт створено» прибрано. Сервер з 14.11 сам кладе в first_join найранішу з дат Plan і реєстрації
         // AuthMe, тож окремий рядок реєстрації лише плутав (у gummer реєстрація 2025, а перший вхід 2020). Без Plan
         // (stats=false) «Вперше в грі» береться з реєстрації AuthMe.
         long firstJoin = stats ? n.path("first_join").asLong() : 0;
         if (firstJoin <= 0) firstJoin = n.path("registered").asLong();
-        fact(facts, "serverAccount.cabinetFirstJoin", date(firstJoin));
-        fact(facts, "serverAccount.cabinetLastLogin", date(n.path("last_login").asLong()));
-        if (stats) fact(facts, "serverAccount.cabinetTotal", hours(n.path("total_ms").asLong()));
-        body.add(facts, "gapbottom 6");
+        facts.add(AccountUi.factTile(FunIcon.Kind.GRASS, date(firstJoin), tr("serverAccount.cabinetFirstJoin")));
+        facts.add(AccountUi.factTile(FunIcon.Kind.PLAY, date(n.path("last_login").asLong()), tr("serverAccount.cabinetLastLogin")));
+        if (stats) facts.add(AccountUi.factTile(FunIcon.Kind.STAR, hours(n.path("total_ms").asLong()), tr("serverAccount.cabinetTotal")), "span 2");
+        body.add(facts);
 
         if (!stats) {
-            body.add(wrapText(tr("serverAccount.cabinetNoStats"), true), "gaptop 6");
+            body.add(AccountUi.tip(FunIcon.Kind.CONFUSED, tr("serverAccount.cabinetNoStats")), "gaptop 4, wmin 0");
         } else {
-            body.add(section(tr("serverAccount.cabinetServers")), "gaptop 8");
+            JPanel sc = sectionCard(FunIcon.Kind.MAP, tr("serverAccount.cabinetServers"));
             JsonNode servers = n.path("servers");
             if (servers.size() == 0) {
-                body.add(muted(tr("serverAccount.cabinetNoServers")));
+                sc.add(muted(tr("serverAccount.cabinetNoServers")), "span");
             } else {
                 long max = 1;
                 for (JsonNode s : servers) max = Math.max(max, s.path("ms").asLong());
-                JPanel t = new JPanel(new MigLayout("insets 0, wrap 3, gap 12 3", "[][100:140:,fill][grow]", ""));
+                JPanel t = new JPanel(new MigLayout("insets 0, wrap 2, gap 10 2, fillx", "[][0:0:,grow,fill]", ""));
+                t.setOpaque(false);
                 for (JsonNode s : servers) {
                     long ms = s.path("ms").asLong();
                     if (ms < 60000L) continue; // зайшов і вийшов: не цікаво
-                    t.add(new JLabel(serverName(s.path("name").asText())));
-                    t.add(new Bar(ms / (double) max), "h 10!");
-                    t.add(muted(hours(ms) + "   " + tr("serverAccount.cabinetServerLast", date(s.path("last").asLong()))));
+                    JLabel name = LookUi.title(serverName(s.path("name").asText()), 13.5f);
+                    t.add(name, "spany 2, aligny top, w 90:90:");
+                    t.add(new Bar(ms / (double) max), "h 12!");
+                    t.add(muted(hours(ms) + "   " + tr("serverAccount.cabinetServerLast", date(s.path("last").asLong()))), "wmin 0, gapbottom 6");
                 }
-                body.add(t);
+                sc.add(t, "span, growx");
             }
+            body.add(sc, "gaptop 2");
 
-            body.add(section(tr("serverAccount.cabinetPerks")), "gaptop 10");
+            JPanel pc = sectionCard(FunIcon.Kind.SHIELD, tr("serverAccount.cabinetPerks"));
             List<String> perks = new ArrayList<String>();
             for (JsonNode g : n.path("groups")) {
                 String line = perk(g.path("name").asText(), g.path("expires").asLong());
                 if (line != null) perks.add(line + "   (" + g.path("net").asText() + ")");
             }
             if (perks.isEmpty()) {
-                body.add(muted(tr("serverAccount.cabinetNoPerks")));
+                pc.add(muted(tr("serverAccount.cabinetNoPerks")), "span");
             } else {
-                for (String line : perks) body.add(new JLabel(line));
+                for (String line : perks) pc.add(chip(line), "span, growx 0");
             }
+            body.add(pc);
 
             long kills = n.path("kills").asLong(), deaths = n.path("deaths").asLong();
             if (kills > 0 || deaths > 0) {
-                body.add(section(tr("serverAccount.cabinetPvp")), "gaptop 10");
-                body.add(new JLabel(tr("serverAccount.cabinetPvpLine", kills, deaths)));
+                JPanel kc = sectionCard(FunIcon.Kind.BALANCE, tr("serverAccount.cabinetPvp"));
+                kc.add(LookUi.title(tr("serverAccount.cabinetPvpLine", kills, deaths), 13.5f), "span");
+                body.add(kc);
             }
         }
 
         JsonNode regions = n.path("regions");
         if (regions.isArray() && regions.size() > 0) {
-            body.add(section(tr("serverAccount.cabinetRegions")), "gaptop 10");
+            JPanel rc = sectionCard(FunIcon.Kind.HOUSE, tr("serverAccount.cabinetRegions"));
             for (JsonNode r : regions) {
-                body.add(new JLabel(r.path("name").asText() + "   (" + serverName(r.path("server").asText()) + ")"));
+                rc.add(chip(r.path("name").asText() + "   (" + serverName(r.path("server").asText()) + ")"), "span, growx 0");
             }
+            body.add(rc);
         }
         body.revalidate();
         body.repaint();
+    }
+
+    /** Картка розділу кабінету: іконка і назва зверху, вміст нижче. */
+    private static JPanel sectionCard(FunIcon.Kind icon, String title) {
+        JPanel c = LookUi.card("insets 12 14 12 14, gap 10 6, fillx", "[][0:0:,grow,fill]", "");
+        c.add(FunIcon.label(icon, 26));
+        c.add(LookUi.title(title, 14.5f), "wrap");
+        return c;
+    }
+
+    /** «Таблетка» з текстом (VIP, регіон). */
+    private static JLabel chip(String text) {
+        JLabel l = new JLabel(text) {
+            @Override
+            protected void paintComponent(Graphics g0) {
+                Graphics2D g = (Graphics2D) g0.create();
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setColor(LookTheme.palette().surface2);
+                g.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
+                g.dispose();
+                super.paintComponent(g0);
+            }
+        };
+        l.setBorder(BorderFactory.createEmptyBorder(UIScale.scale(4), UIScale.scale(12), UIScale.scale(4), UIScale.scale(12)));
+        l.setFont(l.getFont().deriveFont(Font.BOLD, 12.5f));
+        l.setForeground(LookTheme.palette().text);
+        return l;
     }
 
     private static final Pattern VIP = Pattern.compile("(?i)vip(\\d)\\w*");
@@ -528,11 +800,18 @@ public class ServerAccountDialog extends JDialog {
         private final Target target;
         private final Login login;
         private final JLabel preview = new JLabel("", SwingConstants.CENTER);
-        private final JLabel state = new JLabel(" ", SwingConstants.CENTER);
+        /** Стан під фігуркою; довгий текст (немає зв'язку) переноситься, а не обрізається. */
+        private final JLabel state = new JLabel(" ", SwingConstants.CENTER) {
+            @Override
+            public void setText(String text) {
+                super.setText(text == null || text.startsWith("<html>") ? text
+                        : "<html><div style='text-align:center'>" + SwingHelper.htmlEscape(text) + "</div></html>");
+            }
+        };
         private final JRadioButton classic = new JRadioButton(tr("serverAccount.armsClassic"), true);
         private final JRadioButton slim = new JRadioButton(tr("serverAccount.armsSlim"));
-        private final JButton choose = new JButton(tr("serverAccount.choosePng"));
-        private final JButton upload = new JButton(tr("serverAccount.upload"));
+        private final JButton choose = KidUi.iconButton(LookUi.secondary(new JButton(tr("serverAccount.choosePng"))), FunIcon.Kind.FOLDER);
+        private final JButton upload = KidUi.iconButton(LookUi.primary(new JButton(tr("serverAccount.upload"))), FunIcon.Kind.SEND);
         private BufferedImage current;
         /** Стандартний скін сервера, коли свого немає (лише для показу). */
         private BufferedImage fallback;
@@ -540,20 +819,30 @@ public class ServerAccountDialog extends JDialog {
         private byte[] chosenBytes;
 
         SkinPanel(Target target, Login login) {
-            super(new MigLayout("insets 10, wrap 1, fillx", "[0:0:,grow,fill]", ""));
+            super(new MigLayout("insets 12 14 14 14, wrap 1, fillx, gap 0 6", "[0:0:,grow,fill]", ""));
+            setOpaque(false);
             this.target = target;
             this.login = login;
-            setBorder(BorderFactory.createTitledBorder(target.title));
+            JLabel name = LookUi.title(target.title, 15.5f);
+            name.setIcon(new FunIcon(target == Target.STALDAYZ ? FunIcon.Kind.SHIELD : FunIcon.Kind.GRASS, 24));
+            name.setIconTextGap(UIScale.scale(8));
+            add(name, "growx 0, alignx center");
             preview.setPreferredSize(new Dimension(110, 200));
+            // 29.11.2026 (власник, компроміс): скіна немає: стандартний Стів з сервера і підпис «Скін ще не завантажено»,
+            // місце під фігурку завжди є, тож картки серверів однієї висоти
             add(preview, "h 200!");
-            add(state);
+            state.setFont(state.getFont().deriveFont(12.5f));
+            state.setForeground(LookTheme.palette().text3);
+            add(state, "wmin 0");
             ButtonGroup g = new ButtonGroup();
             g.add(classic);
             g.add(slim);
-            add(classic, "split 2, growx 0");
-            add(slim, "growx 0");
-            add(choose);
-            add(upload);
+            classic.setOpaque(false);
+            slim.setOpaque(false);
+            add(classic, "split 2, growx 0, alignx center");
+            add(slim, "growx 0, gapleft 12");
+            add(choose, "h 34!, gaptop 4");
+            add(upload, "h 38!");
             upload.setEnabled(false);
             classic.addActionListener(e -> redraw());
             slim.addActionListener(e -> redraw());
@@ -564,27 +853,30 @@ public class ServerAccountDialog extends JDialog {
 
         private void loadCurrent() {
             state.setText(tr("serverAccount.skinLoading"));
-            background(() -> {
-                ServerAccount.Status st = api.status(target, login);
-                // без скіна сервер віддає стандартного Стіва: показуємо його замість «?» (14.11.2026)
-                byte[] png = api.currentSkin(target, st.uuid);
-                BufferedImage img = png == null ? null : ImageIO.read(new ByteArrayInputStream(png));
-                return new Object[]{st.hasSkin, img};
-            }, r -> {
-                boolean has = (Boolean) r[0];
-                current = has ? (BufferedImage) r[1] : null;
-                fallback = has ? null : (BufferedImage) r[1];
-                if (chosen == null) {
-                    state.setText(has && current != null ? tr("serverAccount.skinCurrent") : tr("serverAccount.skinNone"));
-                    redraw();
+            fromCache();
+        }
+
+        /**
+         * 29.11.2026: скін з {@link AccountCache} (status і download тепер робить він, у фоні). Без свого скіна сервер
+         * віддає стандартного Стіва: він і показується з «Скін ще не завантажено» (14.11.2026, власник 29.11).
+         */
+        void fromCache() {
+            AccountCache.Skin s = AccountCache.skin(target);
+            if (s == null) {
+                String err = AccountCache.error();
+                if (err != null && current == null && fallback == null && chosen == null) {
+                    state.setText(new AccountException(err, 0, null).text());
                 }
-            }, ex -> {
-                if (ex instanceof AccountException && ((AccountException) ex).isTokenInvalid()) {
-                    signedOut();
-                    return;
-                }
-                state.setText(errorText(ex));
-            });
+                return;
+            }
+            BufferedImage cur = s.has ? s.image : null, fb = s.has ? null : s.image;
+            if (cur == current && fb == fallback) return;
+            current = cur;
+            fallback = fb;
+            if (chosen == null) {
+                state.setText(s.has && current != null ? tr("serverAccount.skinCurrent") : tr("serverAccount.skinNone"));
+                redraw();
+            }
         }
 
         private void choosePng() {
@@ -636,6 +928,7 @@ public class ServerAccountDialog extends JDialog {
             }, ok -> {
                 choose.setEnabled(true);
                 current = chosen;
+                AccountCache.skinUploaded(target, data);
                 chosen = null;
                 chosenBytes = null;
                 state.setText(tr("serverAccount.uploaded"));
@@ -655,16 +948,62 @@ public class ServerAccountDialog extends JDialog {
         private void redraw() {
             BufferedImage img = chosen != null ? chosen : current != null ? current : fallback;
             preview.setIcon(img == null ? null : new ImageIcon(SkinRender.front(img, slim.isSelected(), 6)));
-            preview.setText(img == null ? "?" : "");
+            preview.setText("");
+        }
+    }
+
+    /**
+     * 29.11.2026: перехід між кабінетом і скінами. Скіни: вікно по висоті своїх карток (без порожнього низу), кабінет:
+     * розмір, який був до переходу.
+     */
+    private void showPage(String page) {
+        boolean skins = "skins".equals(page);
+        if (skins && skinsPage == null && skinsLogin != null) {
+            skinsPage = buildSkins(skinsLogin);
+            accountCard.add(skinsPage, "skins");
+            for (SkinPanel sp : skinPanels) sp.fromCache();
+        }
+        if (skins && !onSkins && isShowing()) cabinetSize = getSize();
+        inner.show(accountCard, page);
+        boolean was = onSkins;
+        onSkins = skins;
+        if (skins) {
+            SwingUtilities.invokeLater(this::fitSkins);
+        } else if (was && cabinetSize != null && isShowing()) {
+            setSize(cabinetSize);
+        }
+    }
+
+    /** Висота вікна під сторінку скінів (двічі: текст з переносом знає свою висоту лише після першої розкладки). */
+    private void fitSkins() {
+        if (!onSkins || skinsPage == null || !isDisplayable()) return;
+        for (int i = 0; i < 2; i++) {
+            KidUi.invalidateAll(skinsPage);
+            validate();
+            int extra = getHeight() - accountCard.getHeight();
+            int h = skinsPage.getPreferredSize().height + extra;
+            Rectangle screen = getGraphicsConfiguration() != null ? getGraphicsConfiguration().getBounds() : new Rectangle(Toolkit.getDefaultToolkit().getScreenSize());
+            h = Math.min(h, screen.height - 60);
+            if (h != getHeight()) setSize(getWidth(), h);
         }
     }
 
     /** Збільшити вікно, якщо вміст не влазить (великий масштаб, довгі тексти), але не більше за екран. */
     private void fitContent() {
+        // 30.11.2026 (власник: «нашо таке велике вікно»): текст з переносом знає свою висоту лише після розкладки на
+        // справжній ширині, а до показу вікна розкладки не було (validate без вікна ОС нічого не робить). Тоді текст
+        // шириною 0 здавався дуже високим, і вікно виростало до ~1090 px замість ~720. Тепер спершу вікно ОС
+        // (як у prebuild) і дві розкладки, потім розмір від початкового, а не від уже збільшеного.
+        if (!isDisplayable()) addNotify();
+        for (int i = 0; i < 2; i++) {
+            KidUi.invalidateAll(getContentPane());
+            validate();
+        }
         Dimension pref = getPreferredSize();
+        Dimension base = baseSize != null ? baseSize : getSize();
         Rectangle screen = getGraphicsConfiguration() != null ? getGraphicsConfiguration().getBounds() : new Rectangle(Toolkit.getDefaultToolkit().getScreenSize());
-        int w = Math.min(Math.max(getWidth(), pref.width), screen.width - 40);
-        int h = Math.min(Math.max(getHeight(), pref.height), screen.height - 60);
+        int w = Math.min(Math.max(base.width, pref.width), screen.width - 40);
+        int h = Math.min(Math.max(base.height, pref.height), screen.height - 60);
         if (w != getWidth() || h != getHeight()) {
             setSize(w, h);
             setLocationRelativeTo(getOwner());
@@ -673,6 +1012,7 @@ public class ServerAccountDialog extends JDialog {
 
     private void signedOut() {
         ServerAccount.forget();
+        AccountCache.clear();
         cards.show(root, "out");
         changed();
         fail(loginStatus, tr("serverAccount.error.token_invalid"));
@@ -706,9 +1046,36 @@ public class ServerAccountDialog extends JDialog {
         }
     }
 
+    /** «Вийти на всіх пристроях»: питання, запит у фоні, підсумок. */
+    private void logoutEverywhere() {
+        final Login login = ServerAccount.saved();
+        if (login == null) return;
+        int r = JOptionPane.showConfirmDialog(this, KidUi.dialogText(tr("serverAccount.logoutAllAsk"), 400),
+                tr("serverAccount.logoutAll"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
+        if (r != JOptionPane.OK_OPTION) return;
+        new SwingWorker<Login, Void>() {
+            @Override
+            protected Login doInBackground() throws Exception {
+                return api.logoutAll(login);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    get();
+                    JOptionPane.showMessageDialog(ServerAccountDialog.this, KidUi.dialogText(tr("serverAccount.logoutAllDone"), 400),
+                            tr("serverAccount.logoutAll"), JOptionPane.INFORMATION_MESSAGE);
+                } catch (Exception e) {
+                    Throwable c = e instanceof java.util.concurrent.ExecutionException && e.getCause() != null ? e.getCause() : e;
+                    JOptionPane.showMessageDialog(ServerAccountDialog.this, errorText(c), tr("serverAccount.logoutAll"), JOptionPane.WARNING_MESSAGE);
+                }
+            }
+        }.execute();
+    }
+
     // ------------------------------------------------------------------ дрібниці
 
-    private static String errorText(Throwable ex) {
+    static String errorText(Throwable ex) {
         if (ex instanceof AccountException) {
             AccountException a = (AccountException) ex;
             if ("rate_limited".equals(a.code) && a.retryAfter > 0) {
@@ -788,7 +1155,11 @@ public class ServerAccountDialog extends JDialog {
 
     /** Закрити вікно, якщо немає вибраного, але не завантаженого скіна (або гравець відмовився від нього). */
     private void closeAsked() {
-        if (skinsSettled()) dispose();
+        // 29.11.2026: сховати, а не зруйнувати: наступне відкриття покаже готове вікно одразу (prebuild)
+        if (skinsSettled()) {
+            setVisible(false);
+            changed();
+        }
     }
 
     /**
@@ -799,7 +1170,7 @@ public class ServerAccountDialog extends JDialog {
     private boolean skinsSettled() {
         for (SkinPanel sp : skinPanels) {
             if (!sp.hasPending()) continue;
-            inner.show(accountCard, "skins");
+            showPage("skins");
             Object[] options = {tr("serverAccount.pendingUpload"), tr("serverAccount.pendingDiscard"), tr("serverAccount.pendingStay")};
             int r = JOptionPane.showOptionDialog(this, tr("serverAccount.pendingText", sp.target.title), getTitle(),
                     JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[0]);
@@ -813,8 +1184,35 @@ public class ServerAccountDialog extends JDialog {
         return true;
     }
 
+    /** Лічильники на «таблетках»: зелений, скільки друзів у лаунчері; червоний, скільки нових заявок і запрошень. */
+    private void updateTabTitles() {
+        AccountUi.Pills t = nav;
+        if (t == null || t.count() < 5) return;
+        com.gummer.launcher.account.Friends.State s = com.gummer.launcher.account.Friends.state();
+        int online = 0;
+        if (s != null) for (com.gummer.launcher.account.Friends.Friend f : s.friends) if (f.online) online++;
+        t.setBadge(1, online, online > 0 ? tr("friends.tabN", online) : null, AccountUi.ONLINE);
+        int req = s == null ? 0 : s.incoming.size();
+        t.setBadge(2, req, req > 0 ? tr("friends.tabRequestsN", req) : null, AccountUi.BADGE);
+        int inv = s == null ? 0 : s.pendingInvites();
+        t.setBadge(3, inv, inv > 0 ? tr("friends.tabInvitesN", inv) : null, AccountUi.BADGE);
+        int msg = s == null ? 0 : s.unreadMessages();
+        t.setBadge(4, msg, null, AccountUi.BADGE);
+    }
+
+    /** Відкрити одразу на вкладці «Друзі» (для «Зі списку друзів» у «Грі з другом»). */
+    public static void showFriends(Window owner, Launcher launcher, SupportService support, Supplier<Instance> selectedInstance, Runnable onChange) {
+        showFor(owner, launcher, support, selectedInstance, onChange, false);
+        if (open != null && open.nav != null && ServerAccount.saved() != null) {
+            open.showPage("cabinet");
+            open.nav.select(1);
+        }
+    }
+
     @Override
     public void dispose() {
+        com.gummer.launcher.account.Friends.removeListener(tabsListener);
+        AccountCache.removeListener(cacheListener);
         closed = true;
         super.dispose();
         if (open == this) open = null;

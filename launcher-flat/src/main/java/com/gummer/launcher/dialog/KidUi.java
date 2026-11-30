@@ -51,6 +51,18 @@ final class KidUi {
         return a;
     }
 
+    /**
+     * 30.11.2026 (власник про «Поскаржитись»: «теж надто велике вікно»): текст для JOptionPane з точною шириною. Без
+     * неї текст з переносом розкладався на ~100 px і давав вікно 342 px заввишки з одним словом у рядку.
+     */
+    static JTextArea dialogText(String s, int width) {
+        JTextArea a = text(s, 13.5f, false);
+        int w = com.formdev.flatlaf.util.UIScale.scale(width);
+        a.setSize(w, Short.MAX_VALUE);
+        a.setPreferredSize(new Dimension(w, a.getPreferredSize().height));
+        return a;
+    }
+
     /** Заголовок сторінки: велика іконка, назва і підзаголовок. */
     static JPanel header(FunIcon.Kind icon, String title, String sub) {
         JPanel h = new JPanel(new MigLayout("insets 0, gap 14 2, fillx", "[][grow,fill]", "[]0[]"));
@@ -409,16 +421,6 @@ final class KidUi {
             g.setColor(selected || on ? pal.accent : pal.line);
             g.setStroke(new BasicStroke(selected ? 2.5f : on ? 2f : 1.5f));
             g.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3, 22, 22);
-            if (selectable) {
-                int d = 22, x = getWidth() - d - 10, y = 10;
-                if (selected) {
-                    new FunIcon(FunIcon.Kind.CHECK, d).paintIcon(this, g, x, y);
-                } else {
-                    g.setColor(pal.line);
-                    g.setStroke(new BasicStroke(2f));
-                    g.drawOval(x + 1, y + 1, d - 2, d - 2);
-                }
-            }
             g.dispose();
         }
 
@@ -429,9 +431,29 @@ final class KidUi {
                 g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, .45f));
                 super.paintChildren(g2);
                 g2.dispose();
-                return;
+            } else {
+                super.paintChildren(g);
             }
-            super.paintChildren(g);
+            paintCheck(g);
+        }
+
+        /**
+         * 30.11.2026 (власник: «галочки за картками»): галочка і кружечок поверх картинки плитки. Раніше вони малювались
+         * у {@code paintComponent}, а широка мініатюра вигляду в «Налаштуваннях» лягала зверху і ховала їх.
+         */
+        private void paintCheck(Graphics g0) {
+            if (!selectable) return;
+            Graphics2D g = (Graphics2D) g0.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            int d = 22, x = getWidth() - d - 10, y = 10;
+            if (selected) {
+                new FunIcon(FunIcon.Kind.CHECK, d).paintIcon(this, g, x, y);
+            } else {
+                g.setColor(LookTheme.palette().line);
+                g.setStroke(new BasicStroke(2f));
+                g.drawOval(x + 1, y + 1, d - 2, d - 2);
+            }
+            g.dispose();
         }
     }
 }

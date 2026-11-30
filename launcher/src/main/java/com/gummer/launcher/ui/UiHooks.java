@@ -78,6 +78,23 @@ public final class UiHooks {
     /** 28.11.2026: перечитати список збірок і вибрати збірку на ім'я (після опитувальника ванілі з модами). */
     public static volatile java.util.function.Consumer<String> showInstance;
 
+    /** 29.11.2026: запустити збірку як кнопкою «Грати» (вибір акаунта, встановлення): «Приєднатись до друга». */
+    public static volatile java.util.function.Consumer<com.skcraft.launcher.Instance> launchInstance;
+
+    /** 29.11.2026: відкрити вікно «Акаунт ГК» (клік по сповіщенню про друзів). */
+    public static volatile Runnable openAccount;
+
+    /**
+     * 30.11.2026: «Забув пароль?» з гри (запит {@code kind=password}, вікно «Час очікування авторизації минув»). Якщо в
+     * лаунчері ввійдено в акаунт з цим ніком (порожній нік: будь-який), відкриває вікно нового пароля і повертає true;
+     * інакше false, і викликач відкриває звернення в підтримку, як раніше.
+     */
+    public interface NewPassword {
+        boolean open(Window owner, String nick);
+    }
+
+    public static volatile NewPassword newPassword;
+
     private UiHooks() {
     }
 }

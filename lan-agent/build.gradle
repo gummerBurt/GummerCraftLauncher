@@ -1,0 +1,14 @@
+// 29.11.2026: java-агент «Гри з другом» (автовідкриття світу для мережі, LAN з локальним акаунтом).
+// Без залежностей, Java 8: працює в грі від 1.8.9 (Java 8) до 26.x (Java 25). Jar вкладається в лаунчер як ресурс
+// (launcher/build.gradle, processResources) і копіюється в теку даних перед запуском гри (com.gummer.launcher.lan.LanAgent).
+jar {
+    archiveFileName = 'gummer-lan-agent.jar'
+    manifest {
+        attributes('Premain-Class': 'com.gummer.lanagent.Agent')
+        attributes('Implementation-Title': 'GummerCraft LAN agent')
+        attributes('Implementation-Version': project.version)
+    }
+    // однаковий jar з однакового коду: sha1 не стрибає між збірками
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}

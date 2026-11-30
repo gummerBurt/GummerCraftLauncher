@@ -28,7 +28,10 @@ public final class LauncherPrefs {
 
     /** Один раз при старті лаунчера. */
     public static synchronized void init(File baseDir) {
-        file = new File(baseDir, "launcher-ui.json");
+        File f = new File(baseDir, "launcher-ui.json");
+        // 29.11.2026: уже прочитано на старті (FancyLauncher, до служб акаунта): вікно лаунчера не перечитує
+        if (f.equals(file)) return;
+        file = f;
         if (file.isFile()) {
             try {
                 Object read = MAPPER.readTree(file);

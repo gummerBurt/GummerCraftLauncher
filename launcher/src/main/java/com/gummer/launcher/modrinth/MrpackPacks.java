@@ -49,7 +49,7 @@ public final class MrpackPacks implements ProgressObservable {
     public static final String PREFIX = "mrpack-";
     public static final String INFO = "mrpack.json";
     /** Адреси, з яких формат Modrinth дозволяє качати файли збірки (специфікація .mrpack). */
-    static final List<String> HOSTS = Arrays.asList(
+    public static final List<String> HOSTS = Arrays.asList(
             "cdn.modrinth.com", "github.com", "raw.githubusercontent.com", "gitlab.com");
 
     private static final Logger log = Logger.getLogger(MrpackPacks.class.getName());
@@ -790,7 +790,7 @@ public final class MrpackPacks implements ProgressObservable {
         return taken;
     }
 
-    static byte[] fetch(URL url, java.util.Collection<HttpRequest> active) throws IOException, InterruptedException {
+    public static byte[] fetch(URL url, java.util.Collection<HttpRequest> active) throws IOException, InterruptedException {
         IOException last = null;
         for (int attempt = 0; attempt < FETCH_TRIES; attempt++) {
             if (attempt > 0) {

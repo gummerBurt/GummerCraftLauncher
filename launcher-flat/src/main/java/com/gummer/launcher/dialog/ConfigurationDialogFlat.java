@@ -70,6 +70,9 @@ public class ConfigurationDialogFlat extends JDialog {
     private final JCheckBox showConsoleCheck = new JCheckBox(SharedLocale.tr("options.showConsole"));
     private final JCheckBox enableDebugCheck = new JCheckBox(SharedLocale.tr("options.enableDebug"));
     private final JCheckBox discordPresenceCheck = new JCheckBox(SharedLocale.tr("settings.discord.check"));
+    /** 30.11.2026: вкладка «Сповіщення»: ключ {@link NotifyPrefs} -> галочка; зберігаються кнопкою «Зберегти». */
+    private final java.util.Map<String, JCheckBox> notifyChecks = new java.util.LinkedHashMap<String, JCheckBox>();
+    private final JCheckBox notifySoundCheck = new JCheckBox(SharedLocale.tr("settings.notify.sound"));
     private final JSpinner widthSpinner = new JSpinner();
     private final JSpinner heightSpinner = new JSpinner();
     private final FormPanel proxySettingsPanel = new FormPanel();
@@ -265,6 +268,9 @@ public class ConfigurationDialogFlat extends JDialog {
         java.add(jvmCard);
         java.add(createJavaUpdatesCard());
 
+        // ---------------------------------------------------------- Сповіщення
+        JPanel notify = createNotifyPage();
+
         // ---------------------------------------------------------- Додатково
         JPanel adv = page();
         JPanel consoleCard = section(SharedLocale.tr("settings.console.title"), null);
@@ -312,9 +318,10 @@ public class ConfigurationDialogFlat extends JDialog {
         pageHost.setOpaque(false);
         pageHost.add(scroll(general), "0");
         pageHost.add(scroll(java), "1");
-        pageHost.add(scroll(adv), "2");
+        pageHost.add(scroll(notify), "2");
+        pageHost.add(scroll(adv), "3");
         LookUi.Nav nav = new LookUi.Nav(new String[]{SharedLocale.tr("settings.nav.general"),
-                SharedLocale.tr("settings.nav.java"), SharedLocale.tr("settings.nav.advanced")},
+                SharedLocale.tr("settings.nav.java"), SharedLocale.tr("settings.nav.notify"), SharedLocale.tr("settings.nav.advanced")},
                 i -> {
                     pages.show(pageHost, String.valueOf(i));
                     // 19.11.2026: прихована сторінка рахувала висоту текстів з нульовою шириною (порожнє місце під
@@ -409,6 +416,35 @@ public class ConfigurationDialogFlat extends JDialog {
                 }
             }
         });
+    }
+
+    /**
+     * 30.11.2026 (власник: «додай в налаштуваннях лаунчера вкладку "сповіщення" з можливістю їх вимикати. усі крім
+     * сповіщення про те що підтримка відповіла»): картки праворуч унизу по видах ({@link NotifyPrefs}) і звук.
+     * «Підтримка відповіла» показана ввімкненою і сірою: її не вимкнути.
+     */
+    private JPanel createNotifyPage() {
+        JPanel p = page();
+        JPanel cards = section(SharedLocale.tr("settings.notify.title"), SharedLocale.tr("settings.notify.desc"));
+        JCheckBox support = new JCheckBox(SharedLocale.tr("settings.notify.support"), true);
+        support.setEnabled(false);
+        support.setOpaque(false);
+        cards.add(support, "gaptop 8, wmin 0");
+        cards.add(LookUi.body(SharedLocale.tr("settings.notify.supportNote"), true), "gapleft 26, wmin 0");
+        for (String key : NotifyPrefs.ALL) {
+            JCheckBox c = new JCheckBox(SharedLocale.tr("settings." + key), NotifyPrefs.on(key));
+            c.setOpaque(false);
+            notifyChecks.put(key, c);
+            cards.add(c, "gaptop 6, wmin 0");
+            if (NotifyPrefs.JOIN_ASK.equals(key)) cards.add(LookUi.body(SharedLocale.tr("settings.notify.joinAskNote"), true), "gapleft 26, wmin 0");
+        }
+        p.add(cards);
+        JPanel sound = section(SharedLocale.tr("settings.notify.soundTitle"), null);
+        notifySoundCheck.setSelected(com.gummer.launcher.prefs.LauncherPrefs.getBoolean(Toasts.SOUND, true));
+        notifySoundCheck.setOpaque(false);
+        sound.add(notifySoundCheck, "gaptop 6, wmin 0");
+        p.add(sound);
+        return p;
     }
 
     /**
@@ -928,6 +964,8 @@ public class ConfigurationDialogFlat extends JDialog {
         if (config.getMaxMemory() != initialMaxMemory) config.setMemoryChosen(true);
         config.setJavaRuntime((JavaRuntime) jvmRuntime.getSelectedItem());
         com.gummer.launcher.discord.DiscordPresence.setEnabled(config.isDiscordPresence());
+        for (java.util.Map.Entry<String, JCheckBox> e : notifyChecks.entrySet()) com.gummer.launcher.prefs.LauncherPrefs.set(e.getKey(), e.getValue().isSelected());
+        com.gummer.launcher.prefs.LauncherPrefs.set(Toasts.SOUND, notifySoundCheck.isSelected());
 
         Persistence.commitAndForget(config);
         dispose();

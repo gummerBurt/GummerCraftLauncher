@@ -69,6 +69,11 @@ public class Instance implements Comparable<Instance> {
      * forge-1.16.5): тип, версія гри і завантажувач беруться з неї, а не з назви теки копії (copy-...). null: не копія.
      */
     private String copyOf;
+    /**
+     * 29.11.2026: скільки секунд гра цієї збірки працювала (лаунчер рахує від запуску до закриття процесу). Рахується
+     * лише з цієї версії лаунчера: старий час не відновлюється. Копія збірки починає з нуля.
+     */
+    private long playSeconds;
 
     /** Назва, за якою визначається тип і версія: для копії назва оригіналу, інакше власна. */
     @JsonIgnore
@@ -186,7 +191,8 @@ public class Instance implements Comparable<Instance> {
     @JsonIgnore
     public File getContentDir() {
         File dir = new File(this.dir, "minecraft");
-        if (dir.isDirectory()) return dir; // 28.11.2026: як getDir, без звертань до диска, коли тека вже є
+        if (this.dir == null || dir.isDirectory()) return dir; // 29.11.2026: рядок без теки (Modrinth): не створювати «minecraft» у робочій теці
+ // 28.11.2026: як getDir, без звертань до диска, коли тека вже є
         try {
             Files.createParentDirs(dir);
             dir.mkdir();

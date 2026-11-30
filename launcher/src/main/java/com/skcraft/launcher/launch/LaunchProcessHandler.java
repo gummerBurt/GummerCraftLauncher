@@ -83,6 +83,8 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         com.gummer.launcher.util.Uninstall.RUNNING_GAMES.incrementAndGet();
         // 21.11.2026: статус у Discord «у грі: <збірка>»
         com.gummer.launcher.discord.DiscordPresence.gameStarted(instance, startedAt);
+        // 29.11.2026: друзі бачать «Грає на Main (1.21)» чи «Грає в «Назва»»
+        com.gummer.launcher.account.PlayingNow.started(instance);
 
         try {
             SwingUtilities.invokeAndWait(new Runnable() {
@@ -103,7 +105,9 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
             });
 
             // 1.33: звіт про відключення з кнопки на екрані відключення гри (наші моди пишуть файл у теку гри)
-            startDisconnectReportWatcher(process);
+            startDisconnectReportWatcher(process, startedAt);
+            // 29.11.2026: друзі бачать адресу мого світу (e4all / e4mc), поки він відкритий
+            com.gummer.launcher.account.WorldWatch.watch(process, instance, startedAt);
 
             // Wait for the process to end
             process.waitFor();
@@ -116,7 +120,10 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         }
 
         com.gummer.launcher.util.Uninstall.RUNNING_GAMES.decrementAndGet();
+        // 29.11.2026: час гри збірки (власник: «писати, скільки гравець на якій збірці зіграв», лише новий час)
+        com.gummer.launcher.util.PlayTime.add(instance, System.currentTimeMillis() - startedAt);
         com.gummer.launcher.discord.DiscordPresence.gameEnded();
+        com.gummer.launcher.account.PlayingNow.ended();
         log.info("Process ended, re-showing launcher...");
         // 1.36.2: мова чи розмір інтерфейсу, змінені гравцем у грі, стають уподобанням для нових збірок
         if (instance != null) com.gummer.launcher.vanilla.GamePrefs.afterGame(launcher.getBaseDir(), instance);
@@ -205,13 +212,17 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
      * {@link com.gummer.launcher.support.DisconnectReport#FILE_NAME} (його пише кнопка «Надіслати звіт у техпідтримку» з GummerVibe
      * чи міні-мода Fabric) і відкриває форму підтримки. Потік фоновий і сам завершується разом з грою.
      */
-    private void startDisconnectReportWatcher(final Process process) {
+    private void startDisconnectReportWatcher(final Process process, final long startedAt) {
         if (instance == null) return;
+        final java.io.File gameLog = new java.io.File(new java.io.File(instance.getContentDir(), "logs"), "latest.log");
         Thread t = new Thread(new Runnable() {
+            boolean portHintShown;
+
             @Override
             public void run() {
                 while (process.isAlive()) {
                     checkDisconnectReport();
+                    if (!portHintShown) portHintShown = checkPortOnly(gameLog, startedAt);
                     try {
                         Thread.sleep(REPORT_POLL_MS);
                     } catch (InterruptedException e) {
@@ -224,6 +235,119 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         t.start();
     }
 
+    /** Скільки байтів {@code latest.log} уже переглянуто на адресу з самих цифр (лише потік стеження). */
+    private long portLogPos = -1;
+
+    /**
+     * 30.11.2026 (тікет #174): гравець ввів у «Пряме підключення» лише порт з чату (54778) без адреси, гра пише «Невідомий
+     * хост», а кнопку звіту на цьому екрані часто не натискають. Читаємо новий хвіст {@code latest.log} (як WorldWatch: старий
+     * лог минулого запуску пропускаємо) і раз за запуск пояснюємо, що потрібна адреса. true, якщо підказку показано.
+     */
+    private boolean checkPortOnly(java.io.File gameLog, long startedAt) {
+        if (!gameLog.isFile() || gameLog.lastModified() < startedAt - 2000L) return false;
+        long len = gameLog.length();
+        if (portLogPos < 0 || len < portLogPos) portLogPos = 0;
+        if (len == portLogPos) return false;
+        long from = Math.max(portLogPos, len - (1 << 20));
+        String chunk;
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(gameLog, "r")) {
+            byte[] buf = new byte[(int) (len - from)];
+            raf.seek(from);
+            raf.readFully(buf);
+            chunk = new String(buf, java.nio.charset.StandardCharsets.ISO_8859_1);
+        } catch (java.io.IOException e) {
+            return false;
+        }
+        int nl = chunk.lastIndexOf('\n');
+        if (nl < 0) return false;
+        portLogPos = from + nl + 1;
+        final String port = com.gummer.launcher.support.DisconnectReport.portOnlyConnect(chunk.substring(0, nl + 1));
+        if (port == null) return false;
+        log.info("The game tried to connect to a bare port " + port + ", showing the address hint");
+        SwingUtilities.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                showPortOnlyHint(port);
+            }
+        });
+        return true;
+    }
+
+    private void showPortOnlyHint(String port) {
+        final com.gummer.launcher.ui.UiHooks.InstanceAction friend = com.gummer.launcher.ui.UiHooks.friendPlay;
+        if (friend != null && instance != null) {
+            Object[] options = {tr("disconnect.portOnly.friend"), tr("disconnect.portOnly.ok")};
+            int choice = JOptionPane.showOptionDialog(owner, tr("disconnect.portOnly.text", port), tr("disconnect.portOnly.title"),
+                    JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, options, options[1]);
+            if (choice == 0) friend.run(owner, instance);
+        } else {
+            JOptionPane.showMessageDialog(owner, tr("disconnect.portOnly.text", port), tr("disconnect.portOnly.title"),
+                    JOptionPane.INFORMATION_MESSAGE);
+        }
+    }
+
+    /**
+     * 30.11.2026 (тікет #167): AuthMe не пустив «danik», бо зареєстровано «Danik». Якщо в лаунчері є локальний акаунт з
+     * ніком гравця, пропонуємо його перейменувати; акаунт Microsoft перейменувати не можна, тоді лише пояснення.
+     */
+    private void showWrongCaseNick(com.gummer.launcher.support.DisconnectReport report, String[] nicks) {
+        final String right = nicks[0], wrong = nicks[1];
+        com.skcraft.launcher.auth.AccountList accounts = launcher.getAccounts();
+        com.skcraft.launcher.auth.SavedSession local = null;
+        for (int i = 0; i < accounts.getSize(); i++) {
+            com.skcraft.launcher.auth.SavedSession s = accounts.getElementAt(i);
+            if (s.getType() == com.skcraft.launcher.auth.UserType.LEGACY && wrong.equals(s.getUsername())) {
+                local = s;
+                break;
+            }
+        }
+        com.gummer.launcher.ui.UiHooks.Support support = com.gummer.launcher.ui.UiHooks.support;
+        String text = tr(local != null ? "disconnect.nickCase.textLocal" : "disconnect.nickCase.text", right, wrong);
+        String renameLabel = tr("disconnect.nickCase.rename", right), supportLabel = tr("disconnect.nickCase.support");
+        java.util.List<Object> options = new java.util.ArrayList<>();
+        if (local != null) options.add(renameLabel);
+        if (support != null) options.add(supportLabel);
+        options.add(tr("disconnect.nickCase.ok"));
+        Object[] opts = options.toArray();
+        int choice = JOptionPane.showOptionDialog(owner, text, tr("disconnect.nickCase.title"), JOptionPane.DEFAULT_OPTION,
+                JOptionPane.INFORMATION_MESSAGE, null, opts, opts[0]);
+        if (choice < 0 || choice >= opts.length) return;
+        Object picked = opts[choice];
+        if (local != null && picked == renameLabel) {
+            renameLocal(local, right);
+            JOptionPane.showMessageDialog(owner, tr("disconnect.nickCase.renamed", right), tr("disconnect.nickCase.title"),
+                    JOptionPane.INFORMATION_MESSAGE);
+        } else if (support != null && picked == supportLabel) {
+            support.open(null, report.topic(), report.text());
+        }
+    }
+
+    /** Локальний акаунт з новим ніком на тому ж місці списку; якщо акаунт з таким ніком уже є, лише піднімаємо його вгору. */
+    private void renameLocal(com.skcraft.launcher.auth.SavedSession old, String name) {
+        com.skcraft.launcher.auth.AccountList accounts = launcher.getAccounts();
+        com.skcraft.launcher.auth.SavedSession renamed = new com.skcraft.launcher.auth.OfflineSession(name).toSavedSession();
+        boolean exists = false;
+        for (int i = 0; i < accounts.getSize(); i++) {
+            com.skcraft.launcher.auth.SavedSession s = accounts.getElementAt(i);
+            if (s.getType() == com.skcraft.launcher.auth.UserType.LEGACY && name.equals(s.getUsername())) exists = true;
+        }
+        if (!exists) accounts.replace(old, renamed);
+        accounts.moveToTop(renamed);
+        com.skcraft.launcher.persistence.Persistence.commitAndForget(accounts);
+        log.info("Local account " + old.getUsername() + " renamed to " + name + (exists ? " (already existed, moved up)" : ""));
+    }
+
+    /** Вікно нового пароля (лаунчер увійшов у цей акаунт) замість звернення; false, якщо не вийшло. */
+    private boolean newPassword(String nick) {
+        com.gummer.launcher.ui.UiHooks.NewPassword h = com.gummer.launcher.ui.UiHooks.newPassword;
+        try {
+            return h != null && h.open(owner, nick);
+        } catch (RuntimeException e) {
+            log.log(java.util.logging.Level.WARNING, "New password window failed", e);
+            return false;
+        }
+    }
+
     private void checkDisconnectReport() {
         if (instance == null) return;
         final com.gummer.launcher.support.DisconnectReport report =
@@ -234,7 +358,12 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
             @Override
             public void run() {
                 com.gummer.launcher.ui.UiHooks.Support support = com.gummer.launcher.ui.UiHooks.support;
-                if (report.isInvalidSession() && !report.isOurServer()) {
+                String[] nicks = report.wrongCaseNick();
+                if (nicks != null) {
+                    showWrongCaseNick(report, nicks);
+                } else if (com.gummer.launcher.support.DisconnectReport.isPortOnly(report.server)) {
+                    showPortOnlyHint(report.server.replace(":25565", ""));
+                } else if (report.isInvalidSession() && !report.isOurServer()) {
                     // 28.11.2026 (тікети #148, #151): відмова чужого ліцензійного сервера, підтримка GummerCraft тут не допоможе
                     JOptionPane.showMessageDialog(owner, tr("disconnect.foreignSession.text", report.server),
                             tr("disconnect.foreignSession.title"), JOptionPane.INFORMATION_MESSAGE);
@@ -245,8 +374,11 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                     int choice = JOptionPane.showOptionDialog(owner, tr("disconnect.authTimeout.text"),
                             tr("disconnect.authTimeout.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE,
                             null, options, options[2]);
-                    if (choice == 0) support.open(null, report.topic(), report.passwordText(null));
+                    if (choice == 0 && !newPassword(report.nick)) support.open(null, report.topic(), report.passwordText(null));
                     else if (choice == 1) support.open(null, report.topic(), report.text());
+                } else if (report.isPassword() && newPassword(report.nick)) {
+                    // 30.11.2026: «Забув пароль?» у грі, а в лаунчері ввійдено в цей акаунт: новий пароль одразу, без звернення
+                    log.info("Password request from the game: new password window");
                 } else if (support != null) {
                     support.open(null, report.topic(), report.text());
                 } else {

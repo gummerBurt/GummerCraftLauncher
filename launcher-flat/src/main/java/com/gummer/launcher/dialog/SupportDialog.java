@@ -70,13 +70,24 @@ public class SupportDialog extends JDialog {
         return open != null && open.isDisplayable() && open.isVisible();
     }
 
+    /**
+     * 30.11.2026 (власник: «ні звукового сповіщення, ні спливаючого вікна, ні навіть індикатора на "підтримка"»):
+     * вікно відкрите і гравець зараз у ньому (воно активне, не згорнуте і не за іншими вікнами). Лише тоді нові
+     * відповіді прочитані; відкрите, але у фоні вікно раніше теж позначало їх прочитаними, і сповіщень не було ніяких.
+     */
+    public static boolean isWatched() {
+        return isOpen() && open.isActive();
+    }
+
     public static void showFor(Window owner, SupportService service, Supplier<Instance> selectedInstance) {
         if (open != null && open.isDisplayable()) {
             open.toFront();
+            SupportUnread.readNow();
             return;
         }
         open = new SupportDialog(owner, service, selectedInstance);
         open.setVisible(true);
+        SupportUnread.readNow();
     }
 
     /**
@@ -143,6 +154,14 @@ public class SupportDialog extends JDialog {
         com.gummer.launcher.look.LookUi.primary(replyButton);
         com.gummer.launcher.look.LookUi.decorate(this, owner);
         setLocationRelativeTo(owner);
+        // 30.11.2026: відповіді, що прийшли, поки вікно було у фоні, прочитані, щойно гравець до нього повернувся
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowActivated(java.awt.event.WindowEvent e) {
+                if (shownMaxId > 0) service.markSeen(shownMaxId);
+                SupportUnread.readNow();
+            }
+        });
         if (service.hasConversation()) {
             showChat();
         } else {
@@ -361,8 +380,34 @@ public class SupportDialog extends JDialog {
         long max = 0;
         for (SupportMessage m : messages) max = Math.max(max, m.id);
         if (max == shownMaxId) return; // нічого нового: не перемальовуємо (не збиваємо прокрутку)
+        // 30.11.2026: нова відповідь адміна, а вікно у фоні (гравець у браузері, грі, іншій програмі): картка поверх
+        // усього зі звуком, клік повертає до чату; прочитаною вона стане, коли гравець повернеться у вікно
+        SupportMessage fresh = null;
+        if (shownMaxId >= 0) {
+            for (SupportMessage m : messages) {
+                if (!m.isFromPlayer() && m.messageType == 1 && m.id > shownMaxId) fresh = m;
+            }
+        }
         shownMaxId = max;
-        service.markSeen(max);
+        if (isActive()) {
+            service.markSeen(max);
+        } else if (fresh != null) {
+            String body = fresh.content == null ? "" : fresh.content.trim().replaceAll("\\s+", " ");
+            if (body.isEmpty() && !fresh.attachments.isEmpty()) body = tr("support.popupAttachment");
+            if (body.length() > 140) body = body.substring(0, 140) + "...";
+            log.info("Support: new reply " + fresh.id + ", chat in the background: corner card");
+            Toasts.show(FunIcon.Kind.CHAT, tr("notify.supportTitle"), body, () -> {
+                if (!isDisplayable()) return;
+                // згорнутий лаунчер ховає і це вікно: спершу розгорнути його
+                if (getOwner() instanceof Frame && (((Frame) getOwner()).getExtendedState() & Frame.ICONIFIED) != 0) {
+                    ((Frame) getOwner()).setExtendedState(((Frame) getOwner()).getExtendedState() & ~Frame.ICONIFIED);
+                }
+                setVisible(true);
+                toFront();
+                requestFocus();
+                SupportUnread.readNow();
+            });
+        }
         chatStatus.setText(" ");
 
         SimpleDateFormat time = new SimpleDateFormat("dd.MM HH:mm");

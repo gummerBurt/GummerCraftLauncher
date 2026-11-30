@@ -125,6 +125,7 @@ public class SupportService {
      * @param withLogs додати лог лаунчера, лог гри і дані системи вкладенням
      */
     public int submit(String nick, String topic, String text, String contact, boolean withLogs, Instance selected) throws IOException {
+        selected = real(selected);
         nick = nick.trim();
         contact = contact == null ? "" : contact.trim();
         Map<String, Object> contactBody = contactBody(nick, contact);
@@ -304,6 +305,7 @@ public class SupportService {
 
     /** Дані системи для адмінів (текстом, у файлі вкладення). */
     public String systemInfo(Instance selected) {
+        selected = real(selected);
         StringBuilder sb = new StringBuilder();
         sb.append("Лаунчер: ").append(launcher.getVersion()).append('\n');
         sb.append("User-Agent: ").append(Toolbox.USER_AGENT).append('\n');
@@ -316,6 +318,8 @@ public class SupportService {
         long total = com.skcraft.launcher.util.Environment.getTotalSystemMemory();
         if (total > 0) sb.append("RAM системи: ").append(total / (1024 * 1024)).append(" МБ\n");
         sb.append("Тека даних: ").append(launcher.getBaseDir()).append('\n');
+        // 29.11.2026 (тікети #164-#166): вільне місце, бо на повному диску моди мовчки лишають порожні конфіги
+        sb.append("Вільно на диску теки даних: ").append(com.gummer.launcher.crash.DiskCheck.line(launcher.getBaseDir())).append('\n');
         // 27.11.2026 (тікети #134, #138): де Java гри (запасна тека поза «Документами», якщо Windows не дав доступу),
         // антивіруси і захист від програм-вимагачів
         String javaAlt = launcher.getConfig().getJavaRuntimeDir();
@@ -328,8 +332,23 @@ public class SupportService {
                     .append(selected.isInstalled() ? ", встановлено" : ", не встановлено")
                     .append(selected.isUpdatePending() ? ", є оновлення" : "").append('\n');
             sb.append("Тека модпака: ").append(selected.getContentDir()).append('\n');
+            if (!com.gummer.launcher.crash.DiskCheck.drive(selected.getContentDir()).equals(com.gummer.launcher.crash.DiskCheck.drive(launcher.getBaseDir()))) {
+                sb.append("Вільно на диску модпака: ").append(com.gummer.launcher.crash.DiskCheck.line(selected.getContentDir())).append('\n');
+            }
+            java.util.List<String> blank = com.gummer.launcher.crash.ConfigRepair.find(selected);
+            if (!blank.isEmpty()) sb.append("Порожні конфіги модів: ").append(String.join(", ", blank)).append('\n');
         }
         return sb.toString();
+    }
+
+    /**
+     * 29.11.2026 (власник: «Не вдалося надіслати через помилку лаунчера (NullPointerException)»): вибраний рядок у
+     * списку може бути не збіркою, а рядком «Modrinth», «Додати збірку» чи «Робочий стіл» (InstanceTableModel.BrowserRow,
+     * теки на диску немає). Тоді звернення йде без збірки: раніше збір логів падав на {@code getDir()}, а
+     * {@code getContentDir()} створював порожню теку {@code minecraft} у робочій теці лаунчера.
+     */
+    private static Instance real(Instance selected) {
+        return selected == null || selected.peekDir() == null ? null : selected;
     }
 
     private List<Map.Entry<String, byte[]>> logs(Instance selected) {

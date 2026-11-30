@@ -168,6 +168,9 @@ public final class FriendPlayDialog {
                 () -> go.accept(FriendPlay.Mode.LAN)));
         two.add(choiceCard(FunIcon.Kind.GLOBE, SharedLocale.tr("friend.kid.far"), SharedLocale.tr("friend.kid.farSub"),
                 () -> go.accept(FriendPlay.Mode.INTERNET)));
+        // 29.11.2026, друзі етап 3: покликати друга зі списку акаунта ГК (збірка їде до нього через наш сервер)
+        two.add(choiceCard(FunIcon.Kind.FRIENDS, SharedLocale.tr("friend.kid.fromList"), SharedLocale.tr("friend.kid.fromListSub"),
+                () -> FriendInvite.pickFriendAndSend(d, launcher, instance, d::dispose)), "newline, span 2, growx");
         p.add(two);
         p.add(toggleRow(FunIcon.Kind.UNLOCK, SharedLocale.tr("friend.kid.offline"), SharedLocale.tr("friend.kid.offlineSub"), SharedLocale.tr("friend.kid.offlineTip"), offline), "gaptop 4");
         p.add(toggleRow(FunIcon.Kind.MIC, SharedLocale.tr("friend.kid.voice"), SharedLocale.tr("friend.kid.voiceSub"), SharedLocale.tr("friend.voiceTip"), voice));
@@ -233,8 +236,10 @@ public final class FriendPlayDialog {
         if (r.preexisting) {
             if (r.voice != null) what.append(' ').append(SharedLocale.tr("friend.alreadyVoice"));
         } else if (voice) what.append(' ').append(r.voice != null ? SharedLocale.tr("friend.gotVoice") : SharedLocale.tr("friend.noVoice"));
-        if (offline && "mcwifipnp".equals(r.slug)) what.append(' ').append(SharedLocale.tr("friend.offlineWorlds", r.worldsConfigured));
+        if (offline && ("mcwifipnp".equals(r.slug) || "mcwifipnp".equals(r.offlineSlug))) what.append(' ').append(SharedLocale.tr("friend.offlineWorlds", r.worldsConfigured));
         else if (offline && "e4all".equals(r.slug)) what.append(' ').append(SharedLocale.tr("friend.offlineE4all"));
+        // 29.11.2026: поруч з e4mc мод для друга без ліцензії
+        if (offline && r.offlineMod != null) what.append(' ').append(SharedLocale.tr("friend.offlineExtra", r.offlineMod));
         p.add(header(FunIcon.Kind.PARTY, SharedLocale.tr("friend.kid.readyTitle"), what.toString()));
         p.add(stepper(2), "gaptop 4");
         if (again != null) {
@@ -248,16 +253,17 @@ public final class FriendPlayDialog {
         p.add(LookUi.title(SharedLocale.tr("friend.kid.stepsTitle"), 16f), "gaptop 4");
         int n = 1;
         p.add(stepRow(n++, FunIcon.Kind.PLAY, SharedLocale.tr("friend.kid.s.start")));
-        p.add(stepRow(n++, FunIcon.Kind.ESC, SharedLocale.tr("friend.kid.s.open")));
+        // 29.11.2026: світ відкривається для мережі сам (агент LanAgent), якщо гру запущено кнопкою «Граємо!»
+        p.add(stepRow(n++, FunIcon.Kind.ESC, SharedLocale.tr("friend.kid.s.openAuto")));
         if (lan) {
             p.add(stepRow(n++, FunIcon.Kind.FRIENDS, SharedLocale.tr("friend.kid.s.lanFriend")));
         } else {
             p.add(stepRow(n++, FunIcon.Kind.CHAT, SharedLocale.tr("friend.kid.s.netCopy")));
             p.add(stepRow(n++, FunIcon.Kind.SEND, SharedLocale.tr("friend.kid.s.netSend")));
         }
-        if (offline && "mcwifipnp".equals(r.slug)) p.add(tipRow(FunIcon.Kind.UNLOCK, SharedLocale.tr("friend.kid.s.offlineNew")));
+        if (offline && ("mcwifipnp".equals(r.slug) || "mcwifipnp".equals(r.offlineSlug))) p.add(tipRow(FunIcon.Kind.UNLOCK, SharedLocale.tr("friend.kid.s.offlineNew")));
         // 26.11.2026: OfflineLAN не має файлу налаштувань (перемикач лише у вікні гри), тож щоразу руками
-        if (offline && "offlinelan".equals(r.slug)) p.add(tipRow(FunIcon.Kind.UNLOCK, SharedLocale.tr("friend.kid.s.offlineEvery")));
+        if (offline && ("offlinelan".equals(r.slug) || "offlinelan".equals(r.offlineSlug))) p.add(tipRow(FunIcon.Kind.UNLOCK, SharedLocale.tr("friend.kid.s.offlineEvery")));
         if (voice && r.voice != null) p.add(tipRow(FunIcon.Kind.MIC, SharedLocale.tr("friend.kid.s.voice")));
         if (!lan) p.add(tipRow(FunIcon.Kind.SHIELD, SharedLocale.tr("friend.kid.s.netSecret")));
 
@@ -330,7 +336,21 @@ public final class FriendPlayDialog {
             row.add(new JLabel());
         }
         JButton done = iconButton(LookUi.primary(new JButton(SharedLocale.tr("friend.kid.go"))), FunIcon.Kind.PLAY);
-        done.addActionListener(e -> d.dispose());
+        done.setToolTipText(SharedLocale.tr("friend.kid.goTip"));
+        // 29.11.2026: «Граємо!» запускає гру, і світ, у який гравець зайде, сам відкривається для мережі (java-агент,
+        // LanAgent); друзів без ліцензії хост пускає, якщо стоїть галочка «У друга немає ліцензії» (для вже готової
+        // збірки, де галочки не було, так само, як галочка за замовчуванням). Звичайний «Грати» світ не відкриває.
+        final boolean admit = offline || r.preexisting;
+        done.addActionListener(e -> {
+            com.gummer.launcher.lan.LanAgent.hostOnNextLaunch(instance.getName(), admit);
+            Window owner = d.getOwner();
+            d.dispose();
+            // 30.11.2026 (власник: «Хост у «Грі з другом»: ✓ світ відкрито, ✓ адресу отримано, ◌ друг підключається,
+            // ✓ друг зайшов»): вікно з кроками стежить за логом гри (HostWatch) до її закриття
+            FriendWait.host(owner, launcher, instance, lan);
+            java.util.function.Consumer<Instance> go = com.gummer.launcher.ui.UiHooks.launchInstance;
+            if (!com.gummer.launcher.lan.LanAgent.launchFollows && go != null) go.accept(instance);
+        });
         row.add(done, "h 36!");
         p.add(row, "gaptop 10");
         self[0] = p;

@@ -108,6 +108,12 @@ public class Runner implements Callable<Process>, ProgressObservable {
             throw new LauncherException("Update required", SharedLocale.tr("runner.updateRequired"));
         }
 
+        // 29.11.2026 (тікети #164-#166): мало місця на диску збірки (на повному диску гра не збереже світ і налаштування):
+        // спитати до запуску, з вікном «Звільнити місце»; далі порожні конфіги модів (так їх лишає повний диск чи вимкнення
+        // ПК): файли модпака докачати заново, чужі прибрати в .gummer/broken-config, мод створить нові
+        com.gummer.launcher.crash.DiskCheck.beforeLaunch(launcher, instance);
+        com.gummer.launcher.crash.ConfigRepair.beforeLaunch(instance);
+
         // 1.32.1: Vanilla одразу українською і з сервером GummerCraft у списку (лише перший раз, див. VanillaDefaults)
         com.gummer.launcher.vanilla.VanillaDefaults.apply(instance);
         // 1.36.2: мова і розмір інтерфейсу до гри, щоб після закриття побачити, що змінив сам гравець (GamePrefs)
@@ -175,6 +181,9 @@ public class Runner implements Callable<Process>, ProgressObservable {
 
         callLaunchModifier();
         addOfflineAuthArgs();
+        // 29.11.2026: java-агент «Гри з другом» (автовідкриття світу для мережі, LAN з локальним акаунтом), див. LanAgent
+        String lanAgent = com.gummer.launcher.lan.LanAgent.flagFor(launcher.getBaseDir(), instance, session);
+        if (lanAgent != null) builder.getFlags().add(lanAgent);
 
         verifyJavaRuntime();
 
@@ -186,6 +195,8 @@ public class Runner implements Callable<Process>, ProgressObservable {
         // процесу). Що саме і чому: опис класу Gpu
         com.gummer.launcher.util.Gpu.beforeLaunch(launcher.getBaseDir(), instance, command.isEmpty() ? null : command.get(0),
                 processBuilder.environment());
+        // 30.11.2026: вхід у гру без /login для гравця, що ввійшов у лаунчер (StalDayZ і GummerCraft), див. LoginTicket
+        com.gummer.launcher.account.LoginTicket.beforeLaunch(launcher.getProperties(), instance, session, processBuilder.environment());
         processBuilder.directory(instance.getContentDir());
         // 1.32: токен входу не в лог (лог йде у «Завантажити лог» і у звернення в підтримку)
         String launching = builder.toString();
@@ -657,10 +668,16 @@ public class Runner implements Callable<Process>, ProgressObservable {
             }
             log.info("This version has no --quickPlaySingleplayer, opening the menu instead of " + world);
         }
-        String address = instance.getServerAddress();
-        if (address == null || address.trim().isEmpty() || instance.isBuiltIn() || config.isServerEnabled()
-                || !com.gummer.launcher.prefs.LauncherPrefs.getBoolean(com.gummer.launcher.prefs.LauncherPrefs.QUICK_JOIN, true)) {
-            return;
+        // 29.11.2026: «Приєднатись до друга» (друзі, етап 3): разова адреса світу друга, для будь-якої збірки
+        String address = com.gummer.launcher.account.FriendJoin.take(instance);
+        if (address != null) {
+            log.info("Joining a friend's world at " + address);
+        } else {
+            address = instance.getServerAddress();
+            if (address == null || address.trim().isEmpty() || instance.isBuiltIn() || config.isServerEnabled()
+                    || !com.gummer.launcher.prefs.LauncherPrefs.getBoolean(com.gummer.launcher.prefs.LauncherPrefs.QUICK_JOIN, true)) {
+                return;
+            }
         }
         address = address.trim();
         boolean quickPlay = versionHasArg("quickPlayMultiplayer");
