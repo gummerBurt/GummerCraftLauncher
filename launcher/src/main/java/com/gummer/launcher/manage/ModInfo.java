@@ -175,6 +175,12 @@ public final class ModInfo {
                 if (zip.getEntry("quilt.mod.json") != null) m.loaders.add("quilt");
                 if (zip.getEntry("META-INF/mods.toml") != null || zip.getEntry("mcmod.info") != null) m.loaders.add("forge");
                 if (zip.getEntry("META-INF/neoforge.mods.toml") != null) m.loaders.add("neoforge");
+                // 30.11.2026 (власник: у збірці Forge 1.16.5 «CustomSkinLoader Bootstrap: мод для fabric», хоча гра з ним
+                // іде): універсальні jar без mods.toml, які Forge чи NeoForge вантажать як службу ModLauncher / FML
+                // (META-INF/services) або старий Forge як coremod (FMLCorePlugin у MANIFEST). CustomSkinLoader_Universal
+                // має fabric.mod.json, служби Forge і NeoForge та FMLCorePlugin одночасно
+                if (anyEntry(zip, FORGE_SERVICES) || manifestAttr(zip, "FMLCorePlugin") != null) m.loaders.add("forge");
+                if (anyEntry(zip, NEOFORGE_SERVICES)) m.loaders.add("neoforge");
                 // старий опис 1.12 і раніше: id там ненадійні (шаблонний «examplemod», чужий id в бібліотеці), див. PreLaunchCheck
                 if (zip.getEntry("mcmod.info") != null) m.loaders.add("mcmod");
                 // 19.11.2026: OptiFine (у новіших jar є mods.toml з id optifine, у старих лише класи встановлювача)
@@ -493,6 +499,37 @@ public final class ModInfo {
 
     private static String unescape(String s) {
         return s.replace("\\n", "\n").replace("\\t", " ").replace("\\\"", "\"").replace("\\\\", "\\");
+    }
+
+    /** Служби, через які Forge вантажить jar без mods.toml (ModLauncher, пошук модів FML 1.13-1.20). */
+    private static final String[] FORGE_SERVICES = {
+            "META-INF/services/cpw.mods.modlauncher.api.ITransformationService",
+            "META-INF/services/net.minecraftforge.forgespi.locating.IModLocator",
+            "META-INF/services/net.minecraftforge.fml.loading.moddiscovery.IModLocator",
+            "META-INF/services/net.minecraftforge.forgespi.locating.IDependencyLocator"};
+    /** Те саме для NeoForge. */
+    private static final String[] NEOFORGE_SERVICES = {
+            "META-INF/services/net.neoforged.neoforgespi.locating.IModLocator",
+            "META-INF/services/net.neoforged.neoforgespi.locating.IModFileCandidateLocator",
+            "META-INF/services/net.neoforged.neoforgespi.locating.IDependencyLocator",
+            "META-INF/services/net.neoforged.neoforgespi.transformation.ClassProcessorProvider"};
+
+    private static boolean anyEntry(ZipFile zip, String[] names) {
+        for (String n : names) if (zip.getEntry(n) != null) return true;
+        return false;
+    }
+
+    /** Значення атрибута головного розділу MANIFEST.MF (або null). */
+    private static String manifestAttr(ZipFile zip, String name) {
+        try {
+            ZipEntry e = zip.getEntry("META-INF/MANIFEST.MF");
+            if (e == null) return null;
+            try (InputStream in = zip.getInputStream(e)) {
+                return new Manifest(in).getMainAttributes().getValue(name);
+            }
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     /** Implementation-Title і Implementation-Version з MANIFEST.MF (або null). */

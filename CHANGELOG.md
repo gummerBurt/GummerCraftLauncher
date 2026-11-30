@@ -4,6 +4,10 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.42.4
+
+- **Перевірка модів перед запуском.** Моди, зроблені одним файлом для кількох завантажувачів (як CustomSkinLoader), більше не називаються «модом для fabric» у збірках Forge та NeoForge.
+
 ## 1.42.3
 
 - **Вікно «Акаунт» на Linux.** Картка зі скіном ліворуч більше не налазить на плитки праворуч, а підписи «StalDayZ» і «GummerCraft» під аватарками не обрізаються.
@@ -436,6 +440,8 @@
 ---
 
 ## English changelog
+
+**1.42.4:** Mod check before launch. Mods made as one file for several loaders (like CustomSkinLoader) are no longer called "a mod for fabric" in Forge and NeoForge builds.
 
 **1.42.3:** "Account" window on Linux. The skin card on the left no longer overlaps the tiles on the right, and the "StalDayZ" and "GummerCraft" labels under the avatars are no longer cut off.
 

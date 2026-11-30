@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.42.3
+## What's new in 1.42.4
+
+**1.42.4 (hotfix):** Mod check before launch. Mods made as one file for several loaders (like CustomSkinLoader) are no longer called "a mod for fabric" in Forge and NeoForge builds.
 
 **1.42.3 (hotfix):** "Account" window on Linux. The skin card on the left no longer overlaps the tiles on the right, and the "StalDayZ" and "GummerCraft" labels under the avatars are no longer cut off.
 
