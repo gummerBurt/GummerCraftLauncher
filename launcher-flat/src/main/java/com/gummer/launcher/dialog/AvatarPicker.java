@@ -48,8 +48,11 @@ final class AvatarPicker extends JPanel {
         title.setFont(title.getFont().deriveFont(Font.BOLD, 12.5f));
         title.setForeground(LookTheme.palette().text);
         add(title, "span 2, wmin 0");
-        add(dz, "h 74!");
-        add(gc, "h 74!");
+        // 30.11.2026 (тікет #186): висота в тих самих одиницях, що і малювання плитки (UIScale), а не в одиницях
+        // MigLayout: при масштабі FlatLaf більшому за масштаб MigLayout (Linux, flatlaf.uiScale) підпис обрізався
+        String th = "h " + UIScale.scale(74) + "px!";
+        add(dz, th);
+        add(gc, th);
         add(note, "span 2, wmin 0");
         final Runnable r = () -> SwingUtilities.invokeLater(this::refresh);
         addAncestorListener(new AncestorListener() {

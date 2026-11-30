@@ -4,6 +4,10 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.42.3
+
+- **Вікно «Акаунт» на Linux.** Картка зі скіном ліворуч більше не налазить на плитки праворуч, а підписи «StalDayZ» і «GummerCraft» під аватарками не обрізаються.
+
 ## 1.42.2
 
 - **Вкладки вікна «Акаунт» у вузькому вікні.** Якщо вікно вузьке, вкладки спершу стають щільнішими, а якщо й так не вміщаються, переходять у другий ряд. Раніше останні вкладки («Повідомлення») обрізались праворуч.
@@ -432,6 +436,8 @@
 ---
 
 ## English changelog
+
+**1.42.3:** "Account" window on Linux. The skin card on the left no longer overlaps the tiles on the right, and the "StalDayZ" and "GummerCraft" labels under the avatars are no longer cut off.
 
 **1.42.2:** Account window tabs in a narrow window. In a narrow window the tabs first get tighter, and if they still do not fit, they move to a second row. Before, the last tabs ("Messages") were cut off on the right.
 
