@@ -434,7 +434,7 @@ public class ServerAccountDialog extends JDialog {
         pills.add(FunIcon.Kind.PARTY, tr("friends.tabInvites"), true);
         pills.add(FunIcon.Kind.CHAT, tr("friends.tabMessages"), true);
         pills.select(0);
-        shell.add(pills);
+        shell.add(pills, "growx, wmin 0");
         shell.add(content, "grow, pushy, gaptop 2");
         JButton close = LookUi.secondary(new JButton(tr("serverAccount.close")));
         close.addActionListener(e -> closeAsked());

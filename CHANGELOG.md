@@ -4,6 +4,10 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.42.2
+
+- **Вкладки вікна «Акаунт» у вузькому вікні.** Якщо вікно вузьке, вкладки спершу стають щільнішими, а якщо й так не вміщаються, переходять у другий ряд. Раніше останні вкладки («Повідомлення») обрізались праворуч.
+
 ## 1.42.1
 
 - **«Запросити в гру» знову відкривається.** У 1.42.0 кнопка «Запросити в гру» біля друга, «Обрати друзів» і вікна про збірку від друга (невідомі моди, шкідник, «Увійди в акаунт») не з'являлись: вікно падало ще до показу. Тепер усі відкриваються.
@@ -428,6 +432,8 @@
 ---
 
 ## English changelog
+
+**1.42.2:** Account window tabs in a narrow window. In a narrow window the tabs first get tighter, and if they still do not fit, they move to a second row. Before, the last tabs ("Messages") were cut off on the right.
 
 **1.42.1:** "Invite to play" opens again. In 1.42.0 the "Invite to play" button next to a friend, "Choose friends" and the windows about a build from a friend (unknown mods, malware, "Sign in to your account") did not appear: the window crashed before showing. Now they all open.
 

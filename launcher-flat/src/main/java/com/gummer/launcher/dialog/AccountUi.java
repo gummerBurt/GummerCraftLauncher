@@ -145,10 +145,148 @@ final class AccountUi {
         private final ButtonGroup group = new ButtonGroup();
         private final java.util.function.IntConsumer onSelect;
 
+        /**
+         * 30.11.2026 (власник, знімок Vemchik у вікні: «Повідомлення» обрізано праворуч): ряд був MigLayout в один рядок
+         * з фіксованою шириною, тож у вузькому вікні (чи з ширшим шрифтом Linux) останні таблетки вилазили за край.
+         * Тепер: влазять звичайні, то звичайні; ні, то компактні (без запасу під порожній лічильник, менший зазор);
+         * і так ні, то перенос у другий ряд. Звичайна ширина рахується завжди напряму, тож режим не гойдається.
+         */
+        private boolean compact;
+        /** Висота, про яку вже попросили батьківську панель. */
+        private int asked = -1;
+
         Pills(java.util.function.IntConsumer onSelect) {
-            super(new MigLayout("insets 0, gap 8 0", "", ""));
+            setLayout(new Flow());
             setOpaque(false);
             this.onSelect = onSelect;
+        }
+
+        private static String style() {
+            LookTheme.Palette pal = LookTheme.palette();
+            return "arc: 999; font: bold; margin: 7,14,7,16; selectedBackground: "
+                    + LookUi.hex(pal.accent) + "; selectedForeground: #FFFFFF; background: " + LookUi.hex(pal.surface2)
+                    + "; hoverBackground: " + LookUi.hex(pal.surface3) + "; borderWidth: 0; focusWidth: 0";
+        }
+
+        boolean compact() {
+            return compact;
+        }
+
+        private int gap() {
+            return gap(compact);
+        }
+
+        private static int gap(boolean compact) {
+            return UIScale.scale(compact ? 5 : 8);
+        }
+
+        private final class Flow implements LayoutManager {
+            @Override
+            public void addLayoutComponent(String name, Component comp) {
+            }
+
+            @Override
+            public void removeLayoutComponent(Component comp) {
+            }
+
+            /** Рядки для ширини: індекси першої таблетки кожного рядка. */
+            private List<Integer> breaks(int avail) {
+                List<Integer> b = new ArrayList<Integer>();
+                b.add(0);
+                int x = 0;
+                for (int i = 0; i < pills.size(); i++) {
+                    int w = pills.get(i).getPreferredSize().width;
+                    if (x > 0 && x + gap() + w > avail) {
+                        b.add(i);
+                        x = w;
+                    } else {
+                        x += (x > 0 ? gap() : 0) + w;
+                    }
+                }
+                if (b.size() == 2) {
+                    // два ряди: ділимо рівніше (3 + 2, а не 4 + 1), щоб одна таблетка не стирчала сама
+                    int bestK = b.get(1), best = Integer.MAX_VALUE;
+                    for (int k = 1; k < pills.size(); k++) {
+                        int a = rowWidth(0, k), c = rowWidth(k, pills.size());
+                        if (a <= avail && c <= avail && Math.max(a, c) < best) {
+                            best = Math.max(a, c);
+                            bestK = k;
+                        }
+                    }
+                    b.set(1, bestK);
+                }
+                return b;
+            }
+
+            private int rowWidth(int from, int to) {
+                int w = 0;
+                for (int i = from; i < to; i++) w += (i > from ? gap() : 0) + pills.get(i).getPreferredSize().width;
+                return w;
+            }
+
+            private int rowHeight() {
+                int h = UIScale.scale(38);
+                for (Pill p : pills) h = Math.max(h, p.getPreferredSize().height);
+                return h;
+            }
+
+            private int oneRowWidth() {
+                int w = 0;
+                for (Pill p : pills) w += p.getPreferredSize().width;
+                return w + Math.max(0, pills.size() - 1) * gap();
+            }
+
+            @Override
+            public Dimension preferredLayoutSize(Container parent) {
+                int n = parent.getWidth() > 0 ? breaks(parent.getWidth()).size() : 1;
+                return new Dimension(oneRowWidth(), n * rowHeight() + (n - 1) * UIScale.scale(6));
+            }
+
+            @Override
+            public Dimension minimumLayoutSize(Container parent) {
+                int w = 0;
+                for (Pill p : pills) w = Math.max(w, p.getPreferredSize().width);
+                Dimension pref = preferredLayoutSize(parent);
+                return new Dimension(w, pref.height);
+            }
+
+            @Override
+            public void layoutContainer(Container parent) {
+                int avail = parent.getWidth();
+                if (avail <= 0 || pills.isEmpty()) return;
+                // ширина в звичайному вигляді (з компактного перераховуємо поля назад)
+                int normal = Math.max(0, pills.size() - 1) * gap(false);
+                for (Pill p : pills) normal += p.width(true);
+                boolean want = normal > avail;
+                if (want != compact) {
+                    compact = want;
+                    for (Pill p : pills) p.invalidate();
+                }
+                List<Integer> b = breaks(avail);
+                int rh = rowHeight(), y = 0;
+                for (int r = 0; r < b.size(); r++) {
+                    int from = b.get(r), to = r + 1 < b.size() ? b.get(r + 1) : pills.size(), x = 0;
+                    for (int i = from; i < to; i++) {
+                        Pill p = pills.get(i);
+                        int w = Math.min(p.getPreferredSize().width, avail);
+                        p.setBounds(x, y, w, rh);
+                        x += w + gap();
+                    }
+                    y += rh + UIScale.scale(6);
+                }
+                int need = b.size() * rh + (b.size() - 1) * UIScale.scale(6);
+                if (need != parent.getHeight() && need != asked) {
+                    // висота рядів інша, ніж дала батьківська панель (змінилась кількість рядів чи режим): просимо
+                    // перекласти вікно один раз на кожну нову висоту, щоб не зациклитись, якщо панель не може дати
+                    asked = need;
+                    SwingUtilities.invokeLater(Pills.this::revalidateUp);
+                }
+            }
+        }
+
+        private void revalidateUp() {
+            revalidate();
+            repaint();
         }
 
         void add(FunIcon.Kind icon, String text) {
@@ -168,14 +306,11 @@ final class AccountUi {
             p.setFocusable(true);
             p.setHorizontalAlignment(SwingConstants.LEADING);
             p.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            LookTheme.Palette pal = LookTheme.palette();
-            p.putClientProperty("FlatLaf.style", "arc: 999; font: bold; margin: 7,14,7,16; selectedBackground: " + LookUi.hex(pal.accent)
-                    + "; selectedForeground: #FFFFFF; background: " + LookUi.hex(pal.surface2) + "; hoverBackground: "
-                    + LookUi.hex(pal.surface3) + "; borderWidth: 0; focusWidth: 0");
+            p.putClientProperty("FlatLaf.style", style());
             p.addActionListener(e -> onSelect.accept(index));
             group.add(p);
             pills.add(p);
-            add(p, "h 38!");
+            add(p);
         }
 
         void select(int index) {
@@ -221,8 +356,16 @@ final class AccountUi {
         @Override
         public Dimension getPreferredSize() {
             Dimension d = super.getPreferredSize();
-            if (badge > 0 || badgeRoom) d.width += badgeWidth() + UIScale.scale(6);
+            boolean compact = getParent() instanceof Pills && ((Pills) getParent()).compact();
+            d.width = width(!compact);
             return d;
+        }
+
+        /** Ширина: з запасом під порожній лічильник ({@code withRoom}) чи лише під справжній. */
+        int width(boolean withRoom) {
+            int w = super.getPreferredSize().width;
+            if (badge > 0 || (badgeRoom && withRoom)) w += badgeWidth() + UIScale.scale(6);
+            return w;
         }
 
         private int badgeWidth() {

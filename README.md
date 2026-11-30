@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.42.1
+## What's new in 1.42.2
+
+**1.42.2 (hotfix):** Account window tabs in a narrow window. In a narrow window the tabs first get tighter, and if they still do not fit, they move to a second row. Before, the last tabs ("Messages") were cut off on the right.
 
 **1.42.1 (hotfix):** "Invite to play" opens again. In 1.42.0 the "Invite to play" button next to a friend, "Choose friends" and the windows about a build from a friend (unknown mods, malware, "Sign in to your account") did not appear: the window crashed before showing. Now they all open.
 
