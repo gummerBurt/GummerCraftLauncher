@@ -457,6 +457,9 @@ final class FriendsPanel extends JPanel {
         p.add(wrapText(tr("friends.inviteHow")), "gaptop 10");
         p.add(muted(tr("friends.relayNote")), "gaptop 6");
         Object[] options = {tr("friends.inviteSend"), tr("friends.cancel")};
+        // 30.11.2026 (власник: «тисну "запросити в гру" ... нічого не стається»): без freeze JOptionPane падав з NPE
+        // «xTotal is null» (FlatLaf + MigLayout з текстом, що переноситься, як 18.11), і вікно не з'являлось
+        LookUi.freeze(p);
         int r = JOptionPane.showOptionDialog(this, p, tr("friends.invite"), JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
         Instance in = (Instance) box.getSelectedItem();

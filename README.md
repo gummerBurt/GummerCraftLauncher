@@ -81,7 +81,11 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.42.0
+## What's new in 1.42.1
+
+**1.42.1 (hotfix):** "Invite to play" opens again. In 1.42.0 the "Invite to play" button next to a friend, "Choose friends" and the windows about a build from a friend (unknown mods, malware, "Sign in to your account") did not appear: the window crashed before showing. Now they all open.
+
+**1.42.0:**
 
 - **Friends in the launcher:** find a friend by nick, see who is online and what they are playing, write to them in "Messages".
 - **Game invites:** invite a friend to your world, and if they do not have the build, the launcher sends it; the world opens to LAN by itself, a friend can join even without a licence.

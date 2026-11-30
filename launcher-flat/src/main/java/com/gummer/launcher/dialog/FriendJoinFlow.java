@@ -112,6 +112,8 @@ final class FriendJoinFlow {
         List<String> options = new ArrayList<String>(Arrays.asList(tr("friends.joinPlay")));
         if (offerInstall) options.add(tr("friends.joinInstallVer", ver));
         options.add(tr("friends.cancel"));
+        // 30.11.2026: розмір наперед, інакше NPE FlatLaf «xTotal is null» і вікно не з'являється (як «Запросити в гру»)
+        com.gummer.launcher.look.LookUi.freeze(p);
         int r = JOptionPane.showOptionDialog(owner, p, tr("friends.joinServer"), JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null,
                 options.toArray(), options.get(0));
         if (r == 0) return (Instance) box.getSelectedItem();

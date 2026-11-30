@@ -78,12 +78,12 @@ final class FriendInvite {
      */
     static void pickFriendAndSend(Window owner, Launcher launcher, Instance in, Runnable done) {
         if (com.gummer.launcher.account.ServerAccount.saved() == null) {
-            JOptionPane.showMessageDialog(owner, panel(tr("friends.needLogin"), null), tr("friends.invite"), JOptionPane.INFORMATION_MESSAGE);
+            JOptionPane.showMessageDialog(owner, shown(panel(tr("friends.needLogin"), null)), tr("friends.invite"), JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         Friends.State s = Friends.state();
         if (s == null || s.friends.isEmpty()) {
-            JOptionPane.showMessageDialog(owner, panel(s == null ? tr("friends.noNet") : tr("friends.noFriendsYet"), null),
+            JOptionPane.showMessageDialog(owner, shown(panel(s == null ? tr("friends.noNet") : tr("friends.noFriendsYet"), null)),
                     tr("friends.invite"), JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -114,6 +114,9 @@ final class FriendInvite {
         relay.setFont(relay.getFont().deriveFont(12f));
         p.add(relay, "gaptop 6, wmin 0");
         Object[] options = {tr("friends.inviteSend"), tr("friends.cancel")};
+        // 30.11.2026 (власник: «тисну "запросити в гру" ... нічого не стається»): без freeze JOptionPane падав з NPE
+        // «xTotal is null» (FlatLaf + MigLayout з текстом, що переноситься, як 18.11), і вікно не з'являлось
+        com.gummer.launcher.look.LookUi.freeze(p);
         int r = JOptionPane.showOptionDialog(owner, p, tr("friends.invite"), JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
         Friends.Friend f = (Friends.Friend) box.getSelectedItem();
@@ -266,7 +269,7 @@ final class FriendInvite {
         if (r.blocked()) {
             String why = !r.malware.isEmpty() ? tr("friends.packMalware", i.nick, String.join("\n", r.malware))
                     : tr("friends.packBroken", i.nick);
-            JOptionPane.showMessageDialog(owner, panel(why, null), tr("friends.installTitle"), JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(owner, shown(panel(why, null)), tr("friends.installTitle"), JOptionPane.ERROR_MESSAGE);
             cleanup(check.dir);
             return;
         }
@@ -277,7 +280,7 @@ final class FriendInvite {
             String text = r.unknown.isEmpty() ? "" : tr("friends.packUnknown", i.nick, r.unknown.size());
             if (!r.suspicious.isEmpty()) text += (text.isEmpty() ? "" : "\n\n") + tr("friends.packSuspicious", i.nick);
             Object[] options = {tr("friends.packInstallAnyway"), tr("friends.cancel")};
-            int a = JOptionPane.showOptionDialog(owner, panel(text, names.toString().trim()),
+            int a = JOptionPane.showOptionDialog(owner, shown(panel(text, names.toString().trim())),
                     tr("friends.installTitle"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[1]);
             if (a != 0) {
                 cleanup(check.dir);
@@ -372,6 +375,14 @@ final class FriendInvite {
         Throwable t = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
         if (t instanceof CancellationException || t instanceof InterruptedException) return;
         JOptionPane.showMessageDialog(owner, FriendsPanel.errorText(t), tr("friends.tab"), JOptionPane.WARNING_MESSAGE);
+    }
+
+    /**
+     * 30.11.2026: панель з текстом, що переноситься, для JOptionPane лише з розміром, порахованим наперед
+     * ({@link com.gummer.launcher.look.LookUi#freeze}), інакше FlatLaf падає з NPE «xTotal is null» і вікно не з'являється.
+     */
+    private static JPanel shown(JPanel p) {
+        return com.gummer.launcher.look.LookUi.freeze(p);
     }
 
     private static JPanel panel(String text, String list) {

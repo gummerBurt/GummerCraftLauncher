@@ -96,6 +96,8 @@ final class WorldWho {
         JPanel body = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 8", "[grow,fill]", ""));
         body.add(KidUi.dialogText(tr("worldWho.pickText"), 320));
         body.add(scroll);
+        // 30.11.2026: розмір наперед, інакше NPE FlatLaf «xTotal is null» і вікно не з'являється (як «Запросити в гру»)
+        LookUi.freeze(body);
         int r = JOptionPane.showConfirmDialog(parent, body, tr("worldWho.pickTitle"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (r != JOptionPane.OK_OPTION) return;
         Set<String> now = new TreeSet<String>();
