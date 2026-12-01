@@ -68,6 +68,20 @@ public class LaunchSupervisor {
             instance.setLastAccessed(now);
             Persistence.commitAndForget(instance);
 
+            // 01.12.2026 (власник: «краще одне вікно "помічник", ніж 5 разів "помічник перед запуском"»): у своїй
+            // збірці є те, що помічник лагодить сам, тож «Запуск» спершу відкриває «Помічника». «Не треба, грати» запускає
+            // далі без вікна перевірки модів (гравець уже бачив усе разом), хрестик скасовує запуск
+            com.gummer.launcher.ui.UiHooks.LaunchHelper lh = com.gummer.launcher.ui.UiHooks.launchHelper;
+            if (lh != null && options.getSession() == null && com.gummer.launcher.manage.BuildDoctor.supported(instance)
+                    && com.gummer.launcher.manage.BuildDoctor.fixableBeforeLaunch(launcher, instance) > 0) {
+                log.info("Launch of " + instance.getName() + ": fixable problems found, opening the helper first");
+                if (!lh.ask(window, instance)) {
+                    com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
+                    return;
+                }
+                com.gummer.launcher.manage.PreLaunchDialog.skipOnce(instance);
+            }
+
             // Perform login
             final Session session;
             boolean friendRan = false;
@@ -77,6 +91,8 @@ public class LaunchSupervisor {
                 boolean[] friend = new boolean[1];
                 session = AccountSelectDialog.showAccountRequest(window, launcher, instance, friend);
                 if (session == null) {
+                    // 01.12.2026: хрестик у виборі акаунта: вікно хоста «Граємо з другом» закривається (LaunchAbort)
+                    com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
                     return;
                 }
                 // 26.11.2026: галочка «Грати з другом»: помічник ставить і налаштовує мод, далі звичайний запуск
@@ -102,7 +118,10 @@ public class LaunchSupervisor {
             com.gummer.launcher.ui.UiHooks.BuildQuiz quiz = com.gummer.launcher.ui.UiHooks.buildQuiz;
             if (!instance.isInstalled() && !friendRan && quiz != null && !launcher.getInstances().isOffline()) {
                 after = quiz.ask(window, instance);
-                if (after == com.gummer.launcher.ui.UiHooks.CANCEL) return;
+                if (after == com.gummer.launcher.ui.UiHooks.CANCEL) {
+                    com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
+                    return;
+                }
                 // ваніль з модами: ставимо і запускаємо ту саму версію з завантажувачем (вибір опитувальник пам'ятає)
                 if (after instanceof com.gummer.launcher.ui.UiHooks.Redirect) {
                     Instance target = ((com.gummer.launcher.ui.UiHooks.Redirect) after).target();
@@ -114,6 +133,17 @@ public class LaunchSupervisor {
                 }
             }
             final com.gummer.launcher.ui.UiHooks.AfterInstall afterInstall = after;
+
+            // 01.12.2026 (власник: «чому це не робить кнопка "запуск"? Кнопка запуск лише дала помилку»): збірка позначена
+            // встановленою, а файлів самої гри (опис версії, індекс ресурсів) немає. Раніше Runner лише знімав позначку і
+            // показував «необхідно запустити ще раз та оновити»; тепер перевірка тут, і «Запуск» одразу доставляє збірку.
+            // Після опитувальника «Що додамо в гру?», бо це не перше встановлення
+            if (instance.isInstalled() && !launcher.getInstances().isOffline()
+                    && com.gummer.launcher.manage.BuildDoctor.gameFilesMissing(launcher, instance)) {
+                log.info("Game files of " + instance.getName() + " are missing, installing them before the launch");
+                instance.setInstalled(false);
+                Persistence.commitAndForget(instance);
+            }
 
             // If we have to update, we have to update
             if (!instance.isInstalled()) {
@@ -186,6 +216,7 @@ public class LaunchSupervisor {
                     @Override
                     public void onFailure(Throwable t) {
                         if (!installed || t instanceof InterruptedException || t instanceof CancellationException) {
+                            com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
                             return;
                         }
                         // 1.32: оновлення впало через мережу, а збірка вже встановлена - можна грати її (без інтернету)
@@ -206,6 +237,8 @@ public class LaunchSupervisor {
                                 } else if (r == 1) {
                                     log.info("Update failed: playing the installed " + instance.getName() + " offline");
                                     launch(window, instance, session, listener);
+                                } else {
+                                    com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
                                 }
                                 return;
                             }
@@ -213,11 +246,14 @@ public class LaunchSupervisor {
                                     tr("launcher.updateOfflineFallback", instance.getTitle()),
                                     tr("launcher.updateOfflineFallbackTitle"))) {
                                 launch(window, instance, session, listener);
+                            } else {
+                                com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
                             }
                             return;
                         }
                         String message = t.getLocalizedMessage() != null ? t.getLocalizedMessage() : tr("errors.genericError");
                         log.log(Level.WARNING, "Task failed", t);
+                        com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
                         SwingHelper.showErrorDialog(window, message, tr("errorTitle"),
                                 t instanceof com.skcraft.launcher.LauncherException && t.getCause() != null ? t.getCause() : t);
                     }
@@ -226,6 +262,7 @@ public class LaunchSupervisor {
                 launch(window, instance, session, listener);
             }
         } catch (ArrayIndexOutOfBoundsException e) {
+            com.gummer.launcher.ui.LaunchAbort.fire(instance == null ? null : instance.getName());
             SwingHelper.showErrorDialog(window, SharedLocale.tr("launcher.noInstanceError"), SharedLocale.tr("launcher.noInstanceTitle"));
         }
     }
@@ -253,6 +290,8 @@ public class LaunchSupervisor {
 
             @Override
             public void onFailure(Throwable t) {
+                // 01.12.2026: процес гри не запустився (скасовано перевірку модів чи Java, помилка): LaunchAbort
+                com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
             }
         });
 

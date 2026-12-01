@@ -825,6 +825,8 @@ public class LauncherFrameFlat3 extends JFrame {
                 refreshStatusRow();
                 refreshModrinthPage();
                 refreshFriendPromo();
+                // 01.12.2026: «Проблем: N» вибраної збірки заново (гравець міг змінити моди сам)
+                com.gummer.launcher.manage.BuildDoctor.Badges.recheck(launcher, getSelectedInstance(), this::badgesChanged);
             }
         });
     }
@@ -1584,6 +1586,11 @@ public class LauncherFrameFlat3 extends JFrame {
         com.gummer.launcher.ui.UiHooks.instanceSettings = (owner, instance) -> InstanceSettingsDialogFlat.open(LauncherFrameFlat3.this, instance);
         com.gummer.launcher.ui.UiHooks.reinstall = (owner, instance) -> confirmHardUpdate(instance);
         com.gummer.launcher.ui.UiHooks.openMods = (owner, instance) -> openManage(instance, InstanceManageDialog.MODS);
+        com.gummer.launcher.ui.UiHooks.openHelper = (owner, instance) -> openHelper(instance); // 01.12.2026: «Помічник»
+        // 01.12.2026: «Запуск» збірки з тим, що помічник лагодить сам: спершу «Помічник» (лише значки, без перечитування
+        // списку збірок посеред запуску)
+        com.gummer.launcher.ui.UiHooks.launchHelper = (owner, instance) -> BuildHelperDialog.ask(owner != null ? owner : this,
+                launcher, instance, () -> com.gummer.launcher.manage.BuildDoctor.Badges.refresh(launcher, this::badgesChanged));
         // 26.11.2026: галочка «Гра з другом» у вікні вибору акаунта перед запуском (без переходу на іншу збірку)
         com.gummer.launcher.ui.UiHooks.showInstance = this::refreshInstancesQuietly; // 28.11.2026
         com.gummer.launcher.ui.UiHooks.launchInstance = this::launchFor; // 29.11.2026: «Приєднатись до друга»
@@ -1720,6 +1727,7 @@ public class LauncherFrameFlat3 extends JFrame {
             @Override
             public void instanceChanged() {
                 refreshInstancesQuietly();
+                com.gummer.launcher.manage.BuildDoctor.Badges.recheck(launcher, instance, LauncherFrameFlat3.this::badgesChanged);
             }
 
             @Override
@@ -1796,6 +1804,13 @@ public class LauncherFrameFlat3 extends JFrame {
             menuItem = new JMenuItem(tr("manage.menu"), widgetIcon);
             menuItem.addActionListener(e -> openManage(selected, InstanceManageDialog.GENERAL));
             popup.add(menuItem);
+            // 01.12.2026 (власник: «і пкм по збірці»): «Помічник» збірки
+            if (com.gummer.launcher.manage.BuildDoctor.supported(selected)) {
+                int problems = com.gummer.launcher.manage.BuildDoctor.Badges.of(selected);
+                menuItem = new JMenuItem(problems > 0 ? tr("helper.menuProblems", problems) : tr("helper.menu"), widgetIcon);
+                menuItem.addActionListener(e -> openHelper(selected));
+                popup.add(menuItem);
+            }
             // 17.11.2026 (власник: «пкм -> дублювати (зробити копію прямо там, швидко). Але не для сталдейзу»)
             if (InstanceManageDialog.canQuickCopy(selected)) {
                 menuItem = new JMenuItem(tr("manage.copy.quick"), widgetIcon);
@@ -2042,6 +2057,7 @@ public class LauncherFrameFlat3 extends JFrame {
         startOnlinePolling();
         loadNews();
         com.gummer.launcher.manage.UpdateBadges.refresh(launcher, this::badgesChanged);
+        com.gummer.launcher.manage.BuildDoctor.Badges.refresh(launcher, this::badgesChanged); // 01.12.2026: «Проблем: N»
         // 26.11.2026: значок «готово до гри з другом» (FriendReady рахує у фоні)
         com.gummer.launcher.manage.FriendReady.setChanged(() -> {
             badgesChanged();
@@ -2311,6 +2327,15 @@ public class LauncherFrameFlat3 extends JFrame {
     }
 
     /** 17.11.2026: бейджі оновлень (UpdateBadges) змінились: перемалювати список, не скидаючи вибір. */
+    /** 01.12.2026: вікно «Помічник» збірки; після змін список і «Проблем: N» оновлюються. */
+    private void openHelper(Instance instance) {
+        if (instance == null || InstanceTableModel.isBrowser(instance)) return;
+        BuildHelperDialog.open(this, launcher, instance, () -> {
+            refreshInstancesQuietly();
+            com.gummer.launcher.manage.BuildDoctor.Badges.refresh(launcher, this::badgesChanged);
+        });
+    }
+
     private void badgesChanged() {
         if (instancesModel.getRowCount() > 0) instancesModel.refreshChoice();
         rebuildShelf();
@@ -2377,6 +2402,8 @@ public class LauncherFrameFlat3 extends JFrame {
             LauncherFrameFlat3 frame = frameRef.get();
             if (frame != null) {
                 com.gummer.launcher.look.GameReturn.reshow(frame); // 25.11.2026: без анімації появи розгорнутого вікна
+                // 01.12.2026: після гри «Проблем: N» перераховується (виліт додає проблему, чисте закриття прибирає)
+                com.gummer.launcher.manage.BuildDoctor.Badges.refresh(launcher, frame::badgesChanged);
                 com.gummer.launcher.look.GameReturn.shown(frame); // 21.11.2026: сірий екран після гри в ігровому режимі Steam Deck
                 return;
             }

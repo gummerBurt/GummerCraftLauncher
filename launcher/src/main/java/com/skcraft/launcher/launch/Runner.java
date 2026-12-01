@@ -61,6 +61,12 @@ public class Runner implements Callable<Process>, ProgressObservable {
     private final File extractDir;
     private final BiPredicate<JavaRuntime, JavaVersion> javaRuntimeMismatch;
     @Getter @Setter private Environment environment = Environment.getInstance();
+    /**
+     * 01.12.2026: пробний запуск «Помічника» ({@link com.gummer.launcher.manage.TrialLaunch}): без вікон перед запуском
+     * (місце, моди, версії модів: помічник щойно все перевірив сам), без швидкого входу у світ чи на сервер (вибраний
+     * гравцем світ чи адреса друга не мають згоріти на пробі), без «Гри з другом» і квитка входу на наші сервери.
+     */
+    @Getter @Setter private boolean trial;
 
     private VersionManifest versionManifest;
     private AssetsIndex assetsIndex;
@@ -111,25 +117,27 @@ public class Runner implements Callable<Process>, ProgressObservable {
         // 29.11.2026 (тікети #164-#166): мало місця на диску збірки (на повному диску гра не збереже світ і налаштування):
         // спитати до запуску, з вікном «Звільнити місце»; далі порожні конфіги модів (так їх лишає повний диск чи вимкнення
         // ПК): файли модпака докачати заново, чужі прибрати в .gummer/broken-config, мод створить нові
-        com.gummer.launcher.crash.DiskCheck.beforeLaunch(launcher, instance);
+        if (!trial) com.gummer.launcher.crash.DiskCheck.beforeLaunch(launcher, instance);
         com.gummer.launcher.crash.ConfigRepair.beforeLaunch(instance);
 
         // 1.32.1: Vanilla одразу українською і з сервером GummerCraft у списку (лише перший раз, див. VanillaDefaults)
         com.gummer.launcher.vanilla.VanillaDefaults.apply(instance);
         // 1.36.2: мова і розмір інтерфейсу до гри, щоб після закриття побачити, що змінив сам гравець (GamePrefs)
-        com.gummer.launcher.vanilla.GamePrefs.snapshot(instance);
+        if (!trial) com.gummer.launcher.vanilla.GamePrefs.snapshot(instance);
         // 17.11.2026: моди модпаку, які гравець вимкнув у вікні «Збірка», оновлення паку качає знову: вимкнути ще раз
         com.gummer.launcher.manage.InstanceMods.reapplyDisabled(instance);
-        // 17.11.2026: мод вимагає новішу версію іншого мода, ніж стоїть (The Pixelmon Modpack 9.1.13 кладе byg 1.1.6, а
-        // Pixelmon вимагає 1.3.4+): поставити потрібну з Modrinth до запуску, інакше гра стає на «only supports ... or above»
-        long fixStart = System.nanoTime();
-        java.util.List<String> fixedMods = com.gummer.launcher.manage.ModVersionFix.fixBeforeLaunch(instance);
-        if (!fixedMods.isEmpty() || System.nanoTime() - fixStart > 300000000L) {
-            log.info("Mod version check: " + fixedMods + " in " + (System.nanoTime() - fixStart) / 1000000 + " ms");
-        }
+        if (!trial) {
+            // 17.11.2026: мод вимагає новішу версію іншого мода, ніж стоїть (The Pixelmon Modpack 9.1.13 кладе byg 1.1.6, а
+            // Pixelmon вимагає 1.3.4+): поставити потрібну з Modrinth до запуску, інакше гра стає на «only supports ... or above»
+            long fixStart = System.nanoTime();
+            java.util.List<String> fixedMods = com.gummer.launcher.manage.ModVersionFix.fixBeforeLaunch(instance);
+            if (!fixedMods.isEmpty() || System.nanoTime() - fixStart > 300000000L) {
+                log.info("Mod version check: " + fixedMods + " in " + (System.nanoTime() - fixStart) / 1000000 + " ms");
+            }
 
-        // 17.11.2026 ~23:30: дублікати модів, мод не під завантажувач, бракує обов'язкового мода: спитати до запуску
-        com.gummer.launcher.manage.PreLaunchDialog.ask(instance);
+            // 17.11.2026 ~23:30: дублікати модів, мод не під завантажувач, бракує обов'язкового мода: спитати до запуску
+            com.gummer.launcher.manage.PreLaunchDialog.ask(instance);
+        }
 
         config = launcher.getConfig();
         builder = new JavaProcessBuilder();
@@ -170,19 +178,19 @@ public class Runner implements Callable<Process>, ProgressObservable {
         builder.setMainClass(versionManifest.getMainClass());
 
         addWindowArgs();
-        addQuickJoin();
+        if (!trial) addQuickJoin();
         addLibraries();
         addJvmArgs();
         addJarArgs();
         addProxyArgs();
-        addServerArgs();
+        if (!trial) addServerArgs();
         addPlatformArgs();
         addLegacyArgs();
 
         callLaunchModifier();
         addOfflineAuthArgs();
         // 29.11.2026: java-агент «Гри з другом» (автовідкриття світу для мережі, LAN з локальним акаунтом), див. LanAgent
-        String lanAgent = com.gummer.launcher.lan.LanAgent.flagFor(launcher.getBaseDir(), instance, session);
+        String lanAgent = trial ? null : com.gummer.launcher.lan.LanAgent.flagFor(launcher.getBaseDir(), instance, session);
         if (lanAgent != null) builder.getFlags().add(lanAgent);
 
         verifyJavaRuntime();
@@ -196,7 +204,7 @@ public class Runner implements Callable<Process>, ProgressObservable {
         com.gummer.launcher.util.Gpu.beforeLaunch(launcher.getBaseDir(), instance, command.isEmpty() ? null : command.get(0),
                 processBuilder.environment());
         // 30.11.2026: вхід у гру без /login для гравця, що ввійшов у лаунчер (StalDayZ і GummerCraft), див. LoginTicket
-        com.gummer.launcher.account.LoginTicket.beforeLaunch(launcher.getProperties(), instance, session, processBuilder.environment());
+        if (!trial) com.gummer.launcher.account.LoginTicket.beforeLaunch(launcher.getProperties(), instance, session, processBuilder.environment());
         processBuilder.directory(instance.getContentDir());
         // 1.32: токен входу не в лог (лог йде у «Завантажити лог» і у звернення в підтримку)
         String launching = builder.toString();

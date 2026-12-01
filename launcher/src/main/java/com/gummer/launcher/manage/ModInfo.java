@@ -78,17 +78,25 @@ public final class ModInfo {
      * Брати через {@link #forLoader}.
      */
     public ModInfo forgeView;
+    /**
+     * 01.12.2026 (тест помічника на збірках власника: Create Cosmos «Origins++ потребує pehkui 3.4.0, а стоїть
+     * 0.0.0+forge»): jar під Forge, у якому ще лежить заглушка {@code fabric.mod.json} (Pehkui кладе її з версією
+     * «0.0.0+forge», щоб Fabric сказав «не той jar»). Цей об'єкт тоді описаний з боку Fabric, {@link #forgeView} з
+     * {@code mods.toml}, а тут з {@code neoforge.mods.toml}; null, якщо його немає.
+     */
+    public ModInfo neoView;
 
     /**
      * Опис так, як його читає завантажувач збірки: Forge лише {@code mods.toml}, NeoForge до 1.20.5 теж (з 1.20.5 лише
      * {@code neoforge.mods.toml}).
      */
     public ModInfo forLoader(String loader, String game) {
-        if (forgeView == null) return this;
-        if ("forge".equals(loader)) return forgeView;
+        if ("forge".equals(loader)) return forgeView != null ? forgeView : this;
         if ("neoforge".equals(loader)) {
             int[] g = McRange.parse(game);
-            if (g != null && McRange.cmp(g, new int[]{1, 20, 5}) < 0) return forgeView;
+            boolean old = g != null && McRange.cmp(g, new int[]{1, 20, 5}) < 0;
+            if (old && forgeView != null) return forgeView;
+            if (!old && neoView != null) return neoView;
         }
         return this;
     }
@@ -215,11 +223,11 @@ public final class ModInfo {
     private static ModInfo readFrom(ZipFile zip, File jar) throws IOException {
         {
             String fabric = text(zip, "fabric.mod.json");
-            if (fabric != null) return fabric(MAPPER.readTree(fabric), zip, jar);
-            String quilt = text(zip, "quilt.mod.json");
-            if (quilt != null) return quilt(MAPPER.readTree(quilt), jar);
             String neo = text(zip, "META-INF/neoforge.mods.toml");
             String old = text(zip, "META-INF/mods.toml");
+            if (fabric != null) return forgeViews(fabric(MAPPER.readTree(fabric), zip, jar), old, neo, zip, jar);
+            String quilt = text(zip, "quilt.mod.json");
+            if (quilt != null) return forgeViews(quilt(MAPPER.readTree(quilt), jar), old, neo, zip, jar);
             if (neo != null) {
                 ModInfo m = forge(neo, zip, jar);
                 if (old != null) {
@@ -239,6 +247,21 @@ public final class ModInfo {
             if (mf[0] != null) return new ModInfo(null, mf[0], mf[1], null, null, null);
         }
         return null;
+    }
+
+    /** Опис з боку Fabric чи Quilt плюс описи Forge і NeoForge з того ж jar, якщо вони є ({@link #neoView}). */
+    private static ModInfo forgeViews(ModInfo m, String old, String neo, ZipFile zip, File jar) {
+        try {
+            if (old != null) m.forgeView = forge(old, zip, jar);
+        } catch (IOException | RuntimeException e) {
+            // зіпсований mods.toml: лишається опис Fabric, як раніше
+        }
+        try {
+            if (neo != null) m.neoView = forge(neo, zip, jar);
+        } catch (IOException | RuntimeException e) {
+            // так само
+        }
+        return m;
     }
 
     private static ModInfo fabric(JsonNode n, ZipFile zip, File jar) {

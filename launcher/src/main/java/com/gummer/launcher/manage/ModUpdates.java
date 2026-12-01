@@ -88,6 +88,20 @@ public final class ModUpdates {
     }
 
     /**
+     * 01.12.2026 (власник: «позначки на модах ... підгружаються на очах і скачуть»): уже знайдене оновлення файлу з
+     * кешу пам'яті (будь-якої давності: свіжа перевірка потім лише підтвердить чи прибере), без мережі, або null.
+     */
+    public static Update peek(File jar, String game, String[] loaders) {
+        if (jar == null || game == null || loaders == null || loaders.length == 0) return null;
+        String h = ModSides.sha1IfKnown(jar);
+        if (h == null) return null;
+        Object[] hit = CACHE.get(h + "|" + game + "|" + Arrays.toString(loaders));
+        if (hit == null || !(hit[1] instanceof Update) || tooNew(h, (Update) hit[1])) return null;
+        Update u = (Update) hit[1];
+        return u.file.equals(jar) ? u : rebind(u, jar);
+    }
+
+    /**
      * Які з цих файлів мають новішу версію на Modrinth під гру {@code game} і завантажувач. Без інтернету чи для
      * модів поза Modrinth: порожньо. Викликати не з потоку інтерфейсу.
      */

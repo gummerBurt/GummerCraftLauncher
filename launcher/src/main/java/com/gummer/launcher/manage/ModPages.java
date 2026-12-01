@@ -147,6 +147,17 @@ public final class ModPages {
         }
     }
 
+    /**
+     * 01.12.2026 (власник: «позначки на модах ... підгружаються на очах і скачуть»): уже знайдена сторінка (пам'ять чи
+     * {@code cache/mod-pages.json}) без мережі і без читання jar, або null. Рядок мода показує «Сайт мода» одразу.
+     */
+    public static String peek(File jar) {
+        String h = ModSides.sha1IfKnown(jar);
+        if (h == null) return null;
+        String url = known(h.toLowerCase(Locale.ROOT));
+        return url == null || url.isEmpty() ? null : url;
+    }
+
     // ---------------------------------------------------------------- кеш
 
     private static String known(String sha1) {

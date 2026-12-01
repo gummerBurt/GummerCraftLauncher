@@ -71,24 +71,29 @@ public final class ModVersionFix {
     public static List<Problem> find(Instance instance) {
         List<Problem> out = new ArrayList<Problem>();
         if (!applies(instance)) return out;
+        // 01.12.2026: опис мода з боку завантажувача збірки (jar під Forge із заглушкою fabric.mod.json, див. ModInfo.neoView)
+        String loader = PreLaunchCheck.loaderOf(instance);
+        String game = InstanceCopies.minecraftVersionOf(instance);
+        String mcGame = ModrinthBrowse.gameVersionOf(instance);
         List<InstanceMods.Mod> mods = new ArrayList<InstanceMods.Mod>();
         Map<String, InstanceMods.Mod> byId = new HashMap<String, InstanceMods.Mod>();
         for (InstanceMods.Mod m : InstanceMods.list(instance)) {
             if (!m.enabled) continue;
             mods.add(m);
-            String id = ModInfo.of(m.file).id;
+            String id = ModInfo.of(m.file).forLoader(loader, mcGame).id;
             if (id != null) byId.put(id.toLowerCase(Locale.ROOT), m);
         }
-        String game = InstanceCopies.minecraftVersionOf(instance);
         Map<File, Problem> worst = new LinkedHashMap<File, Problem>();
         for (InstanceMods.Mod m : mods) {
-            ModInfo info = ModInfo.of(m.file);
+            ModInfo info = ModInfo.of(m.file).forLoader(loader, mcGame);
             for (Map.Entry<String, String> need : info.minVersions.entrySet()) {
                 InstanceMods.Mod dep = byId.get(need.getKey());
                 if (dep == null || dep == m) continue;
-                String have = ModInfo.of(dep.file).version;
+                String have = ModInfo.of(dep.file).forLoader(loader, mcGame).version;
                 if (have == null || have.contains("${")) continue;
-                if (compare(strip(have, game), strip(need.getValue(), game)) >= 0) continue;
+                // «0.0.0», «0.0.0+forge»: версія не задана (заглушка, збірка з середовища розробки), а не стара
+                if (tokens(strip(have, game)).isEmpty()) continue;
+                if (!older(have, need.getValue(), game)) continue;
                 Problem p = new Problem(info.name, need.getKey(), need.getValue(), have, dep.file);
                 Problem before = worst.get(dep.file);
                 // кілька модів вимагають різне: найвища вимога
@@ -110,6 +115,14 @@ public final class ModVersionFix {
      * міняє (інакше кожен запуск оновлював би наступний мод по ланцюжку), а відкочене гравцем не повторює.
      */
     public static List<String> fixBeforeLaunch(Instance instance) {
+        return fix(instance, false);
+    }
+
+    /**
+     * 01.12.2026: {@code force} для «Помічника» («Лагодити збірку»): гравець сам натиснув, тож не чекаємо чистого
+     * закриття гри після попереднього автовиправлення і не пропускаємо відкочене раніше (знімок помічника все одно є).
+     */
+    public static List<String> fix(Instance instance, boolean force) {
         List<String> done = new ArrayList<String>();
         List<Problem> problems;
         try {
@@ -120,7 +133,7 @@ public final class ModVersionFix {
         }
         if (problems.isEmpty()) return done;
         for (Problem p : problems) log.info("Mod version problem: " + p);
-        if (AutoFixLog.unconfirmed(instance)) {
+        if (!force && AutoFixLog.unconfirmed(instance)) {
             log.info("Mod version fix skipped: the previous auto-fix was not followed by a clean game exit");
             return done;
         }
@@ -129,7 +142,7 @@ public final class ModVersionFix {
         if (game == null || loaders == null || loaders.length == 0) return done;
         List<Problem> todo = new ArrayList<Problem>();
         for (Problem p : problems) {
-            if (AutoFixLog.declined(instance, p.dep, p.need)) log.info("Mod version fix declined earlier: " + p.dep + " >= " + p.need);
+            if (!force && AutoFixLog.declined(instance, p.dep, p.need)) log.info("Mod version fix declined earlier: " + p.dep + " >= " + p.need);
             else todo.add(p);
         }
         if (todo.isEmpty()) return done;
@@ -164,6 +177,21 @@ public final class ModVersionFix {
         return done;
     }
 
+    /**
+     * 01.12.2026 (тест помічника, Create Cosmos): чи версія {@code have} точно старша за потрібну. Лише коли так і за
+     * повним рядком (так порівнює сам Forge: «1.20.1-1.2.8» для нього не менше за «1.20.1», і гра йде), і без версії гри
+     * спереду (наша оцінка). Chopper's Delight пише для farmersdelight діапазон «[1.20.1,1.21)», тобто версію гри, а не
+     * мода: без першої умови «1.2.8» виходило старшим за «1.20.1».
+     */
+    static boolean older(String have, String need, String game) {
+        return compare(noV(have), noV(need)) < 0 && compare(strip(have, game), strip(need, game)) < 0;
+    }
+
+    private static String noV(String v) {
+        v = v == null ? "" : v.trim();
+        return v.startsWith("v") || v.startsWith("V") ? v.substring(1) : v;
+    }
+
     /** «1.16.5-4.0.1» при грі 1.16.5 -> «4.0.1»: багато модів пишуть версію гри перед своєю. */
     static String strip(String v, String game) {
         if (v == null) return "";
@@ -175,8 +203,18 @@ public final class ModVersionFix {
                 if (v.startsWith("mc" + game + sep)) return v.substring(game.length() + 3);
             }
         }
+        // 01.12.2026 (тест помічника, Create Cosmos на 1.20.1): префікс іншої версії гри теж. Chefs Delight вимагає
+        // farmersdelight «1.20-1.2», Origins++ origins «1.19.2-1.7.1.7»: без цього «1.2.8» порівнювалось з «1.20-1.2» і
+        // виходило «стара»
+        java.util.regex.Matcher mc = MC_PREFIX.matcher(v);
+        if (mc.find()) return v.substring(mc.end());
         return v;
     }
+
+    /** Версія гри перед версією мода: «1.20-», «mc1.19.2_», «1.21.1+», «26.1-»; далі обов'язково цифра. */
+    private static final java.util.regex.Pattern MC_PREFIX = java.util.regex.Pattern.compile(
+            "^(?:mc)?(?:1\\.(?:[7-9]|1\\d|2\\d)(?:\\.\\d{1,2})?|2\\d\\.\\d{1,2}(?:\\.\\d{1,2})?)[-+_](?=\\d)",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
 
     /**
      * Порівняння версій як у Maven і semver: числа за значенням, «1.0» = «1.0.0», «1.0-beta» менше за «1.0»,

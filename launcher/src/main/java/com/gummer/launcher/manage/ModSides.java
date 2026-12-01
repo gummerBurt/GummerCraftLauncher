@@ -189,21 +189,14 @@ public final class ModSides {
      * оновлень знову читали всі jar збірки (на великих модпаках 1-3 с).
      */
     static String sha1Cached(File f) throws IOException {
-        String k = key(f);
-        String h = HASHES.get(k);
+        String h = sha1IfKnown(f);
         if (h != null) return h;
+        String k = key(f);
         File dir = f.getAbsoluteFile().getParentFile();
         File game = dir != null ? dir.getParentFile() : null;
         String rel = dir != null ? dir.getName() + "/" + baseName(f) : null;
         String size = String.valueOf(f.length()), time = String.valueOf(f.lastModified());
         Map<String, String[]> disk = game != null ? disk(game) : null;
-        if (disk != null) {
-            String[] e = disk.get(rel);
-            if (e != null && e.length == 3 && size.equals(e[0]) && time.equals(e[1]) && e[2].matches("[0-9a-f]{40}")) {
-                HASHES.put(k, e[2]);
-                return e[2];
-            }
-        }
         h = sha1(f);
         HASHES.put(k, h);
         if (disk != null) {
@@ -211,6 +204,26 @@ public final class ModSides {
             scheduleSave(game);
         }
         return h;
+    }
+
+    /**
+     * 01.12.2026: sha1 лише з кешу (пам'ять чи {@link #HASH_FILE}), без читання jar, або null. Для показу рядка мода з
+     * уже знайденим (сторінка, оновлення) прямо з потоку інтерфейсу.
+     */
+    static String sha1IfKnown(File f) {
+        String k = key(f);
+        String h = HASHES.get(k);
+        if (h != null) return h;
+        File dir = f.getAbsoluteFile().getParentFile();
+        File game = dir != null ? dir.getParentFile() : null;
+        if (game == null) return null;
+        String[] e = disk(game).get(dir.getName() + "/" + baseName(f));
+        if (e != null && e.length == 3 && String.valueOf(f.length()).equals(e[0]) && String.valueOf(f.lastModified()).equals(e[1])
+                && e[2].matches("[0-9a-f]{40}")) {
+            HASHES.put(k, e[2]);
+            return e[2];
+        }
+        return null;
     }
 
     /** Файл кешу sha1 у теці гри збірки. */

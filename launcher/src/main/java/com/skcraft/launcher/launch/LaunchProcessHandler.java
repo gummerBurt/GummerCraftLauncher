@@ -62,6 +62,11 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
     private static final int CONSOLE_FILE_MAX_CHARS = 512 * 1024;
 
     private void saveConsole(String console, int exitCode) {
+        saveConsole(instance, console, exitCode);
+    }
+
+    /** 01.12.2026: і для пробного запуску помічника (той самий файл, той самий розбір вильоту). */
+    public static void saveConsole(com.skcraft.launcher.Instance instance, String console, int exitCode) {
         if (instance == null || instance.getDir() == null) return;
         try {
             String text = console == null ? "" : console;
@@ -159,6 +164,8 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
             }
         }
         final com.gummer.launcher.crash.CrashAnalyzer.Diagnosis crash = diagnosis;
+        // 01.12.2026: відмітка вильоту для «Помічника» («Проблем: N», рядок про останній виліт); чисте закриття прибирає
+        if (instance != null) com.gummer.launcher.manage.BuildDoctor.gameEnded(instance, startedAt, exitCode, crash != null ? crash.key : null);
 
         // Restore the launcher
         SwingUtilities.invokeLater(new Runnable() {

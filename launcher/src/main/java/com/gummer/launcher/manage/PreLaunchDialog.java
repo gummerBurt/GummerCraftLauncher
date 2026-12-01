@@ -27,7 +27,19 @@ public final class PreLaunchDialog {
     private PreLaunchDialog() {
     }
 
+    /** 01.12.2026: збірки, для яких гравець щойно бачив «Помічника» перед запуском: вікно перевірки один раз не питає. */
+    private static final java.util.Set<String> SKIP = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Наступний запуск цієї збірки без вікна перевірки (гравець щойно закрив «Помічника» кнопкою «Не треба» чи «Грати»). */
+    public static void skipOnce(Instance instance) {
+        if (instance != null) SKIP.add(instance.getName());
+    }
+
     public static void ask(final Instance instance) throws LauncherException {
+        if (SKIP.remove(instance.getName())) {
+            log.info("Pre-launch check skipped: the helper was shown right before this launch");
+            return;
+        }
         final List<PreLaunchCheck.Issue> issues;
         try {
             issues = PreLaunchCheck.find(instance);
@@ -38,14 +50,17 @@ public final class PreLaunchDialog {
         if (issues.isEmpty()) return;
         log.info("Pre-launch check: " + issues.size() + " issue(s)");
         final int[] answer = {-1};
+        // 01.12.2026: несумісні пари: який мод лишити, вибирає гравець (за замовчуванням як раніше, вимикається перший)
+        final java.util.Map<PreLaunchCheck.Issue, javax.swing.JRadioButton> keep = new java.util.IdentityHashMap<PreLaunchCheck.Issue, javax.swing.JRadioButton>();
         // 1.36.1: і мод не під завантажувач збірки (той самий мод під потрібний завантажувач з Modrinth, див. LoaderSwap)
         // 26.11.2026: і несумісність, задана версіями (CompatFix ставить сумісну версію одного з двох модів)
         final boolean canFetch = hasMissing(issues) || hasWrongLoader(issues) || CompatFix.canTry(issues);
         try {
-            SwingUtilities.invokeAndWait(() -> answer[0] = show(instance, issues, canFetch));
+            SwingUtilities.invokeAndWait(() -> answer[0] = show(instance, issues, canFetch, keep));
         } catch (Exception e) {
             return;
         }
+        toHelper(instance, answer[0]);
         if (answer[0] == FETCH) {
             // 18.11.2026 (власник: «докачати цей мод? Або докачати автоматично»): залежності з Modrinth, потім ще раз
             // перевірка; що лишилось, пропонується вимкнути як раніше (без повторного «Докачати»)
@@ -91,23 +106,49 @@ public final class PreLaunchDialog {
             if (left.isEmpty()) return;
             answer[0] = -1;
             try {
-                SwingUtilities.invokeAndWait(() -> answer[0] = show(instance, left, false));
+                keep.clear();
+                SwingUtilities.invokeAndWait(() -> answer[0] = show(instance, left, false, keep));
             } catch (Exception e) {
                 return;
             }
+            toHelper(instance, answer[0]);
             if (answer[0] == 0) {
-                PreLaunchCheck.disableAll(instance, left);
+                disable(instance, left, keep);
             } else if (answer[0] != 1) {
                 throw new LauncherException("Cancelled by pre-launch check", SharedLocale.tr("prelaunch.cancelled"));
             }
             return;
         }
         if (answer[0] == 0) {
-            int n = PreLaunchCheck.disableAll(instance, issues);
+            int n = disable(instance, issues, keep);
             log.info("Pre-launch check: disabled " + n + " mod file(s)");
         } else if (answer[0] != 1) {
             throw new LauncherException("Cancelled by pre-launch check", SharedLocale.tr("prelaunch.cancelled"));
         }
+    }
+
+    /**
+     * «Вимкнути та запустити»: несумісні пари за вибором гравця ({@code keep}: вибрана кнопка «лишити другий»), решта
+     * як раніше. Повертає скільки файлів вимкнено.
+     */
+    private static int disable(Instance instance, List<PreLaunchCheck.Issue> issues,
+                               java.util.Map<PreLaunchCheck.Issue, javax.swing.JRadioButton> keep) {
+        List<PreLaunchCheck.Issue> rest = new java.util.ArrayList<PreLaunchCheck.Issue>();
+        int n = 0;
+        for (PreLaunchCheck.Issue is : issues) {
+            javax.swing.JRadioButton keepOther = keep.get(is);
+            if (keepOther == null) {
+                rest.add(is);
+                continue;
+            }
+            try {
+                BuildDoctor.keepOne(instance, is, keepOther.isSelected());
+                n++;
+            } catch (java.io.IOException e) {
+                log.log(Level.WARNING, "Pre-launch check: could not disable a mod of an incompatible pair", e);
+            }
+        }
+        return n + PreLaunchCheck.disableAll(instance, rest);
     }
 
     private static String esc(String s) {
@@ -116,6 +157,28 @@ public final class PreLaunchDialog {
 
     /** Відповідь «Докачати і запустити». */
     private static final int FETCH = 10;
+    /** 01.12.2026: відповідь «Помічник»: запуск зупиняється тихо, відкривається «Помічник» збірки. */
+    private static final int HELPER = 11;
+
+    /**
+     * 01.12.2026 (власник схвалив кнопку «Помічник» у вікні перевірки перед запуском): «Помічник» зупиняє запуск без
+     * вікна помилки (CancellationException лаунчер не показує) і відкриває повну перевірку збірки.
+     */
+    private static void toHelper(final Instance instance, int answer) {
+        if (answer != HELPER) return;
+        final com.gummer.launcher.ui.UiHooks.InstanceAction helper = com.gummer.launcher.ui.UiHooks.openHelper;
+        log.info("Pre-launch check: opening the helper for " + instance.getName());
+        SwingUtilities.invokeLater(() -> {
+            Window owner = null;
+            for (Frame f : Frame.getFrames()) if (f.isShowing()) owner = f;
+            helper.run(owner, instance);
+        });
+        throw new java.util.concurrent.CancellationException("Pre-launch check: helper");
+    }
+
+    private static boolean helperAvailable(Instance instance) {
+        return com.gummer.launcher.ui.UiHooks.openHelper != null && BuildDoctor.supported(instance);
+    }
 
     private static boolean hasMissing(List<PreLaunchCheck.Issue> issues) {
         for (PreLaunchCheck.Issue is : issues) if (is.kind == PreLaunchCheck.Kind.MISSING) return true;
@@ -127,8 +190,9 @@ public final class PreLaunchDialog {
         return false;
     }
 
-    /** 0 вимкнути і запустити, 1 запустити як є, {@link #FETCH} докачати, інше скасувати. */
-    private static int show(Instance instance, List<PreLaunchCheck.Issue> issues, boolean canFetch) {
+    /** 0 вимкнути і запустити, 1 запустити як є, {@link #FETCH} докачати, {@link #HELPER} помічник, інше скасувати. */
+    private static int show(Instance instance, List<PreLaunchCheck.Issue> issues, boolean canFetch,
+                            java.util.Map<PreLaunchCheck.Issue, javax.swing.JRadioButton> keep) {
         StringBuilder html = new StringBuilder("<html><body style='width:460px'>");
         html.append("<b>").append(esc(SharedLocale.tr("prelaunch.title", instance.getTitle()))).append("</b><br><br>");
         int shown = 0;
@@ -140,7 +204,10 @@ public final class PreLaunchDialog {
             String key = is.kind == PreLaunchCheck.Kind.DUPLICATE ? "prelaunch.duplicate"
                     : is.kind == PreLaunchCheck.Kind.WRONG_LOADER ? "prelaunch.wrongLoader"
                     : is.kind == PreLaunchCheck.Kind.WRONG_GAME ? "prelaunch.wrongGame"
-                    : is.kind == PreLaunchCheck.Kind.INCOMPATIBLE ? "prelaunch.incompatible" : "prelaunch.missing";
+                    : is.kind == PreLaunchCheck.Kind.INCOMPATIBLE
+                    // 01.12.2026: пара з вибором: без «вимкне Jade», бо що вимкнути, гравець вибирає нижче
+                    ? (is.other != null && !is.disable.isEmpty() ? "helper.find.incompatible" : "prelaunch.incompatible")
+                    : "prelaunch.missing";
             html.append("&#8226; ").append(esc(SharedLocale.tr(key, is.mod, is.detail, is.extra))).append("<br>");
         }
         boolean swap = canFetch && hasWrongLoader(issues);
@@ -149,16 +216,58 @@ public final class PreLaunchDialog {
         if (swap) html.append("<br>").append(esc(SharedLocale.tr("prelaunch.swapHint")));
         else if (canFetch && CompatFix.canTry(issues)) html.append("<br>").append(esc(SharedLocale.tr("prelaunch.compatHint", SharedLocale.tr(compat ? "prelaunch.compat" : "prelaunch.fetch"))));
         html.append("<br>").append(esc(SharedLocale.tr("prelaunch.hint"))).append("</body></html>");
-        Object[] options = canFetch
-                ? new Object[]{SharedLocale.tr(swap ? "prelaunch.swap" : compat ? "prelaunch.compat" : "prelaunch.fetch"), SharedLocale.tr("prelaunch.fix"), SharedLocale.tr("prelaunch.anyway"), SharedLocale.tr("prelaunch.cancel")}
-                : new Object[]{SharedLocale.tr("prelaunch.fix"), SharedLocale.tr("prelaunch.anyway"), SharedLocale.tr("prelaunch.cancel")};
+        java.util.List<Object> opts = new java.util.ArrayList<Object>();
+        java.util.List<Integer> codes = new java.util.ArrayList<Integer>();
+        if (canFetch) {
+            opts.add(SharedLocale.tr(swap ? "prelaunch.swap" : compat ? "prelaunch.compat" : "prelaunch.fetch"));
+            codes.add(FETCH);
+        }
+        opts.add(SharedLocale.tr("prelaunch.fix"));
+        codes.add(0);
+        opts.add(SharedLocale.tr("prelaunch.anyway"));
+        codes.add(1);
+        if (helperAvailable(instance)) {
+            opts.add(SharedLocale.tr("prelaunch.helper"));
+            codes.add(HELPER);
+        }
+        opts.add(SharedLocale.tr("prelaunch.cancel"));
+        codes.add(-1);
+        Object[] options = opts.toArray();
         Window owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
         if (owner == null) {
             for (Frame f : Frame.getFrames()) if (f.isShowing()) owner = f;
         }
-        int r = JOptionPane.showOptionDialog(owner, html.toString(), SharedLocale.tr("prelaunch.windowTitle"),
+        // 01.12.2026 (власник: вибір з двох несумісних «нехай на це реагує і помічник перед запуском»): під текстом
+        // для кожної пари «Лишити: (•) А ( ) Б»; «Вимкнути та запустити» вимикає невибраний
+        Object message = html.toString();
+        JPanel pairs = null;
+        for (PreLaunchCheck.Issue is : issues) {
+            if (is.kind != PreLaunchCheck.Kind.INCOMPATIBLE || is.other == null || is.disable.isEmpty()) continue;
+            if (pairs == null) {
+                pairs = new JPanel();
+                pairs.setLayout(new BoxLayout(pairs, BoxLayout.Y_AXIS));
+                pairs.setOpaque(false);
+                JLabel l = new JLabel(html.toString());
+                l.setAlignmentX(0f);
+                pairs.add(l);
+            }
+            JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+            row.setOpaque(false);
+            row.setAlignmentX(0f);
+            row.add(new JLabel(SharedLocale.tr("prelaunch.keepPair", is.mod, is.detail)));
+            JRadioButton a = new JRadioButton(is.mod);
+            JRadioButton b = new JRadioButton(is.detail, true);
+            ButtonGroup g = new ButtonGroup();
+            g.add(a);
+            g.add(b);
+            row.add(a);
+            row.add(b);
+            pairs.add(row);
+            keep.put(is, b);
+        }
+        if (pairs != null) message = pairs;
+        int r = JOptionPane.showOptionDialog(owner, message, SharedLocale.tr("prelaunch.windowTitle"),
                 JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[0]);
-        if (!canFetch) return r;
-        return r == 0 ? FETCH : r > 0 ? r - 1 : r;
+        return r >= 0 && r < codes.size() ? codes.get(r) : -1;
     }
 }

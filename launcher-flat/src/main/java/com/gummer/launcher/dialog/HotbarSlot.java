@@ -32,10 +32,21 @@ public class HotbarSlot extends JButton {
      */
     private boolean highlight;
     private static final Color HIGHLIGHT = new Color(0x8C, 0xE0, 0x4A);
+    /** Колір виділення: зелений «Налаштування збірки» чи свій ({@link #highlight(Color)}). */
+    private Color accent = HIGHLIGHT;
 
     /** 24.11.2026: виділений слот (кнопка «Налаштування збірки»). */
     public HotbarSlot highlight() {
+        return highlight(HIGHLIGHT);
+    }
+
+    /**
+     * 01.12.2026 (власник про ключ «Помічник»: «такого ж розміру як інші, але я б її ще якось виділив - кольором
+     * (жовтий? помаранчевий?)»): виділений слот свого кольору, відтінок клітинки і рамка як у «Налаштування збірки».
+     */
+    public HotbarSlot highlight(Color color) {
         highlight = true;
+        accent = color;
         repaint();
         return this;
     }
@@ -144,7 +155,7 @@ public class HotbarSlot extends JButton {
             g2.setColor(pressed ? new Color(0, 0, 0, 120) : hover ? new Color(255, 255, 255, 34) : new Color(255, 255, 255, 12));
             g2.fillRect(3, 3, w - 6, h - 6);
             if (highlight) { // 24.11.2026: зелений відтінок клітинки
-                g2.setColor(new Color(HIGHLIGHT.getRed(), HIGHLIGHT.getGreen(), HIGHLIGHT.getBlue(), pressed ? 30 : hover ? 62 : 44));
+                g2.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), pressed ? 30 : hover ? 62 : 44));
                 g2.fillRect(3, 3, w - 6, h - 6);
             }
             g2.setColor(new Color(0, 0, 0, 110));
@@ -183,7 +194,7 @@ public class HotbarSlot extends JButton {
 
             // 24.11.2026: виділений слот: зелена рамка в 2 пікселі (при наведенні її змінює біла)
             if (highlight && !hover) {
-                g2.setColor(new Color(HIGHLIGHT.getRed(), HIGHLIGHT.getGreen(), HIGHLIGHT.getBlue(), 220));
+                g2.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 220));
                 g2.setStroke(new BasicStroke(2f));
                 g2.drawRect(2, 2, w - 5, h - 5);
                 g2.setStroke(new BasicStroke(1f));

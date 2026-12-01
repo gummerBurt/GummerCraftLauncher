@@ -39,6 +39,11 @@ public final class PreLaunchCheck {
          * {@link CompatFix} може поставити іншу версію одного з двох замість вимкнення.
          */
         public InstanceMods.Mod by;
+        /**
+         * 01.12.2026: INCOMPATIBLE: другий мод пари (той, що лишається увімкненим), або null. Для «Помічника»: гравець
+         * сам вибирає, який з двох лишити (власник схвалив 01.12).
+         */
+        public InstanceMods.Mod other;
 
         Issue(Kind kind, String mod, String detail) {
             this.kind = kind;
@@ -146,7 +151,8 @@ public final class PreLaunchCheck {
                 String want = null;
                 if (fabricLike && mi.loaders.contains("fabric") && !mi.mcFabric.isEmpty()) {
                     ok = McRange.fabric(mi.mcFabric, game);
-                    want = String.join(" | ", mi.mcFabric);
+                    // 01.12.2026: «>=1.21-» (мінус у Fabric означає «і передрелізи») гравцю показуємо як «>=1.21»
+                    want = String.join(" | ", mi.mcFabric).replaceAll("(\\d)-(?=\\s|$)", "$1");
                 } else if (forgeLike && (mi.loaders.contains("forge") || mi.loaders.contains("neoforge"))
                         && !mi.forLoader(loader, game).mcMaven.isEmpty()) {
                     ok = Boolean.TRUE;
@@ -186,7 +192,14 @@ public final class PreLaunchCheck {
             InstanceMods.Mod keep = same.get(0);
             for (InstanceMods.Mod m : same) {
                 String a = info.get(m).version, b = info.get(keep).version;
-                if (a != null && b != null && ModVersionFix.compare(a, b) > 0) keep = m;
+                int c = a != null && b != null ? ModVersionFix.compare(a, b) : 0;
+                // 01.12.2026: версії однакові: лишається не «копія» (copy, «Копія», «(1)»), далі той, що лежить у збірці
+                // довше (у пробі «Помічника» лишалась «appleskin-copy.jar», а вимикався оригінал)
+                if (c == 0 && looksCopy(m.file) != looksCopy(keep.file)) {
+                    if (looksCopy(keep.file)) keep = m;
+                } else if (c > 0 || c == 0 && m.file.lastModified() < keep.file.lastModified()) {
+                    keep = m;
+                }
             }
             StringBuilder files = new StringBuilder();
             for (InstanceMods.Mod m : same) files.append(files.length() > 0 ? ", " : "").append(m.file.getName());
@@ -249,6 +262,14 @@ public final class PreLaunchCheck {
         return trusted.contains(a) && trusted.contains(b);
     }
 
+    private static final java.util.regex.Pattern COPY_NAME =
+            java.util.regex.Pattern.compile("(?iu).*(copy|копія|\\(\\d+\\)).*");
+
+    /** Назва файлу схожа на копію, зроблену провідником чи браузером. */
+    static boolean looksCopy(File f) {
+        return COPY_NAME.matcher(f.getName()).matches();
+    }
+
     private static void incompatible(Map<InstanceMods.Mod, ModInfo> info, Set<InstanceMods.Mod> off, List<Issue> out,
                                      Set<InstanceMods.Mod> trusted, String loader, String game) {
         Map<String, InstanceMods.Mod> byId = new LinkedHashMap<String, InstanceMods.Mod>();
@@ -263,14 +284,14 @@ public final class PreLaunchCheck {
                 InstanceMods.Mod target = byId.get(b.getKey());
                 if (target == null || target == e.getKey() || off.contains(target) || bothPack(trusted, target, e.getKey())) continue;
                 Boolean hit = b.getValue().contains("*") ? Boolean.TRUE : McRange.fabric(b.getValue(), versionFor(info.get(target), b.getKey()));
-                if (Boolean.TRUE.equals(hit)) conflict(info, target, a.name, off, out).by = b.getValue().contains("*") ? null : e.getKey();
+                if (Boolean.TRUE.equals(hit)) conflict(info, target, e.getKey(), off, out).by = b.getValue().contains("*") ? null : e.getKey();
             }
             for (Map.Entry<String, String> b : a.forLoader(loader, game).breaksMaven.entrySet()) {
                 InstanceMods.Mod target = byId.get(b.getKey());
                 if (target == null || target == e.getKey() || off.contains(target) || bothPack(trusted, target, e.getKey())) continue;
                 String r = b.getValue().trim();
                 Boolean hit = r.isEmpty() || r.equals("*") ? Boolean.TRUE : McRange.maven(r, versionFor(info.get(target), b.getKey()));
-                if (Boolean.TRUE.equals(hit)) conflict(info, target, a.name, off, out).by = r.isEmpty() || r.equals("*") ? null : e.getKey();
+                if (Boolean.TRUE.equals(hit)) conflict(info, target, e.getKey(), off, out).by = r.isEmpty() || r.equals("*") ? null : e.getKey();
             }
         }
         InstanceMods.Mod optifine = byId.get("optifine");
@@ -278,7 +299,7 @@ public final class PreLaunchCheck {
             for (String id : NOT_WITH_OPTIFINE) {
                 InstanceMods.Mod other = byId.get(id);
                 if (other == null || other == optifine || off.contains(other) || bothPack(trusted, optifine, other)) continue;
-                conflict(info, optifine, info.get(other).name, off, out);
+                conflict(info, optifine, other, off, out);
                 break;
             }
         }
@@ -290,10 +311,11 @@ public final class PreLaunchCheck {
         return McRange.plainModVersion(mi.version);
     }
 
-    private static Issue conflict(Map<InstanceMods.Mod, ModInfo> info, InstanceMods.Mod disable, String with,
+    private static Issue conflict(Map<InstanceMods.Mod, ModInfo> info, InstanceMods.Mod disable, InstanceMods.Mod with,
                                   Set<InstanceMods.Mod> off, List<Issue> out) {
-        Issue is = new Issue(Kind.INCOMPATIBLE, info.get(disable).name, with);
+        Issue is = new Issue(Kind.INCOMPATIBLE, info.get(disable).name, info.get(with).name);
         is.disable.add(disable);
+        is.other = with;
         out.add(is);
         off.add(disable);
         return is;

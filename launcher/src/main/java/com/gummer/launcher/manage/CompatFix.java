@@ -355,7 +355,8 @@ public final class CompatFix {
             if (cv == null) continue;
             for (String id : c.provides) {
                 String min = mi.minVersions.get(id);
-                if (min != null && ModVersionFix.compare(cv, min) < 0) {
+                // 01.12.2026: те саме порівняння, що і в перевірці залежностей (вимога може мати версію гри спереду)
+                if (min != null && ModVersionFix.compare(cv, min) < 0 && ModVersionFix.older(c.version, min, game)) {
                     return mi.name + " needs " + id + " " + min;
                 }
             }

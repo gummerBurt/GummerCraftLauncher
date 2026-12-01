@@ -137,6 +137,11 @@ public final class CrashDialog {
     }
 
     /** Заголовок причини: деталь у дужках і, для нових причин, назви модів і версії ({@link #args}). */
+    /** 01.12.2026: заголовок причини для «Помічника» (рядок «Останній запуск закінчився вильотом: ...»). */
+    public static String titleOf(CrashAnalyzer.Diagnosis d) {
+        return title(d, d.detail != null && !d.detail.isEmpty() ? " (" + d.detail + ")" : "");
+    }
+
     private static String title(CrashAnalyzer.Diagnosis d, String detail) {
         return tr("crash." + d.key + ".title", args(d, detail));
     }
@@ -783,6 +788,18 @@ public final class CrashDialog {
                 rollback.run(owner, instance);
             });
             buttons.add(b);
+        }
+        // 01.12.2026: «Помічник» збірки: повна перевірка і «Лагодити збірку» (цей вилітний помічник коротший і точковий)
+        final UiHooks.InstanceAction helper = UiHooks.openHelper;
+        if (helper != null && com.gummer.launcher.manage.BuildDoctor.supported(instance)) {
+            JButton b = new JButton(tr("crash.action.helper"));
+            b.setToolTipText(tr("crash.action.helperTip"));
+            b.addActionListener(e -> {
+                dialog.dispose();
+                helper.run(owner, instance);
+            });
+            if (primary == null) primary = b;
+            else buttons.add(b);
         }
         if (openConsole != null) {
             JButton console = new JButton(tr("crash.action.console"));

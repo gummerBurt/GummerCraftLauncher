@@ -700,6 +700,11 @@ public final class CrashAnalyzer {
         if (suspected.find() && !BUILTIN.contains(suspected.group(2))) {
             return new Diagnosis("modCrash", Action.NONE, suspected.group(2), source);
         }
+        // 01.12.2026 (проба пробного запуску помічника): Fabric не зміг запустити мод при старті і сам каже чий
+        Matcher entry = Pattern.compile("Could not execute entrypoint stage '[^']+' due to errors, provided by '([a-z0-9_\\-]+)'").matcher(t);
+        if (entry.find() && !BUILTIN.contains(entry.group(1))) {
+            return new Diagnosis("modCrash", Action.NONE, entry.group(1), source);
+        }
         Matcher fromMod = Pattern.compile("from mod ([a-z0-9_\\-]+)").matcher(strict);
         while (fromMod.find()) {
             if (!BUILTIN.contains(fromMod.group(1))) return new Diagnosis("modCrash", Action.NONE, fromMod.group(1), source);

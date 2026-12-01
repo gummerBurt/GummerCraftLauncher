@@ -72,6 +72,13 @@ public final class LanAgent {
         log.info("Friend play: next launch of " + instanceName + " opens the world for LAN" + (admitOffline ? ", friends without a license allowed" : ""));
     }
 
+    /** 01.12.2026: запуск обірвався до старту гри ({@link com.gummer.launcher.ui.LaunchAbort}): позначку хоста знято. */
+    public static void forgetHost(String instanceName) {
+        if (instanceName != null && PENDING.remove(instanceName) != null) {
+            log.info("Friend play: the launch of " + instanceName + " was cancelled, the world will not open for LAN");
+        }
+    }
+
     /** Чи чекає збірка відкриття світу (для тестів і підказок). */
     public static boolean hostPending(String instanceName) {
         Host h = instanceName == null ? null : PENDING.get(instanceName);

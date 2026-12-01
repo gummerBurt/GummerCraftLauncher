@@ -235,9 +235,12 @@ public final class SupportUnread {
             g2.fillRoundRect(x - 2, y - 2, w + 4, h + 4, h + 4, h + 4);
             g2.setColor(new Color(0xE5, 0x39, 0x35));
             g2.fillRoundRect(x, y, w, h, h, h);
-            g2.setFont(f);
             g2.setColor(Color.WHITE);
-            g2.drawString(text, x + (w - fm.stringWidth(text)) / 2, y + (h - fm.getHeight()) / 2 + fm.getAscent());
+            // 01.12.2026 (власник: «цифра в кружечку не по центру»): центр за контуром самих цифр, а не за висотою рядка
+            // шрифту (у ній є місце під «хвостики» літер, тож цифра сідала нижче центру) і без округлення до цілих пікселів
+            java.awt.font.GlyphVector gv = f.createGlyphVector(g2.getFontRenderContext(), text);
+            java.awt.geom.Rectangle2D vb = gv.getVisualBounds();
+            g2.drawGlyphVector(gv, (float) (x + (w - vb.getWidth()) / 2 - vb.getX()), (float) (y + (h - vb.getHeight()) / 2 - vb.getY()));
         } finally {
             g2.dispose();
         }

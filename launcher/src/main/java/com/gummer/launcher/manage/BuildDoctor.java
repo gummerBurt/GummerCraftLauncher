@@ -1,0 +1,1081 @@
+/*
+ * Copyright (C) 2021-2026 GummerCraft <http://gummercraft.fun>
+ */
+
+package com.gummer.launcher.manage;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.gummer.launcher.crash.CrashAnalyzer;
+import com.gummer.launcher.crash.ConfigRepair;
+import com.gummer.launcher.crash.DiskCheck;
+import com.skcraft.launcher.Instance;
+import com.skcraft.launcher.Launcher;
+
+import java.io.File;
+import java.io.IOException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import static com.skcraft.launcher.util.SharedLocale.tr;
+
+/**
+ * 01.12.2026 (власник: «кнопка "виправити збірку"... в кінці розказав гравцю, що доробити далі»; назва «Помічник», дія
+ * всередині «Лагодити збірку»; «давай спробуємо зараз»). Помічник збірки: одним проходом збирає все, що лаунчер уже вміє
+ * знаходити ({@link #scan}), і лагодить знайдене в сталому порядку ({@link #fix}), перед цим зробивши знімок
+ * ({@link Snapshot}), який повертає збірку як було.
+ *
+ * <p>Лише свої збірки гравця (Vanilla, завантажувачі, .mrpack, копії); збірки GummerCraft і StalDayZ ні (там
+ * «Перевстановити модпак»). Помічник вильотів ({@code CrashDialog}) працює як і раніше: він коротший і точковий.</p>
+ *
+ * <p>Що робиться лише коли помічник вирішив, що треба (рішення власника 01.12): перевстановлення Java гри (у теці Java
+ * немає java), скидання {@code options.txt} (файл порожній чи забитий нулями). Світи ({@code saves/}) не чіпаються.</p>
+ */
+public final class BuildDoctor {
+
+    private static final Logger log = Logger.getLogger(BuildDoctor.class.getName());
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+    /** Відмітка останнього вильоту в теці гри: пише лаунчер після вильоту, прибирає після гри без помилки. */
+    public static final String LAST_CRASH = ".gummer/last-crash.json";
+
+    public enum Kind {
+        /** Проблема з модами з перевірки перед запуском ({@link PreLaunchCheck}). */
+        MODS,
+        /** Моду потрібна новіша версія іншого мода ({@link ModVersionFix}). */
+        DEP_OLD,
+        /** Модам потрібен новіший завантажувач ({@link LoaderVersion}). */
+        LOADER_OLD,
+        /** Файл модпака Modrinth пошкоджений (sha1 не збігається з {@code mrpack-files.json}). */
+        PACK_FILE,
+        /** Порожні конфіги модів ({@link ConfigRepair}). */
+        BLANK_CONFIG,
+        /** {@code options.txt} порожній чи забитий нулями: скинути до початкових. */
+        OPTIONS,
+        /** У теці Java гри немає java: перевстановити. */
+        JAVA,
+        /** 01.12.2026: збірка позначена встановленою, а файлів самої гри (опис версії, індекс ресурсів) немає. */
+        GAME_FILES,
+        /** Останній запуск закінчився вильотом (розбір вильоту, кнопка відкрити помічника вильотів). */
+        LAST_CRASH,
+        /** 01.12.2026: конфіги, схоже, від модів, яких у збірці вже немає (лише показати, не прибирати). */
+        OLD_CONFIGS,
+        /** Мало місця на диску збірки. */
+        DISK,
+        /** Пам'ять гри: забагато чи замало. */
+        MEMORY
+    }
+
+    /** Одна знахідка: текст для гравця, чи лагодить її сама «Лагодити збірку», чи це лише попередження. */
+    public static final class Finding {
+        public final Kind kind;
+        public final String text;
+        public final boolean fixable;
+        public final boolean warning;
+        /** Проблема з модами, з якої зроблено знахідку ({@link Kind#MODS}), або null. */
+        public PreLaunchCheck.Issue issue;
+
+        Finding(Kind kind, String text, boolean fixable, boolean warning) {
+            this.kind = kind;
+            this.text = text;
+            this.fixable = fixable;
+            this.warning = warning;
+        }
+
+        /** 01.12.2026: несумісна пара, з якої гравець сам вибирає, що лишити. */
+        public boolean isChoice() {
+            return issue != null && issue.kind == PreLaunchCheck.Kind.INCOMPATIBLE && issue.other != null
+                    && !issue.disable.isEmpty();
+        }
+
+        @Override
+        public String toString() {
+            return kind + (warning ? " (warning)" : fixable ? "" : " (manual)") + ": " + text;
+        }
+    }
+
+    /** Звіт скану. */
+    public static final class Report {
+        public final List<Finding> findings = new ArrayList<Finding>();
+        /** Розбір останнього вильоту, якщо він був і після нього гра ще не закривалась нормально. */
+        public CrashAnalyzer.Diagnosis crash;
+        /** Модам бракує місця: вільно на диску збірки, байти (-1 невідомо). */
+        public long freeBytes = -1;
+        /** Знахідки з модами (для ланцюжка виправлень). */
+        List<PreLaunchCheck.Issue> issues = Collections.emptyList();
+        List<ModVersionFix.Problem> depOld = Collections.emptyList();
+        String loaderNeed;
+        List<String> badPackFiles = Collections.emptyList();
+        boolean javaBroken;
+        boolean gameFiles;
+        boolean optionsBroken;
+        boolean blankConfigs;
+
+        public int problems() {
+            int n = 0;
+            for (Finding f : findings) if (!f.warning) n++;
+            return n;
+        }
+
+        public int warnings() {
+            return findings.size() - problems();
+        }
+
+        public boolean fixable() {
+            for (Finding f : findings) if (f.fixable) return true;
+            return false;
+        }
+    }
+
+    /** Результат «Лагодити збірку». */
+    public static final class Result {
+        /** Що зроблено, для гравця. */
+        public final List<String> done = new ArrayList<String>();
+        /** Що не вийшло і лишилось гравцю. */
+        public final List<String> failed = new ArrayList<String>();
+        /** Новий скан після виправлень. */
+        public Report after;
+        /** Збірку треба доставити (новий завантажувач чи Java ставляться встановленням). */
+        public boolean needsInstall;
+        /** Знімок до виправлень (для «Повернути як було»), або null. */
+        public File snapshot;
+    }
+
+    private BuildDoctor() {
+    }
+
+    /** Чи є помічник для цієї збірки: встановлена своя збірка гравця, не модпак GummerCraft чи StalDayZ. */
+    public static boolean supported(Instance instance) {
+        if (instance == null || !instance.isLocal() || !instance.isInstalled()) return false;
+        if (!(instance.isBuiltIn() || instance.isCopy())) return false;
+        return !InstanceMods.packModsLocked(instance);
+    }
+
+    // ------------------------------------------------------------------ скан
+
+    private static final ObjectMapper GAME_MAPPER = com.gummer.launcher.util.Json.newMapper();
+
+    /** id модів, які помічник бачив у збірці (увімкнені і вимкнені): з них видно, які моди прибрали. */
+    static final String SEEN = ".gummer/seen-mods.json";
+    /** Спільні конфіги завантажувачів і гри: не від модів, ніколи не показуються як зайві. */
+    private static final java.util.Set<String> NEVER_OLD = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "fml", "forge-client", "forge-common", "forge-server", "neoforge-client", "neoforge-common", "neoforge-server",
+            "fabric", "fabric_loader_dependencies", "quilt", "quilt-loader", "options", "minecraft"));
+
+    /** Усі id модів збірки зараз (увімкнені і вимкнені, з вкладеними і «provides»). */
+    static java.util.Set<String> modIds(Instance instance) {
+        java.util.Set<String> ids = new java.util.TreeSet<String>();
+        for (InstanceMods.Mod m : InstanceMods.list(instance)) {
+            ModInfo mi = ModInfo.of(m.file);
+            ids.addAll(mi.provides);
+            if (mi.id != null) ids.add(mi.id.toLowerCase(Locale.ROOT));
+        }
+        return ids;
+    }
+
+    /**
+     * Запам'ятати id модів збірки (файл {@link #SEEN}) і повернути ті, що були раніше, а зараз їх немає. Перший виклик
+     * нічого не повертає: історії ще немає, тож старі конфіги, які лежали до цієї версії лаунчера, помічник не вгадує.
+     */
+    static java.util.Set<String> removedIds(Instance instance) {
+        java.util.Set<String> now = modIds(instance);
+        File f = new File(instance.getContentDir(), SEEN);
+        java.util.Set<String> seen = new java.util.TreeSet<String>();
+        try {
+            if (f.isFile()) for (JsonNode n : MAPPER.readTree(f)) seen.add(n.asText());
+        } catch (IOException e) {
+            log.log(Level.FINE, "Helper: " + SEEN + " unreadable", e);
+        }
+        java.util.Set<String> all = new java.util.TreeSet<String>(seen);
+        all.addAll(now);
+        if (!all.equals(seen)) {
+            try {
+                f.getParentFile().mkdirs();
+                MAPPER.writeValue(f, all);
+            } catch (IOException e) {
+                log.log(Level.FINE, "Helper: " + SEEN + " not written", e);
+            }
+        }
+        seen.removeAll(now);
+        return seen;
+    }
+
+    /**
+     * 01.12.2026: конфіги в {@code config/} (верхній рівень), чия назва без розширення дорівнює id прибраного мода або
+     * починається з нього і «-», «_», «.» (jei-client.toml), і не підходить так само жодному моду, що є зараз. Лише
+     * показати: файли помічник не чіпає.
+     */
+    static List<String> oldConfigs(Instance instance) {
+        java.util.Set<String> removed = removedIds(instance);
+        List<String> out = new ArrayList<String>();
+        File dir = new File(instance.getContentDir(), "config");
+        String[] names = dir.list();
+        if (removed.isEmpty() || names == null) return out;
+        java.util.Set<String> now = modIds(instance);
+        for (String name : names) {
+            String base = name.toLowerCase(Locale.ROOT);
+            int dot = base.lastIndexOf('.');
+            if (dot > 0 && new File(dir, name).isFile()) base = base.substring(0, dot);
+            if (NEVER_OLD.contains(base) || base.startsWith(".")) continue;
+            if (matchesAny(base, now)) continue;
+            // 01.12.2026 (власник: «конфіги xaero помічник не посварив»): Xaero кладе «xaero/», «xaerohud.txt»,
+            // «xaeropatreon.txt», а id модів «xaerominimap», «xaeroworldmap». Тож ще «родина»: спільний початок назви
+            // з id прибраного мода від 5 літер, і жодного такого серед модів, що є (поки стоїть хоч один мод Xaero,
+            // їх спільні конфіги не показуються). Лише показ, тож зайвий збіг нічого не зламає
+            if (matchesAny(base, removed) || family(base, removed) && !family(base, now)) out.add("config/" + name);
+        }
+        Collections.sort(out);
+        return out;
+    }
+
+    /** Спільний початок назви конфігу і якогось id не коротший за 5 літер (xaerohud і xaerominimap: «xaero»). */
+    private static boolean family(String base, java.util.Set<String> ids) {
+        for (String id : ids) {
+            int n = 0, max = Math.min(base.length(), id.length());
+            while (n < max && base.charAt(n) == id.charAt(n)) n++;
+            if (n >= 5) return true;
+        }
+        return false;
+    }
+
+    private static boolean matchesAny(String base, java.util.Set<String> ids) {
+        for (String id : ids) {
+            if (id.length() < 3) continue; // короткі id («ae», «mc») зачепили б чужі назви
+            if (base.equals(id) || base.startsWith(id + "-") || base.startsWith(id + "_") || base.startsWith(id + ".")) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 01.12.2026 (власник: після лагодження «Запуск» дав «відсутній індекс ресурсів», а встановлювати довелось самому
+     * кнопкою «Встановити без запуску»): чи бракує файлів самої гри у збірці, позначеній встановленою. Ті самі файли
+     * читає {@code Runner} перед стартом гри; без них він лише знімав позначку і показував помилку. Без мережі.
+     */
+    public static boolean gameFilesMissing(Launcher launcher, Instance instance) {
+        if (launcher == null || instance == null || !instance.isInstalled() || !instance.isLocal()) return false;
+        try {
+            File v = instance.getVersionPath();
+            if (!v.isFile()) return true;
+            com.skcraft.launcher.model.minecraft.VersionManifest vm =
+                    GAME_MAPPER.readValue(v, com.skcraft.launcher.model.minecraft.VersionManifest.class);
+            return !launcher.getAssets().getIndexPath(vm).isFile();
+        } catch (IOException | RuntimeException e) {
+            log.log(Level.FINE, "Game files check of " + instance.getName() + " failed", e);
+            return true;
+        }
+    }
+
+    /** Скан без мережі. Не з потоку інтерфейсу (читає jar модів, розбирає виліт). */
+    public static Report scan(Launcher launcher, Instance instance) {
+        long t0 = System.nanoTime();
+        Report r = new Report();
+        if (!supported(instance)) return r;
+        File content = instance.getContentDir();
+        // 1. моди: дублікати, не той завантажувач чи гра, несумісні пари, бракує мода
+        try {
+            r.issues = PreLaunchCheck.find(instance);
+            for (PreLaunchCheck.Issue is : r.issues) {
+                Finding f = new Finding(Kind.MODS, issueText(is), true, false);
+                f.issue = is;
+                r.findings.add(f);
+            }
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "Helper: mod check failed", e);
+        }
+        // 2. моду потрібна новіша версія іншого мода
+        try {
+            r.depOld = ModVersionFix.find(instance);
+            for (ModVersionFix.Problem p : r.depOld) {
+                r.findings.add(new Finding(Kind.DEP_OLD, tr("helper.find.depOld", p.by, p.dep, p.need, p.have), true, false));
+            }
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "Helper: dependency version check failed", e);
+        }
+        // 3. завантажувач застарий для модів
+        try {
+            LoaderVersion lv = LoaderVersion.of(instance);
+            if (lv != null) {
+                String need = null, who = null;
+                for (InstanceMods.Mod m : InstanceMods.list(instance)) {
+                    if (!m.enabled) continue;
+                    ModInfo mi = ModInfo.of(m.file);
+                    String n = lv.needOf(mi);
+                    if (n == null || lv.satisfies(n)) continue;
+                    if (need == null || ModVersionFix.compare(n, need) > 0) {
+                        need = n;
+                        who = mi.name;
+                    }
+                }
+                if (need != null) {
+                    r.loaderNeed = need;
+                    r.findings.add(new Finding(Kind.LOADER_OLD, tr("helper.find.loaderOld", lv.title(), lv.version, need, who), true, false));
+                }
+            }
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "Helper: loader check failed", e);
+        }
+        // 4. пошкоджені файли модпака Modrinth
+        try {
+            r.badPackFiles = badPackFiles(instance);
+            if (!r.badPackFiles.isEmpty()) {
+                r.findings.add(new Finding(Kind.PACK_FILE, tr("helper.find.packFiles", r.badPackFiles.size(), names(r.badPackFiles)), true, false));
+            }
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "Helper: pack file check failed", e);
+        }
+        // 5. порожні конфіги модів
+        try {
+            List<String> blank = ConfigRepair.find(instance);
+            r.blankConfigs = !blank.isEmpty();
+            if (!blank.isEmpty()) r.findings.add(new Finding(Kind.BLANK_CONFIG, tr("helper.find.blankConfig", blank.size(), names(blank)), true, false));
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "Helper: config check failed", e);
+        }
+        // 5a. файли самої гри: опис версії чи індекс ресурсів зникли (тека assets почищена, збірку перенесено)
+        if (gameFilesMissing(launcher, instance)) {
+            r.gameFiles = true;
+            r.findings.add(new Finding(Kind.GAME_FILES, tr("helper.find.gameFiles"), true, false));
+        }
+        // 5b. конфіги прибраних модів: лише показати (власник 01.12: «лише показувати», бо користь від прибирання мала,
+        // а назву конфігу автор мода може дати будь-яку)
+        try {
+            List<String> old = oldConfigs(instance);
+            if (!old.isEmpty()) r.findings.add(new Finding(Kind.OLD_CONFIGS, tr("helper.find.oldConfigs", old.size(), names(old)), false, true));
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "Helper: old configs check failed", e);
+        }
+        // 6. options.txt зіпсований (порожній чи нулі): лише тоді скидається
+        r.optionsBroken = blankFile(new File(content, "options.txt"));
+        if (r.optionsBroken) r.findings.add(new Finding(Kind.OPTIONS, tr("helper.find.options"), true, false));
+        // 7. Java гри без java: лише тоді перевстановлюється
+        try {
+            File jvm = javaDir(launcher, instance);
+            if (jvm != null && jvm.isDirectory() && !com.gummer.launcher.util.BundledJava.hasJavaBinary(jvm)) {
+                r.javaBroken = true;
+                r.findings.add(new Finding(Kind.JAVA, tr("helper.find.java", instance.getJavaRuntime()), true, false));
+            }
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "Helper: Java check failed", e);
+        }
+        // 8. останній виліт
+        try {
+            r.crash = lastCrash(instance);
+            if (r.crash != null) {
+                r.findings.add(new Finding(Kind.LAST_CRASH, tr("helper.find.crash", com.gummer.launcher.crash.CrashDialog.titleOf(r.crash)), false, false));
+            }
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "Helper: last crash analysis failed", e);
+        }
+        // 9. місце на диску
+        r.freeBytes = DiskCheck.free(content);
+        if (r.freeBytes >= 0 && r.freeBytes < DiskCheck.LOW) {
+            r.findings.add(new Finding(Kind.DISK, tr("helper.find.diskLow", DiskCheck.human(r.freeBytes), DiskCheck.drive(content)), false, false));
+        } else if (r.freeBytes >= 0 && r.freeBytes < DiskCheck.TIGHT) {
+            r.findings.add(new Finding(Kind.DISK, tr("helper.find.diskTight", DiskCheck.human(r.freeBytes), DiskCheck.drive(content)), false, true));
+        }
+        // 10. пам'ять: забагато (більше половини ПК) чи менше, ніж радимо для цих модів
+        try {
+            if (launcher != null) {
+                int[] eff = MemoryAdvice.effective(launcher.getConfig(), instance);
+                int max = eff[0];
+                long total = MemoryAdvice.totalMb();
+                if (MemoryAdvice.tooMuch(max)) {
+                    r.findings.add(new Finding(Kind.MEMORY, tr("helper.find.memoryTooMuch", MemoryAdvice.gb(max), MemoryAdvice.gb(total)), false, true));
+                } else if (!instance.isVanilla()) {
+                    int mods = MemoryAdvice.modCount(instance);
+                    int want = MemoryAdvice.forMods(mods);
+                    if (max < want) {
+                        int half = MemoryAdvice.halfOfPc();
+                        if (half > 0 && half < want) {
+                            r.findings.add(new Finding(Kind.MEMORY, tr("helper.find.memoryPc", MemoryAdvice.gb(total), mods, MemoryAdvice.gb(want)), false, true));
+                        } else {
+                            r.findings.add(new Finding(Kind.MEMORY, tr("helper.find.memoryLow", MemoryAdvice.gb(max), mods, MemoryAdvice.gb(want)), false, true));
+                        }
+                    }
+                }
+            }
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "Helper: memory check failed", e);
+        }
+        log.info("Helper scan of " + instance.getName() + ": " + r.problems() + " problem(s), " + r.warnings() + " warning(s) in "
+                + (System.nanoTime() - t0) / 1000000 + " ms" + (r.findings.isEmpty() ? "" : " " + r.findings));
+        return r;
+    }
+
+    /** Текст проблеми з модами тими самими словами, що й перевірка перед запуском. */
+    static String issueText(PreLaunchCheck.Issue is) {
+        String key = is.kind == PreLaunchCheck.Kind.DUPLICATE ? "prelaunch.duplicate"
+                : is.kind == PreLaunchCheck.Kind.WRONG_LOADER ? "prelaunch.wrongLoader"
+                : is.kind == PreLaunchCheck.Kind.WRONG_GAME ? "prelaunch.wrongGame"
+                : is.kind == PreLaunchCheck.Kind.INCOMPATIBLE ? "helper.find.incompatible" : "prelaunch.missing";
+        return tr(key, is.mod, is.detail, is.extra);
+    }
+
+    private static String names(List<String> paths) {
+        StringBuilder sb = new StringBuilder();
+        int n = 0;
+        for (String p : paths) {
+            if (n++ == 3) {
+                sb.append(", ...");
+                break;
+            }
+            sb.append(n > 1 ? ", " : "").append(p.substring(p.lastIndexOf('/') + 1));
+        }
+        return sb.toString();
+    }
+
+    /** Порожній чи забитий нулями файл (так лишається після повного диска чи вимкнення світла). */
+    static boolean blankFile(File f) {
+        if (!f.isFile()) return false;
+        if (f.length() == 0) return true;
+        if (f.length() > 4 * 1024 * 1024) return false;
+        try {
+            byte[] b = Files.readAllBytes(f.toPath());
+            for (byte x : b) if (x != 0 && x != ' ' && x != '\n' && x != '\r' && x != '\t') return false;
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** Тека Java цієї збірки (спільна тека runtime лаунчера), або null. */
+    static File javaDir(Launcher launcher, Instance instance) {
+        if (launcher == null || instance.getJavaRuntime() == null || instance.getJavaRuntime().trim().isEmpty()) return null;
+        try {
+            return com.gummer.launcher.util.BundledJava.getJavaDir(launcher, instance.getJavaRuntime());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Файли модпака Modrinth (з {@code mrpack-files.json}), що є в теці, але з іншим sha1. */
+    static List<String> badPackFiles(Instance instance) {
+        List<String> out = new ArrayList<String>();
+        if (!instance.isMrpack()) return out;
+        File list = new File(instance.getDir(), com.gummer.launcher.modrinth.MrpackPacks.FILES);
+        if (!list.isFile()) return out;
+        try {
+            JsonNode files = MAPPER.readTree(list).path("files");
+            File content = instance.getContentDir();
+            for (Iterator<Map.Entry<String, JsonNode>> it = files.fields(); it.hasNext(); ) {
+                Map.Entry<String, JsonNode> e = it.next();
+                String path = e.getKey(), sha1 = e.getValue().path("sha1").asText("");
+                if (!path.startsWith("mods/") || !sha1.matches("[0-9a-fA-F]{40}")) continue;
+                File f = new File(content, path);
+                if (!f.isFile()) f = new File(content, path + InstanceMods.DISABLED);
+                if (!f.isFile()) continue; // прибраний гравцем мод не рахуємо пошкодженим
+                if (!sha1.equalsIgnoreCase(ModSides.sha1Cached(f))) out.add(path);
+            }
+        } catch (IOException | RuntimeException e) {
+            log.info("Helper: pack file list unreadable: " + e);
+        }
+        return out;
+    }
+
+    /** Розбір останнього вильоту, якщо після нього гра ще не закривалась без помилки; інакше null. */
+    static CrashAnalyzer.Diagnosis lastCrash(Instance instance) {
+        File f = new File(instance.getContentDir(), LAST_CRASH);
+        if (!f.isFile()) return null;
+        try {
+            JsonNode n = MAPPER.readTree(f);
+            long started = n.path("started").asLong(0);
+            int exit = n.path("exit").asInt(1);
+            String console = "";
+            File c = new File(instance.getDir(), com.skcraft.launcher.launch.LaunchProcessHandler.CONSOLE_FILE);
+            if (c.isFile() && c.lastModified() >= started) console = new String(Files.readAllBytes(c.toPath()), StandardCharsets.UTF_8);
+            return CrashAnalyzer.analyze(instance, started, console, exit);
+        } catch (IOException | RuntimeException e) {
+            log.info("Helper: last crash unreadable: " + e);
+            return null;
+        }
+    }
+
+    /** Лаунчер після гри: виліт (exit != 0) записується, нормальне закриття відмітку прибирає. */
+    public static void gameEnded(Instance instance, long startedAt, int exitCode, String key) {
+        if (instance == null || instance.getContentDir() == null) return;
+        File f = new File(instance.getContentDir(), LAST_CRASH);
+        try {
+            if (exitCode == 0) {
+                if (f.isFile() && !f.delete()) log.info("Could not remove " + f);
+                return;
+            }
+            f.getParentFile().mkdirs();
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("started", startedAt);
+            m.put("ended", System.currentTimeMillis());
+            m.put("exit", exitCode);
+            m.put("key", key);
+            MAPPER.writeValue(f, m);
+        } catch (IOException | RuntimeException e) {
+            log.info("Last crash mark not written: " + e);
+        }
+        Badges.forget(instance);
+    }
+
+    // ------------------------------------------------------------------ лагодження
+
+    /**
+     * «Лагодити збірку»: знімок, потім виправлення в сталому порядку (завантажувач, файли модпака, моди, версії
+     * залежностей, конфіги, options.txt, Java), після модів ще одне коло (нове виправлення може дати нову проблему: мод,
+     * поставлений замість іншого, тягне свою залежність). Мережа: не з потоку інтерфейсу.
+     */
+    public static Result fix(Launcher launcher, Instance instance, Report before, Consumer<String> progress) throws InterruptedException {
+        return fix(launcher, instance, before, progress, false);
+    }
+
+    /**
+     * {@code again}: ще одне коло після вильоту на пробному запуску ({@link TrialLaunch}): знімок першого кола лишається
+     * (новий затер би його, і «Повернути як було» повертало б лише до проміжного стану), зроблене дописується до нього.
+     */
+    public static Result fix(Launcher launcher, Instance instance, Report before, Consumer<String> progress, boolean again) throws InterruptedException {
+        Result res = new Result();
+        Consumer<String> say = progress != null ? progress : s -> { };
+        say.accept(tr("helper.step.snapshot"));
+        try {
+            res.snapshot = again && Snapshot.exists(instance) ? Snapshot.dir(instance) : Snapshot.take(instance);
+        } catch (IOException e) {
+            // без знімка не лагодимо: «Повернути як було» має працювати завжди
+            log.log(Level.WARNING, "Helper: snapshot failed, nothing changed", e);
+            res.failed.add(tr("helper.fail.snapshot", e.getLocalizedMessage()));
+            res.after = before;
+            return res;
+        }
+        // 1. завантажувач
+        if (before.loaderNeed != null) {
+            LoaderVersion lv = LoaderVersion.of(instance);
+            if (lv != null) {
+                String to = lv.pick(launcher, before.loaderNeed);
+                say.accept(tr("helper.step.loader", lv.title(), to));
+                try {
+                    LoaderVersion.raise(instance, to);
+                    res.done.add(tr("helper.done.loader", lv.title(), lv.version, to));
+                    res.needsInstall = true;
+                } catch (IOException e) {
+                    res.failed.add(tr("helper.fail.loader", lv.title(), e.getLocalizedMessage()));
+                }
+            }
+        }
+        // 2. файли модпака
+        if (!before.badPackFiles.isEmpty()) {
+            for (String path : before.badPackFiles) {
+                check();
+                say.accept(tr("helper.step.packFile", path.substring(path.lastIndexOf('/') + 1)));
+                try {
+                    redownloadPackFile(instance, path);
+                    res.done.add(tr("helper.done.packFile", path.substring(path.lastIndexOf('/') + 1)));
+                } catch (IOException e) {
+                    res.failed.add(tr("helper.fail.packFile", path.substring(path.lastIndexOf('/') + 1)));
+                }
+            }
+        }
+        // 3. моди, два кола
+        for (int round = 0; round < 2; round++) {
+            List<PreLaunchCheck.Issue> issues = round == 0 ? before.issues : PreLaunchCheck.find(instance);
+            List<ModVersionFix.Problem> dep = round == 0 ? before.depOld : ModVersionFix.find(instance);
+            if (issues.isEmpty() && dep.isEmpty()) break;
+            boolean changed = fixMods(instance, issues, res, say);
+            if (!dep.isEmpty()) {
+                say.accept(tr("helper.step.depOld"));
+                List<String> d = ModVersionFix.fix(instance, true);
+                for (String s : d) res.done.add(tr("helper.done.depOld", s));
+                changed |= !d.isEmpty();
+            }
+            if (!changed) break;
+        }
+        // 4. конфіги
+        if (before.blankConfigs) {
+            say.accept(tr("helper.step.configs"));
+            for (ConfigRepair.Fix f : ConfigRepair.repair(instance)) {
+                res.done.add(tr(f.restored ? "helper.done.configRestored" : "helper.done.configMoved", f.name()));
+            }
+        }
+        // 5. options.txt лише якщо зіпсований: у знімку він уже є, гра створить новий
+        if (before.optionsBroken) {
+            File o = new File(instance.getContentDir(), "options.txt");
+            if (o.isFile() && o.delete()) res.done.add(tr("helper.done.options"));
+            else res.failed.add(tr("helper.fail.options"));
+        }
+        // 6. Java гри лише якщо пошкоджена: тека відкладається, лаунчер поставить Java заново при встановленні
+        if (before.javaBroken) {
+            File jvm = javaDir(launcher, instance);
+            if (jvm != null && jvm.isDirectory()) {
+                File aside = new File(jvm.getParentFile(), jvm.getName() + ".broken-" + System.currentTimeMillis());
+                if (jvm.renameTo(aside)) {
+                    res.done.add(tr("helper.done.java", instance.getJavaRuntime()));
+                    res.needsInstall = true;
+                } else {
+                    res.failed.add(tr("helper.fail.java"));
+                }
+            }
+        }
+        // 7. файли гри: збірка знову «не встановлена», встановлення одразу після лагодження докачає все, чого бракує
+        if (before.gameFiles && instance.isInstalled()) {
+            instance.setInstalled(false);
+            res.done.add(tr("helper.done.gameFiles"));
+            res.needsInstall = true;
+        }
+        if (res.needsInstall && instance.isLocal()) {
+            instance.setUpdatePending(true);
+            com.skcraft.launcher.persistence.Persistence.commitAndForget(instance);
+        }
+        Snapshot.recordResult(res.snapshot, res.done);
+        // виліт був до лагодження: після нього рядок «Останній запуск закінчився вильотом» лише плутає (чи полагоджено,
+        // покаже наступний запуск, і він же поставить відмітку знову, якщо ні); відмітка лишається в знімку
+        if (!res.done.isEmpty()) {
+            File mark = new File(instance.getContentDir(), LAST_CRASH);
+            File kept = new File(res.snapshot, "last-crash.json");
+            if (mark.isFile() && kept.isFile()) {
+                // друге коло: у знімку вже відмітка вильоту до лагодження, ця з пробного запуску
+                if (!mark.delete()) log.info("Last crash mark not removed: " + mark);
+            } else if (mark.isFile()) {
+                try {
+                    Files.move(mark.toPath(), kept.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException e) {
+                    log.info("Last crash mark not moved: " + e);
+                }
+            }
+        }
+        Badges.forget(instance);
+        res.after = scan(launcher, instance);
+        log.info("Helper fix of " + instance.getName() + ": done " + res.done + ", failed " + res.failed + ", left " + res.after.findings);
+        return res;
+    }
+
+    private static void check() throws InterruptedException {
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+    }
+
+    /**
+     * Ланцюжок перевірки перед запуском («Знайти заміну», «Встановити сумісні версії», «Докачати»), потім дублікати
+     * (лишається новіша версія). Мод не під цю збірку, для якого заміни немає, і решта лишаються гравцю: вимкнути їх
+     * він вирішує сам у підсумку. true, якщо щось змінилось.
+     */
+    static boolean fixMods(Instance instance, List<PreLaunchCheck.Issue> issues, Result res, Consumer<String> say) throws InterruptedException {
+        boolean changed = false;
+        List<String> missing = new ArrayList<String>();
+        for (PreLaunchCheck.Issue is : issues) {
+            if ((is.kind != PreLaunchCheck.Kind.WRONG_LOADER && is.kind != PreLaunchCheck.Kind.WRONG_GAME) || is.disable.isEmpty()) continue;
+            File f = is.disable.get(0).file;
+            if (!f.isFile()) continue;
+            say.accept(tr("helper.step.swap", is.mod));
+            File nf = LoaderSwap.replace(instance, f, ModInfo.of(f), missing);
+            if (nf != null) {
+                res.done.add(tr("helper.done.swap", is.mod));
+                changed = true;
+            }
+        }
+        if (CompatFix.canTry(issues)) {
+            say.accept(tr("helper.step.compat"));
+            List<String> c = CompatFix.fix(instance, issues);
+            for (String s : c) res.done.add(tr("helper.done.compat", s));
+            changed |= !c.isEmpty();
+        }
+        for (PreLaunchCheck.Issue is : issues) {
+            if (is.kind != PreLaunchCheck.Kind.MISSING || is.disable.isEmpty()) continue;
+            if (!is.disable.get(0).file.isFile()) continue; // мод щойно замінено
+            say.accept(tr("helper.step.deps", is.mod));
+            List<String> got = DepFetch.fetch(instance, is.disable.get(0).file, java.util.Arrays.asList(is.detail.split(",\\s*")), missing);
+            for (String s : got) res.done.add(tr("helper.done.dep", s, is.mod));
+            changed |= !got.isEmpty();
+        }
+        // дублікати: той самий мод двічі, вибору тут немає (лишається новіша версія)
+        for (PreLaunchCheck.Issue is : PreLaunchCheck.find(instance)) {
+            if (is.kind != PreLaunchCheck.Kind.DUPLICATE) continue;
+            for (InstanceMods.Mod m : is.disable) {
+                try {
+                    InstanceMods.setEnabled(instance, m, false);
+                    res.done.add(tr("helper.done.duplicate", m.file.getName()));
+                    changed = true;
+                } catch (IOException e) {
+                    res.failed.add(tr("helper.fail.disable", m.file.getName(), e.getLocalizedMessage()));
+                }
+            }
+        }
+        for (String m : missing) if (!res.failed.contains(tr("helper.fail.notFound", m))) res.failed.add(tr("helper.fail.notFound", m));
+        return changed;
+    }
+
+    /**
+     * 01.12.2026 (власник схвалив «вибір, який із двох несумісних модів лишити»): лишити один мод несумісної пари,
+     * другий вимкнути (файл лишається, увімкнути можна у «Моди»). {@code keepOther}: лишити {@link PreLaunchCheck.Issue#other}.
+     * Повертає назву вимкненого файлу.
+     */
+    public static String keepOne(Instance instance, PreLaunchCheck.Issue is, boolean keepOther) throws IOException {
+        InstanceMods.Mod off = keepOther ? is.disable.get(0) : is.other;
+        try {
+            InstanceMods.setEnabled(instance, off, false);
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException(e.getLocalizedMessage(), e);
+        }
+        Badges.forget(instance);
+        log.info("Helper: " + instance.getName() + " keeps " + (keepOther ? is.other : is.disable.get(0)).file.getName()
+                + ", disabled " + off.file.getName());
+        return off.file.getName();
+    }
+
+    /**
+     * 01.12.2026 (власник схвалив «Поділитися звітом» у підтримку): звіт помічника текстом для звернення: збірка,
+     * завантажувач, скільки модів, що знайдено, що зроблено і що лишилось.
+     */
+    public static String reportText(Instance instance, Report found, Result fixed) {
+        StringBuilder b = new StringBuilder();
+        b.append(tr("helper.share.head", instance.getTitle()));
+        LoaderVersion lv = LoaderVersion.of(instance);
+        int mods = 0;
+        try {
+            for (InstanceMods.Mod m : InstanceMods.list(instance)) if (m.enabled) mods++;
+        } catch (RuntimeException ignored) {
+            // список модів не прочитався: без числа
+        }
+        b.append('\n').append(tr("helper.share.build", lv != null ? lv.title() + " " + lv.version : "-", mods));
+        Report now = fixed != null && fixed.after != null ? fixed.after : found;
+        if (found != null && fixed != null && !found.findings.isEmpty()) {
+            b.append("\n\n").append(tr("helper.share.found"));
+            for (Finding f : found.findings) b.append("\n- ").append(f.text);
+        }
+        if (fixed != null && !fixed.done.isEmpty()) {
+            b.append("\n\n").append(tr("helper.share.done"));
+            for (String s : fixed.done) b.append("\n- ").append(s);
+        }
+        if (fixed != null && !fixed.failed.isEmpty()) {
+            b.append("\n\n").append(tr("helper.share.failed"));
+            for (String s : fixed.failed) b.append("\n- ").append(s);
+        }
+        if (now != null) {
+            b.append("\n\n").append(now.findings.isEmpty() ? tr("helper.share.clean") : tr("helper.share.now"));
+            for (Finding f : now.findings) b.append("\n- ").append(f.text);
+        }
+        return b.toString();
+    }
+
+    /** Вимкнути моди, які лишились проблемою (вибір гравця в підсумку). Повертає скільки файлів вимкнено. */
+    public static int disableLeft(Instance instance) {
+        List<PreLaunchCheck.Issue> left = PreLaunchCheck.find(instance);
+        int n = PreLaunchCheck.disableAll(instance, left);
+        Badges.forget(instance);
+        return n;
+    }
+
+    /** Файл модпака заново з Modrinth за його sha1 (той самий файл байт у байт), з тим самим станом вкл/викл. */
+    static void redownloadPackFile(Instance instance, String path) throws IOException, InterruptedException {
+        JsonNode files = MAPPER.readTree(new File(instance.getDir(), com.gummer.launcher.modrinth.MrpackPacks.FILES)).path("files");
+        String sha1 = files.path(path).path("sha1").asText("").toLowerCase(Locale.ROOT);
+        if (!sha1.matches("[0-9a-f]{40}")) throw new IOException("No sha1 for " + path);
+        JsonNode v = MAPPER.readTree(new String(com.gummer.launcher.modrinth.MrpackPacks.fetch(
+                new URL("https://api.modrinth.com/v2/version_file/" + sha1 + "?algorithm=sha1"), null), StandardCharsets.UTF_8));
+        String url = null;
+        for (JsonNode f : v.path("files")) {
+            if (sha1.equalsIgnoreCase(f.path("hashes").path("sha1").asText(""))) url = f.path("url").asText(null);
+        }
+        if (url == null || !url.startsWith("https://cdn.modrinth.com/")) throw new IOException("Not on Modrinth: " + path);
+        byte[] data = com.gummer.launcher.modrinth.MrpackPacks.fetch(new URL(url), null);
+        if (!sha1.equals(sha1(data))) throw new IOException("Hash mismatch after download: " + path);
+        File content = instance.getContentDir();
+        File target = new File(content, path);
+        if (!target.isFile() && new File(content, path + InstanceMods.DISABLED).isFile()) target = new File(content, path + InstanceMods.DISABLED);
+        File tmp = new File(target.getPath() + ".helper-tmp");
+        Files.write(tmp.toPath(), data);
+        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    static String sha1(byte[] data) {
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-1").digest(data);
+            StringBuilder sb = new StringBuilder();
+            for (byte b : d) sb.append(String.format("%02x", b & 0xff));
+            return sb.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    // ------------------------------------------------------------------ знімок і «Повернути як було»
+
+    /**
+     * Знімок збірки перед «Лагодити збірку»: {@code mods/} (жорсткі посилання, без копіювання гігабайтів; де не можна,
+     * копія), {@code config/} і {@code options.txt} (копії), файли версії завантажувача з теки збірки. Лежить у
+     * {@code .gummer/helper-snapshot} теки гри; зберігається лише останній. «Повернути як було» відкладає теперішні
+     * {@code mods/} і {@code config/} у {@code .gummer/helper-snapshot-after} і повертає знімок.
+     */
+    public static final class Snapshot {
+        static final String DIR = ".gummer/helper-snapshot";
+        static final String AFTER = ".gummer/helper-snapshot-after";
+        static final String[] LOADER_FILES = {"fabric-loader.txt", "quilt-loader.txt", "forge-loader.txt", "neoforge-loader.txt",
+                com.gummer.launcher.modrinth.MrpackPacks.INFO};
+
+        private Snapshot() {
+        }
+
+        static File dir(Instance instance) {
+            return new File(instance.getContentDir(), DIR);
+        }
+
+        /** Чи є що повертати (знімок останнього «Лагодити збірку»). */
+        public static boolean exists(Instance instance) {
+            return instance != null && instance.getContentDir() != null && new File(dir(instance), "snapshot.json").isFile();
+        }
+
+        /** Коли зроблено знімок (мс) і що тоді зроблено, або null. */
+        public static JsonNode info(Instance instance) {
+            try {
+                File f = new File(dir(instance), "snapshot.json");
+                return f.isFile() ? MAPPER.readTree(f) : null;
+            } catch (IOException e) {
+                return null;
+            }
+        }
+
+        static File take(Instance instance) throws IOException {
+            File content = instance.getContentDir();
+            File d = dir(instance);
+            if (d.exists()) deleteTree(d.toPath()); // лише попередній знімок помічника, нічого іншого
+            File tmp = new File(d.getPath() + ".tmp");
+            if (tmp.exists()) deleteTree(tmp.toPath());
+            if (!tmp.mkdirs()) throw new IOException("Cannot create " + tmp);
+            File mods = new File(content, "mods");
+            if (mods.isDirectory()) linkTree(mods.toPath(), new File(tmp, "mods").toPath());
+            File config = new File(content, "config");
+            if (config.isDirectory()) copyTree(config.toPath(), new File(tmp, "config").toPath());
+            File options = new File(content, "options.txt");
+            if (options.isFile()) Files.copy(options.toPath(), new File(tmp, "options.txt").toPath(), StandardCopyOption.COPY_ATTRIBUTES);
+            File loader = new File(tmp, "loader");
+            loader.mkdirs();
+            for (String n : LOADER_FILES) {
+                File f = new File(instance.getDir(), n);
+                if (f.isFile()) Files.copy(f.toPath(), new File(loader, n).toPath(), StandardCopyOption.COPY_ATTRIBUTES);
+            }
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("at", System.currentTimeMillis());
+            m.put("mods", mods.isDirectory());
+            m.put("config", config.isDirectory());
+            m.put("options", options.isFile());
+            MAPPER.writerWithDefaultPrettyPrinter().writeValue(new File(tmp, "snapshot.json"), m);
+            if (!tmp.renameTo(d)) throw new IOException("Cannot finish snapshot " + d);
+            log.info("Helper snapshot of " + instance.getName() + " in " + d);
+            return d;
+        }
+
+        static void recordResult(File snapshot, List<String> done) {
+            if (snapshot == null) return;
+            try {
+                File f = new File(snapshot, "snapshot.json");
+                com.fasterxml.jackson.databind.node.ObjectNode n = (com.fasterxml.jackson.databind.node.ObjectNode) MAPPER.readTree(f);
+                // 01.12.2026: дописується (друге коло після пробного запуску, fix(..., again))
+                com.fasterxml.jackson.databind.node.ArrayNode a = n.path("done").isArray()
+                        ? (com.fasterxml.jackson.databind.node.ArrayNode) n.get("done") : n.putArray("done");
+                for (String s : done) a.add(s);
+                MAPPER.writerWithDefaultPrettyPrinter().writeValue(f, n);
+            } catch (IOException | RuntimeException e) {
+                log.info("Helper snapshot note not written: " + e);
+            }
+        }
+
+        /**
+         * «Повернути як було»: {@code mods/}, {@code config/}, {@code options.txt} і версія завантажувача як у знімку.
+         * Теперішні {@code mods/} і {@code config/} відкладаються в {@code .gummer/helper-snapshot-after} (не
+         * видаляються). Знімок після цього прибирається. Java не повертається: свіжа Java не шкодить.
+         */
+        public static void restore(Instance instance) throws IOException {
+            File d = dir(instance);
+            JsonNode info = info(instance);
+            if (info == null) throw new IOException("No helper snapshot for " + instance.getName());
+            File content = instance.getContentDir();
+            File after = new File(content, AFTER);
+            if (after.exists()) deleteTree(after.toPath());
+            after.mkdirs();
+            for (String part : new String[]{"mods", "config"}) {
+                File now = new File(content, part);
+                if (now.exists()) Files.move(now.toPath(), new File(after, part).toPath());
+                File was = new File(d, part);
+                if (info.path(part).asBoolean(false) && was.isDirectory()) Files.move(was.toPath(), now.toPath());
+                else if ("mods".equals(part)) now.mkdirs();
+            }
+            File options = new File(content, "options.txt");
+            File wasOptions = new File(d, "options.txt");
+            if (wasOptions.isFile()) Files.copy(wasOptions.toPath(), options.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+            File wasCrash = new File(d, "last-crash.json");
+            if (wasCrash.isFile()) Files.copy(wasCrash.toPath(), new File(content, LAST_CRASH).toPath(), StandardCopyOption.REPLACE_EXISTING);
+            boolean loaderChanged = false;
+            for (String n : LOADER_FILES) {
+                File was = new File(new File(d, "loader"), n), now = new File(instance.getDir(), n);
+                if (was.isFile()) {
+                    if (!now.isFile() || !java.util.Arrays.equals(Files.readAllBytes(was.toPath()), Files.readAllBytes(now.toPath()))) {
+                        Files.copy(was.toPath(), now.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                        loaderChanged = true;
+                    }
+                }
+            }
+            if (loaderChanged) {
+                com.gummer.launcher.modrinth.MrpackPacks.forgetInfo(instance.getDir());
+                instance.setUpdatePending(true);
+                com.skcraft.launcher.persistence.Persistence.commitAndForget(instance);
+            }
+            deleteTree(d.toPath());
+            Badges.forget(instance);
+            log.info("Helper snapshot restored for " + instance.getName() + (loaderChanged ? ", loader version restored" : ""));
+        }
+
+        private static void linkTree(java.nio.file.Path from, java.nio.file.Path to) throws IOException {
+            Files.createDirectories(to);
+            try (java.util.stream.Stream<java.nio.file.Path> s = Files.list(from)) {
+                for (java.nio.file.Path p : (Iterable<java.nio.file.Path>) s::iterator) {
+                    java.nio.file.Path t = to.resolve(p.getFileName().toString());
+                    if (Files.isDirectory(p)) linkTree(p, t);
+                    else {
+                        try {
+                            Files.createLink(t, p);
+                        } catch (IOException | UnsupportedOperationException e) {
+                            Files.copy(p, t, StandardCopyOption.COPY_ATTRIBUTES);
+                        }
+                    }
+                }
+            }
+        }
+
+        private static void copyTree(java.nio.file.Path from, java.nio.file.Path to) throws IOException {
+            Files.createDirectories(to);
+            try (java.util.stream.Stream<java.nio.file.Path> s = Files.list(from)) {
+                for (java.nio.file.Path p : (Iterable<java.nio.file.Path>) s::iterator) {
+                    java.nio.file.Path t = to.resolve(p.getFileName().toString());
+                    if (Files.isDirectory(p)) copyTree(p, t);
+                    else Files.copy(p, t, StandardCopyOption.COPY_ATTRIBUTES);
+                }
+            }
+        }
+
+        static void deleteTree(java.nio.file.Path p) throws IOException {
+            if (!Files.exists(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
+            if (Files.isDirectory(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                try (java.util.stream.Stream<java.nio.file.Path> s = Files.list(p)) {
+                    for (java.nio.file.Path c : (Iterable<java.nio.file.Path>) s::iterator) deleteTree(c);
+                }
+            }
+            Files.delete(p);
+        }
+    }
+
+    // ------------------------------------------------------------------ «Проблем: N» у списку збірок
+
+    /**
+     * Скільки проблем у збірки (без попереджень), для списку збірок. Рахується у фоні ({@link #refresh}), один раз
+     * за запуск лаунчера і після кожної гри чи «Лагодити збірку»; список лише читає готове.
+     */
+    /**
+     * 01.12.2026: скільки того, що «Лагодити збірку» лагодить сама, для «Запуску» (відкрити «Помічника» замість гри).
+     * Без відмітки вильоту (її не полагодиш, і після кожного вильоту помічник вискакував би на кожен запуск) і без
+     * файлів гри (їх «Запуск» доставляє сам). Без мережі, мілісекунди.
+     */
+    public static int fixableBeforeLaunch(Launcher launcher, Instance i) {
+        int n = 0;
+        try {
+            n += PreLaunchCheck.find(i).size();
+            n += ModVersionFix.find(i).size();
+            n += ConfigRepair.find(i).isEmpty() ? 0 : 1;
+            if (blankFile(new File(i.getContentDir(), "options.txt"))) n++;
+            File jvm = javaDir(launcher, i);
+            if (jvm != null && jvm.isDirectory() && !com.gummer.launcher.util.BundledJava.hasJavaBinary(jvm)) n++;
+        } catch (RuntimeException e) {
+            log.log(Level.FINE, "Helper check for " + i.getName() + " failed", e);
+        }
+        return n;
+    }
+
+    public static final class Badges {
+        private static final Map<String, Integer> COUNT = new java.util.concurrent.ConcurrentHashMap<String, Integer>();
+        private static volatile boolean running;
+        /** Запит прийшов, поки рахувалось: після кола порахувати ще раз (інакше збірку після «Лагодити» пропускало). */
+        private static volatile boolean again;
+
+        private Badges() {
+        }
+
+        /** Відома кількість проблем, або 0 (ще не рахувалось чи проблем немає). */
+        public static int of(Instance instance) {
+            if (instance == null || !instance.isLocal() || instance.peekDir() == null) return 0;
+            Integer n = COUNT.get(instance.peekDir().getPath());
+            return n == null ? 0 : n;
+        }
+
+        static void forget(Instance instance) {
+            if (instance != null && instance.peekDir() != null) COUNT.remove(instance.peekDir().getPath());
+        }
+
+        /** Порахувати для всіх своїх збірок, яких ще немає, у фоні; {@code changed} у потоці інтерфейсу. */
+        public static void refresh(final Launcher launcher, final Runnable changed) {
+            if (launcher == null) return;
+            if (running) {
+                again = true;
+                return;
+            }
+            final List<Instance> todo = new ArrayList<Instance>();
+            synchronized (launcher.getInstances()) {
+                for (Instance i : launcher.getInstances().getInstances()) {
+                    if (supported(i) && i.peekDir() != null && !COUNT.containsKey(i.peekDir().getPath())) todo.add(i);
+                }
+            }
+            if (todo.isEmpty()) return;
+            running = true;
+            again = false;
+            ModrinthBrowse.POOL.submit(() -> {
+                boolean any = false;
+                try {
+                    for (Instance i : todo) {
+                        int n = quick(launcher, i);
+                        Integer was = COUNT.put(i.peekDir().getPath(), n);
+                        // 01.12.2026 ~16:30 (власник: «після лагодження лишилось "5 проблем"»): після «Лагодити збірку»
+                        // число стерто (forget) і порахувалось 0, а «змінилось» рахувалось лише для n > 0, тож список і
+                        // ключ так і малювали старі 5. Нове число завжди перемальовує
+                        if (was == null || was != n) any = true;
+                    }
+                } finally {
+                    running = false;
+                }
+                if (any && changed != null) javax.swing.SwingUtilities.invokeLater(changed);
+                if (again) {
+                    again = false;
+                    javax.swing.SwingUtilities.invokeLater(() -> refresh(launcher, changed));
+                }
+            });
+        }
+
+        /**
+         * Перерахувати одну збірку у фоні (вибір у списку, після «Керування збіркою»): гравець міг додати чи прибрати мод
+         * сам. {@code changed} лише якщо число змінилось, тож виклик з {@code changed} не зациклюється.
+         */
+        public static void recheck(final Launcher launcher, final Instance instance, final Runnable changed) {
+            if (launcher == null || !supported(instance) || instance.peekDir() == null) return;
+            final String key = instance.peekDir().getPath();
+            ModrinthBrowse.POOL.submit(() -> {
+                int n = quick(launcher, instance);
+                Integer was = COUNT.put(key, n);
+                if ((was == null || was != n) && changed != null) javax.swing.SwingUtilities.invokeLater(changed);
+            });
+        }
+
+        /** Швидкий підрахунок для значка: без розбору вильоту і без хешів файлів модпака. */
+        static int quick(Launcher launcher, Instance i) {
+            int n = fixableBeforeLaunch(launcher, i);
+            try {
+                removedIds(i); // запам'ятати моди збірки: так помічник потім знає, які прибрали
+                if (new File(i.getContentDir(), LAST_CRASH).isFile()) n++;
+                if (gameFilesMissing(launcher, i)) n++;
+            } catch (RuntimeException e) {
+                log.log(Level.FINE, "Helper badge for " + i.getName() + " failed", e);
+            }
+            return n;
+        }
+    }
+}

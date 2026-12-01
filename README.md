@@ -81,7 +81,12 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.42.5
+## What's new in 1.43.0
+
+**1.43.0:**
+
+- **Build helper.** The wrench next to "Build settings": the helper checks your whole build (mods, loader, configs, game settings, Java, memory and disk space) and fixes what it finds with "Fix the build", and "Undo" rolls everything back in one click. If the build has a problem, "Launch" opens the helper first.
+- **Also:** "Launch" delivers missing game files by itself instead of the "missing asset index" error; fewer false "outdated" mods; mod badges in "Manage build" show up right away; "Play with a friend" no longer opens the world to LAN after the account picker was closed.
 
 **1.42.5 (hotfix):** Mod check before launch without false alarms on modpacks: mods installed by the modpack itself and not changed by you are no longer called wrong for the game version or loader, duplicates or incompatible with each other; the game version is counted the way Forge and NeoForge count it (in 1.21.1 mods marked for 1.21 fit too); in Forge builds mods made for Forge and NeoForge in one file are read from the Forge side. Modpack download shows the files being downloaded right now (up to 16 at once) and the speed. FPS mods and mod sets: the mods are named before, during and after installing. Friend avatars are ready before the list is shown. Linux: dropdown lists and menus open where they should.
 

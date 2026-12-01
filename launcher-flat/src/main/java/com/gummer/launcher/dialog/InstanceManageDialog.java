@@ -370,6 +370,9 @@ public class InstanceManageDialog extends JDialog {
         // лізти ... в самому низу маленька кнопочка»): пам'ять і Java одразу, першою карткою
         p.add(memJavaCard());
 
+        // 01.12.2026: «Помічник» збірки (власник: назва «Помічник», дія всередині «Лагодити збірку»), лише свої збірки
+        if (com.gummer.launcher.manage.BuildDoctor.supported(instance)) p.add(helperCard());
+
         // назва
         JPanel nameCard = card();
         nameCard.add(LookUi.title(tr("manage.name.title"), 15f));
@@ -393,10 +396,12 @@ public class InstanceManageDialog extends JDialog {
                 rename(null, original);
                 name.setText(instance.getTitle());
             });
-        } else {
-            nameCard.add(LookUi.body(tr(instance.isBuiltIn() ? "manage.name.notInstalled" : "manage.name.notForServers"), true), "wmin 0");
+        } else if (instance.isBuiltIn()) {
+            nameCard.add(LookUi.body(tr("manage.name.notInstalled"), true), "wmin 0");
         }
-        p.add(nameCard);
+        // 01.12.2026 (власник: «в сталдейзі прибрати назва та копія збірки взагалі. нашо вони там? лише купа зайвого
+        // тексту»): у збірках серверів (GummerCraft, StalDayZ) картка «Назва» була лише поясненням, що змінити не можна
+        if (canRename || instance.isBuiltIn()) p.add(nameCard);
 
         // 17.11.2026: своя іконка і фон копії (InstanceArt)
         if (com.gummer.launcher.manage.InstanceArt.supported(instance)) p.add(artCard());
@@ -441,11 +446,12 @@ public class InstanceManageDialog extends JDialog {
                 makeCopy(copyName.getText(), parts);
             });
         } else {
-            String why = com.gummer.launcher.manage.InstanceMods.packModsLocked(instance) ? "manage.copy.notForModpacks"
-                    : !instance.isBuiltIn() && !instance.isInstalled() ? "manage.copy.notInstalled" : "manage.copy.notSupported";
+            String why = !instance.isBuiltIn() && !instance.isInstalled() ? "manage.copy.notInstalled" : "manage.copy.notSupported";
             copyCard.add(LookUi.body(tr(why), true), "wmin 0");
         }
-        p.add(copyCard);
+        // 01.12.2026 (власник, див. «Назва» вище): у StalDayZ картка «Копія збірки» була лише поясненням, чому не можна
+        // (manage.copy.notForModpacks), тож її немає зовсім
+        if (InstanceCopies.canCopy(instance) || !com.gummer.launcher.manage.InstanceMods.packModsLocked(instance)) p.add(copyCard);
 
         // 17.11.2026: модпак Modrinth: версія, оновлення на вибір гравця, повернення попередньої
         if (com.gummer.launcher.modrinth.MrpackUpdate.canUpdate(instance)) p.add(modpackCard());
@@ -833,6 +839,26 @@ public class InstanceManageDialog extends JDialog {
      * 18.11.2026 (власник: «повернення до початкового стану для копій збірок»): картка копії на «Загальне»: повернути
      * до стану на момент копіювання (manage.CopyReset) і скасувати останнє повернення.
      */
+    private JPanel helperCard() {
+        final JPanel c = card();
+        int problems = com.gummer.launcher.manage.BuildDoctor.Badges.of(instance);
+        c.add(LookUi.title(problems > 0 ? tr("helper.cardTitleProblems", problems) : tr("helper.cardTitle"), 15f));
+        c.add(LookUi.body(tr("helper.cardText"), true), "wmin 0");
+        JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[]push", "[34!]"));
+        row.setOpaque(false);
+        JButton go = KidUi.iconButton(problems > 0 ? LookUi.primary(new JButton(tr("helper.cardButton"))) : LookUi.secondary(new JButton(tr("helper.cardButton"))),
+                FunIcon.Kind.WRENCH);
+        go.putClientProperty("FlatLaf.styleClass", null);
+        go.addActionListener(e -> BuildHelperDialog.open(this, launcher, instance, () -> {
+            changed = true;
+            if (current == MODS) fillMods();
+            if (host != null) host.instanceChanged();
+        }));
+        row.add(go, "h 34!");
+        c.add(row, "gaptop 6");
+        return c;
+    }
+
     private JPanel copyResetCard() {
         final JPanel c = card();
         c.add(LookUi.title(tr("copyReset.title"), 15f));
@@ -1318,16 +1344,22 @@ public class InstanceManageDialog extends JDialog {
             }
             ready.add(new Object[]{m, info, icon == NO_ICON ? null : icon});
         }
-        if (ready != null) {
+        java.util.concurrent.CompletableFuture<List<Object[]>> read = modsPrefetch;
+        boolean prefetchFits = read != null && modsShown.equals(modsPrefetchSig);
+        // 01.12.2026: фонове читання ще шукає позначки (warmModLookups): краще мить почекати, ніж рядки, що скачуть
+        if (ready != null && !(prefetchFits && !read.isDone())) {
             showModRows(ready, gen);
             return;
         }
         modsList.add(small(tr("manage.mods.loading")), "wmin 0");
         modsList.revalidate();
         modsList.repaint();
-        java.util.concurrent.CompletableFuture<List<Object[]>> read = modsPrefetch;
-        if (read == null || !modsShown.equals(modsPrefetchSig)) {
-            read = java.util.concurrent.CompletableFuture.supplyAsync(() -> readModRows(mods));
+        if (!prefetchFits) {
+            read = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                List<Object[]> rows = readModRows(mods);
+                warmModLookups(rows);
+                return rows;
+            });
         }
         read.whenComplete((rows, err) -> SwingUtilities.invokeLater(() -> {
             if (gen != modsGen) return;
@@ -1378,10 +1410,75 @@ public class InstanceManageDialog extends JDialog {
             List<InstanceMods.Mod> mods = InstanceMods.list(instance);
             modsPrefetchSig = modsSignature(mods, InstanceMods.optionals(instance));
             List<Object[]> rows = readModRows(mods);
-            for (InstanceMods.Mod m : mods) com.gummer.launcher.manage.ModSides.cached(m.file); // позначки з диска
+            warmModLookups(rows);
             return rows;
         });
         modsPrefetch = f;
+    }
+
+    /** 01.12.2026: найдовше, скільки список модів чекає на позначки з мережі, перш ніж показатись без них. */
+    private static final long MOD_LOOKUP_WAIT_MS = 1500;
+    private static final java.util.concurrent.ExecutorService MOD_LOOKUPS = java.util.concurrent.Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "GummerCraft mod tags");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /**
+     * 01.12.2026 (власник: «налаштування збірки - моди - і всі позначки на модах (клієнт сервер і ще якісь елементи)
+     * підгружаються на очах і скачуть»): сторони модів, сторінки «Сайт мода» і оновлення шукаються одразу з відкриттям
+     * вікна, три запити паралельно, а не після показу рядків. Знайдене лягає в кеші ({@code ModSides}, {@code ModPages},
+     * {@code ModUpdates}), і рядок мода бере його при створенні, тож з'являється вже з усіма позначками. Чекаємо не
+     * довше {@value #MOD_LOOKUP_WAIT_MS} мс: без мережі список показується без позначок, а пізні відповіді, як і
+     * раніше, додаються після. Не з потоку інтерфейсу.
+     */
+    private void warmModLookups(List<Object[]> rows) {
+        long t0 = System.nanoTime();
+        final List<File> all = new ArrayList<File>(), noUrl = new ArrayList<File>(), own = new ArrayList<File>();
+        final String game = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
+        final String[] loaders = com.gummer.launcher.manage.ModrinthBrowse.loadersOf(com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD, instance);
+        java.util.Set<String> packMods = packModPaths();
+        for (Object[] r : rows) {
+            InstanceMods.Mod m = (InstanceMods.Mod) r[0];
+            all.add(m.file);
+            if (((com.gummer.launcher.manage.ModInfo) r[1]).url == null) noUrl.add(m.file);
+            if (updatable(m, packMods)) own.add(m.file);
+        }
+        List<java.util.concurrent.Future<?>> jobs = new ArrayList<java.util.concurrent.Future<?>>();
+        jobs.add(MOD_LOOKUPS.submit(() -> com.gummer.launcher.manage.ModSides.lookup(all)));
+        if (!noUrl.isEmpty()) jobs.add(MOD_LOOKUPS.submit(() -> {
+            com.gummer.launcher.manage.ModPages.resolve(noUrl);
+            return null;
+        }));
+        if (!own.isEmpty() && game != null && loaders != null) {
+            jobs.add(MOD_LOOKUPS.submit(() -> com.gummer.launcher.manage.ModUpdates.check(own, game, loaders)));
+        }
+        long deadline = System.nanoTime() + MOD_LOOKUP_WAIT_MS * 1000000L;
+        for (java.util.concurrent.Future<?> j : jobs) {
+            try {
+                j.get(Math.max(0, deadline - System.nanoTime()), java.util.concurrent.TimeUnit.NANOSECONDS);
+            } catch (java.util.concurrent.TimeoutException e) {
+                break; // решта докінчиться у фоні, позначки додадуться після показу
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            } catch (Exception ignored) {
+                // без цієї позначки
+            }
+        }
+        java.util.logging.Logger.getLogger(InstanceManageDialog.class.getName()).info("Mods list: tags looked up in "
+                + (System.nanoTime() - t0) / 1000000 + " ms");
+    }
+
+    /** Шляхи модів, які оновлює сам модпак Modrinth (mods/ім'я малими літерами). */
+    private java.util.Set<String> packModPaths() {
+        // 17.11.2026: моди модпака Modrinth оновлює сам модпак («Оновити до ...» на «Загальне»)
+        return instance.isMrpack() ? com.gummer.launcher.modrinth.MrpackUpdate.packPaths(instance) : java.util.Collections.<String>emptySet();
+    }
+
+    /** Чи перевіряти оновлення мода: лише свої моди гравця, не з модпака. */
+    private static boolean updatable(InstanceMods.Mod m, java.util.Set<String> packMods) {
+        return m.source == InstanceMods.Source.OWN && !packMods.contains(("mods/" + m.name).toLowerCase(Locale.ROOT));
     }
 
     /**
@@ -1395,6 +1492,10 @@ public class InstanceManageDialog extends JDialog {
         }
         modsList.removeAll();
         final String q = modsSearch.getText().trim().toLowerCase(Locale.ROOT);
+        // 01.12.2026: оновлення, які вже знайдено (warmModLookups чи фонова перевірка бейджа), позначаються одразу в рядку
+        final String game = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
+        final String[] loaders = com.gummer.launcher.manage.ModrinthBrowse.loadersOf(com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD, instance);
+        final java.util.Set<String> packMods = game != null && loaders != null ? packModPaths() : java.util.Collections.<String>emptySet();
         final int[] at = {0};
         final Runnable[] step = new Runnable[1];
         step[0] = () -> {
@@ -1403,6 +1504,13 @@ public class InstanceManageDialog extends JDialog {
             for (int k = at[0]; k < to; k++) {
                 Object[] r = rows.get(k);
                 ModRow row = new ModRow((InstanceMods.Mod) r[0], (com.gummer.launcher.manage.ModInfo) r[1], (Image) r[2]);
+                if (game != null && loaders != null && updatable(row.mod, packMods)) {
+                    com.gummer.launcher.manage.ModUpdates.Update u = com.gummer.launcher.manage.ModUpdates.peek(row.mod.file, game, loaders);
+                    if (u != null) {
+                        pendingUpdates.put(row, u);
+                        row.setUpdate(u);
+                    }
+                }
                 if (!q.isEmpty() && !row.matches(q)) row.setVisible(false); // пошук уже введено: без миготіння
                 modRows.add(row);
                 modsList.add(row, "wmin 0, hidemode 3"); // схований пошуком рядок не займає місця
@@ -1414,6 +1522,7 @@ public class InstanceManageDialog extends JDialog {
                 SwingUtilities.invokeLater(step[0]);
                 return;
             }
+            if (!pendingUpdates.isEmpty()) showUpdateAll();
             filterMods();
             loadSides();
             loadUpdates(); // 17.11.2026: паралельно з позначками сторін, а не після них (кнопка «Оновити все» на ~1 с раніше)
@@ -1513,27 +1622,31 @@ public class InstanceManageDialog extends JDialog {
 
     private void loadUpdates() {
         if (updatesLoader != null) updatesLoader.cancel(true);
-        pendingUpdates.clear();
         updatesChecking = false;
-        updateAll.setVisible(false);
         final String game = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
         final String[] loaders = com.gummer.launcher.manage.ModrinthBrowse.loadersOf(com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD, instance);
-        if (game == null || loaders == null) return;
+        if (game == null || loaders == null) {
+            pendingUpdates.clear();
+            updateAll.setVisible(false);
+            return;
+        }
         final List<ModRow> rows = new ArrayList<ModRow>();
         final List<File> files = new ArrayList<File>();
-        // 17.11.2026: моди модпака Modrinth оновлює сам модпак («Оновити до ...» на «Загальне»)
-        final java.util.Set<String> packMods = instance.isMrpack() ? com.gummer.launcher.modrinth.MrpackUpdate.packPaths(instance)
-                : java.util.Collections.<String>emptySet();
+        final java.util.Set<String> packMods = packModPaths();
         for (ModRow r : modRows) {
-            if (r.mod.source != InstanceMods.Source.OWN) continue;
-            if (packMods.contains(("mods/" + r.mod.name).toLowerCase(Locale.ROOT))) continue;
+            if (!updatable(r.mod, packMods)) continue;
             rows.add(r);
             files.add(r.mod.file);
         }
-        if (files.isEmpty()) return;
-        // 17.11.2026: фонова перевірка (бейдж у списку) уже знає, що оновлення є: кнопка одразу, поки уточнюється список
+        if (files.isEmpty()) {
+            pendingUpdates.clear();
+            updateAll.setVisible(false);
+            return;
+        }
+        // 17.11.2026: фонова перевірка (бейдж у списку) уже знає, що оновлення є: кнопка одразу, поки уточнюється список.
+        // 01.12.2026: якщо оновлення вже позначено з кешу (showModRows), кнопка «Оновити все» вже стоїть
         com.gummer.launcher.manage.UpdateBadges.Info known = com.gummer.launcher.manage.UpdateBadges.of(instance);
-        if (known != null && known.mods > 0) {
+        if (pendingUpdates.isEmpty() && known != null && known.mods > 0) {
             updateAll.setText(tr("manage.mods.checking"));
             updateAll.setEnabled(false);
             updateAll.setVisible(true);
@@ -1554,11 +1667,15 @@ public class InstanceManageDialog extends JDialog {
                     java.util.Map<File, com.gummer.launcher.manage.ModUpdates.Update> m = get();
                     boolean changed = false;
                     for (ModRow r : rows) {
+                        if (!modRows.contains(r)) continue;
                         com.gummer.launcher.manage.ModUpdates.Update u = m.get(r.mod.file);
-                        if (u == null || !modRows.contains(r)) continue;
+                        if (u == null) {
+                            // 01.12.2026: позначене з кешу оновлення вже поставлено чи відкликано: позначку прибрати
+                            if (pendingUpdates.remove(r) != null) changed |= r.clearUpdate();
+                            continue;
+                        }
                         pendingUpdates.put(r, u);
-                        r.setUpdate(u);
-                        changed = true;
+                        changed |= r.setUpdate(u);
                     }
                     showUpdateAll();
                     if (modsUpdatesOnly()) filterMods(); // «Є оновлення»: показати знайдене
@@ -1568,7 +1685,8 @@ public class InstanceManageDialog extends JDialog {
                         modsList.repaint();
                     }
                 } catch (Exception ignored) {
-                    // без оновлень
+                    // без оновлень (позначене з кешу лишається)
+                    showUpdateAll();
                     if (modsUpdatesOnly()) filterMods();
                 }
             }
@@ -1979,9 +2097,21 @@ public class InstanceManageDialog extends JDialog {
 
         private JLabel update;
 
-        /** 17.11.2026: позначка «оновлення»: клік ставить нову версію саме цього мода. */
-        void setUpdate(com.gummer.launcher.manage.ModUpdates.Update u) {
-            if (update != null) return;
+        /** 01.12.2026: свіжа перевірка не підтвердила оновлення, позначене з кешу. true, якщо рядок змінився. */
+        boolean clearUpdate() {
+            if (update == null) return false;
+            sideLine.remove(update);
+            update = null;
+            sideLine.revalidate();
+            return true;
+        }
+
+        /** 17.11.2026: позначка «оновлення»: клік ставить нову версію саме цього мода. true, якщо позначку додано. */
+        boolean setUpdate(com.gummer.launcher.manage.ModUpdates.Update u) {
+            if (update != null) {
+                update.setToolTipText(tr("manage.mods.updateTip", u.versionNumber)); // свіжа перевірка могла знайти новішу
+                return false;
+            }
             update = tag(tr("manage.mods.updateTag"), pal.accent);
             update.setToolTipText(tr("manage.mods.updateTip", u.versionNumber));
             update.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -1993,6 +2123,7 @@ public class InstanceManageDialog extends JDialog {
             });
             sideLine.add(update);
             sideLine.revalidate();
+            return true;
         }
 
         void updating() {
@@ -2060,6 +2191,7 @@ public class InstanceManageDialog extends JDialog {
             warn.setForeground(new Color(0xE5, 0x6B, 0x5D));
             warn.setVisible(false);
             if (info.url != null) meta.add(siteLink(info.url));
+            else if ((page = com.gummer.launcher.manage.ModPages.peek(mod.file)) != null) meta.add(siteLink(page)); // 01.12.2026: знайдене раніше одразу
             // 25.11.2026 (власник: «щоб моди в списку модів можна було не лише вимикати, а й видаляти»): лише свої моди
             // гравця; мод модпаку повернеться з першим оновленням чи перевіркою збірки, його вимикають
             if (mod.source == InstanceMods.Source.OWN && !mod.locked) {

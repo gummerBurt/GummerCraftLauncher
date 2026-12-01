@@ -869,6 +869,8 @@ public class InstanceTableModel extends AbstractTableModel {
     private static final String GREY = "#969896";
     private static final String AMBER = "#e0b050";
     private static final String GREEN = "#7ccf6a";
+    /** 01.12.2026: «Проблем: N» («Помічник» збірки). */
+    private static final String RED = "#ef6b6b";
 
     private static String span(String color, String text) {
         return "<span style=\"color:" + color + ";\">" + SwingHelper.htmlEscape(text) + "</span>";
@@ -1480,6 +1482,9 @@ public class InstanceTableModel extends AbstractTableModel {
             state = part(AMBER, SharedLocale.tr("launcher.requiresUpdateHint"));
         } else if (instance.isUpdatePending()) {
             state = part(AMBER, SharedLocale.tr("launcher.updatePendingHint"));
+        } else if (installedOnly && com.gummer.launcher.manage.BuildDoctor.Badges.of(instance) > 0) {
+            // 01.12.2026: «Проблем: 2» червоним: «Помічник» знайшов, що лагодити (рахується у фоні, BuildDoctor.Badges)
+            state = part(RED, SharedLocale.tr("launcher.helperProblems", com.gummer.launcher.manage.BuildDoctor.Badges.of(instance)));
         } else {
             state = null; // оновлення показує стрілка на іконці (17.11.2026)
         }

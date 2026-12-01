@@ -82,6 +82,8 @@ public class LauncherFrameFlat extends JFrame {
     private final JButton optionsButton;
     /** 17.11.2026: «Збірка» біля «Запуску»: вікно «Керування збіркою». */
     private final JButton manageButton;
+    /** 01.12.2026 (власник: «іконка "гайковий ключ" зліва від налаштування збірки»): «Помічник», лише свої збірки. */
+    private final HotbarSlot helperButton;
     private final JButton wikiButton;
     /** 1.32: звернення в підтримку (null, якщо в launcher.properties немає supportInboxId). */
     private final com.gummer.launcher.support.SupportService supportService;
@@ -243,6 +245,12 @@ public class LauncherFrameFlat extends JFrame {
         optionsButton = new HotbarSlot("ui/icon/slot/settings.png", SharedLocale.tr("look.slot.settings"), SharedLocale.tr("tooltip.settings"));
         manageButton = new HotbarSlot("ui/icon/slot/build.png", SharedLocale.tr("look.slot.manage"), SharedLocale.tr("manage.tooltip"), 72)
                 .highlight(); // 24.11.2026: найважливіша кнопка, зелений відтінок і рамка
+        // 01.12.2026 ~16:30 (власник: «кнопку зроби такого ж розміру як інші, але ... виділив кольором»): повний слот з
+        // підписом «Помічник» і помаранчевим відтінком та рамкою (зелений уже у «Налаштування збірки»)
+        helperButton = new HotbarSlot("ui/icon/slot/wrench.png", SharedLocale.tr("helper.title"), SharedLocale.tr("helper.tooltip"), HELPER_W)
+                .highlight(HELPER_COLOR);
+        helperButton.getAccessibleContext().setAccessibleName(SharedLocale.tr("helper.title"));
+        helperButton.setVisible(false);
         wikiButton = new HotbarSlot("ui/icon/slot/faq.png", SharedLocale.tr("look.slot.wiki"), SharedLocale.tr("tooltip.faq"));
         supportService = com.gummer.launcher.support.SupportService.create(launcher);
         if (supportService != null) {
@@ -446,6 +454,7 @@ public class LauncherFrameFlat extends JFrame {
         // запуск, акуратно, але зрозуміло»). Щоб «Запуск» не з'їжджав за край на найменшому вікні (1194), поле версії
         // вужче (260 -> 204), а в кнопки-картинки «Запуск» прибрано бічні поля 14 px: сяйво однаково малюється навколо картинки
         JPanel manageBar = HotbarSlot.bar();
+        manageBar.add(helperButton);
         manageBar.add(manageButton);
         // 22.11.2026 («Налаштування збірки» у два рядки): слот ширший за 72 на стільки, скільки займає «Налаштування»
         // (українською +19 px). На найменшому вікні з полем версії ряд заповнений впритул, тож на ту саму ширину вужче
@@ -454,6 +463,7 @@ public class LauncherFrameFlat extends JFrame {
         if (extra > 0 && versionPanel.getLayout() instanceof MigLayout) {
             ((MigLayout) versionPanel.getLayout()).setColumnConstraints("[" + (196 - extra) + "!]");
         }
+        helperBarExtra = extra;
         launchButton.setMargin(new Insets(2, 0, 2, 0));
         launchGroup.add(versionPanel, "aligny center, hidemode 3, gapright 4");
         launchGroup.add(manageBar, "aligny center, gapright 2");
@@ -573,6 +583,7 @@ public class LauncherFrameFlat extends JFrame {
         });
 
         manageButton.addActionListener(e -> openManage(getSelectedInstance(), InstanceManageDialog.GENERAL));
+        helperButton.addActionListener(e -> openHelper(getSelectedInstance()));
         CoachMark.manageTip(this, launcher, manageButton);
 
         launchButton.addActionListener(new ActionListener() {
@@ -854,6 +865,9 @@ public class LauncherFrameFlat extends JFrame {
                 refreshStatusRow();
                 refreshModrinthPage();
                 refreshFriendPromo();
+                // 01.12.2026: «Проблем: N» вибраної збірки заново (гравець міг змінити моди сам)
+                com.gummer.launcher.manage.BuildDoctor.Badges.recheck(launcher, getSelectedInstance(), this::badgesChanged);
+                refreshHelperSlot();
             }
         });
     }
@@ -1446,6 +1460,11 @@ public class LauncherFrameFlat extends JFrame {
         com.gummer.launcher.ui.UiHooks.instanceSettings = (owner, instance) -> InstanceSettingsDialogFlat.open(LauncherFrameFlat.this, instance);
         com.gummer.launcher.ui.UiHooks.reinstall = (owner, instance) -> confirmHardUpdate(instance);
         com.gummer.launcher.ui.UiHooks.openMods = (owner, instance) -> openManage(instance, InstanceManageDialog.MODS);
+        com.gummer.launcher.ui.UiHooks.openHelper = (owner, instance) -> openHelper(instance); // 01.12.2026: «Помічник»
+        // 01.12.2026: «Запуск» збірки з тим, що помічник лагодить сам: спершу «Помічник» (лише значки, без перечитування
+        // списку збірок посеред запуску)
+        com.gummer.launcher.ui.UiHooks.launchHelper = (owner, instance) -> BuildHelperDialog.ask(owner != null ? owner : this,
+                launcher, instance, () -> com.gummer.launcher.manage.BuildDoctor.Badges.refresh(launcher, this::badgesChanged));
         // 26.11.2026: галочка «Гра з другом» у вікні вибору акаунта перед запуском (без переходу на іншу збірку)
         com.gummer.launcher.ui.UiHooks.showInstance = this::refreshInstancesQuietly; // 28.11.2026
         com.gummer.launcher.ui.UiHooks.launchInstance = this::launchFor; // 29.11.2026: «Приєднатись до друга»
@@ -1600,6 +1619,7 @@ public class LauncherFrameFlat extends JFrame {
             @Override
             public void instanceChanged() {
                 refreshInstancesQuietly();
+                com.gummer.launcher.manage.BuildDoctor.Badges.recheck(launcher, instance, LauncherFrameFlat.this::badgesChanged);
             }
 
             @Override
@@ -1662,6 +1682,13 @@ public class LauncherFrameFlat extends JFrame {
             menuItem = new JMenuItem(tr("manage.menu"), widgetIcon);
             menuItem.addActionListener(e -> openManage(selected, InstanceManageDialog.GENERAL));
             popup.add(menuItem);
+            // 01.12.2026 (власник: «і пкм по збірці»): «Помічник» збірки
+            if (com.gummer.launcher.manage.BuildDoctor.supported(selected)) {
+                int problems = com.gummer.launcher.manage.BuildDoctor.Badges.of(selected);
+                menuItem = new JMenuItem(problems > 0 ? tr("helper.menuProblems", problems) : tr("helper.menu"), widgetIcon);
+                menuItem.addActionListener(e -> openHelper(selected));
+                popup.add(menuItem);
+            }
             // 17.11.2026 (власник: «пкм -> дублювати (зробити копію прямо там, швидко). Але не для сталдейзу»)
             if (InstanceManageDialog.canQuickCopy(selected)) {
                 menuItem = new JMenuItem(tr("manage.copy.quick"), widgetIcon);
@@ -1906,6 +1933,7 @@ public class LauncherFrameFlat extends JFrame {
         startOnlinePolling();
         loadNews();
         com.gummer.launcher.manage.UpdateBadges.refresh(launcher, this::badgesChanged);
+        com.gummer.launcher.manage.BuildDoctor.Badges.refresh(launcher, this::badgesChanged); // 01.12.2026: «Проблем: N»
         // 26.11.2026: значок «готово до гри з другом» (FriendReady рахує у фоні)
         com.gummer.launcher.manage.FriendReady.setChanged(() -> {
             badgesChanged();
@@ -2151,6 +2179,9 @@ public class LauncherFrameFlat extends JFrame {
         if (instancesTable.getRowCount() > 0) reselect(keep);
         refreshStatusRow();
         refreshModrinthPage();
+        // 01.12.2026: якщо в новому списку вибрано рядок з тим самим номером, що в старому, подія вибору не приходить,
+        // і слот лишався від попередньої збірки (так було з Fabric у «Додати» після «Виживання з другом»)
+        refreshHelperSlot();
     }
 
     /** Показати сторінку Modrinth, якщо зліва вибрано її рядок, інакше звичайну головну область. */
@@ -2269,10 +2300,48 @@ public class LauncherFrameFlat extends JFrame {
     }
 
     /** 17.11.2026: бейджі оновлень (UpdateBadges) змінились: перемалювати список, не скидаючи вибір. */
+    /** 01.12.2026: вікно «Помічник» збірки; після змін список і «Проблем: N» оновлюються. */
+    private void openHelper(Instance instance) {
+        if (instance == null || InstanceTableModel.isBrowser(instance)) return;
+        BuildHelperDialog.open(this, launcher, instance, () -> {
+            refreshInstancesQuietly();
+            com.gummer.launcher.manage.BuildDoctor.Badges.refresh(launcher, this::badgesChanged);
+        });
+    }
+
     private void badgesChanged() {
         if (instancesModel.getRowCount() > 0) instancesModel.refreshChoice();
         instancesTable.repaint();
+        refreshHelperSlot();
         repaint();
+    }
+
+    /** Ширина слота «Помічник»: як у «Налаштування збірки» без другого рядка (72). */
+    private static final int HELPER_W = 72;
+    /** Помаранчевий слот «Помічник». */
+    static final java.awt.Color HELPER_COLOR = new java.awt.Color(0xFF, 0xA5, 0x2E);
+    private int helperBarExtra;
+
+    /**
+     * 01.12.2026: ключ «Помічник» біля «Налаштування збірки»: видно лише для своїх збірок гравця, з червоною цифрою
+     * проблем. Поки він видно, поле версії вужче на його ширину, щоб «Запуск» не вилазив за край на найменшому вікні.
+     */
+    private void refreshHelperSlot() {
+        Instance sel = getSelectedInstance();
+        // 01.12.2026 (власник: у «Додати» на Fabric з'являвся ключ, «нашо тут помічник взагалі ... це ж вкладка додати»):
+        // лише у «Встановлених»
+        boolean on = sel != null && instancesModel.isInstalledOnly() && !InstanceTableModel.isBrowser(sel) && manageButton.isEnabled()
+                && com.gummer.launcher.manage.BuildDoctor.supported(sel);
+        helperButton.setBadge(on ? com.gummer.launcher.manage.BuildDoctor.Badges.of(sel) : 0);
+        if (helperButton.isVisible() == on) return;
+        helperButton.setVisible(on);
+        if (versionPanel.getLayout() instanceof MigLayout) {
+            int w = 196 - helperBarExtra - (on ? helperButton.getPreferredSize().width + 4 : 0);
+            ((MigLayout) versionPanel.getLayout()).setColumnConstraints("[" + w + "!]");
+            versionPanel.revalidate();
+        }
+        if (helperButton.getParent() != null) helperButton.getParent().revalidate();
+        if (on) com.gummer.launcher.manage.BuildDoctor.Badges.refresh(launcher, this::badgesChanged);
     }
 
     private void launch() {
@@ -2335,6 +2404,8 @@ public class LauncherFrameFlat extends JFrame {
             LauncherFrameFlat frame = frameRef.get();
             if (frame != null) {
                 com.gummer.launcher.look.GameReturn.reshow(frame); // 25.11.2026: без анімації появи розгорнутого вікна
+                // 01.12.2026: після гри «Проблем: N» перераховується (виліт додає проблему, чисте закриття прибирає)
+                com.gummer.launcher.manage.BuildDoctor.Badges.refresh(launcher, frame::badgesChanged);
                 com.gummer.launcher.look.GameReturn.shown(frame); // 21.11.2026: сірий екран після гри в ігровому режимі Steam Deck
                 return;
             }

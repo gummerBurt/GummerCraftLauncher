@@ -349,7 +349,16 @@ final class FriendWait {
                     break;
             }
         }));
-        w.onClose(watch::stop);
+        // 01.12.2026 (власник: хрестик у «Обери акаунт для гри» лишав це вікно чекати гру, «треба закривати і
+        // "граємо з друзями"»): запуск обірвався до старту гри, тож і чекати нічого, вікно закривається само
+        final String name = instance.getName();
+        final Runnable unlisten = com.gummer.launcher.ui.LaunchAbort.listen(n -> SwingUtilities.invokeLater(() -> {
+            if (name.equals(n) && w.isOpen() && game.state() == WAIT) w.close();
+        }));
+        w.onClose(() -> {
+            unlisten.run();
+            watch.stop();
+        });
         w.show();
     }
 
