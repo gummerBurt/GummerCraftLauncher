@@ -774,13 +774,19 @@ public class InstanceManageDialog extends JDialog {
             c.add(mods, "gaptop 4");
             final JButton add = LookUi.secondary(new JButton(tr("fps.addMods")));
             add.addActionListener(e -> {
-                if (!SwingHelper.confirmDialog(this, tr("fps.addConfirm", instance.getTitle()), tr("fps.title"))) return;
+                if (!SwingHelper.confirmDialog(this, tr("fps.addConfirm", instance.getTitle(),
+                        com.gummer.launcher.manage.FpsPresets.plannedTitles(instance)), tr("fps.title"))) return;
                 add.setEnabled(false);
                 add.setText(tr("crash.action.working"));
-                new SwingWorker<com.gummer.launcher.manage.FpsPresets.Result, Void>() {
+                new SwingWorker<com.gummer.launcher.manage.FpsPresets.Result, String>() {
                     @Override
                     protected com.gummer.launcher.manage.FpsPresets.Result doInBackground() throws Exception {
-                        return com.gummer.launcher.manage.FpsPresets.installMods(instance);
+                        return com.gummer.launcher.manage.FpsPresets.installMods(instance, this::publish);
+                    }
+
+                    @Override
+                    protected void process(java.util.List<String> chunks) {
+                        add.setText(tr("fps.installing", chunks.get(chunks.size() - 1)));
                     }
 
                     @Override
@@ -796,7 +802,7 @@ public class InstanceManageDialog extends JDialog {
                             return;
                         }
                         changed = true;
-                        String msg = r.installed.isEmpty() ? tr("fps.addedNone") : tr("fps.added", String.join(", ", r.installed));
+                        String msg = r.installed.isEmpty() ? tr("fps.addedNone") : tr("fps.added", r.shown());
                         if (!r.skipped.isEmpty()) msg += "\n\n" + tr("fps.skipped") + "\n" + String.join("\n", r.skipped);
                         SwingHelper.showMessageDialog(InstanceManageDialog.this, msg, tr("fps.title"), null, JOptionPane.INFORMATION_MESSAGE);
                     }
@@ -2382,10 +2388,15 @@ public class InstanceManageDialog extends JDialog {
             if (!SwingHelper.confirmDialog(this, tr("shaders.helper.confirm", pl.group("shaderMod").titles()), tr("shaders.helper.title"))) return;
             install.setEnabled(false);
             install.setStatus(tr("crash.action.working"), false);
-            new SwingWorker<com.gummer.launcher.manage.ModSets.Result, Void>() {
+            new SwingWorker<com.gummer.launcher.manage.ModSets.Result, String>() {
                 @Override
                 protected com.gummer.launcher.manage.ModSets.Result doInBackground() throws Exception {
-                    return com.gummer.launcher.manage.ModSets.install(instance, pl, java.util.Collections.singleton("shaderMod"), false);
+                    return com.gummer.launcher.manage.ModSets.install(instance, pl, java.util.Collections.singleton("shaderMod"), false, this::publish);
+                }
+
+                @Override
+                protected void process(java.util.List<String> chunks) {
+                    install.setStatus(tr("fps.installing", chunks.get(chunks.size() - 1)), false);
                 }
 
                 @Override
@@ -2402,7 +2413,7 @@ public class InstanceManageDialog extends JDialog {
                     }
                     changed = true;
                     modsShown = null;
-                    String msg = r.installed.isEmpty() ? tr("fps.addedNone") : tr("shaders.helper.done", String.join(", ", r.installed));
+                    String msg = r.installed.isEmpty() ? tr("fps.addedNone") : tr("shaders.helper.done", r.shown());
                     if (!r.skipped.isEmpty()) msg += "\n\n" + tr("fps.skipped") + "\n" + String.join("\n", r.skipped);
                     SwingHelper.showMessageDialog(InstanceManageDialog.this, msg, tr("shaders.helper.title"), null, JOptionPane.INFORMATION_MESSAGE);
                     if (!r.installed.isEmpty()) c.setVisible(false);

@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.42.4
+## What's new in 1.42.5
+
+**1.42.5 (hotfix):** Mod check before launch without false alarms on modpacks: mods installed by the modpack itself and not changed by you are no longer called wrong for the game version or loader, duplicates or incompatible with each other; the game version is counted the way Forge and NeoForge count it (in 1.21.1 mods marked for 1.21 fit too); in Forge builds mods made for Forge and NeoForge in one file are read from the Forge side. Modpack download shows the files being downloaded right now (up to 16 at once) and the speed. FPS mods and mod sets: the mods are named before, during and after installing. Friend avatars are ready before the list is shown. Linux: dropdown lists and menus open where they should.
 
 **1.42.4 (hotfix):** Mod check before launch. Mods made as one file for several loaders (like CustomSkinLoader) are no longer called "a mod for fabric" in Forge and NeoForge builds.
 

@@ -78,12 +78,13 @@ public class FancyLauncher {
                     // лише конструктор вікна, і кеш акаунта та друзів на старті часто не бачив входу: профіль і друзі з
                     // диска не читались, вікно «Акаунт ГК» чекало мережу (власник: «на секунду немає ніякої інформації»)
                     com.gummer.launcher.prefs.LauncherPrefs.init(launcher.getBaseDir());
+                    // 30.11.2026: голови скінів друзів для аватарок («Друзі», «Повідомлення»), у фоні з кешем на диску.
+                    // 01.12.2026: перед Friends, бо перший же список друзів (з диска) одразу підтягує їхні голови
+                    com.gummer.launcher.account.FriendHeads.start(launcher.getProperties(), launcher.getBaseDir());
                     // 29.11.2026: друзі (зелений кружечок у друзів, поки лаунчер відкритий), лише з акаунтом GummerCraft
                     com.gummer.launcher.account.Friends.start(launcher.getProperties(), launcher.getBaseDir());
                     // 29.11.2026: дані вікна «Акаунт ГК» (профіль, скіни, розмови) наперед у фоні, щоб воно відкривалось заповненим
                     com.gummer.launcher.account.AccountCache.start(launcher.getProperties(), launcher.getBaseDir());
-                    // 30.11.2026: голови скінів друзів для аватарок («Друзі», «Повідомлення»), у фоні з кешем на диску
-                    com.gummer.launcher.account.FriendHeads.start(launcher.getProperties(), launcher.getBaseDir());
                     // 29.11.2026: сповіщення про друзів (поверх гри, зі звуком) і відповіді підтримки під час гри
                     com.gummer.launcher.dialog.FriendNotices.start(launcher);
                     com.gummer.launcher.dialog.GameSupportWatch.start(launcher);
@@ -367,6 +368,13 @@ public class FancyLauncher {
         UIManager.getDefaults().put("SplitPane.border", BorderFactory.createEmptyBorder());
         com.gummer.launcher.look.TextFit.install(); // 22.11.2026: написи не обрізаються з масштабом Windows 125-150%
 
+        // 01.12.2026 (власник, знімок «Керування збіркою»: список «За назвою / Спершу нові / Є оновлення» інколи
+        // відкривається зліва вгорі поза вікном): FlatLaf 3.5.4 на Linux заради тіні робить УСІ спливні вікна (списки,
+        // меню, підказки) окремими вікнами системи (FlatPopupFactory.getPopup: isLinux -> forceHeavyWeight), і їх ставить
+        // віконний менеджер за абсолютними координатами, які на GNOME, XWayland і Steam Deck бувають застарілі. Без тіні
+        // Swing малює спливне, що влазить у вікно, всередині самого вікна, від поля, тож воно не може опинитись деінде
+        if( SystemInfo.isLinux )
+            UIManager.put( "Popup.dropShadowPainted", false );
         UIManager.put( "ProgressBar.arc", 0 );
         UIManager.put( "TextComponent.arc", 5 );
         UIManager.put( "Component.arc", 5 );

@@ -70,7 +70,8 @@ public final class FriendHeads {
         if (exec != null) return;
         api = new ServerAccount(launcherProperties);
         dir = new File(new File(baseDir, "account-cache"), "heads");
-        exec = Executors.newSingleThreadExecutor(r -> {
+        // 01.12.2026: 4 потоки замість одного: перше відкриття зі 30+ друзями без кешу йшло по одному
+        exec = Executors.newFixedThreadPool(4, r -> {
             Thread t = new Thread(r, "GummerCraft friend heads");
             t.setDaemon(true);
             t.setPriority(Thread.NORM_PRIORITY - 1);
@@ -80,6 +81,56 @@ public final class FriendHeads {
 
     public static void addListener(Runnable r) {
         listeners.add(r);
+    }
+
+    /**
+     * 01.12.2026 (власник: «майже щоразу бачу як аватарки спавняться прямо на очах, поки я список друзів скролю»): раніше
+     * голова вантажилась, лише коли рядок друга вже намалювався, і навіть з диска приходила пізніше за рядок. Тепер
+     * {@link Friends} кличе це з фонового потоку, щойно прийшов список (з сервера чи з диска), ДО того, як вікно його
+     * покаже: що є на диску (навіть старше 12 год), одразу в пам'ять, а відсутнє чи застаріле оновлюється у фоні.
+     */
+    static void prefetch(List<Friends.Friend> friends) {
+        if (friends == null || exec == null) return;
+        long now = System.currentTimeMillis();
+        for (Friends.Friend f : friends) {
+            if (f.uuid == null || f.uuid.isEmpty()) continue;
+            String c = "gc".equals(f.avatar) || "dz".equals(f.avatar) ? f.avatar : "";
+            String key = f.uuid.toLowerCase() + "|" + c;
+            Entry e = mem.get(key);
+            if (e == null) {
+                e = fromDisk(f.uuid, c);
+                if (e != null) mem.put(key, e);
+            }
+            if (e == null || now - e.at > MEM_MS) queue(key, f.uuid, c);
+        }
+    }
+
+    /**
+     * Голова з дискового кешу без мережі і без огляду на вік: {@code at} це час файлу, тож застаріле одразу оновиться у
+     * фоні. null: на диску для якогось із потрібних серверів нічого немає (тоді чекаємо мережу).
+     */
+    private static Entry fromDisk(String uuid, String choice) {
+        File d = dir;
+        if (d == null) return null;
+        String id = uuid.toLowerCase().replaceAll("[^0-9a-f-]", "");
+        Target[] order = "gc".equals(choice) ? new Target[]{Target.GUMMERCRAFT}
+                : "dz".equals(choice) ? new Target[]{Target.STALDAYZ} : new Target[]{Target.GUMMERCRAFT, Target.STALDAYZ};
+        long at = Long.MAX_VALUE;
+        for (Target t : order) {
+            File f = new File(d, t.name().toLowerCase() + "-" + id + ".png");
+            File none = new File(d, f.getName() + ".none");
+            if (f.isFile()) {
+                try {
+                    BufferedImage face = faceOf(Files.readAllBytes(f.toPath()));
+                    if (face != null) return new Entry(face, Math.min(at, f.lastModified()));
+                } catch (IOException ignored) {
+                    return null;
+                }
+            }
+            if (!none.isFile()) return null;
+            at = Math.min(at, none.lastModified());
+        }
+        return new Entry(null, at); // свого скіна немає ніде: літера ніку одразу, без очікування
     }
 
     /**

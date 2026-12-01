@@ -380,6 +380,16 @@ public final class ModSets {
         public final List<String> skipped = new ArrayList<String>();
         /** «Шейдери»: назва поставленого і ввімкненого шейдерпака */
         public String pack;
+        /** 01.12.2026: назви поставлених модів і шейдерпака для гравця, а не імена файлів. */
+        public final List<String> titles = new ArrayList<String>();
+
+        /** Що показати гравцю: назви, а якщо їх немає, файли. */
+        public String shown() {
+            if (titles.isEmpty()) return String.join(", ", installed);
+            String out = String.join(", ", titles);
+            int deps = installed.size() - titles.size();
+            return deps > 0 ? out + " " + com.skcraft.launcher.util.SharedLocale.tr("fps.deps", deps) : out;
+        }
     }
 
     /**
@@ -387,6 +397,12 @@ public final class ModSets {
      * інтерфейсу. Гра має бути закрита (конфіг шейдерів).
      */
     public static Result install(Instance instance, Plan plan, Set<String> groupIds, boolean withPack) throws InterruptedException {
+        return install(instance, plan, groupIds, withPack, null);
+    }
+
+    /** 01.12.2026: {@code now} отримує назву мода чи шейдерпака, який ставиться саме зараз, або null. */
+    public static Result install(Instance instance, Plan plan, Set<String> groupIds, boolean withPack,
+                                 java.util.function.Consumer<String> now) throws InterruptedException {
         Result r = new Result();
         String game = ModrinthBrowse.gameVersionOf(instance);
         String[] loaders = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, instance);
@@ -402,6 +418,7 @@ public final class ModSets {
             for (ModSources.Found f : g.install) {
                 try {
                     if (ModrinthBrowse.looksInstalled(dir, f.hit.id, f.hit.slug)) continue;
+                    if (now != null) now.accept(f.title());
                     ModSources.install(f, ModrinthBrowse.Kind.MOD, game, loaders, dir, null, missing, conflicts);
                     titles.add(f.title());
                 } catch (IOException e) {
@@ -426,15 +443,18 @@ public final class ModSets {
                 added.add(dir.getName() + "/" + f);
                 r.installed.add(f);
             }
+            if (!got.isEmpty()) r.titles.addAll(titles);
         }
         if (withPack && plan.pack != null) {
             File packs = new File(content, "shaderpacks");
             packs.mkdirs();
             try {
                 String[] sl = ModrinthBrowse.shaderLoadersOf(instance);
+                if (now != null) now.accept(plan.pack.title());
                 String file = ModSources.install(plan.pack, ModrinthBrowse.Kind.SHADER, game, sl, packs, null, null, null);
                 added.add("shaderpacks/" + file);
                 r.installed.add(file);
+                r.titles.add(plan.pack.title());
                 r.pack = plan.pack.title();
                 enableShaderPack(instance, file);
             } catch (IOException e) {

@@ -94,7 +94,27 @@ public final class PreLaunchCheck {
         if (loader == null) return out;
         Map<InstanceMods.Mod, ModInfo> info = new LinkedHashMap<InstanceMods.Mod, ModInfo>();
         boolean connector = false;
-        for (InstanceMods.Mod m : InstanceMods.list(instance)) {
+        // 01.12.2026 (власник: «помічник наш фолспозитив часто ловить», ATM10 і вчора CustomSkinLoader): моди, які поставив
+        // сам модпак і які не мінялись, автор модпака вже перевірив разом, і гра з ними йде. Їх не називаємо «не для цієї
+        // версії гри», «не для цього завантажувача», дублікатами чи несумісними між собою; «бракує мода» лише якщо гравець
+        // щось із модпака вимкнув чи прибрав. Мод, доданий чи оновлений гравцем (інше ім'я файлу), перевіряється як раніше
+        List<InstanceMods.Mod> all = InstanceMods.list(instance);
+        Set<String> packPaths = packMods(instance);
+        Set<InstanceMods.Mod> trusted = new HashSet<InstanceMods.Mod>();
+        Set<String> enabledPaths = new HashSet<String>();
+        for (InstanceMods.Mod m : all) {
+            String p = ("mods/" + m.name).toLowerCase(Locale.ROOT);
+            if (m.enabled) enabledPaths.add(p);
+            if (m.enabled && packPaths.contains(p)) trusted.add(m);
+        }
+        boolean packIntact = !packPaths.isEmpty();
+        for (String p : packPaths) {
+            if (p.indexOf('/', 5) < 0 && (p.endsWith(".jar") || p.endsWith(".zip")) && !enabledPaths.contains(p)) {
+                packIntact = false;
+                break;
+            }
+        }
+        for (InstanceMods.Mod m : all) {
             if (!m.enabled) continue;
             ModInfo mi = ModInfo.of(m.file);
             info.put(m, mi);
@@ -105,7 +125,7 @@ public final class PreLaunchCheck {
         // 1. не під той завантажувач
         for (Map.Entry<InstanceMods.Mod, ModInfo> e : info.entrySet()) {
             ModInfo mi = e.getValue();
-            if (fits(mi.loaders, loader, connector)) continue;
+            if (trusted.contains(e.getKey()) || fits(mi.loaders, loader, connector)) continue;
             Issue is = new Issue(Kind.WRONG_LOADER, mi.name, String.join(", ", mi.loaders));
             is.disable.add(e.getKey());
             out.add(is);
@@ -120,17 +140,19 @@ public final class PreLaunchCheck {
             boolean fabricLike = "fabric".equals(loader) || "quilt".equals(loader);
             boolean forgeLike = "forge".equals(loader) || "neoforge".equals(loader);
             for (Map.Entry<InstanceMods.Mod, ModInfo> e : info.entrySet()) {
-                if (off.contains(e.getKey())) continue;
+                if (off.contains(e.getKey()) || trusted.contains(e.getKey())) continue;
                 ModInfo mi = e.getValue();
                 Boolean ok = null;
                 String want = null;
                 if (fabricLike && mi.loaders.contains("fabric") && !mi.mcFabric.isEmpty()) {
                     ok = McRange.fabric(mi.mcFabric, game);
                     want = String.join(" | ", mi.mcFabric);
-                } else if (forgeLike && (mi.loaders.contains("forge") || mi.loaders.contains("neoforge")) && !mi.mcMaven.isEmpty()) {
+                } else if (forgeLike && (mi.loaders.contains("forge") || mi.loaders.contains("neoforge"))
+                        && !mi.forLoader(loader, game).mcMaven.isEmpty()) {
                     ok = Boolean.TRUE;
-                    for (String r : mi.mcMaven) {
-                        Boolean x = McRange.maven(r, game);
+                    // 01.12.2026: умова з того опису, який читає саме цей завантажувач (Forge: mods.toml)
+                    for (String r : mi.forLoader(loader, game).mcMaven) {
+                        Boolean x = McRange.mavenGame(r, game, loader);
                         if (x == null) ok = null;
                         else if (!x) {
                             ok = Boolean.FALSE;
@@ -160,7 +182,7 @@ public final class PreLaunchCheck {
             byId.get(id).add(e.getKey());
         }
         for (List<InstanceMods.Mod> same : byId.values()) {
-            if (same.size() < 2) continue;
+            if (same.size() < 2 || trusted.containsAll(same)) continue;
             InstanceMods.Mod keep = same.get(0);
             for (InstanceMods.Mod m : same) {
                 String a = info.get(m).version, b = info.get(keep).version;
@@ -180,12 +202,12 @@ public final class PreLaunchCheck {
         // (Fabric breaks, NeoForge incompatible), і такий мод стоїть: завантажувач гру не запустить. Вимикається той, з
         // яким несумісно (Sodium «ламає» OptiFabric: вимкнути OptiFabric). Плюс OptiFine, який сам нічого не оголошує, з
         // модами, що замінюють його рендер (Sodium, Embeddium, Rubidium, Iris, Oculus): вимикається OptiFine
-        incompatible(info, off, out);
+        incompatible(info, off, out, trusted, loader, game);
         // 3. бракує обов'язкового мода (серед того, що лишиться увімкненим)
         Set<String> have = new HashSet<String>();
         for (Map.Entry<InstanceMods.Mod, ModInfo> e : info.entrySet()) if (!off.contains(e.getKey())) have.addAll(e.getValue().provides);
         for (Map.Entry<InstanceMods.Mod, ModInfo> e : info.entrySet()) {
-            if (off.contains(e.getKey())) continue;
+            if (off.contains(e.getKey()) || (packIntact && trusted.contains(e.getKey()))) continue;
             List<String> miss = new ArrayList<String>();
             // Collective у Forge-збірці «вимагав» fabric: хибна тривога гірша за пропуск
             if (!checkDepends(loader, e.getValue(), connector)) continue;
@@ -201,7 +223,34 @@ public final class PreLaunchCheck {
     /** Моди, які разом з OptiFine не працюють (замінюють його рендер). */
     private static final String[] NOT_WITH_OPTIFINE = {"sodium", "embeddium", "rubidium", "magnesium", "iris", "oculus"};
 
-    private static void incompatible(Map<InstanceMods.Mod, ModInfo> info, Set<InstanceMods.Mod> off, List<Issue> out) {
+    /**
+     * 01.12.2026: шляхи модів, які поставив сам модпак, малими літерами з «mods/»: {@code mrpack-files.json} (Modrinth і
+     * CurseForge, пишеться при імпорті й оновленні паку) і {@code install_log.json} (модпаки GummerCraft з CDN).
+     */
+    static Set<String> packMods(Instance instance) {
+        Set<String> out = new HashSet<String>();
+        if (instance == null) return out;
+        if (!instance.isBuiltIn()) out.addAll(InstanceMods.packFiles(instance));
+        File f = new File(instance.getDir(), com.gummer.launcher.modrinth.MrpackPacks.FILES);
+        if (f.isFile()) {
+            try {
+                java.util.Iterator<String> it = new com.fasterxml.jackson.databind.ObjectMapper().readTree(f).path("files").fieldNames();
+                while (it.hasNext()) out.add(it.next().replace('\\', '/').toLowerCase(Locale.ROOT));
+            } catch (java.io.IOException | RuntimeException ignored) {
+                // зіпсований список: такі моди перевіряються як звичайні
+            }
+        }
+        out.removeIf(p -> !p.startsWith("mods/"));
+        return out;
+    }
+
+    /** Обидва моди поставив модпак: їхню пару автор паку перевірив, несумісністю не називаємо. */
+    private static boolean bothPack(Set<InstanceMods.Mod> trusted, InstanceMods.Mod a, InstanceMods.Mod b) {
+        return trusted.contains(a) && trusted.contains(b);
+    }
+
+    private static void incompatible(Map<InstanceMods.Mod, ModInfo> info, Set<InstanceMods.Mod> off, List<Issue> out,
+                                     Set<InstanceMods.Mod> trusted, String loader, String game) {
         Map<String, InstanceMods.Mod> byId = new LinkedHashMap<String, InstanceMods.Mod>();
         for (Map.Entry<InstanceMods.Mod, ModInfo> e : info.entrySet()) {
             if (off.contains(e.getKey())) continue;
@@ -212,13 +261,13 @@ public final class PreLaunchCheck {
             ModInfo a = e.getValue();
             for (Map.Entry<String, List<String>> b : a.breaksFabric.entrySet()) {
                 InstanceMods.Mod target = byId.get(b.getKey());
-                if (target == null || target == e.getKey() || off.contains(target)) continue;
+                if (target == null || target == e.getKey() || off.contains(target) || bothPack(trusted, target, e.getKey())) continue;
                 Boolean hit = b.getValue().contains("*") ? Boolean.TRUE : McRange.fabric(b.getValue(), versionFor(info.get(target), b.getKey()));
                 if (Boolean.TRUE.equals(hit)) conflict(info, target, a.name, off, out).by = b.getValue().contains("*") ? null : e.getKey();
             }
-            for (Map.Entry<String, String> b : a.breaksMaven.entrySet()) {
+            for (Map.Entry<String, String> b : a.forLoader(loader, game).breaksMaven.entrySet()) {
                 InstanceMods.Mod target = byId.get(b.getKey());
-                if (target == null || target == e.getKey() || off.contains(target)) continue;
+                if (target == null || target == e.getKey() || off.contains(target) || bothPack(trusted, target, e.getKey())) continue;
                 String r = b.getValue().trim();
                 Boolean hit = r.isEmpty() || r.equals("*") ? Boolean.TRUE : McRange.maven(r, versionFor(info.get(target), b.getKey()));
                 if (Boolean.TRUE.equals(hit)) conflict(info, target, a.name, off, out).by = r.isEmpty() || r.equals("*") ? null : e.getKey();
@@ -228,7 +277,7 @@ public final class PreLaunchCheck {
         if (optifine != null && !off.contains(optifine)) {
             for (String id : NOT_WITH_OPTIFINE) {
                 InstanceMods.Mod other = byId.get(id);
-                if (other == null || other == optifine || off.contains(other)) continue;
+                if (other == null || other == optifine || off.contains(other) || bothPack(trusted, optifine, other)) continue;
                 conflict(info, optifine, info.get(other).name, off, out);
                 break;
             }

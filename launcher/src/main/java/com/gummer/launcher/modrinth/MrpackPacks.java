@@ -69,6 +69,14 @@ public final class MrpackPacks implements ProgressObservable {
     private final java.util.concurrent.atomic.AtomicInteger filesDone = new java.util.concurrent.atomic.AtomicInteger();
     private final java.util.concurrent.atomic.AtomicLong bytesDone = new java.util.concurrent.atomic.AtomicLong();
     private final java.util.Set<HttpRequest> active = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /**
+     * 01.12.2026 (тікет #189: «виглядає страшно коли скачує по одному файлу з 500»): файли качаються по 16 одночасно, а
+     * статус показував лише останній готовий. Тепер файли, що качаються саме зараз, і швидкість.
+     */
+    private final java.util.Set<String> inFlight = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private long speedAt;
+    private long speedBytes;
+    private volatile double speed = -1;
 
     /**
      * 17.11.2026 (власник: «хочу щоб коли качаєш збірку з modrinth, в неї ставала іконка не modrinth, а самої
@@ -332,6 +340,8 @@ public final class MrpackPacks implements ProgressObservable {
                             File target = safe(content, path);
                             byte[] data = null;
                             IOException last = null;
+                            inFlight.add(path);
+                            try {
                             for (JsonNode u : f.path("downloads")) {
                                 URL url = new URL(u.asText());
                                 if (!"https".equals(url.getProtocol()) || !HOSTS.contains(url.getHost().toLowerCase(Locale.ROOT))) {
@@ -344,6 +354,9 @@ public final class MrpackPacks implements ProgressObservable {
                                 } catch (IOException e) {
                                     last = e;
                                 }
+                            }
+                            } finally {
+                                inFlight.remove(path);
                             }
                             if (data == null) throw last != null ? last : new IOException("No download for " + path);
                             check(path, data, "SHA-1", f.path("hashes").path("sha1").asText(null));
@@ -601,7 +614,13 @@ public final class MrpackPacks implements ProgressObservable {
                     jobs.add(pool.submit(() -> {
                         String path = i.folder() + "/" + i.fileName;
                         File target = safe(content, path);
-                        byte[] data = fetch(com.gummer.launcher.curseforge.CurseForge.fileUrl(i.downloadUrl), active); // 24.11.2026: з повторами
+                        byte[] data;
+                        inFlight.add(path);
+                        try {
+                            data = fetch(com.gummer.launcher.curseforge.CurseForge.fileUrl(i.downloadUrl), active); // 24.11.2026: з повторами
+                        } finally {
+                            inFlight.remove(path);
+                        }
                         check(path, data, "SHA-1", i.sha1);
                         // без sha1 (буває в CurseForge) звіряємо хоча б розмір
                         if (i.length > 0 && data.length != i.length) {
@@ -859,8 +878,28 @@ public final class MrpackPacks implements ProgressObservable {
             String head = bytesTotal > 0
                     ? com.skcraft.launcher.util.SharedLocale.tr("mrpack.status.files", filesDone.get(), filesTotal, bytesNow() / mb, bytesTotal / mb)
                     : com.skcraft.launcher.util.SharedLocale.tr("mrpack.status.filesNoSize", filesDone.get(), filesTotal);
-            String p = lastPath;
-            return p.isEmpty() ? head : head + "\n" + p;
+            long b = bytesNow(), t = System.currentTimeMillis();
+            synchronized (this) {
+                if (speedAt == 0) {
+                    speedAt = t;
+                    speedBytes = b;
+                } else if (t - speedAt >= 1500) {
+                    speed = (b - speedBytes) / mb / ((t - speedAt) / 1000.0);
+                    speedAt = t;
+                    speedBytes = b;
+                }
+            }
+            if (speed >= 0) head += " · " + com.skcraft.launcher.util.SharedLocale.tr("mrpack.status.speed", speed);
+            java.util.List<String> now = new java.util.ArrayList<String>(inFlight);
+            if (now.isEmpty()) {
+                String p = lastPath;
+                return p.isEmpty() ? head : head + "\n" + p;
+            }
+            java.util.Collections.sort(now);
+            StringBuilder sb = new StringBuilder(head).append('\n')
+                    .append(com.skcraft.launcher.util.SharedLocale.tr("mrpack.status.parallel", now.size()));
+            for (String p : now) sb.append('\n').append(p);
+            return sb.toString();
         }
         return status;
     }

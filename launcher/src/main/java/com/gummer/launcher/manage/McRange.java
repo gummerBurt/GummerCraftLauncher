@@ -181,6 +181,35 @@ public final class McRange {
         return unknown ? null : Boolean.FALSE;
     }
 
+    /**
+     * 01.12.2026 (власник, ATM10: 31 мод «для версії Minecraft [1.21,1.21.1)» у збірці 1.21.1, а гра з ними йде):
+     * Forge і NeoForge мають таблицю сумісності {@code VersionSupportMatrix}: якщо умова мода не пускає версію гри, вони
+     * пробують ще й ці версії. NeoForge (FancyModLoader 1.21.1-main): гра 1.21.1 приймає моди для 1.21, 1.21.8 для 1.21.7.
+     * Forge: 1.21.1 для 1.21, 1.19.2 для 1.19.1. Повертає порожній масив, якщо винятку немає.
+     */
+    static String[] alsoAccepted(String loader, String game) {
+        if (game == null) return new String[0];
+        String g = game.trim();
+        if ("neoforge".equals(loader)) {
+            if (g.equals("1.21.1")) return new String[]{"1.21"};
+            if (g.equals("1.21.8")) return new String[]{"1.21.7"};
+        } else if ("forge".equals(loader)) {
+            if (g.equals("1.21.1")) return new String[]{"1.21"};
+            if (g.equals("1.19.2")) return new String[]{"1.19.1"};
+        }
+        return new String[0];
+    }
+
+    /** Maven-умова версії гри з урахуванням {@link #alsoAccepted}: як її перевіряє сам Forge чи NeoForge. */
+    static Boolean mavenGame(String spec, String game, String loader) {
+        Boolean r = maven(spec, game);
+        if (!Boolean.FALSE.equals(r)) return r;
+        for (String alt : alsoAccepted(loader, game)) {
+            if (Boolean.TRUE.equals(maven(spec, alt))) return Boolean.TRUE;
+        }
+        return r;
+    }
+
     private static Boolean restriction(String inner, boolean lowInc, boolean upInc, int[] v) {
         int comma = inner.indexOf(',');
         if (comma < 0) {

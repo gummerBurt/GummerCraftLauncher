@@ -71,6 +71,28 @@ public final class ModInfo {
     public final java.util.List<String> mcFabric = new java.util.ArrayList<String>();
     public final java.util.List<String> mcMaven = new java.util.ArrayList<String>();
     /**
+     * 01.12.2026 (власник: «помічник наш фолспозитив часто ловить»; Create Cosmos на Forge 1.20.1: Better Weaponry і
+     * Sandwich Delight «для версії Minecraft [1.21.1]», FDLib «не для цього завантажувача»): jar під кілька завантажувачів
+     * має і {@code META-INF/mods.toml} (Forge), і {@code META-INF/neoforge.mods.toml} (NeoForge 1.20.5+) з різними
+     * умовами. Цей об'єкт описаний з боку NeoForge, а тут те саме з {@code mods.toml}; null, якщо файлу лише один.
+     * Брати через {@link #forLoader}.
+     */
+    public ModInfo forgeView;
+
+    /**
+     * Опис так, як його читає завантажувач збірки: Forge лише {@code mods.toml}, NeoForge до 1.20.5 теж (з 1.20.5 лише
+     * {@code neoforge.mods.toml}).
+     */
+    public ModInfo forLoader(String loader, String game) {
+        if (forgeView == null) return this;
+        if ("forge".equals(loader)) return forgeView;
+        if ("neoforge".equals(loader)) {
+            int[] g = McRange.parse(game);
+            if (g != null && McRange.cmp(g, new int[]{1, 20, 5}) < 0) return forgeView;
+        }
+        return this;
+    }
+    /**
      * 19.11.2026: з якими модами цей мод сам себе оголосив несумісним (id -> умова версії): Fabric {@code breaks} (будь-яка
      * з умов масиву), NeoForge {@code type = "incompatible"} (Maven-діапазон, «*» будь-яка версія). Завантажувач з
      * такою парою гру не запускає.
@@ -196,9 +218,20 @@ public final class ModInfo {
             if (fabric != null) return fabric(MAPPER.readTree(fabric), zip, jar);
             String quilt = text(zip, "quilt.mod.json");
             if (quilt != null) return quilt(MAPPER.readTree(quilt), jar);
-            String toml = text(zip, "META-INF/neoforge.mods.toml");
-            if (toml == null) toml = text(zip, "META-INF/mods.toml");
-            if (toml != null) return forge(toml, zip, jar);
+            String neo = text(zip, "META-INF/neoforge.mods.toml");
+            String old = text(zip, "META-INF/mods.toml");
+            if (neo != null) {
+                ModInfo m = forge(neo, zip, jar);
+                if (old != null) {
+                    try {
+                        m.forgeView = forge(old, zip, jar);
+                    } catch (IOException | RuntimeException e) {
+                        // зіпсований mods.toml: лишається опис NeoForge, як раніше
+                    }
+                }
+                return m;
+            }
+            if (old != null) return forge(old, zip, jar);
             String mcmod = text(zip, "mcmod.info");
             if (mcmod != null) return mcmod(MAPPER.readTree(mcmod), jar);
             // без опису мода (старі порти, бібліотеки): назва і версія з MANIFEST.MF, якщо є

@@ -358,15 +358,15 @@ final class NewBuildQuiz {
                     try {
                         List<String> got = new ArrayList<String>();
                         if (FPS.equals(id)) {
-                            got.addAll(FpsPresets.installMods(instance).installed);
+                            FpsPresets.Result fr = FpsPresets.installMods(instance, this::publish);
+                            if (!fr.installed.isEmpty()) got.add(fr.shown());
                         } else {
                             ModSets.Plan plan = ModSets.plan(instance, id);
                             Set<String> groups = new LinkedHashSet<String>();
                             for (ModSets.Group g : plan.groups) if (g.state == ModSets.State.READY) groups.add(g.id);
                             if (!groups.isEmpty() || plan.pack != null) {
-                                ModSets.Result r = ModSets.install(instance, plan, groups, plan.pack != null);
-                                got.addAll(r.installed);
-                                if (r.pack != null) got.add(r.pack);
+                                ModSets.Result r = ModSets.install(instance, plan, groups, plan.pack != null, this::publish);
+                                if (!r.installed.isEmpty()) got.add(r.shown());
                             }
                         }
                         out.add(got.isEmpty() ? new String[]{"none", tr("quiz.nothing", title)}

@@ -319,10 +319,48 @@ public final class FpsPresets {
     public static final class Result {
         public final List<String> installed = new ArrayList<String>();
         public final List<String> skipped = new ArrayList<String>();
+        /** 01.12.2026: назви поставлених модів для гравця (Sodium, FerriteCore), а не імена файлів. */
+        public final List<String> titles = new ArrayList<String>();
+
+        /** Що показати гравцю: назви модів, а якщо їх немає, файли. */
+        public String shown() {
+            if (titles.isEmpty()) return String.join(", ", installed);
+            String out = String.join(", ", titles);
+            int deps = installed.size() - titles.size();
+            return deps > 0 ? out + " " + com.skcraft.launcher.util.SharedLocale.tr("fps.deps", deps) : out;
+        }
+    }
+
+    /**
+     * 01.12.2026: які моди пресет спробує поставити в цю збірку (для підтвердження), без мережі. Те, що вже є чи не
+     * підійде, {@link #installMods} пропустить і скаже чому.
+     */
+    public static String plannedTitles(Instance instance) {
+        String[] loaders = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, instance);
+        String loader = loaders == null || loaders.length == 0 ? "" : loaders[0].toLowerCase(Locale.ROOT);
+        int minor = minorOf(ModrinthBrowse.gameVersionOf(instance));
+        List<String> t = new ArrayList<String>();
+        if ("forge".equals(loader)) t.add("Embeddium");
+        else {
+            t.add("Sodium");
+            if (("fabric".equals(loader) || "quilt".equals(loader)) && minor > 0 && minor < 21) t.add("Indium");
+        }
+        t.add("FerriteCore");
+        t.add("Entity Culling");
+        t.add("ImmediatelyFast");
+        return String.join(", ", t);
     }
 
     /** Поставити моди для ФПС. Не з потоку інтерфейсу. */
     public static Result installMods(Instance instance) throws InterruptedException {
+        return installMods(instance, null);
+    }
+
+    /**
+     * 01.12.2026 (власник: «коли лаунчер ставить моди на фпс, потрібно щоб писало, які»): {@code now} отримує назву мода,
+     * який ставиться саме зараз (з потоку встановлення), або null.
+     */
+    public static Result installMods(Instance instance, java.util.function.Consumer<String> now) throws InterruptedException {
         Result r = new Result();
         String game = ModrinthBrowse.gameVersionOf(instance);
         String[] loaders = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, instance);
@@ -365,6 +403,7 @@ public final class FpsPresets {
                 h = ModSources.find(slug, ModrinthBrowse.Kind.MOD, game, loaders);
                 if (h == null) throw new IOException(ModrinthBrowse.NO_VERSION);
                 if (ModrinthBrowse.looksInstalled(dir, h.hit.id, h.hit.slug)) continue;
+                if (now != null) now.accept(h.title());
                 java.util.Set<String> before = names(dir);
                 try {
                     ModSources.install(h, ModrinthBrowse.Kind.MOD, game, loaders, dir, null, missing, conflicts);
@@ -384,6 +423,7 @@ public final class FpsPresets {
                 continue;
             }
             r.installed.addAll(got);
+            if (!got.isEmpty()) r.titles.add(h.title());
             added.addAll(got);
         }
         writeAdded(instance, added);

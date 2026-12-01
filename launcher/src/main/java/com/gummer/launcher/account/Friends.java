@@ -592,6 +592,14 @@ public final class Friends {
     }
 
     private static void set(State s, String error) {
+        // 01.12.2026: голови друзів з диска в пам'ять ще до того, як вікно намалює список (див. FriendHeads.prefetch)
+        if (s != null) {
+            try {
+                FriendHeads.prefetch(s.friends);
+            } catch (RuntimeException e) {
+                log.log(Level.FINE, "Friend heads prefetch failed", e);
+            }
+        }
         last = s;
         lastError = error;
         for (Runnable r : listeners) {

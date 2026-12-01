@@ -4,6 +4,16 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.42.5
+
+- **Перевірка модів перед запуском без хибних тривог на модпаках.** Моди, які встановив сам модпак (з Modrinth, CurseForge чи GummerCraft) і які ти не змінював, лаунчер більше не називає «не для цієї версії гри», «не для цього завантажувача», дублікатами чи несумісними між собою: автор модпака вже перевірив їх разом. Моди, які ти додав чи оновив сам, перевіряються, як і раніше.
+- **Версія гри так, як її рахують Forge і NeoForge.** У NeoForge та Forge 1.21.1 підходять і моди, позначені для 1.21 (у NeoForge 1.21.8 так само 1.21.7). Раніше на All the Mods 10 лаунчер лаяв понад 30 модів.
+- **Моди під Forge і NeoForge одним файлом.** У збірці Forge лаунчер тепер читає опис мода для Forge, а не для NeoForge. Раніше такий мод для 1.20.1 у збірці Forge 1.20.1 він називав модом «для 1.21.1».
+- **Завантаження модпака.** У вікні видно, які файли качаються саме зараз (до 16 одночасно), і швидкість. Раніше було видно лише один файл, і здавалось, що лаунчер качає по одному.
+- **Моди для ФПС і набори модів.** Перед встановленням лаунчер називає моди для ФПС, під час встановлення пише, який мод ставить, а після показує назви модів (Sodium, FerriteCore), а не назви файлів.
+- **Аватарки друзів без затримки.** Аватарки друзів лаунчер готує одразу, щойно приходить список друзів, і бере їх з кешу на диску ще до того, як покаже список. Раніше вони з'являлися на очах, поки гортаєш список.
+- **Linux: списки і меню на своєму місці.** Список сортування модів та інші спливні списки інколи відкривались далеко від поля, поза вікном. Тепер вони малюються всередині вікна.
+
 ## 1.42.4
 
 - **Перевірка модів перед запуском.** Моди, зроблені одним файлом для кількох завантажувачів (як CustomSkinLoader), більше не називаються «модом для fabric» у збірках Forge та NeoForge.
@@ -440,6 +450,8 @@
 ---
 
 ## English changelog
+
+**1.42.5:** Mod check before launch without false alarms on modpacks: mods installed by the modpack itself and not changed by you are no longer called wrong for the game version or loader, duplicates or incompatible with each other; the game version is counted the way Forge and NeoForge count it (in 1.21.1 mods marked for 1.21 fit too); in Forge builds mods made for Forge and NeoForge in one file are read from the Forge side. Modpack download shows the files being downloaded right now (up to 16 at once) and the speed. FPS mods and mod sets: the mods are named before, during and after installing. Friend avatars are ready before the list is shown. Linux: dropdown lists and menus open where they should.
 
 **1.42.4:** Mod check before launch. Mods made as one file for several loaders (like CustomSkinLoader) are no longer called "a mod for fabric" in Forge and NeoForge builds.
 

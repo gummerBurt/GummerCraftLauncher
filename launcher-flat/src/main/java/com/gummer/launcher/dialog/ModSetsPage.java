@@ -408,10 +408,15 @@ final class ModSetsPage extends JPanel {
             install.setEnabled(false);
             install.setText(tr("crash.action.working"));
             final ModSets.Plan p = plan;
-            new SwingWorker<ModSets.Result, Void>() {
+            new SwingWorker<ModSets.Result, String>() {
                 @Override
                 protected ModSets.Result doInBackground() throws Exception {
-                    return ModSets.install(instance, p, groups, pack);
+                    return ModSets.install(instance, p, groups, pack, this::publish);
+                }
+
+                @Override
+                protected void process(List<String> chunks) {
+                    install.setText(tr("fps.installing", chunks.get(chunks.size() - 1)));
                 }
 
                 @Override
@@ -427,7 +432,7 @@ final class ModSetsPage extends JPanel {
                         updateInstall();
                         return;
                     }
-                    String msg = r.installed.isEmpty() ? tr("fps.addedNone") : tr("fps.added", String.join(", ", r.installed));
+                    String msg = r.installed.isEmpty() ? tr("fps.addedNone") : tr("fps.added", r.shown());
                     if (r.pack != null) msg += "\n\n" + tr("sets.shaders.packOn", r.pack);
                     if (!r.skipped.isEmpty()) msg += "\n\n" + tr("fps.skipped") + "\n" + String.join("\n", r.skipped);
                     SwingHelper.showMessageDialog(owner, msg, tr("sets." + id + ".title"), null, JOptionPane.INFORMATION_MESSAGE);
