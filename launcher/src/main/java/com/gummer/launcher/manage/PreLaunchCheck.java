@@ -205,7 +205,7 @@ public final class PreLaunchCheck {
             if (same.size() < 2 || trusted.containsAll(same)) continue;
             InstanceMods.Mod keep = same.get(0);
             for (InstanceMods.Mod m : same) {
-                String a = info.get(m).version, b = info.get(keep).version;
+                String a = loaderVersion(info.get(m), loader, game), b = loaderVersion(info.get(keep), loader, game);
                 int c = a != null && b != null ? ModVersionFix.compare(a, b) : 0;
                 // 01.12.2026: версії однакові: лишається не «копія» (copy, «Копія», «(1)»), далі той, що лежить у збірці
                 // довше (у пробі «Помічника» лишалась «appleskin-copy.jar», а вимикався оригінал)
@@ -229,7 +229,11 @@ public final class PreLaunchCheck {
         // (Fabric breaks, NeoForge incompatible), і такий мод стоїть: завантажувач гру не запустить. Вимикається той, з
         // яким несумісно (Sodium «ламає» OptiFabric: вимкнути OptiFabric). Плюс OptiFine, який сам нічого не оголошує, з
         // модами, що замінюють його рендер (Sodium, Embeddium, Rubidium, Iris, Oculus): вимикається OptiFine
-        incompatible(info, off, out, trusted, loader, game);
+        // 02.12.2026 (тікет #194): збірка вже вилетіла (відмітка помічника): «автор модпака перевірив їх разом» не
+        // справдилось, тож несумісність, яку мод оголосив сам, показується і для пари з модпака. Завантажувач з такою
+        // парою гру не запускає, і в #194 саме вона давала «Причину визначити не вдалося»
+        boolean crashed = instance.getContentDir() != null && new File(instance.getContentDir(), BuildDoctor.LAST_CRASH).isFile();
+        incompatible(info, off, out, crashed ? new HashSet<InstanceMods.Mod>() : trusted, loader, game);
         // 3. бракує обов'язкового мода (серед того, що лишиться увімкненим)
         Set<String> have = new HashSet<String>();
         for (Map.Entry<InstanceMods.Mod, ModInfo> e : info.entrySet()) if (!off.contains(e.getKey())) have.addAll(e.getValue().provides);
@@ -297,14 +301,14 @@ public final class PreLaunchCheck {
             for (Map.Entry<String, List<String>> b : a.breaksFabric.entrySet()) {
                 InstanceMods.Mod target = byId.get(b.getKey());
                 if (target == null || target == e.getKey() || off.contains(target) || bothPack(trusted, target, e.getKey())) continue;
-                Boolean hit = b.getValue().contains("*") ? Boolean.TRUE : McRange.fabric(b.getValue(), versionFor(info.get(target), b.getKey()));
+                Boolean hit = b.getValue().contains("*") ? Boolean.TRUE : McRange.fabric(b.getValue(), versionFor(info.get(target), b.getKey(), loader, game));
                 if (Boolean.TRUE.equals(hit)) conflict(info, target, e.getKey(), off, out).by = b.getValue().contains("*") ? null : e.getKey();
             }
             for (Map.Entry<String, String> b : a.forLoader(loader, game).breaksMaven.entrySet()) {
                 InstanceMods.Mod target = byId.get(b.getKey());
                 if (target == null || target == e.getKey() || off.contains(target) || bothPack(trusted, target, e.getKey())) continue;
                 String r = b.getValue().trim();
-                Boolean hit = r.isEmpty() || r.equals("*") ? Boolean.TRUE : McRange.maven(r, versionFor(info.get(target), b.getKey()));
+                Boolean hit = r.isEmpty() || r.equals("*") ? Boolean.TRUE : McRange.maven(r, versionFor(info.get(target), b.getKey(), loader, game));
                 if (Boolean.TRUE.equals(hit)) conflict(info, target, e.getKey(), off, out).by = r.isEmpty() || r.equals("*") ? null : e.getKey();
             }
         }
@@ -319,10 +323,27 @@ public final class PreLaunchCheck {
         }
     }
 
-    /** Версія мода, якщо умову записано саме про його головний id (вкладені моди мають свої версії), інакше null. */
-    private static String versionFor(ModInfo mi, String id) {
+    /**
+     * Версія мода, якщо умову записано саме про його головний id (вкладені моди мають свої версії), інакше null.
+     * 02.12.2026 (тікет #194): з опису, який читає завантажувач збірки. Iris для NeoForge 26.3 це один jar під Fabric і
+     * NeoForge, і в головному (Fabric) описі версія лишилась шаблоном «${version}»: несумісність Sodium 0.9.3 з Iris
+     * нижче 1.12.1 не бачилась, і гра падала на екрані помилок NeoForge.
+     */
+    private static String versionFor(ModInfo mi, String id, String loader, String game) {
+        if (mi == null) return null;
+        String v = loader == null ? null : plainVersion(mi.forLoader(loader, game), id);
+        return v != null ? v : plainVersion(mi, id);
+    }
+
+    private static String plainVersion(ModInfo mi, String id) {
         if (mi == null || mi.id == null || !mi.id.equalsIgnoreCase(id)) return null;
         return McRange.plainModVersion(mi.version);
+    }
+
+    /** 02.12.2026: версія мода з опису для завантажувача збірки, якщо там вона справжня (не шаблон «${...}»). */
+    private static String loaderVersion(ModInfo mi, String loader, String game) {
+        String v = mi.forLoader(loader, game).version;
+        return v != null && !v.contains("${") ? v : mi.version;
     }
 
     private static Issue conflict(Map<InstanceMods.Mod, ModInfo> info, InstanceMods.Mod disable, InstanceMods.Mod with,
@@ -340,16 +361,21 @@ public final class PreLaunchCheck {
      * incompatible), за тими самими правилами, що і перевірка. Для {@link CompatFix}: чи підходить інша версія.
      */
     static boolean breaks(ModInfo a, ModInfo b) {
+        return breaks(a, b, null, null);
+    }
+
+    /** 02.12.2026 (тікет #194): як вище, з описами для завантажувача збірки (jar під кілька завантажувачів). */
+    static boolean breaks(ModInfo a, ModInfo b, String loader, String game) {
         if (a == null || b == null) return false;
         for (Map.Entry<String, List<String>> e : a.breaksFabric.entrySet()) {
             if (!b.provides.contains(e.getKey())) continue;
-            Boolean hit = e.getValue().contains("*") ? Boolean.TRUE : McRange.fabric(e.getValue(), versionFor(b, e.getKey()));
+            Boolean hit = e.getValue().contains("*") ? Boolean.TRUE : McRange.fabric(e.getValue(), versionFor(b, e.getKey(), loader, game));
             if (Boolean.TRUE.equals(hit)) return true;
         }
-        for (Map.Entry<String, String> e : a.breaksMaven.entrySet()) {
+        for (Map.Entry<String, String> e : (loader == null ? a : a.forLoader(loader, game)).breaksMaven.entrySet()) {
             if (!b.provides.contains(e.getKey())) continue;
             String r = e.getValue().trim();
-            Boolean hit = r.isEmpty() || r.equals("*") ? Boolean.TRUE : McRange.maven(r, versionFor(b, e.getKey()));
+            Boolean hit = r.isEmpty() || r.equals("*") ? Boolean.TRUE : McRange.maven(r, versionFor(b, e.getKey(), loader, game));
             if (Boolean.TRUE.equals(hit)) return true;
         }
         return false;

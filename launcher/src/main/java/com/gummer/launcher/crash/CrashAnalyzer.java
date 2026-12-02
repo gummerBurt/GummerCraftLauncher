@@ -513,6 +513,20 @@ public final class CrashAnalyzer {
     private static final Pattern HS_FIRST_JAVA_FRAME = Pattern.compile(
             "\\nJava frames:[^\\n]*\\n[Jj]\\s+(?:[0-9]+\\s+)?(?:c[12]\\s+)?(?:\\S+/)?([A-Za-z0-9_$.]+)\\.[A-Za-z0-9_$<>]+\\(");
 
+    /**
+     * 02.12.2026 (тікет #193, AMD Radeon HD 7400M / 7520G, Windows 11, ванільний 26.3): драйвер не дав грі контекст
+     * OpenGL, і LWJGL зупинив Java вже на першому виклику: «FATAL ERROR in native method: [LWJGL] ... No context is current».
+     * Лише коли це сталось під час створення графіки гри (GlDevice, GlBackend.createDevice, вікно, Minecraft.<init>):
+     * мод, який малює не з того потоку, дає той самий рядок, і тоді драйвер не винен.
+     */
+    static boolean noGlContext(String t) {
+        int i = t.indexOf("No context is current");
+        if (i < 0) return false;
+        String after = t.substring(i, Math.min(t.length(), i + 1500));
+        return after.contains("GlBackend.createDevice") || after.contains("GlDevice.<init>")
+                || after.contains("platform.Window.<init>") || after.contains("client.Minecraft.<init>");
+    }
+
     static boolean glFrame(String t) {
         if (!t.contains("EXCEPTION_ACCESS_VIOLATION") && !t.contains("SIGSEGV")) return false;
         Matcher m = HS_FIRST_JAVA_FRAME.matcher(t);
@@ -566,7 +580,7 @@ public final class CrashAnalyzer {
                 // Linux (1.32): Mesa/GLX без потрібного OpenGL або без драйвера
                 || t.contains("libGL error") || t.contains("GLXBadFBConfig") || t.contains("GLX: No GLXFBConfigs")
                 || t.contains("GLX: Failed to load GLX") || t.contains("Failed to load libGL")
-                || DRIVER_DLL.matcher(t).find()) {
+                || DRIVER_DLL.matcher(t).find() || noGlContext(t)) {
             return new Diagnosis("driver", Action.DRIVERS, null, source);
         }
         if (glFrame(t)) {
@@ -608,6 +622,12 @@ public final class CrashAnalyzer {
         Matcher dup = Pattern.compile("Mod ([A-Za-z0-9_\\-]+) is present multiple times|Found duplicate mods?[^\\n]*?([A-Za-z0-9_\\-]+)").matcher(t);
         if (dup.find()) {
             return new Diagnosis("duplicateMod", Action.REINSTALL, firstGroup(dup), source);
+        }
+        // 02.12.2026 (тікет #194): NeoForge і Forge, мод сам оголосив несумісність: «Mod sodium is incompatible with iris
+        // below 1.12.1 / Currently, iris is 1.11.7+mc26.3». Завантажувач показує екран помилок, і раніше було «невідомо»
+        Matcher fmlIncompat = Pattern.compile("Mod ([A-Za-z0-9_\\-]+) is incompatible with ([A-Za-z0-9_\\-]+)[^\\n]*\\n?\\s*Currently, [A-Za-z0-9_\\-]+ is (\\S+)").matcher(t);
+        if (fmlIncompat.find()) {
+            return new Diagnosis("modConflict", Action.REINSTALL, fmlIncompat.group(1) + " / " + fmlIncompat.group(2) + " " + fmlIncompat.group(3), source);
         }
         Matcher incompatible = Pattern.compile("(?:Incompatible mods? found!|ModResolutionException)[\\s\\S]{0,600}?(?:Mod '([^']+)'|mod ([A-Za-z0-9_\\-]+))").matcher(t);
         if (incompatible.find() || t.contains("Incompatible mods found!") || t.contains("ModResolutionException")) {

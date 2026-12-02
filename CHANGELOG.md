@@ -4,6 +4,11 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.43.3
+
+- **Несумісні моди на Minecraft 26.3 і в модах під кілька завантажувачів.** Якщо мод зроблено одним файлом під Fabric і NeoForge (як Iris), лаунчер тепер читає його версію з опису саме для завантажувача збірки. Раніше через це перевірка перед запуском і помічник не бачили, що Sodium 0.9.3 не працює з Iris 1.11.7, і гра падала на екрані помилок NeoForge. Якщо такий виліт вже стався, помічник показує цю пару, навіть якщо обидва моди встановив сам модпак.
+- **Зрозуміліші вильоти.** Замість «Причину визначити не вдалося» лаунчер називає несумісну пару модів з екрана помилок NeoForge та Forge («Mod sodium is incompatible with iris») і проблему з драйвером відеокарти, якщо гра на старті не отримала OpenGL (старі відеокарти на Minecraft 26.x).
+
 ## 1.43.2
 
 - **Ярлик на робочий стіл.** На Windows лаунчер один раз пропонує поставити ярлик GummerCraft на робочий стіл, щоб не шукати лаунчер у «Завантаженнях». Та сама кнопка є в «Налаштуваннях лаунчера», «Загальні». Якщо на робочому столі вже є GummerCraft, лаунчер не питає.
@@ -474,6 +479,8 @@
 ---
 
 ## English changelog
+
+**1.43.3:** Incompatible mods on Minecraft 26.3 and in mods made for several loaders. If a mod is one file for Fabric and NeoForge (like Iris), the launcher now reads its version from the description for the build's own loader. Before, the pre-launch check and the helper missed that Sodium 0.9.3 does not work with Iris 1.11.7, and the game stopped on the NeoForge error screen. If such a crash already happened, the helper shows the pair even when both mods came with the modpack. Clearer crashes: instead of "The cause could not be found" the launcher names the incompatible pair from the NeoForge and Forge error screen and a graphics driver problem when the game gets no OpenGL at start (old graphics cards on Minecraft 26.x).
 
 **1.43.2:** Desktop shortcut: on Windows the launcher offers once to put a GummerCraft shortcut on your desktop, so you do not have to look for it in Downloads. The same button is in "Launcher settings", "General". If GummerCraft is already on your desktop, the launcher does not ask. "Update all" right away: in "Build settings", "Mods" the "Update all" button is there from the first moment instead of popping up a second later and shifting the list. Fewer false "outdated" mods in Forge and NeoForge builds. Versions with a build tag (like KubeJS "2101.7.2-build.381") are no longer called older than "2101.7.2": Forge and NeoForge count them as newer, and the game starts with them.
 

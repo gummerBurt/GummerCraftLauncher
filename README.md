@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.43.2
+## What's new in 1.43.3
+
+**1.43.3 (hotfix):** Incompatible mods on Minecraft 26.3 and in mods made for several loaders. If a mod is one file for Fabric and NeoForge (like Iris), the launcher now reads its version from the description for the build's own loader. Before, the pre-launch check and the helper missed that Sodium 0.9.3 does not work with Iris 1.11.7, and the game stopped on the NeoForge error screen. If such a crash already happened, the helper shows the pair even when both mods came with the modpack. Clearer crashes: instead of "The cause could not be found" the launcher names the incompatible pair from the NeoForge and Forge error screen and a graphics driver problem when the game gets no OpenGL at start (old graphics cards on Minecraft 26.x).
 
 **1.43.2 (hotfix):** Desktop shortcut: on Windows the launcher offers once to put a GummerCraft shortcut on your desktop, so you do not have to look for it in Downloads. The same button is in "Launcher settings", "General". If GummerCraft is already on your desktop, the launcher does not ask. "Update all" right away: in "Build settings", "Mods" the "Update all" button is there from the first moment instead of popping up a second later and shifting the list. Fewer false "outdated" mods in Forge and NeoForge builds. Versions with a build tag (like KubeJS "2101.7.2-build.381") are no longer called older than "2101.7.2": Forge and NeoForge count them as newer, and the game starts with them.
 

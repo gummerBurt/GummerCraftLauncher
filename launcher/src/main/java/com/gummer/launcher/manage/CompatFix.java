@@ -343,15 +343,17 @@ public final class CompatFix {
      * вона замінить (його вимоги до інших модів більше не діють, а вимоги інших модів до неї діють).
      */
     static String rejects(ModInfo c, ModInfo other, LoaderVersion have, String game, Instance instance, InstanceMods.Mod old) {
-        if (PreLaunchCheck.breaks(c, other)) return "it breaks " + other.name;
-        if (PreLaunchCheck.breaks(other, c)) return other.name + " breaks it";
+        // 02.12.2026 (тікет #194): описи для завантажувача збірки (Iris під Fabric і NeoForge одним jar)
+        String ldr0 = PreLaunchCheck.loaderOf(instance);
+        if (PreLaunchCheck.breaks(c, other, ldr0, game)) return "it breaks " + other.name;
+        if (PreLaunchCheck.breaks(other, c, ldr0, game)) return other.name + " breaks it";
         if (have != null && !have.fits(c)) return "needs " + have.title() + " " + have.needOf(c);
         if (!c.mcFabric.isEmpty() && Boolean.FALSE.equals(McRange.fabric(c.mcFabric, game))) return "not for Minecraft " + game;
         String cv = McRange.plainModVersion(c.version);
         for (InstanceMods.Mod m : InstanceMods.list(instance)) {
             if (!m.enabled || m.file.equals(old.file)) continue;
             ModInfo mi = ModInfo.of(m.file);
-            if (PreLaunchCheck.breaks(mi, c) || PreLaunchCheck.breaks(c, mi)) return "conflicts with " + mi.name;
+            if (PreLaunchCheck.breaks(mi, c, ldr0, game) || PreLaunchCheck.breaks(c, mi, ldr0, game)) return "conflicts with " + mi.name;
             if (cv == null) continue;
             for (String id : c.provides) {
                 String min = mi.minVersions.get(id);
