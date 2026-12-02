@@ -34,6 +34,8 @@ public final class ModDependents {
             for (InstanceMods.Mod m : all) if (m.file.equals(f)) off.add(m);
         }
         if (off.isEmpty()) return new ArrayList<InstanceMods.Mod>();
+        // 02.12.2026: залежності з опису для завантажувача збірки (універсальний jar у Forge: mods.toml, не fabric.mod.json)
+        String loader = PreLaunchCheck.loader(instance), game = ModrinthBrowse.gameVersionOf(instance);
         boolean grew = true;
         while (grew) {
             grew = false;
@@ -41,7 +43,7 @@ public final class ModDependents {
             for (InstanceMods.Mod m : all) if (!off.contains(m)) left.addAll(ModInfo.of(m.file).provides);
             for (InstanceMods.Mod m : all) {
                 if (off.contains(m) || m.locked) continue;
-                for (String d : ModInfo.of(m.file).depends) {
+                for (String d : ModInfo.of(m.file).dependsFor(loader, game)) {
                     if (!left.contains(d) && providedByAny(off, d)) {
                         off.add(m);
                         grew = true;

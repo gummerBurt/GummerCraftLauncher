@@ -60,6 +60,8 @@ public final class PreLaunchDialog {
         } catch (Exception e) {
             return;
         }
+        // 02.12.2026: анонімна статистика «що знайшла перевірка і що вибрав гравець» (HelperStats)
+        com.gummer.launcher.stats.HelperStats.preLaunch(instance, issues, choice(answer[0]));
         toHelper(instance, answer[0]);
         if (answer[0] == FETCH) {
             // 18.11.2026 (власник: «докачати цей мод? Або докачати автоматично»): залежності з Modrinth, потім ще раз
@@ -111,6 +113,7 @@ public final class PreLaunchDialog {
             } catch (Exception e) {
                 return;
             }
+            com.gummer.launcher.stats.HelperStats.preLaunch(instance, left, choice(answer[0]));
             toHelper(instance, answer[0]);
             if (answer[0] == 0) {
                 disable(instance, left, keep);
@@ -174,6 +177,11 @@ public final class PreLaunchDialog {
             helper.run(owner, instance);
         });
         throw new java.util.concurrent.CancellationException("Pre-launch check: helper");
+    }
+
+    /** Відповідь вікна словом для статистики. */
+    private static String choice(int answer) {
+        return answer == FETCH ? "fetch" : answer == 0 ? "fix" : answer == 1 ? "anyway" : answer == HELPER ? "helper" : "cancel";
     }
 
     private static boolean helperAvailable(Instance instance) {

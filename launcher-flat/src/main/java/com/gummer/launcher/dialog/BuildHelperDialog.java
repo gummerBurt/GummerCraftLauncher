@@ -50,6 +50,9 @@ public final class BuildHelperDialog {
     /** Останній скан до лагодження і підсумок лагодження: для «Поділитися звітом». */
     private BuildDoctor.Report lastFound;
     private BuildDoctor.Result lastFixed;
+    /** 02.12.2026: для анонімної статистики (HelperStats): що помічник сказав спершу і що гравець зробив. */
+    private BuildDoctor.Report firstFound;
+    private final java.util.Set<String> acts = new java.util.LinkedHashSet<String>();
     /**
      * 01.12.2026: відкрито «Запуском» ({@link #ask}): «Не треба» і «Готово» звуться «Не треба, грати» і «Грати» та
      * запускають гру, хрестик скасовує запуск; встановлення після лагодження робить сам запуск.
@@ -96,6 +99,7 @@ public final class BuildHelperDialog {
             @Override
             public void windowClosed(java.awt.event.WindowEvent e) {
                 trialSkip = true;
+                com.gummer.launcher.stats.HelperStats.helperClosed(launcher, instance, firstFound, acts, launchMode, play);
             }
         });
     }
@@ -185,6 +189,7 @@ public final class BuildHelperDialog {
 
     private void showFindings(final BuildDoctor.Report r) {
         lastFound = r;
+        if (firstFound == null) firstFound = r;
         lastFixed = null;
         step(r.fixable() ? 1 : 2);
         body.removeAll();
@@ -208,7 +213,10 @@ public final class BuildHelperDialog {
             JButton no = closeButton("helper.no", "helper.noPlay", false);
             JButton go = KidUi.iconButton(LookUi.primary(new JButton(tr("helper.fix"))), FunIcon.Kind.WRENCH);
             go.putClientProperty("FlatLaf.styleClass", null);
-            go.addActionListener(e -> fix(r));
+            go.addActionListener(e -> {
+                acts.add("fix");
+                fix(r);
+            });
             buttons.add(leftButtons(), "h 34!");
             buttons.add(no, "h 34!");
             buttons.add(go, "h 34!");
@@ -297,6 +305,7 @@ public final class BuildHelperDialog {
     }
 
     private void keep(com.gummer.launcher.manage.PreLaunchCheck.Issue is, boolean keepOther) {
+        acts.add("keep");
         try {
             String off = BuildDoctor.keepOne(instance, is, keepOther);
             com.gummer.launcher.popup.ShowNotification.showNotification(LauncherFrameFlat.rootFrame, LauncherFrameFlat.class,
@@ -320,6 +329,7 @@ public final class BuildHelperDialog {
             share.setToolTipText(tr("helper.shareTip"));
             share.addActionListener(e -> {
                 String text = BuildDoctor.reportText(instance, lastFound, lastFixed);
+                acts.add("share");
                 d.dispose();
                 support.open(owner, com.gummer.launcher.support.SupportService.defaultTopic(instance), text);
             });
@@ -335,6 +345,7 @@ public final class BuildHelperDialog {
         b.setVisible(BuildDoctor.Snapshot.exists(instance));
         b.addActionListener(e -> {
             if (!SwingHelper.confirmDialog(d, tr("helper.restoreConfirm", instance.getTitle()), tr("helper.restore"))) return;
+            acts.add("restore");
             busy(tr("helper.restoring"));
             refit();
             Thread t = new Thread(() -> {

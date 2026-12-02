@@ -83,14 +83,28 @@ public final class PreLaunchCheck {
 
     /**
      * Чи перевіряти «бракує обов'язкового мода» для цього jar. 18.11.2026: ті самі правила і для списку модів у вікні
-     * «Збірка» (там з Connector було хибне «Не запуститься без: fabric-api»). Для Forge і NeoForge ні: вкладені моди
-     * (jarjar) лаунчер не читає, а jar під кілька завантажувачів описаний з боку Fabric. З Connector ні для Fabric-модів:
-     * їхні залежності дає сам Connector і Forgified Fabric API
+     * «Збірка» (там з Connector було хибне «Не запуститься без: fabric-api»). З Connector ні для Fabric-модів: їхні
+     * залежності дає сам Connector і Forgified Fabric API. 02.12.2026 (власник: «Цього помічник не побачив», NeoForge
+     * 1.21.1, cruisemissiles без geckolib, гра впала на завантаженні): і для Forge та NeoForge, бо {@link ModInfo} тепер
+     * читає вкладені моди (META-INF/jarjar) і всі [[mods]] jar; залежності брати {@link ModInfo#dependsFor}. Старий
+     * mcmod.info (1.12 і раніше) не перевіряється: id там ненадійні
      */
     public static boolean checkDepends(String loader, ModInfo mi, boolean connector) {
         if (loader == null) return false;
         if (connector && !mi.loaders.contains(loader)) return false;
-        return "fabric".equals(loader) || "quilt".equals(loader);
+        if ("fabric".equals(loader) || "quilt".equals(loader)) return true;
+        return ("forge".equals(loader) || "neoforge".equals(loader)) && !mi.loaders.contains("mcmod")
+                && (mi.loaders.contains("forge") || mi.loaders.contains("neoforge"));
+    }
+
+    /** 02.12.2026: рядок виводу гри «дійшла до головного меню» (як у пробному запуску, {@link TrialLaunch}). */
+    public static boolean gameMenuLine(String line) {
+        return TrialLaunch.isMenu(line);
+    }
+
+    /** 02.12.2026: рядок виводу гри «екран помилок модів, до меню не дійде» (як у пробному запуску). */
+    public static boolean gameStuckLine(String line) {
+        return TrialLaunch.isStuck(line);
     }
 
     public static List<Issue> find(Instance instance) {
@@ -224,7 +238,7 @@ public final class PreLaunchCheck {
             List<String> miss = new ArrayList<String>();
             // Collective у Forge-збірці «вимагав» fabric: хибна тривога гірша за пропуск
             if (!checkDepends(loader, e.getValue(), connector)) continue;
-            for (String d : e.getValue().depends) if (!have.contains(d)) miss.add(d);
+            for (String d : e.getValue().dependsFor(loader, game)) if (!have.contains(d)) miss.add(d);
             if (miss.isEmpty()) continue;
             Issue is = new Issue(Kind.MISSING, e.getValue().name, String.join(", ", miss));
             is.disable.add(e.getKey());

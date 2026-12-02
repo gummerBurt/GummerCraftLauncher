@@ -62,6 +62,8 @@ public final class ModInfo {
      * (бібліотека, старий порт). Для {@link PreLaunchCheck}: Fabric-мод у Forge-збірці гра не завантажить.
      */
     public final java.util.Set<String> loaders = new java.util.TreeSet<String>();
+    /** 02.12.2026: шляхи вкладених jar, уже прочитаних при розборі (щоб загальний прохід не читав їх удруге). */
+    private final java.util.Set<String> nestedSeen = new java.util.HashSet<String>();
 
     /**
      * 19.11.2026: умови версії Minecraft з опису мода для {@link PreLaunchCheck}. Fabric: {@code depends.minecraft} (рядок
@@ -90,6 +92,14 @@ public final class ModInfo {
      * Опис так, як його читає завантажувач збірки: Forge лише {@code mods.toml}, NeoForge до 1.20.5 теж (з 1.20.5 лише
      * {@code neoforge.mods.toml}).
      */
+    /**
+     * 02.12.2026: обов'язкові залежності так, як їх читає завантажувач збірки: Fabric і Quilt з цього опису, Forge і
+     * NeoForge з {@link #forLoader} (у jar під кілька завантажувачів опис Fabric вимагає fabric-api, а Forge ні).
+     */
+    public java.util.Set<String> dependsFor(String loader, String game) {
+        return "forge".equals(loader) || "neoforge".equals(loader) ? forLoader(loader, game).depends : depends;
+    }
+
     public ModInfo forLoader(String loader, String game) {
         if ("forge".equals(loader)) return forgeView != null ? forgeView : this;
         if ("neoforge".equals(loader)) {
@@ -215,6 +225,7 @@ public final class ModInfo {
                 if (zip.getEntry("mcmod.info") != null) m.loaders.add("mcmod");
                 // 19.11.2026: OptiFine (у новіших jar є mods.toml з id optifine, у старих лише класи встановлювача)
                 if (zip.getEntry("optifine/Installer.class") != null || zip.getEntry("optifine/OptiFineClassTransformer.class") != null) m.provide("optifine");
+                allNested(zip, m);
             }
             return m;
         }
@@ -233,6 +244,7 @@ public final class ModInfo {
                 if (old != null) {
                     try {
                         m.forgeView = forge(old, zip, jar);
+                        m.provides.addAll(m.forgeView.provides);
                     } catch (IOException | RuntimeException e) {
                         // зіпсований mods.toml: лишається опис NeoForge, як раніше
                     }
@@ -244,7 +256,14 @@ public final class ModInfo {
             if (mcmod != null) return mcmod(MAPPER.readTree(mcmod), jar);
             // без опису мода (старі порти, бібліотеки): назва і версія з MANIFEST.MF, якщо є
             String[] mf = manifestTitle(zip);
-            if (mf[0] != null) return new ModInfo(null, mf[0], mf[1], null, null, null);
+            // 02.12.2026: обгортка без опису, що несе моди у jarjar (Kotlin for Forge: FMLModType LIBRARY, id
+            // kotlinforforge лише у вкладеному kffmod): її вкладені id теж є в грі, інакше хибне «бракує kotlinforforge»
+            if (mf[0] != null || zip.getEntry("META-INF/jarjar/metadata.json") != null
+                    || manifestAttr(zip, "Embedded-Dependencies-Mod") != null || hasNestedJar(zip)) {
+                ModInfo m = new ModInfo(null, mf[0] != null ? mf[0] : nameOr(null, jar), mf[1], null, null, null);
+                jarjar(zip, m);
+                return m;
+            }
         }
         return null;
     }
@@ -261,6 +280,9 @@ public final class ModInfo {
         } catch (IOException | RuntimeException e) {
             // так само
         }
+        // 02.12.2026: jar дає грі всі свої id з будь-якого опису (для «бракує мода» в збірках Forge і NeoForge)
+        if (m.forgeView != null) m.provides.addAll(m.forgeView.provides);
+        if (m.neoView != null) m.provides.addAll(m.neoView.provides);
         return m;
     }
 
@@ -300,45 +322,151 @@ public final class ModInfo {
         for (JsonNode p : n.path("provides")) m.provide(p.asText(null));
     }
 
-    /** id вкладеного jar: лише читання його fabric.mod.json чи quilt.mod.json з потоку, без розпакування на диск. */
+    /** 02.12.2026: вкладені jar Forge і NeoForge зі списку {@code META-INF/jarjar/metadata.json} ({@code jars[].path}). */
+    private static void jarjar(ZipFile zip, ModInfo m) {
+        // 02.12.2026: обгортка FML з модом у MANIFEST (Sinytra Connector: «Embedded-Dependencies-Mod», id connectormod
+        // лише у вкладеному jar; без цього Continuity для Forge у The SCP «бракувало connectormod»)
+        for (String attr : new String[]{"Embedded-Dependencies-Mod", "Embedded-Dependencies-Library"}) {
+            String v = manifestAttr(zip, attr);
+            if (v != null) for (String p : v.split("[,\\s]+")) if (!p.isEmpty()) nested(zip, p, m);
+        }
+        try {
+            String meta = text(zip, "META-INF/jarjar/metadata.json");
+            if (meta == null) return;
+            for (JsonNode j : MAPPER.readTree(meta).path("jars")) nested(zip, j.path("path").asText(null), m);
+        } catch (IOException | RuntimeException ignored) {
+            // зіпсований список: без вкладених id, як раніше
+        }
+    }
+
+    /** 02.12.2026: modId усіх {@code [[mods]]} з mods.toml чи neoforge.mods.toml (без розбору залежностей). */
+    static java.util.List<String> tomlModIds(String toml) {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        boolean inMods = false;
+        for (String raw : toml.split("\n")) {
+            String line = raw.trim();
+            if (line.startsWith("[")) {
+                int hash = line.indexOf('#');
+                inMods = (hash > 0 ? line.substring(0, hash) : line).trim().equals("[[mods]]");
+                continue;
+            }
+            if (!inMods || !line.startsWith("modId")) continue;
+            java.util.regex.Matcher mm = java.util.regex.Pattern.compile("^modId\\s*=\\s*[\"']([^\"']+)[\"']").matcher(line);
+            if (mm.find()) out.add(mm.group(1));
+        }
+        // 02.12.2026: «provides = ["iris"]» у [[mods]] (Oculus дає iris, Radium lithium, Sodium для NeoForge indium):
+        // інакше аддон, що вимагає iris, у збірці з Oculus «бракував би iris»
+        java.util.regex.Matcher pm = java.util.regex.Pattern.compile("(?m)^\\s*provides\\s*=\\s*\\[([^\\]]*)\\]").matcher(toml);
+        while (pm.find()) {
+            java.util.regex.Matcher q = java.util.regex.Pattern.compile("[\"']([^\"']+)[\"']").matcher(pm.group(1));
+            while (q.find()) out.add(q.group(1));
+        }
+        return out;
+    }
+
     private static void nested(ZipFile zip, String path, ModInfo m) {
+        nested(zip, path, m, true);
+    }
+
+    /**
+     * 02.12.2026 (власник: «якісь універсальні рішення є, щоб уникнути такого?»): кожен вкладений jar будь-де в моді, хоч
+     * би як автор на нього вказав (Kotlin for Forge: {@code metadata.json}, Sinytra Connector: рядок у MANIFEST, інші
+     * по-своєму), і вкладені у вкладених. Лише з описом мода (mods.toml, fabric.mod.json...): без назви файлу як id, бо
+     * всередині модів лежать і чужі бібліотеки («fabric-mixin.jar» дав би id fabric). Мод з цього проходу може лише
+     * додати id: у гіршому разі пропуск справжньої тривоги, хибної тривоги він не дає
+     */
+    private static void allNested(ZipFile zip, ModInfo m) {
+        java.util.Enumeration<? extends ZipEntry> en = zip.entries();
+        while (en.hasMoreElements()) {
+            ZipEntry e = en.nextElement();
+            if (!e.isDirectory() && e.getName().toLowerCase(Locale.ROOT).endsWith(".jar") && !m.nestedSeen.contains(e.getName())) {
+                nested(zip, e.getName(), m, false);
+            }
+        }
+    }
+
+    private static boolean hasNestedJar(ZipFile zip) {
+        java.util.Enumeration<? extends ZipEntry> en = zip.entries();
+        while (en.hasMoreElements()) {
+            ZipEntry e = en.nextElement();
+            if (!e.isDirectory() && e.getName().toLowerCase(Locale.ROOT).endsWith(".jar")) return true;
+        }
+        return false;
+    }
+
+    /**
+     * id вкладеного jar: лише читання його fabric.mod.json чи quilt.mod.json з потоку, без розпакування на диск.
+     * 02.12.2026: і mods.toml / neoforge.mods.toml (jarjar Forge і NeoForge: GeckoLib, Kotlin, бібліотеки всередині мода).
+     * {@code stem}: jar без опису дає id з назви файлу (лише для jar, які сам опис мода назвав вкладеними).
+     */
+    private static void nested(ZipFile zip, String path, ModInfo m, boolean stem) {
         if (path == null) return;
-        ZipEntry e = zip.getEntry(path.startsWith("/") ? path.substring(1) : path);
+        String name = path.startsWith("/") ? path.substring(1) : path;
+        if (!m.nestedSeen.add(name)) return;
+        ZipEntry e = zip.getEntry(name);
         if (e == null || e.getSize() > 64L * 1024 * 1024) return;
         try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(zip.getInputStream(e))) {
-            ZipEntry x;
-            while ((x = in.getNextEntry()) != null) {
-                if (x.getName().equals("fabric.mod.json") || x.getName().equals("quilt.mod.json")) {
-                    ByteArrayOutputStream out = new ByteArrayOutputStream();
-                    byte[] buf = new byte[8192];
-                    int r;
-                    while ((r = in.read(buf)) > 0 && out.size() <= MAX_ENTRY) out.write(buf, 0, r);
-                    JsonNode j = MAPPER.readTree(out.toByteArray());
-                    if (x.getName().startsWith("fabric")) fabricIds(j, m);
-                    else quiltIds(j.path("quilt_loader"), m);
-                    // 17.11.2026 ~23:30: бібліотеці Loom дає id з групи Maven (org_incendo_cloud-annotations), а моди
-                    // вимагають коротке («cloud» в Impactor): ще і хвіст після групи, і його перше слово
-                    String nid = j.path("id").asText("");
-                    int us = nid.lastIndexOf('_');
-                    if (us > 0 && us < nid.length() - 1) {
-                        String tail = nid.substring(us + 1).toLowerCase(Locale.ROOT);
-                        m.provide(tail);
-                        if (tail.indexOf('-') > 0) m.provide(tail.substring(0, tail.indexOf('-')));
-                    }
-                    return;
-                }
-            }
+            if (scanNested(in, path, m, 0)) return;
+            if (!stem) return;
             // 17.11.2026 ~23:30: вкладена бібліотека без опису: Fabric дає їй id сам. Impactor вимагає «cloud», а несе
             // cloud-annotations-2.0.0.jar та інші: id з назви файлу без версії і перше слово
-            String stem = path.substring(path.lastIndexOf('/') + 1).replaceAll("(?i)[.]jar$", "").replaceAll("-[0-9].*$", "").toLowerCase(Locale.ROOT);
-            if (!stem.isEmpty()) {
-                m.provide(stem);
-                int dash = stem.indexOf('-');
-                if (dash > 0) m.provide(stem.substring(0, dash));
+            String st = path.substring(path.lastIndexOf('/') + 1).replaceAll("(?i)[.]jar$", "").replaceAll("-[0-9].*$", "").toLowerCase(Locale.ROOT);
+            if (!st.isEmpty()) {
+                m.provide(st);
+                int dash = st.indexOf('-');
+                if (dash > 0) m.provide(st.substring(0, dash));
             }
         } catch (IOException | RuntimeException ignored) {
             // битий вкладений jar: просто без його id
         }
+    }
+
+    /** Прочитати описи з потоку вкладеного jar (і його вкладених, до 2 рівнів). true: опис мода знайдено. */
+    private static boolean scanNested(java.util.zip.ZipInputStream in, String path, ModInfo m, int depth) throws IOException {
+        ZipEntry x;
+        boolean found = false;
+        while ((x = in.getNextEntry()) != null) {
+            String n = x.getName();
+            if (n.equals("META-INF/mods.toml") || n.equals("META-INF/neoforge.mods.toml")) {
+                for (String id : tomlModIds(new String(readEntry(in), java.nio.charset.StandardCharsets.UTF_8))) m.provide(id);
+                found = true;
+            } else if (n.equals("fabric.mod.json") || n.equals("quilt.mod.json")) {
+                JsonNode j = MAPPER.readTree(readEntry(in));
+                if (n.startsWith("fabric")) fabricIds(j, m);
+                else quiltIds(j.path("quilt_loader"), m);
+                // 17.11.2026 ~23:30: бібліотеці Loom дає id з групи Maven (org_incendo_cloud-annotations), а моди
+                // вимагають коротке («cloud» в Impactor): ще і хвіст після групи, і його перше слово
+                String nid = j.path("id").asText("");
+                int us = nid.lastIndexOf('_');
+                if (us > 0 && us < nid.length() - 1) {
+                    String tail = nid.substring(us + 1).toLowerCase(Locale.ROOT);
+                    m.provide(tail);
+                    if (tail.indexOf('-') > 0) m.provide(tail.substring(0, tail.indexOf('-')));
+                }
+                return true; // як і раніше: опис Fabric знайдено, далі не читаємо
+            } else if (depth < 2 && !x.isDirectory() && n.toLowerCase(Locale.ROOT).endsWith(".jar")) {
+                // вкладений у вкладеному (Fabric API всередині мода, бібліотеки бібліотек): без закриття зовнішнього потоку
+                java.util.zip.ZipInputStream inner = new java.util.zip.ZipInputStream(new java.io.FilterInputStream(in) {
+                    @Override
+                    public void close() {
+                    }
+                });
+                try {
+                    scanNested(inner, n, m, depth + 1);
+                } catch (IOException | RuntimeException ignored) {
+                    // битий: без його id
+                }
+            }
+        }
+        return found;
+    }
+
+    private static byte[] readEntry(java.io.InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int r;
+        while ((r = in.read(buf)) > 0 && out.size() <= MAX_ENTRY) out.write(buf, 0, r);
+        return out.toByteArray();
     }
 
     private static void quiltIds(JsonNode q, ModInfo m) {
@@ -411,6 +539,8 @@ public final class ModInfo {
         Map<String, String> top = new java.util.HashMap<String, String>(), mod = null;
         Map<String, String> cur = top;
         java.util.List<Map<String, String>> deps = new java.util.ArrayList<Map<String, String>>();
+        // 02.12.2026: другий і далі [[mods]] у тому ж jar (Kotlin for Forge, бібліотеки з кількома модами): лише їхні id
+        java.util.List<Map<String, String>> more = new java.util.ArrayList<Map<String, String>>();
         int i = 0, n = toml.length();
         while (i < n) {
             int eol = toml.indexOf('\n', i);
@@ -419,7 +549,11 @@ public final class ModInfo {
             if (line.startsWith("[")) {
                 int hash = line.indexOf('#');
                 String header = (hash > 0 ? line.substring(0, hash) : line).trim(); // "[[mods]] #mandatory"
-                if (header.equals("[[mods]]")) cur = mod == null ? (mod = new java.util.HashMap<String, String>()) : null;
+                if (header.equals("[[mods]]")) {
+                    cur = new java.util.HashMap<String, String>();
+                    if (mod == null) mod = cur;
+                    else more.add(cur);
+                }
                 else if (header.startsWith("[[dependencies.")) deps.add(cur = new java.util.HashMap<String, String>());
                 else cur = null; // [mc-publish] та інше
                 i = eol + 1;
@@ -472,6 +606,11 @@ public final class ModInfo {
         String logo = mod.containsKey("logoFile") ? mod.get("logoFile") : top.get("logoFile");
         String url = mod.containsKey("displayURL") ? mod.get("displayURL") : top.get("displayURL");
         ModInfo m = new ModInfo(mod.get("modId"), nameOr(mod.get("displayName"), jar), version, mod.get("description"), url, logo);
+        for (Map<String, String> x : more) m.provide(x.get("modId"));
+        for (String id : tomlModIds(toml)) m.provide(id); // і provides = [...]
+        // 02.12.2026 (власник: «Цього помічник не побачив», cruisemissiles без geckolib у NeoForge 1.21.1): вкладені моди
+        // Forge і NeoForge (META-INF/jarjar), щоб перевірка «бракує мода» знала, що їх дає цей jar
+        jarjar(zip, m);
         for (Map<String, String> d : deps) {
             // Forge: mandatory = true; NeoForge 1.20.2+: type = "required"; лише серверні залежності клієнту не потрібні
             boolean required = "true".equalsIgnoreCase(d.get("mandatory")) || "required".equalsIgnoreCase(d.get("type"));

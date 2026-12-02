@@ -166,6 +166,8 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         final com.gummer.launcher.crash.CrashAnalyzer.Diagnosis crash = diagnosis;
         // 01.12.2026: відмітка вильоту для «Помічника» («Проблем: N», рядок про останній виліт); чисте закриття прибирає
         if (instance != null) com.gummer.launcher.manage.BuildDoctor.gameEnded(instance, startedAt, exitCode, crash != null ? crash.key : null);
+        // 02.12.2026: анонімна статистика «що казала перевірка перед запуском і чим скінчилась гра» (HelperStats)
+        com.gummer.launcher.stats.HelperStats.gameEnded(launcher, instance, startedAt, exitCode, console, crash);
 
         // Restore the launcher
         SwingUtilities.invokeLater(new Runnable() {

@@ -1953,13 +1953,15 @@ public class InstanceManageDialog extends JDialog {
     private java.util.List<ModRow> dependentsOf(ModRow row) {
         java.util.LinkedHashSet<ModRow> off = new java.util.LinkedHashSet<ModRow>();
         off.add(row);
+        String loader = com.gummer.launcher.manage.PreLaunchCheck.loader(instance);
+        String game = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
         boolean grew = true;
         while (grew) {
             grew = false;
             java.util.Set<String> left = enabledProvides(off);
             for (ModRow r : modRows) {
                 if (!r.mod.enabled || off.contains(r) || r.mod.locked) continue;
-                for (String d : r.info.depends) {
+                for (String d : r.info.dependsFor(loader, game)) {
                     if (!left.contains(d) && providedByAny(off, d)) {
                         off.add(r);
                         grew = true;
@@ -1983,9 +1985,11 @@ public class InstanceManageDialog extends JDialog {
         java.util.ArrayDeque<ModRow> todo = new java.util.ArrayDeque<ModRow>();
         todo.add(row);
         java.util.Set<String> have = enabledProvides(java.util.Collections.<ModRow>emptySet());
+        String loader = com.gummer.launcher.manage.PreLaunchCheck.loader(instance);
+        String game = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
         while (!todo.isEmpty()) {
             ModRow r = todo.poll();
-            for (String d : r.info.depends) {
+            for (String d : r.info.dependsFor(loader, game)) {
                 if (have.contains(d)) continue;
                 ModRow c = providerOf(d, row, on);
                 if (c != null) {
@@ -2016,13 +2020,14 @@ public class InstanceManageDialog extends JDialog {
     private void updateDependencyWarnings() {
         java.util.Set<String> have = enabledProvides(java.util.Collections.<ModRow>emptySet());
         String loader = com.gummer.launcher.manage.PreLaunchCheck.loader(instance);
+        String game = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
         boolean connector = false;
         for (ModRow r : modRows) if (r.mod.enabled && com.gummer.launcher.manage.PreLaunchCheck.isConnector(r.mod.file, r.info)) connector = true;
         for (ModRow r : modRows) {
             // без повторів: LambDynamicLights просить п'ять модулів, і всі вони з одного Fabric API
             java.util.Set<String> labels = new java.util.LinkedHashSet<String>();
             if (r.mod.enabled && com.gummer.launcher.manage.PreLaunchCheck.checkDepends(loader, r.info, connector)) {
-                for (String d : r.info.depends) {
+                for (String d : r.info.dependsFor(loader, game)) {
                     if (have.contains(d)) continue;
                     ModRow c = providerOf(d, r, java.util.Collections.<ModRow>emptySet());
                     labels.add(c != null ? c.info.name + " (" + tr("manage.mods.depOff") + ")" : d);

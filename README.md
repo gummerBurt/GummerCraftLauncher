@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.43.0
+## What's new in 1.43.1
+
+**1.43.1 (hotfix):** Missing mod in Forge and NeoForge builds. The pre-launch check and the helper now see when a Forge or NeoForge mod lacks a required mod (for example, a mod needs GeckoLib and the build has none), and "Fix build" downloads it. Before, this was checked only in Fabric and Quilt builds, and the game crashed while loading with "Error loading mods". Mods bundled inside other mods (Kotlin for Forge, GeckoLib inside a mod) count too, so they cause no false "missing". Helper statistics: to make the helper wrong less often, the launcher anonymously tells us what the pre-launch check and the helper found, what you chose and how the game ended (reached the menu, mod error screen or crash). Mods are named only if they are on Modrinth or CurseForge, others are just "custom". No nickname, paths or file names. Turned off like the rest of the statistics with `off` in `stats-id.txt`, details in SECURITY.md.
 
 **1.43.0:**
 

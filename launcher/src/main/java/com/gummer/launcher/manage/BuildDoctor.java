@@ -122,6 +122,11 @@ public final class BuildDoctor {
         boolean optionsBroken;
         boolean blankConfigs;
 
+        /** 02.12.2026: застарі залежності зі скану (для {@link com.gummer.launcher.stats.HelperStats}). */
+        public List<ModVersionFix.Problem> oldDeps() {
+            return depOld;
+        }
+
         public int problems() {
             int n = 0;
             for (Finding f : findings) if (!f.warning) n++;

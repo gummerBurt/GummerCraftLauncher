@@ -529,12 +529,13 @@ public final class ModSets {
         // бібліотека (Fabric API, Kotlin, CreativeCore), яку набір поставив як залежність, а тепер вона потрібна й іншим
         // модам збірки, лишається: інакше «Прибрати набір» ламав би чужі моди
         Set<String> needed = new HashSet<String>();
+        String loader = PreLaunchCheck.loader(instance), game = ModrinthBrowse.gameVersionOf(instance);
         Set<String> files = new HashSet<String>();
         for (String f : mine) files.add(f.substring(f.indexOf('/') + 1));
         for (InstanceMods.Mod m : InstanceMods.list(instance)) {
             String name = m.file.getName().replaceAll(java.util.regex.Pattern.quote(InstanceMods.DISABLED) + "$", "");
             if (files.contains(name) || !m.enabled) continue;
-            needed.addAll(ModInfo.of(m.file).depends);
+            needed.addAll(ModInfo.of(m.file).dependsFor(loader, game));
         }
         List<String> kept = new ArrayList<String>();
         for (String f : mine) {
