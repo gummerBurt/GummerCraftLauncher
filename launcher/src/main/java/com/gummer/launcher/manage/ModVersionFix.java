@@ -93,11 +93,11 @@ public final class ModVersionFix {
                 if (have == null || have.contains("${")) continue;
                 // «0.0.0», «0.0.0+forge»: версія не задана (заглушка, збірка з середовища розробки), а не стара
                 if (tokens(strip(have, game)).isEmpty()) continue;
-                if (!older(have, need.getValue(), game)) continue;
+                if (!older(have, need.getValue(), game, loader)) continue;
                 Problem p = new Problem(info.name, need.getKey(), need.getValue(), have, dep.file);
                 Problem before = worst.get(dep.file);
                 // кілька модів вимагають різне: найвища вимога
-                if (before == null || compare(strip(p.need, game), strip(before.need, game)) > 0) worst.put(dep.file, p);
+                if (before == null || compare(strip(p.need, game), strip(before.need, game), maven(loader)) > 0) worst.put(dep.file, p);
             }
         }
         out.addAll(worst.values());
@@ -158,7 +158,7 @@ public final class ModVersionFix {
             }
             // номер версії на Modrinth не завжди той, що в jar, тож відмовляємось лише коли він явно старий
             if (Character.isDigit(u.versionNumber.isEmpty() ? 'x' : u.versionNumber.charAt(0))
-                    && compare(strip(u.versionNumber, game), strip(p.need, game)) < 0) {
+                    && compare(strip(u.versionNumber, game), strip(p.need, game), maven(loaders[0].toLowerCase(Locale.ROOT))) < 0) {
                 log.info("Newest " + p.dep + " on Modrinth (" + u.versionNumber + ") is still older than " + p.need);
                 continue;
             }
@@ -184,7 +184,22 @@ public final class ModVersionFix {
      * мода: без першої умови «1.2.8» виходило старшим за «1.20.1».
      */
     static boolean older(String have, String need, String game) {
-        return compare(noV(have), noV(need)) < 0 && compare(strip(have, game), strip(need, game)) < 0;
+        return older(have, need, game, null);
+    }
+
+    /**
+     * 02.12.2026 (тікет #189, NeoForge 1.21.1: «Create Aquatic Ambitions потребує kubejs версії 2101.7.2 або новішої, а
+     * стоїть 2101.7.2-build.381», гра при цьому йде): з {@code loader} Forge чи NeoForge порівнюємо так, як вони
+     * ({@link #compare(String, String, boolean)} з {@code maven}).
+     */
+    static boolean older(String have, String need, String game, String loader) {
+        boolean mv = maven(loader);
+        return compare(noV(have), noV(need), mv) < 0 && compare(strip(have, game), strip(need, game), mv) < 0;
+    }
+
+    /** Forge і NeoForge перевіряють версії залежностей через Maven ({@code ComparableVersion}), Fabric і Quilt через semver. */
+    static boolean maven(String loader) {
+        return "forge".equals(loader) || "neoforge".equals(loader);
     }
 
     private static String noV(String v) {
@@ -221,22 +236,33 @@ public final class ModVersionFix {
      * «1.0.1» більше за «1.0-rc». Мітки збірки після «+» не враховуються.
      */
     public static int compare(String a, String b) {
+        return compare(a, b, false);
+    }
+
+    /**
+     * 02.12.2026 (тікет #189): {@code maven} так, як Forge і NeoForge ({@code ComparableVersion}): передреліз лише
+     * alpha, beta, milestone, rc (cr) і snapshot, будь-яка інша мітка ({@code build}, {@code pre}, {@code dev}) йде ПІСЛЯ
+     * релізу, тож «2101.7.2-build.381» не менша за «2101.7.2». Без {@code maven} {@link #PRE} (і {@code build},
+     * {@code pre}, {@code dev} передрелізи, як у semver Fabric).
+     */
+    static int compare(String a, String b, boolean maven) {
+        java.util.Set<Object> pre = maven ? PRE_MAVEN : PRE;
         List<Object> x = tokens(a), y = tokens(b);
         int n = Math.max(x.size(), y.size());
         for (int i = 0; i < n; i++) {
             Object p = i < x.size() ? x.get(i) : null, q = i < y.size() ? y.get(i) : null;
-            int c = compareToken(p, q);
+            int c = compareToken(p, q, pre);
             if (c != 0) return c;
         }
         return 0;
     }
 
-    private static int compareToken(Object p, Object q) {
+    private static int compareToken(Object p, Object q, java.util.Set<Object> pre) {
         if (p == null && q == null) return 0;
         // бракує частини: «1.0» проти «1.0.0» рівні, проти «1.0.1» менше, проти «1.0-beta» більше; проти «1.0-forge»
         // чи «5.8.5p6» менше: як у Maven (так порівнює і Forge), невідома мітка це не передреліз, а щось після релізу
-        if (p == null) return q instanceof Long ? (((Long) q) == 0 ? 0 : -1) : PRE.contains(q) ? 1 : -1;
-        if (q == null) return p instanceof Long ? (((Long) p) == 0 ? 0 : 1) : PRE.contains(p) ? -1 : 1;
+        if (p == null) return q instanceof Long ? (((Long) q) == 0 ? 0 : -1) : pre.contains(q) ? 1 : -1;
+        if (q == null) return p instanceof Long ? (((Long) p) == 0 ? 0 : 1) : pre.contains(p) ? -1 : 1;
         if (p instanceof Long && q instanceof Long) return Long.compare((Long) p, (Long) q);
         if (p instanceof Long) return 1; // число новіше за мітку (1.0.1 > 1.0-rc)
         if (q instanceof Long) return -1;
@@ -246,6 +272,10 @@ public final class ModVersionFix {
     /** Мітки передрелізу (менші за реліз); решта міток (forge, p, sp, final) не менші. */
     private static final java.util.Set<Object> PRE = new java.util.HashSet<Object>(java.util.Arrays.<Object>asList(
             "alpha", "a", "beta", "b", "milestone", "m", "rc", "cr", "pre", "snapshot", "dev", "build"));
+
+    /** Передрелізи Maven ({@code ComparableVersion}, так рахують Forge і NeoForge); решта міток після релізу. */
+    private static final java.util.Set<Object> PRE_MAVEN = new java.util.HashSet<Object>(java.util.Arrays.<Object>asList(
+            "alpha", "a", "beta", "b", "milestone", "m", "rc", "cr", "snapshot"));
 
     private static List<Object> tokens(String v) {
         List<Object> out = new ArrayList<Object>();

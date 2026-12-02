@@ -65,6 +65,8 @@ public class Configuration {
     private String lastInstanceAll = null;
     private String lastInstanceInstalled = null;
     private String launcherLook = "glass"; // вигляд головного вікна (16.11.2026): glass = Liquid Glass, classic = Класика, library = Бібліотека
+    /** 02.12.2026: скільки разів на старті пропонували ярлик на робочий стіл (ShortcutOffer); 99: гравець відповів. */
+    private int shortcutOffer = 0;
     private boolean manageTipSeen = false; // 17.11.2026: вікно «Збірка» вже відкривали, підказку і рамку на кнопці не показувати
     /**
      * 1.36.3: Java оновлюється сама (Java гри перед запуском і при оновленні збірки, Java лаунчера новим exe). Вимкнено:

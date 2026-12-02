@@ -585,6 +585,7 @@ public class LauncherFrameFlat extends JFrame {
         manageButton.addActionListener(e -> openManage(getSelectedInstance(), InstanceManageDialog.GENERAL));
         helperButton.addActionListener(e -> openHelper(getSelectedInstance()));
         CoachMark.manageTip(this, launcher, manageButton);
+        ShortcutOffer.maybe(launcher); // 02.12.2026: разова пропозиція ярлика на робочий стіл (Windows)
 
         launchButton.addActionListener(new ActionListener() {
             @Override

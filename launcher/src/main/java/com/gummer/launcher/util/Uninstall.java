@@ -163,6 +163,12 @@ public final class Uninstall {
         p.add(new File(home, "Desktop/GummerCraft.desktop"));
     }
 
+    /** 02.12.2026: наш ярлик на робочому столі Windows ({@link DesktopShortcut}), якщо є. */
+    public static void addWindowsShortcut(Plan p) {
+        File lnk = DesktopShortcut.file();
+        if (lnk != null && lnk.isFile()) p.add(lnk);
+    }
+
     /** Видалити одразу (для збірок). @return скільки файлів не вдалося видалити (зайняті) */
     public static int deleteNow(Plan p) {
         return deleteNow(p, null);

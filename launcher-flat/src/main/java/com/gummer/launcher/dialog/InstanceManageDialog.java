@@ -1154,8 +1154,17 @@ public class InstanceManageDialog extends JDialog {
         head.add(LookUi.title(tr("manage.mods.title"), 15f));
         // 17.11.2026: «Оновити все (N)», з'являється, коли Modrinth знайшов новіші версії своїх модів гравця
         LookUi.primary(updateAll);
-        updateAll.setVisible(false);
-        updateAll.addActionListener(e -> updateMods(new ArrayList<ModRow>(pendingUpdates.keySet())));
+        // 02.12.2026 (власник: «"Оновити все" ... з'являється на очах»): фонова перевірка (бейдж оновлень, UpdateBadges,
+        // з файлу збірки) уже знає, скільки своїх модів мають оновлення: кнопка стоїть з першого кадру з тим самим текстом,
+        // одразу кольорова (сіра на мить теж миготіла); натиснута, поки рядки ще не готові, нічого не робить. Рідко число
+        // уточниться чи кнопка зникне після перевірки.
+        com.gummer.launcher.manage.UpdateBadges.Info knownUpd = com.gummer.launcher.manage.UpdateBadges.of(instance);
+        boolean presetUpd = knownUpd != null && knownUpd.mods > 0;
+        updateAll.setText(tr("manage.mods.updateAll", presetUpd ? knownUpd.mods : 0));
+        updateAll.setVisible(presetUpd);
+        updateAll.addActionListener(e -> {
+            if (!pendingUpdates.isEmpty()) updateMods(new ArrayList<ModRow>(pendingUpdates.keySet()));
+        });
         head.add(updateAll, "hidemode 3");
         head.add(addButton(MODS, InstanceMods.modsDir(instance), "jar", "zip"));
         head.add(folderButton(tr("manage.openFolder"), InstanceMods.modsDir(instance)));
@@ -1322,7 +1331,9 @@ public class InstanceManageDialog extends JDialog {
         modsList.removeAll();
         modRows.clear();
         pendingUpdates.clear();
-        updateAll.setVisible(false);
+        // 02.12.2026: не ховати на час перечитування (кнопка зникала і з'являлась на очах); поки рядки не готові,
+        // pendingUpdates порожній, і натискання нічого не робить
+        if (mods.isEmpty()) updateAll.setVisible(false);
         modsSearch.getParent().setVisible(mods.size() > 6);
         if (mods.isEmpty()) {
             modsList.add(small(tr(instance.isBuiltIn() || instance.isInstalled() ? "manage.mods.empty" : "manage.mods.notInstalled")), "wmin 0");
@@ -1646,7 +1657,8 @@ public class InstanceManageDialog extends JDialog {
         // 17.11.2026: фонова перевірка (бейдж у списку) уже знає, що оновлення є: кнопка одразу, поки уточнюється список.
         // 01.12.2026: якщо оновлення вже позначено з кешу (showModRows), кнопка «Оновити все» вже стоїть
         com.gummer.launcher.manage.UpdateBadges.Info known = com.gummer.launcher.manage.UpdateBadges.of(instance);
-        if (pendingUpdates.isEmpty() && known != null && known.mods > 0) {
+        // 02.12.2026: якщо кнопка вже стоїть («Оновити все (N)» з першого кадру), текст не міняти на «Перевіряю»
+        if (pendingUpdates.isEmpty() && known != null && known.mods > 0 && !updateAll.isVisible()) {
             updateAll.setText(tr("manage.mods.checking"));
             updateAll.setEnabled(false);
             updateAll.setVisible(true);

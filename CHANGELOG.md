@@ -4,6 +4,14 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.43.2
+
+- **Ярлик на робочий стіл.** На Windows лаунчер один раз пропонує поставити ярлик GummerCraft на робочий стіл, щоб не шукати лаунчер у «Завантаженнях». Та сама кнопка є в «Налаштуваннях лаунчера», «Загальні». Якщо на робочому столі вже є GummerCraft, лаунчер не питає.
+
+- **«Оновити все» на місці одразу.** У «Налаштуваннях збірки», «Моди» кнопка «Оновити все» стоїть з першої миті, а не з'являється за секунду і не зсуває список.
+
+- **Менше хибних «застарілих» модів у Forge і NeoForge.** Версії з міткою збірки (наприклад, KubeJS «2101.7.2-build.381») помічник більше не вважає старішими за «2101.7.2»: Forge і NeoForge рахують такі версії новішими, і гра з ними запускається.
+
 ## 1.43.1
 
 - **Бракує мода у збірках Forge і NeoForge.** Перевірка перед запуском і «Помічник» тепер бачать, що модові Forge чи NeoForge бракує обов'язкового мода (наприклад, мод вимагає GeckoLib, а її у збірці немає), і «Полагодити збірку» його докачує. Раніше це перевірялось лише у збірках Fabric і Quilt, і гра падала на завантаженні з «Error loading mods». Моди, вкладені в інші моди (Kotlin for Forge, GeckoLib всередині мода), лаунчер теж бачить, тож хибного «бракує» через них немає.
@@ -466,6 +474,8 @@
 ---
 
 ## English changelog
+
+**1.43.2:** Desktop shortcut: on Windows the launcher offers once to put a GummerCraft shortcut on your desktop, so you do not have to look for it in Downloads. The same button is in "Launcher settings", "General". If GummerCraft is already on your desktop, the launcher does not ask. "Update all" right away: in "Build settings", "Mods" the "Update all" button is there from the first moment instead of popping up a second later and shifting the list. Fewer false "outdated" mods in Forge and NeoForge builds. Versions with a build tag (like KubeJS "2101.7.2-build.381") are no longer called older than "2101.7.2": Forge and NeoForge count them as newer, and the game starts with them.
 
 **1.43.1:** Missing mod in Forge and NeoForge builds. The pre-launch check and the helper now see when a Forge or NeoForge mod lacks a required mod (for example, a mod needs GeckoLib and the build has none), and "Fix build" downloads it. Before, this was checked only in Fabric and Quilt builds, and the game crashed while loading with "Error loading mods". Mods bundled inside other mods (Kotlin for Forge, GeckoLib inside a mod) count too, so they cause no false "missing". Helper statistics: to make the helper wrong less often, the launcher anonymously tells us what the pre-launch check and the helper found, what you chose and how the game ended (reached the menu, mod error screen or crash). Mods are named only if they are on Modrinth or CurseForge, others are just "custom". No nickname, paths or file names. Turned off like the rest of the statistics with `off` in `stats-id.txt`, details in SECURITY.md.
 

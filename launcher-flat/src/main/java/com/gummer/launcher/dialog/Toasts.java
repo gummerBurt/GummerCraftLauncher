@@ -56,6 +56,11 @@ public final class Toasts {
         return show(icon, title, text, 12000, onClick, null, null, false);
     }
 
+    /** 02.12.2026: тиха картка з кнопками (пропозиція ярлика на старті, ShortcutOffer). */
+    public static JWindow quiet(FunIcon.Kind icon, String title, String text, int ms, String[] buttons, IntConsumer onButton) {
+        return show(icon, title, text, ms, null, buttons, onButton, false);
+    }
+
     /**
      * @param ms       скільки висіти (0: поки не натиснуть)
      * @param buttons  кнопки під текстом (null: без кнопок), {@code onButton} отримує номер натиснутої
@@ -188,7 +193,9 @@ public final class Toasts {
         a.setOpaque(false);
         a.setLineWrap(true);
         a.setWrapStyleWord(true);
-        a.setBorder(null);
+        // 02.12.2026: запас справа для перенесення. При масштабі екрана 100% шрифт 12,5 малюється ширше, ніж його міряє
+        // перенесення (до ~7%), і рядок, що за розрахунком ледве влазить, вилазив за край картки («лаунчер» обрізано)
+        a.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 16));
         a.setForeground(color);
         a.setFont(UIManager.getFont("Label.font").deriveFont(style, size));
         a.setSize(TEXT_W, Short.MAX_VALUE); // щоб висота порахувалась під цю ширину ще до pack

@@ -356,7 +356,9 @@ public final class CompatFix {
             for (String id : c.provides) {
                 String min = mi.minVersions.get(id);
                 // 01.12.2026: те саме порівняння, що і в перевірці залежностей (вимога може мати версію гри спереду)
-                if (min != null && ModVersionFix.compare(cv, min) < 0 && ModVersionFix.older(c.version, min, game)) {
+                // 02.12.2026 (тікет #189): за правилами завантажувача збірки («-build.381» у Forge і NeoForge не передреліз)
+                String ldr = PreLaunchCheck.loaderOf(instance);
+                if (min != null && ModVersionFix.compare(cv, min, ModVersionFix.maven(ldr)) < 0 && ModVersionFix.older(c.version, min, game, ldr)) {
                     return mi.name + " needs " + id + " " + min;
                 }
             }

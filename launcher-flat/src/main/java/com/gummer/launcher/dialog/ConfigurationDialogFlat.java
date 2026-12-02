@@ -223,6 +223,8 @@ public class ConfigurationDialogFlat extends JDialog {
         dirCard.add(installDirText, "gaptop 6, h 34!, wmin 0");
         dirCard.add(LookUi.body(SharedLocale.tr("options.installDirDesc2"), true), "gaptop 4, wmin 0");
         general.add(dirCard);
+        // 02.12.2026: ярлик на робочий стіл (лише Windows і лаунчер з exe)
+        if (com.gummer.launcher.util.DesktopShortcut.available()) general.add(createShortcutCard());
 
         // ---------------------------------------------------------- Java і пам'ять
         JPanel java = page();
@@ -678,6 +680,7 @@ public class ConfigurationDialogFlat extends JDialog {
             if (!everything) return com.gummer.launcher.util.Uninstall.builds(base, false);
             com.gummer.launcher.util.Uninstall.Plan plan = com.gummer.launcher.util.Uninstall.everything(base, bootstrapDirFor(base), ownAppDir(base));
             com.gummer.launcher.util.Uninstall.addLinuxShortcuts(plan);
+            com.gummer.launcher.util.Uninstall.addWindowsShortcut(plan);
             return plan;
         }, everything ? null : new File(base, com.gummer.launcher.manage.Worlds.BACKUPS));
     }
@@ -692,6 +695,30 @@ public class ConfigurationDialogFlat extends JDialog {
             // нема bootstrap.yml: нема що прибирати
         }
         return null;
+    }
+
+    /** 02.12.2026: «Ярлик на робочому столі»: кнопка ставить (чи перезаписує) GummerCraft.lnk. */
+    private JPanel createShortcutCard() {
+        JPanel c = section(SharedLocale.tr("settings.shortcut.title"), SharedLocale.tr("settings.shortcut.desc"));
+        File lnk = com.gummer.launcher.util.DesktopShortcut.file();
+        final JButton go = new JButton(SharedLocale.tr(lnk != null && lnk.isFile() ? "settings.shortcut.remake" : "settings.shortcut.make"));
+        LookUi.secondary(go);
+        final JTextArea status = LookUi.body(" ", true);
+        status.setVisible(false);
+        go.addActionListener(e -> {
+            boolean ok = com.gummer.launcher.util.DesktopShortcut.tryCreate(SharedLocale.tr("shortcut.description"));
+            status.setText(SharedLocale.tr(ok ? "settings.shortcut.done" : "settings.shortcut.failed"));
+            status.setForeground(ok ? LookTheme.palette().text2 : LookTheme.palette().warn);
+            status.setVisible(true);
+            if (ok) {
+                go.setText(SharedLocale.tr("settings.shortcut.remake"));
+                launcher.getConfig().setShortcutOffer(99);
+            }
+            c.revalidate();
+        });
+        c.add(go, "growx 0, gaptop 8");
+        c.add(status, "gaptop 4, wmin 0, hidemode 3");
+        return c;
     }
 
     /** Розпакований лаунчер з Java, лише якщо цей лаунчер запущено саме з нього. */
