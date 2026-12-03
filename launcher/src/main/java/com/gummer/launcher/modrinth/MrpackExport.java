@@ -76,6 +76,16 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
     public volatile com.skcraft.launcher.Launcher launcher;
     /** Скільки модів пішло посиланнями на Modrinth і на CurseForge (для повідомлення після експорту). */
     public volatile int modrinthLinks, curseLinks;
+    /**
+     * 03.12.2026: моди, що поїхали у файлі (посиланням чи всередині), як «ім'я:розмір» для відбитка
+     * ({@link com.gummer.launcher.account.BuildId#fingerprint(List)}): таку збірку отримає друг.
+     */
+    public volatile List<String> exportedMods = new ArrayList<String>();
+    /**
+     * 03.12.2026: писати номер збірки у файл. Для запрошення друга ні: номер їде в {@code pack_id}, а лаунчер друга
+     * до 1.43.6 прибрав би незнайомий файл і написав би гравцеві «прибрано 1 файл».
+     */
+    public volatile boolean writeBuildId = true;
     private volatile String status = "";
     private volatile double progress = -1;
 
@@ -195,6 +205,7 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
                 ? new HashMap<File, com.gummer.launcher.curseforge.CurseForge.FileInfo>()
                 : curseForgeOf(byHash, known);
         ArrayNode cfFiles = MAPPER.createArrayNode();
+        List<String> sent = new ArrayList<String>();
         for (Map.Entry<String, File> e : byHash.entrySet()) {
             File f = e.getValue();
             JsonNode k = known.get(f);
@@ -206,6 +217,7 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
                 o.put("path", "mods/" + cf.fileName);
                 o.put("sha1", e.getKey());
                 o.put("name", cf.title());
+                sent.add(com.gummer.launcher.account.BuildId.normalName(cf.fileName) + ":" + f.length());
                 continue;
             }
             if (k != null) {
@@ -216,10 +228,12 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
                 h.put("sha512", k.path("hashes").path("sha512").asText(hash(f, "SHA-512")));
                 o.putArray("downloads").add(k.path("url").asText());
                 o.put("fileSize", f.length());
+                sent.add(com.gummer.launcher.account.BuildId.normalName(f.getName()) + ":" + f.length());
             } else if (fromPack) {
                 skipped.add(f.getName());
             } else {
                 overrides.add(new File[]{f, new File("overrides/mods/" + f.getName())});
+                sent.add(com.gummer.launcher.account.BuildId.normalName(f.getName()) + ":" + f.length());
             }
         }
         ObjectNode deps = index.putObject("dependencies");
@@ -240,6 +254,15 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
             zip.putNextEntry(new ZipEntry("modrinth.index.json"));
             zip.write(MAPPER.writerWithDefaultPrettyPrinter().writeValueAsBytes(index));
             zip.closeEntry();
+            // 03.12.2026: номер збірки їде у файлі: хто імпортує, має ту саму збірку (BuildId), і друг-автор її впізнає
+            if (writeBuildId) {
+                ObjectNode bid = MAPPER.createObjectNode();
+                bid.put("formatVersion", 1);
+                bid.put("id", com.gummer.launcher.account.BuildId.ensure(instance.getDir()));
+                zip.putNextEntry(new ZipEntry(com.gummer.launcher.account.BuildId.ZIP_ENTRY));
+                zip.write(MAPPER.writerWithDefaultPrettyPrinter().writeValueAsBytes(bid));
+                zip.closeEntry();
+            }
             if (cfFiles.size() > 0) {
                 ObjectNode cf = MAPPER.createObjectNode();
                 cf.put("formatVersion", 1);
@@ -267,6 +290,7 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
             throw e;
         }
         Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        exportedMods = sent;
         modrinthLinks = known.size();
         curseLinks = cfFiles.size();
         log.info("Exported " + instance.getName() + " to " + target + ": " + known.size() + " mods as Modrinth links, "

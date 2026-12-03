@@ -441,6 +441,15 @@ public final class MrpackPacks implements ProgressObservable {
                 if (cfMissing.size() > 0) info.set("missing", cfMissing);
                 MAPPER.writerWithDefaultPrettyPrinter().writeValue(new File(dir, INFO), info);
                 forgetInfo(dir);
+                // 03.12.2026: номер збірки з нашого експорту (BuildId): імпортована копія та сама збірка
+                ZipEntry be = zip.getEntry(com.gummer.launcher.account.BuildId.ZIP_ENTRY);
+                if (be != null) {
+                    try (InputStream in = zip.getInputStream(be)) {
+                        com.gummer.launcher.account.BuildId.setQuietly(dir, MAPPER.readTree(in).path("id").asText(""));
+                    } catch (IOException ex) {
+                        log.info("Build id in " + mrpack.getName() + " is unreadable: " + ex);
+                    }
+                }
             } catch (Exception e) {
                 deleteTree(dir);
                 throw e;

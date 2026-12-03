@@ -1,6 +1,7 @@
 package com.gummer.launcher.dialog;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.gummer.launcher.account.BuildId;
 import com.gummer.launcher.account.FriendJoin;
 import com.gummer.launcher.account.FriendPackCheck;
 import com.gummer.launcher.account.FriendTransfer;
@@ -131,6 +132,7 @@ final class FriendInvite {
         private volatile String status = tr("friends.stepPrepare");
         private volatile double progress = -1;
         private volatile ProgressObservable inner;
+        private volatile java.util.List<String> exportedMods = java.util.Collections.emptyList();
 
         SendTask(Launcher launcher, Instance in, String who) {
             this.launcher = launcher;
@@ -162,7 +164,10 @@ final class FriendInvite {
                 progress = -1;
                 String[] ld = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, in);
                 String mc = ModrinthBrowse.gameVersionOf(in);
-                JsonNode resp = Friends.act("invite", "nick", who, "pack", in.getTitle(), "pack_id", in.getName(),
+                // 03.12.2026: у pack_id номер збірки і відбиток модів, які поїхали у файлі (BuildId): у кого вже є та сама
+                // збірка з тими самими модами (автор, друг, якому її передали файлом), той не качає її ще раз
+                String packId = BuildId.packId(BuildId.ensure(in.getDir()), BuildId.fingerprint(exportedMods));
+                JsonNode resp = Friends.act("invite", "nick", who, "pack", in.getTitle(), "pack_id", packId,
                         "mc", mc == null ? "" : mc, "loader", ld == null || ld.length == 0 ? "" : ld[0]);
                 id = resp.path("id").asText("");
                 if (id.isEmpty()) throw FriendTransfer.error("server_error");
@@ -186,8 +191,10 @@ final class FriendInvite {
         private void export(File tmp, boolean packs) throws Exception {
             MrpackExport ex = new MrpackExport(in, tmp, packs, false);
             ex.launcher = launcher;
+            ex.writeBuildId = false; // номер у pack_id
             inner = ex;
             ex.call();
+            exportedMods = ex.exportedMods;
         }
 
         @Override
@@ -219,6 +226,16 @@ final class FriendInvite {
 
     /** Встановити збірку з запрошення {@code i} (його вже прийнято, файл на сервері). */
     static void install(Window owner, Launcher launcher, Invite i) {
+        // 03.12.2026 (власник: «мене вем запросив зі збіркою з якою я його запрошував, і в мене її скачує ше раз»): та
+        // сама збірка з тими самими модами вже є (моя власна, яку друг отримав від мене, чи від іншого друга, чи з
+        // файлу): не качаємо, одразу чекаємо світ друга
+        Instance mine = installedFor(launcher, i);
+        if (mine != null) {
+            log.info("Friend invite " + i.id + ": the build is already here as " + mine.getName() + ", not downloading it again");
+            FriendJoin.rememberInvite(i.id, mine.getName());
+            FriendWait.afterInstall(owner, launcher, i, mine.getName(), "");
+            return;
+        }
         CheckTask check = new CheckTask(launcher, i);
         run(owner, launcher, check, tr("friends.installTitle"), tr("friends.installText", i.nick, i.pack),
                 report -> afterCheck(owner, launcher, i, check, report));
@@ -303,6 +320,10 @@ final class FriendInvite {
             }
             if (name == null) return;
             FriendJoin.remember(i.id, i.nick, i.pack, name);
+            // 03.12.2026: номер збірки друга (файл від нового лаунчера його вже приніс, це на випадок, якщо ні)
+            String[] b = BuildId.parse(i.packId);
+            Instance added = find(launcher.getInstances(), name);
+            if (b != null && added != null && BuildId.of(added.getDir()) == null) BuildId.setQuietly(added.getDir(), b[0]);
             launcher.getConfig().setLastInstance(name);
             Consumer<String> show = com.gummer.launcher.ui.UiHooks.showInstance;
             if (show != null) show.accept(name);
@@ -325,11 +346,23 @@ final class FriendInvite {
 
     // ------------------------------------------------------------------ приєднатись
 
-    /** Моя збірка для цього запрошення (встановлена з нього раніше) або null. */
+    /**
+     * Моя збірка для цього запрошення або null (тоді качати). По черзі: встановлена саме з цього запрошення; та сама
+     * збірка за номером і відбитком модів ({@link BuildId}, друг на лаунчері від 1.43.6); у друга старий лаунчер: як
+     * раніше, за «нік друга + назва збірки».
+     */
     static Instance installedFor(Launcher launcher, Invite i) {
         if (launcher == null) return null;
         com.skcraft.launcher.InstanceList all = launcher.getInstances();
-        String name = FriendJoin.instanceFor(i.id, i.nick, i.pack, n -> find(all, n) != null);
+        String name = FriendJoin.instanceForInvite(i.id, n -> find(all, n) != null);
+        if (name != null) return find(all, name);
+        String[] b = BuildId.parse(i.packId);
+        if (b != null) {
+            java.util.List<Instance> list = new java.util.ArrayList<Instance>();
+            for (int k = 0; k < all.size(); k++) list.add(all.get(k));
+            return BuildId.find(list, b[0], b[1]);
+        }
+        name = FriendJoin.instanceFor(null, i.nick, i.pack, n -> find(all, n) != null);
         return name == null ? null : find(all, name);
     }
 

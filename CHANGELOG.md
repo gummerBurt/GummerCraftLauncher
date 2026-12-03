@@ -4,6 +4,11 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.43.6
+
+- **Та сама збірка від друга не качається вдруге.** Кожна збірка, яку ти шлеш другові чи експортуєш у файл, отримує свій номер, і він переходить до всіх її копій: через запрошення, через файл, через будь-скількох друзів. Якщо друг кличе тебе з тією самою збіркою, а в тебе вона вже є з тими самими модами, лаунчер не качає її ще раз, а одразу чекає світ друга. Якщо друг додав чи прибрав мод, збірка вже інша, і лаунчер скачає її, щоб ти точно зайшов у світ друга. Працює, коли новий лаунчер стоїть у обох.
+- **Зрозуміліше «Світ відкритий».** У запрошенні друга тепер прямо написано натиснути «Приєднатись до друга»: лаунчер сам запустить збірку і зайде у світ, адреса не потрібна. Копіювати адресу треба, лише коли гра вже запущена.
+
 ## 1.43.5
 
 - **Точні версії залежностей.** Якщо мод вимагає не просто «таку або новішу» версію іншого мода, а саме певну (наприклад, Iris для Minecraft 1.20 вимагає рівно Sodium 0.5.3), перевірка перед запуском і «Помічник» тепер це бачать і пишуть, яка пара не сходиться, замість вильоту гри. Раніше лаунчер дивився лише на найменшу потрібну версію.
@@ -490,6 +495,8 @@
 ---
 
 ## English changelog
+
+**1.43.6:** The same build from a friend is not downloaded again: every build you send to a friend or export to a file gets its own id, and all its copies keep it, through invites, files and any number of friends. If a friend invites you with the same build and you already have it with the same mods, the launcher does not download it again and goes straight to waiting for the friend's world. If the friend added or removed a mod, it is a different build, and the launcher downloads it so you can join. This works when both of you have the new launcher. Clearer "The world is open": the friend invite now says to click "Join your friend": the launcher starts the build and joins the world by itself, no address needed. Copying the address is only for when the game is already running.
 
 **1.43.5:** Exact dependency versions: if a mod needs not just "this or newer" version of another mod but a specific one (for example, Iris for Minecraft 1.20 needs exactly Sodium 0.5.3), the pre-launch check and the helper now see it and say which pair does not match instead of the game crashing. Before, the launcher only looked at the lowest version needed. Dependencies for all mods of the build: when the launcher downloads a missing mod, it takes the version that fits every mod of the build that needs it, not just the newest one. If there is no such version for this game, the launcher installs nothing and says which mod needs which version. A mod that did not hook into another mod: a crash where one mod's compatibility code does not fit the other mod's version (for example, an old Fancy World Animations with a new EntityCulling) is now named as a pair of mods on Fabric too, not a general "a mod could not load". If the first mod already has a newer version, the main button in the crash window updates exactly that mod and keeps the current version so you can restore it.
 

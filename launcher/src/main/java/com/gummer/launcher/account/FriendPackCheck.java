@@ -180,7 +180,8 @@ public final class FriendPackCheck {
                 boolean top = !name.contains("/");
                 if (top) {
                     // у корені лише опис збірки
-                    if (!name.equals("modrinth.index.json") && !name.equals("gummercraft-curseforge.json")) {
+                    if (!name.equals("modrinth.index.json") && !name.equals("gummercraft-curseforge.json")
+                            && !name.equals(BuildId.ZIP_ENTRY)) {
                         r.removed.add(name);
                         continue;
                     }

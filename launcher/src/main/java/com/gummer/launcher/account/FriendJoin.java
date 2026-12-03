@@ -66,12 +66,28 @@ public final class FriendJoin {
         LauncherPrefs.set(KEY, m.toString());
     }
 
+    /**
+     * 03.12.2026: запрошення {@code inviteId} закрито моєю вже наявною збіркою (номер і моди збіглись, {@link BuildId}):
+     * запам'ятати лише запрошення, без «нік + назва» (та назва в друга могла б потім означати іншу збірку).
+     */
+    public static synchronized void rememberInvite(String inviteId, String instanceName) {
+        if (inviteId == null || instanceName == null) return;
+        ObjectNode m = map();
+        m.put("i:" + inviteId, instanceName);
+        LauncherPrefs.set(KEY, m.toString());
+    }
+
     /** Ім'я моєї збірки для запрошення чи для «нік + збірка», або null, якщо ще не ставилась (чи її видалили). */
     public static String instanceFor(String inviteId, String friendNick, String pack, java.util.function.Predicate<String> exists) {
-        ObjectNode m = map();
-        String byInvite = inviteId == null ? null : m.path("i:" + inviteId).asText(null);
-        if (byInvite != null && exists.test(byInvite)) return byInvite;
-        String byPack = m.path(packKey(friendNick, pack)).asText(null);
+        String byInvite = instanceForInvite(inviteId, exists);
+        if (byInvite != null) return byInvite;
+        String byPack = map().path(packKey(friendNick, pack)).asText(null);
         return byPack != null && exists.test(byPack) ? byPack : null;
+    }
+
+    /** Лише за цим запрошенням (його вже встановлено чи закрито наявною збіркою), без «нік + назва». */
+    public static String instanceForInvite(String inviteId, java.util.function.Predicate<String> exists) {
+        String byInvite = inviteId == null ? null : map().path("i:" + inviteId).asText(null);
+        return byInvite != null && exists.test(byInvite) ? byInvite : null;
     }
 }
