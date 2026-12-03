@@ -104,6 +104,13 @@ public final class LauncherImport implements ProgressObservable {
         public List<File> nested = new ArrayList<File>();
         public String problem;
         public long bytes = -1;
+        /**
+         * 03.12.2026 (тікет #198): тека гри без опису збірки (zip з модами, файли сервера модпака): версію гри і
+         * завантажувач визначено з самих модів ({@link #loose}), файли сервера не копіюються ({@link #serverOnly}).
+         */
+        public boolean loose;
+        /** 03.12.2026: у теці лежать файли сервера (server.properties, eula.txt, run.bat): модів лише для клієнта там може не бути. */
+        public boolean serverFiles;
 
         public String loaderTitle() {
             switch (loader) {
@@ -241,7 +248,152 @@ public final class LauncherImport implements ProgressObservable {
             Found p = detectOne(dir.getParentFile());
             if (p != null) out.add(p);
         }
+        // 03.12.2026 (тікет #198): жоден лаунчер не впізнано, але є тека mods: версію гри визначаємо з модів
+        if (out.isEmpty()) {
+            Found l = loose(dir);
+            if (l != null) out.add(l);
+        }
         return dedupe(out);
+    }
+
+    // ------------------------------------------------------------------ тека без опису збірки (03.12.2026, тікет #198)
+
+    /** Файли й теки сервера модпака, яких грі не треба. */
+    static final Set<String> SERVER_SKIP = new HashSet<String>(Arrays.asList(
+            "server.properties", "eula.txt", "ops.json", "whitelist.json", "banned-players.json", "banned-ips.json",
+            "server-icon.png", "user_jvm_args.txt", "variables.txt", "world", ".fabric-server"));
+    /** Версія гри в назві чи версії мода: 1.20.1, 1.21, 26.3. */
+    private static final Pattern GAME_TOKEN = Pattern.compile(
+            "(?<![0-9.])(1\\.[0-9]{1,2}(?:\\.[0-9]{1,2})?|[2-9][0-9]\\.[0-9]{1,2}(?:\\.[0-9]{1,2})?)(?![0-9])");
+
+    /** Файл чи тека верхнього рівня, яка потрібна лише серверу (скрипти запуску, jar сервера, налаштування сервера). */
+    static boolean serverOnly(File k) {
+        String low = k.getName().toLowerCase(Locale.ROOT);
+        if (SERVER_SKIP.contains(low)) return true;
+        if (!k.isFile()) return false;
+        return low.endsWith(".bat") || low.endsWith(".sh") || low.endsWith(".cmd") || low.endsWith(".ps1")
+                || low.endsWith(".command") || low.endsWith(".jar") || low.endsWith(".exe");
+    }
+
+    /** Тека гри: сама тека, її .minecraft чи minecraft, або єдина вкладена тека (до двох рівнів), де є mods. */
+    static File gameRoot(File dir, int depth) {
+        if (new File(dir, "mods").isDirectory()) return dir;
+        for (String n : new String[]{".minecraft", "minecraft"}) {
+            File d = new File(dir, n);
+            if (new File(d, "mods").isDirectory()) return d;
+        }
+        if (depth >= 2) return null;
+        File only = null;
+        File[] kids = dir.listFiles();
+        if (kids == null) return null;
+        for (File k : kids) {
+            if (!k.isDirectory() || k.getName().startsWith(".") || k.getName().equals("__MACOSX")) continue;
+            if (only != null) return null;
+            only = k;
+        }
+        return only != null ? gameRoot(only, depth + 1) : null;
+    }
+
+    /**
+     * Тека гри без опису збірки: завантажувач, під який описано найбільше модів, і версія гри, яку приймають усі (чи
+     * майже всі) моди. З кількох однаково придатних версій та, що найчастіше трапляється в назвах і версіях модів
+     * (моди для 1.20.1 часто пишуть «[1.20,1.21)», і без назв версія 1.20.6 пройшла б так само). Версію завантажувача
+     * не вгадуємо: лаунчер поставить рекомендовану для цієї гри.
+     */
+    static Found loose(File dir) {
+        File root = gameRoot(dir, 0);
+        if (root == null) return null;
+        Found f = new Found();
+        f.source = "zip";
+        f.title = dir.getName();
+        f.gameDir = root;
+        f.loose = true;
+        // ops.json і usercache.json бувають і в теці гри (світ по LAN), тож лише те, що є саме в сервера
+        for (String n : new String[]{"server.properties", "eula.txt", "run.bat", "run.sh", "user_jvm_args.txt"}) {
+            if (new File(root, n).isFile()) f.serverFiles = true;
+        }
+        File[] jars = new File(root, "mods").listFiles((d, n) -> n.toLowerCase(Locale.ROOT).endsWith(".jar"));
+        if (jars == null || jars.length == 0) {
+            f.problem = "noVersion";
+            return f;
+        }
+        List<ModInfo> infos = new ArrayList<ModInfo>();
+        Map<String, Integer> votes = new LinkedHashMap<String, Integer>();
+        boolean quiltOnly = false;
+        Map<String, Integer> tokens = new LinkedHashMap<String, Integer>();
+        for (File j : jars) {
+            ModInfo mi = ModInfo.of(j);
+            infos.add(mi);
+            for (String l : mi.loaders) votes.merge(l, 1, Integer::sum);
+            if (mi.loaders.size() == 1 && mi.loaders.contains("quilt")) quiltOnly = true;
+            Set<String> seen = new HashSet<String>();
+            for (String src : new String[]{j.getName(), mi.version}) {
+                if (src == null) continue;
+                Matcher m = GAME_TOKEN.matcher(src);
+                while (m.find()) if (seen.add(m.group(1))) tokens.merge(m.group(1), 1, Integer::sum);
+            }
+        }
+        String loader = null;
+        int best = 0;
+        for (String l : new String[]{"forge", "neoforge", "fabric"}) {
+            Integer v = votes.get(l);
+            if (v != null && v > best) {
+                best = v;
+                loader = l;
+            }
+        }
+        if ("fabric".equals(loader) && quiltOnly) loader = "quilt";
+        if (loader == null) {
+            f.problem = "noVersion";
+            return f;
+        }
+        String game = null;
+        int bestRejects = Integer.MAX_VALUE, bestAccepts = 0, bestFreq = -1;
+        for (Map.Entry<String, Integer> c : tokens.entrySet()) {
+            String v = c.getKey();
+            if (McRange.parse(v) == null) continue;
+            int accepts = 0, rejects = 0;
+            for (ModInfo mi : infos) {
+                Boolean ok = acceptsGame(mi, loader, v);
+                if (ok == null) continue;
+                if (ok) accepts++;
+                else rejects++;
+            }
+            if (accepts == 0) continue;
+            if (rejects < bestRejects || rejects == bestRejects && c.getValue() > bestFreq) {
+                game = v;
+                bestRejects = rejects;
+                bestAccepts = accepts;
+                bestFreq = c.getValue();
+            }
+        }
+        // більше відмов, ніж згод: це не одна версія гри, а суміш; такого не вгадуємо
+        if (game == null || bestRejects > bestAccepts) {
+            f.problem = "noVersion";
+            return f;
+        }
+        f.mc = game;
+        f.loader = loader;
+        log.info("Import: " + root + ": " + jars.length + " mods, loader votes " + votes + ", Minecraft " + game
+                + " (" + bestAccepts + " mods accept, " + bestRejects + " reject)" + (f.serverFiles ? ", server files" : ""));
+        return finish(f);
+    }
+
+    /** Чи приймає мод цю версію гри під цим завантажувачем; null, якщо умови немає. */
+    static Boolean acceptsGame(ModInfo mi, String loader, String game) {
+        if ("fabric".equals(loader) || "quilt".equals(loader)) {
+            return mi.loaders.contains("fabric") && !mi.mcFabric.isEmpty() ? McRange.fabric(mi.mcFabric, game) : null;
+        }
+        if (!mi.loaders.contains("forge") && !mi.loaders.contains("neoforge")) return null;
+        List<String> ranges = mi.forLoader(loader, game).mcMaven;
+        if (ranges.isEmpty()) return null;
+        Boolean ok = Boolean.TRUE;
+        for (String r : ranges) {
+            Boolean x = McRange.mavenGame(r, game, loader);
+            if (x == null) ok = null;
+            else if (!x) return Boolean.FALSE;
+        }
+        return ok;
     }
 
     /** Збірка будь-якого відомого формату в цій теці, або null. */
@@ -545,6 +697,7 @@ public final class LauncherImport implements ProgressObservable {
         String n = k.getName();
         String low = n.toLowerCase(Locale.ROOT);
         if (SKIP.contains(n) || SKIP.contains(low) || low.endsWith(".log") || low.endsWith(".tmp")) return false;
+        if (f.loose && serverOnly(k)) return false; // 03.12.2026: скрипти, jar і налаштування сервера модпака
         if (!f.dotMinecraft) return true;
         if (DOT_SKIP.contains(low)) return false;
         for (String p : DOT_SKIP_PREFIX) if (low.startsWith(p)) return false;

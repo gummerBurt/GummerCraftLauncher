@@ -348,9 +348,26 @@ public final class CrashAnalyzer {
         java.nio.file.Files.write(fml.toPath(), cfg.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
+    /**
+     * 03.12.2026 (тікет #196): необроблена помилка в головному потоці гри («Render thread», «main»): або рядок
+     * обробника потоку, який Forge і NeoForge пишуть через STDERR, або стандартний текст Java.
+     */
+    private static final Pattern UNCAUGHT_MAIN = Pattern.compile(
+            "\\[(?:Render thread|main)/[A-Z]+\\][^\\n]*ThreadGroup:uncaughtException|Exception in thread \"(?:Render thread|main)\" ");
+
+    /**
+     * 03.12.2026 (тікет #196): гра закрилась з кодом 0, але це виліт: у консолі необроблена помилка в головному потоці,
+     * а звичайного закриття («Stopping!», його пише сама гра при виході) немає. Гравець, який сам закрив гру, завжди
+     * має «Stopping!»; помилка під час виходу після нього вильотом не вважається.
+     */
+    public static boolean silentCrash(String console) {
+        if (console == null || console.isEmpty()) return false;
+        return UNCAUGHT_MAIN.matcher(console).find() && !console.contains("Stopping!");
+    }
+
     /** Причини, де винного мода не названо: до них підказка про нові моди ({@link RecentMods}). */
     private static final java.util.Set<String> RECENT_KEYS = new java.util.HashSet<String>(java.util.Arrays.asList(
-            "unknown", "corrupt", "modConflict", "mixin", "modCrash", "worldTick", "duplicateMod"));
+            "unknown", "corrupt", "modConflict", "mixin", "modCrash", "worldTick", "duplicateMod", "crashReportBroken"));
 
     /** 25.11.2026: якщо винного мода з кнопкою «Вимкнути» немає, додати моди, нові з останньої вдалої гри. */
     private static Diagnosis withRecent(Instance instance, Diagnosis d) {
@@ -650,6 +667,12 @@ public final class CrashAnalyzer {
         // («[AllTheLeaks/]: Failed to instantiate constructor»), і гра працювала далі. Причиною її не брати
         final boolean classErrorFatal = crashText == null || crashText.contains("NoClassDefFoundError")
                 || crashText.contains("ClassNotFoundException");
+        // 03.12.2026 (тікет #196): Minecraft не зміг записати навіть звіт про збій (у стеку кадр без імені файлу,
+        // NullPointerException у CrashReportCategory), тож справжньої причини в лозі немає. Чесно кажемо, що її сховано.
+        // Раніше за правила нижче: решта помилок у такому лозі (попередження міксинів) гру не валила
+        if (t.contains("StackTraceElement.getFileName()") && t.contains("CrashReportCategory")) {
+            return new Diagnosis("crashReportBroken", Action.NONE, null, source);
+        }
         // 27.11.2026 (тікет #139): міксин мода A не вставився в клас іншого мода B («... in veil.neoforge.mixins.json:
         // compat.sodium.DefaultFluidRendererMixin from mod veil failed injection check»): винна пара, а не лише A
         Diagnosis breaks = modBreaksMod(strict, source);
@@ -689,7 +712,9 @@ public final class CrashAnalyzer {
             }
         }
         if (t.contains("java.util.zip.ZipException") || t.contains("zip END header not found") || t.contains("Invalid or corrupt jarfile")
-                || classErrorFatal && strict.contains("java.lang.NoClassDefFoundError") || t.contains("java.lang.ClassNotFoundException: net.minecraft")) {
+                || classErrorFatal && strict.contains("java.lang.NoClassDefFoundError") || strict.contains("java.lang.ClassNotFoundException: net.minecraft")) {
+            // 03.12.2026 (тікет #196): strict, а не t: Mixin пише «Error loading class: net/minecraft/... (ClassNotFoundException:
+            // net.minecraft...)» попередженням про необов'язкові міксини під іншу версію гри, і це було «пошкоджені файли»
             return new Diagnosis("corrupt", Action.REINSTALL, null, source);
         }
         // 19.11.2026 (власник: «Зламаний конфіг моду. -- імба, давай»): Forge не зміг прочитати файл конфігу (часто

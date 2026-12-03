@@ -141,13 +141,19 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
             exit = process.exitValue();
         } catch (IllegalThreadStateException ignored) {
         }
-        final int exitCode = exit;
         String console = "";
         try {
             console = consoleFrame != null ? consoleFrame.getMessageLog().getPastableText() : "";
         } catch (RuntimeException e) {
             log.log(Level.INFO, "Could not read the game console", e);
         }
+        // 03.12.2026 (тікет #196): гра впала з необробленою помилкою в головному потоці, а процес закрився з кодом 0
+        // (Forge 1.20.1, коли не вдалось записати навіть звіт про збій). Це виліт, як у пробному запуску помічника
+        if (exit == 0 && instance != null && com.gummer.launcher.crash.CrashAnalyzer.silentCrash(console)) {
+            log.info("Game exited with code 0 after an uncaught exception in its main thread: treated as a crash");
+            exit = 1;
+        }
+        final int exitCode = exit;
         // 25.11.2026 (тікет #111): гра, що падає до старту свого логу (код 1, без logs/latest.log і crash-report),
         // лишала звернення без тексту помилки: він був лише у вікні «Консоль». Хвіст консолі цього запуску кладемо в теку
         // збірки, SupportService додає його до звернення як game-console.log.

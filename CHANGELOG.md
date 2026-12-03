@@ -4,6 +4,11 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.43.4
+
+- **Будь-який zip зі збіркою.** Імпорт тепер відкриває не лише модпаки Modrinth і CurseForge, а й zip без їхнього опису: експорт Prism Launcher чи MultiMC, архів з текою mods і файли сервера модпака. Версію гри та модлоадер лаунчер визначає з самих модів, а файли, потрібні лише серверу (скрипти запуску, налаштування сервера, інсталятор), не копіює. Якщо в архіві справді немає збірки, лаунчер так і пише, а не показує технічну помилку.
+- **Вильоти, які гра не встигла записати.** Якщо гра впала на завантаженні, але Minecraft не зміг записати навіть звіт про помилку, лаунчер раніше вважав це звичайним закриттям гри. Тепер він показує вікно вильоту і чесно пише, що справжню причину сховано, з порадою, що робити. Нешкідливі попередження модів у такому лозі більше не дають хибного «файли пошкоджені».
+
 ## 1.43.3
 
 - **Несумісні моди на Minecraft 26.3 і в модах під кілька завантажувачів.** Якщо мод зроблено одним файлом під Fabric і NeoForge (як Iris), лаунчер тепер читає його версію з опису саме для завантажувача збірки. Раніше через це перевірка перед запуском і помічник не бачили, що Sodium 0.9.3 не працює з Iris 1.11.7, і гра падала на екрані помилок NeoForge. Якщо такий виліт вже стався, помічник показує цю пару, навіть якщо обидва моди встановив сам модпак.
@@ -479,6 +484,8 @@
 ---
 
 ## English changelog
+
+**1.43.4:** Any zip with a build: import now opens not only Modrinth and CurseForge modpacks but also zips without their description: a Prism Launcher or MultiMC export, an archive with a mods folder, and modpack server files. The launcher tells the game version and the loader from the mods themselves and does not copy files only the server needs (start scripts, server settings, installer). If the archive really has no build, the launcher says so instead of showing a technical error. Crashes the game could not record: if the game crashed while loading but Minecraft could not even write its crash report, the launcher used to treat it as a normal exit. Now it shows the crash window and says honestly that the real cause is hidden, with advice on what to do. Harmless mod warnings in such a log no longer give a false "files are damaged".
 
 **1.43.3:** Incompatible mods on Minecraft 26.3 and in mods made for several loaders. If a mod is one file for Fabric and NeoForge (like Iris), the launcher now reads its version from the description for the build's own loader. Before, the pre-launch check and the helper missed that Sodium 0.9.3 does not work with Iris 1.11.7, and the game stopped on the NeoForge error screen. If such a crash already happened, the helper shows the pair even when both mods came with the modpack. Clearer crashes: instead of "The cause could not be found" the launcher names the incompatible pair from the NeoForge and Forge error screen and a graphics driver problem when the game gets no OpenGL at start (old graphics cards on Minecraft 26.x).
 

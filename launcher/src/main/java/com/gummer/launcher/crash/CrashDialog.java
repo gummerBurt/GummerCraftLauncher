@@ -748,7 +748,7 @@ public final class CrashDialog {
                 JOptionPane.showMessageDialog(owner, tr("crash.recentDisabled", String.join(", ", done)), tr("crash.windowTitle"),
                         JOptionPane.INFORMATION_MESSAGE);
             });
-            if (primary == null || "unknown".equals(d.key) || "corrupt".equals(d.key)) {
+            if (primary == null || "unknown".equals(d.key) || "corrupt".equals(d.key) || "crashReportBroken".equals(d.key)) {
                 if (primary != null) buttons.add(primary);
                 primary = off;
             } else {

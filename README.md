@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.43.3
+## What's new in 1.43.4
+
+**1.43.4 (hotfix):** Any zip with a build: import now opens not only Modrinth and CurseForge modpacks but also zips without their description: a Prism Launcher or MultiMC export, an archive with a mods folder, and modpack server files. The launcher tells the game version and the loader from the mods themselves and does not copy files only the server needs (start scripts, server settings, installer). If the archive really has no build, the launcher says so instead of showing a technical error. Crashes the game could not record: if the game crashed while loading but Minecraft could not even write its crash report, the launcher used to treat it as a normal exit. Now it shows the crash window and says honestly that the real cause is hidden, with advice on what to do. Harmless mod warnings in such a log no longer give a false "files are damaged".
 
 **1.43.3 (hotfix):** Incompatible mods on Minecraft 26.3 and in mods made for several loaders. If a mod is one file for Fabric and NeoForge (like Iris), the launcher now reads its version from the description for the build's own loader. Before, the pre-launch check and the helper missed that Sodium 0.9.3 does not work with Iris 1.11.7, and the game stopped on the NeoForge error screen. If such a crash already happened, the helper shows the pair even when both mods came with the modpack. Clearer crashes: instead of "The cause could not be found" the launcher names the incompatible pair from the NeoForge and Forge error screen and a graphics driver problem when the game gets no OpenGL at start (old graphics cards on Minecraft 26.x).
 

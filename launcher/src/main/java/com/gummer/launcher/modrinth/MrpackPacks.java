@@ -267,7 +267,9 @@ public final class MrpackPacks implements ProgressObservable {
             ZipEntry ie = zip.getEntry("modrinth.index.json");
             // 1.40.0: zip-збірка CurseForge (manifest.json) іде тим самим шляхом: та сама тека mrpack-*, mrpack.json
             if (ie == null && zip.getEntry("manifest.json") != null) return importCurseForge(launcher, zip, mrpack, projectId);
-            if (ie == null) throw new IOException("Not a Modrinth modpack: no modrinth.index.json");
+            // 03.12.2026 (тікет #198): zip без опису Modrinth чи CurseForge (експорт Prism, тека гри з модами, файли
+            // сервера модпака): той самий імпорт, що з інших лаунчерів
+            if (ie == null) return importLoose(launcher, zip, mrpack);
             JsonNode index;
             try (InputStream in = zip.getInputStream(ie)) {
                 index = MAPPER.readTree(in);
@@ -445,6 +447,70 @@ public final class MrpackPacks implements ProgressObservable {
             }
             log.info("Imported " + mrpack.getName() + " as " + name + " (Minecraft " + mc + ", " + loader + " " + lv + ")");
             return name;
+        }
+    }
+
+    /**
+     * 03.12.2026 (тікет #198, власник: «а чому просто не імпортувати його і без опису збірки?»): zip, у якому немає ні
+     * {@code modrinth.index.json}, ні {@code manifest.json}. Розпаковуємо в тимчасову теку і віддаємо імпорту з інших
+     * лаунчерів ({@link com.gummer.launcher.manage.LauncherImport#detect}): експорт Prism, MultiMC, ATLauncher чи
+     * CurseForge App він впізнає сам, а для голої теки з модами (чи файлів сервера модпака) версію гри і завантажувач
+     * визначає з модів. Нічого не впізнали: зрозуміле повідомлення гравцю, а не «Not a Modrinth modpack».
+     */
+    private String importLoose(Launcher launcher, ZipFile zip, File source) throws Exception {
+        File tmp = new File(launcher.getTemporaryDir(), "zip-import-" + System.currentTimeMillis());
+        try {
+            status = com.skcraft.launcher.util.SharedLocale.tr("mrpack.status.unpacking");
+            progress = -1;
+            java.util.List<? extends ZipEntry> all = java.util.Collections.list(zip.entries());
+            long size = 0;
+            for (ZipEntry e : all) if (e.getSize() > 0) size += e.getSize();
+            com.gummer.launcher.install.DiskSpaceException.check(launcher.getTemporaryDir(), size);
+            int n = 0;
+            for (ZipEntry e : all) {
+                n++;
+                String path = e.getName().replace('\\', '/');
+                if (path.startsWith("__MACOSX/")) continue;
+                File target = safe(tmp, path);
+                if (e.isDirectory()) {
+                    target.mkdirs();
+                    continue;
+                }
+                target.getParentFile().mkdirs();
+                try (InputStream in = zip.getInputStream(e)) {
+                    Files.copy(in, target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+                progress = (double) n / Math.max(1, all.size());
+            }
+            String title = source.getName().replaceFirst("(?i)\\.(zip|mrpack)$", "");
+            if (preferredTitle != null && !preferredTitle.trim().isEmpty()) title = preferredTitle.trim();
+            com.gummer.launcher.manage.LauncherImport.Found found = null;
+            for (com.gummer.launcher.manage.LauncherImport.Found f : com.gummer.launcher.manage.LauncherImport.detect(tmp)) {
+                if (f.problem == null) {
+                    found = f;
+                    break;
+                }
+            }
+            if (found == null) {
+                throw new com.skcraft.launcher.LauncherException("No modpack in " + source.getName(),
+                        com.skcraft.launcher.util.SharedLocale.tr("mrpack.notPack", source.getName()));
+            }
+            // назва теки (zip-import-...) чи «minecraft» нічого не каже: назва файлу
+            if (found.title == null || found.title.startsWith("zip-import-") || found.loose) found.title = title;
+            status = com.skcraft.launcher.util.SharedLocale.tr("mrpack.status.overrides");
+            String name = new com.gummer.launcher.manage.LauncherImport().importOne(launcher, found, true);
+            // звідки збірка: сам zip, а не тимчасова тека, якої вже не буде
+            File infoFile = new File(new File(launcher.getInstancesDir(), name), INFO);
+            JsonNode info = MAPPER.readTree(infoFile);
+            if (info instanceof ObjectNode) {
+                ((ObjectNode) info).put("importedPath", source.getAbsolutePath());
+                MAPPER.writerWithDefaultPrettyPrinter().writeValue(infoFile, info);
+                forgetInfo(infoFile.getParentFile());
+            }
+            log.info("Imported " + source.getName() + " (no modpack index: " + found + ") as " + name);
+            return name;
+        } finally {
+            deleteTree(tmp);
         }
     }
 
