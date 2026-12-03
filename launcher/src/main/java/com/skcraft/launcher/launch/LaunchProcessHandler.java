@@ -164,6 +164,8 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         if (exitCode != 0 && instance != null) {
             try {
                 diagnosis = com.gummer.launcher.crash.CrashAnalyzer.analyze(instance, startedAt, console, exitCode);
+                // 03.12.2026 (тікет #200): мод A не вбудувався в B: чи є новіша A (мережа, тут фоновий потік)
+                com.gummer.launcher.crash.CrashAnalyzer.lookForUpdate(instance, diagnosis);
                 log.info("Game exited with code " + exitCode + ", crash diagnosis: " + diagnosis.key);
             } catch (RuntimeException e) {
                 log.log(Level.WARNING, "Crash analysis failed", e);

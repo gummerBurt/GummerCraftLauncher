@@ -109,7 +109,8 @@ public final class PreLaunchDialog {
             answer[0] = -1;
             try {
                 keep.clear();
-                SwingUtilities.invokeAndWait(() -> answer[0] = show(instance, left, false, keep));
+                // 03.12.2026 (тікет #199): що не докачалось і чому (жодна версія не підходить парі модів)
+                SwingUtilities.invokeAndWait(() -> answer[0] = show(instance, left, false, keep, missing));
             } catch (Exception e) {
                 return;
             }
@@ -201,6 +202,11 @@ public final class PreLaunchDialog {
     /** 0 вимкнути і запустити, 1 запустити як є, {@link #FETCH} докачати, {@link #HELPER} помічник, інше скасувати. */
     private static int show(Instance instance, List<PreLaunchCheck.Issue> issues, boolean canFetch,
                             java.util.Map<PreLaunchCheck.Issue, javax.swing.JRadioButton> keep) {
+        return show(instance, issues, canFetch, keep, java.util.Collections.<String>emptyList());
+    }
+
+    private static int show(Instance instance, List<PreLaunchCheck.Issue> issues, boolean canFetch,
+                            java.util.Map<PreLaunchCheck.Issue, javax.swing.JRadioButton> keep, List<String> notFetched) {
         StringBuilder html = new StringBuilder("<html><body style='width:460px'>");
         html.append("<b>").append(esc(SharedLocale.tr("prelaunch.title", instance.getTitle()))).append("</b><br><br>");
         int shown = 0;
@@ -215,8 +221,12 @@ public final class PreLaunchDialog {
                     : is.kind == PreLaunchCheck.Kind.INCOMPATIBLE
                     // 01.12.2026: пара з вибором: без «вимкне Jade», бо що вимкнути, гравець вибирає нижче
                     ? (is.other != null && !is.disable.isEmpty() ? "helper.find.incompatible" : "prelaunch.incompatible")
+                    : is.kind == PreLaunchCheck.Kind.WRONG_DEP ? "prelaunch.wrongDep"
                     : "prelaunch.missing";
             html.append("&#8226; ").append(esc(SharedLocale.tr(key, is.mod, is.detail, is.extra))).append("<br>");
+        }
+        if (!notFetched.isEmpty()) {
+            html.append("<br>").append(esc(SharedLocale.tr("crash.fetchDep.partly", String.join(", ", notFetched)))).append("<br>");
         }
         boolean swap = canFetch && hasWrongLoader(issues);
         // 26.11.2026: лише несумісність версіями (без нестачі і заміни): своя кнопка і пояснення

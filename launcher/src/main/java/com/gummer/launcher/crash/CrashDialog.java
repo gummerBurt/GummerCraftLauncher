@@ -50,7 +50,9 @@ public final class CrashDialog {
                 }
                 String msg = !got.isEmpty() ? tr("crash.fetchDep.done", String.join(", ", got))
                         + (missing.isEmpty() ? "" : "\n" + tr("crash.fetchDep.partly", String.join(", ", missing)))
-                        : tr("crash.fetchDep.none", d.depId);
+                        : tr("crash.fetchDep.none", d.depId)
+                        // 03.12.2026 (тікет #199): чому не поставлено (жодна версія не підходить парі модів)
+                        + (missing.isEmpty() ? "" : "\n" + tr("crash.fetchDep.partly", String.join(", ", missing)));
                 if (!got.isEmpty()) dialog.dispose();
                 else {
                     b.setText(tr("crash.action.fetchDep", d.depId));
@@ -154,7 +156,9 @@ public final class CrashDialog {
         return new Object[]{detail, d.modName != null ? d.modName : "?", d.depName != null ? d.depName : "?",
                 d.depVersion != null ? d.depVersion : "?", d.modFor != null ? d.modFor : "?", d.gameVersion != null ? d.gameVersion : "?",
                 // 29.11.2026: {6} скільки вільно на диску, {7} диск, {8} порожні конфіги через кому
-                d.freeBytes >= 0 ? DiskCheck.human(d.freeBytes) : "?", d.drive != null ? d.drive : "?", blankNames(d)};
+                d.freeBytes >= 0 ? DiskCheck.human(d.freeBytes) : "?", d.drive != null ? d.drive : "?", blankNames(d),
+                // 03.12.2026: {9} новіша версія мода A (modBreaksMod)
+                d.modUpdate != null ? d.modUpdate : "?"};
     }
 
     /** 29.11.2026: назви порожніх конфігів для тексту («waila_plugins.json5, sodium-options.json»). */
@@ -445,6 +449,8 @@ public final class CrashDialog {
                 // 30.11.2026 (тікет #142): мод, на який посилаються дані світу, є, але не тієї версії; чи без назви даних
                 : "worldDataMissing".equals(d.key) && d.modPresent ? "crash.worldDataMissing.adviceHave"
                 : "worldDataMissing".equals(d.key) && d.depName == null ? "crash.worldDataMissing.adviceNoPack"
+                // 03.12.2026 (тікет #200): у мода A є новіша версія: порада оновити A
+                : "modBreaksMod".equals(d.key) && ownMods && d.modUpdate != null && d.modFile != null ? "crash.modBreaksMod.adviceUpdate"
                 : "crash." + d.key + ".advice";
         String html = "<html><div style=\"width: 440px\">"
                 + "<span style=\"font-size: 15px\"><b>" + SwingHelper.htmlEscape(tr("crash.headline", instance.getTitle())) + "</b></span><br><br>"
@@ -487,12 +493,20 @@ public final class CrashDialog {
             case FIX_OTHER_MOD:
                 // 27.11.2026 (тікет #139): мод A не вставився в мод B. Головна дія: інша версія B (стабільна замість бети,
                 // інакше попередня); поруч «Вимкнути A» разом з тими, кому A потрібен
+                // 03.12.2026 (тікет #200): у A є новіша версія: головна дія оновити A, інша версія B другою кнопкою
+                if (ownMods && d.modFile != null && d.modUpdate != null) {
+                    final JButton upA = new JButton(tr("crash.action.updateMod", d.modName != null ? d.modName : d.modFile.getName()));
+                    upA.setToolTipText(tr("crash.modBreaksMod.updateTip", d.modName != null ? d.modName : d.modFile.getName(), d.modUpdate));
+                    upA.addActionListener(e -> updateMod(dialog, instance, d.modFile, upA));
+                    primary = upA;
+                }
                 if (ownMods && d.depFile != null) {
                     final JButton swap = new JButton(tr(d.depPrerelease ? "crash.action.stableMod" : "crash.action.prevMod", d.depName));
                     swap.setToolTipText(tr(d.depPrerelease ? "crash.action.stableModTip" : "crash.action.prevModTip", d.depName,
                             d.depVersion != null ? d.depVersion : "?"));
                     swap.addActionListener(e -> swapMod(dialog, instance, d, swap));
-                    primary = swap;
+                    if (primary == null) primary = swap;
+                    else buttons.add(swap);
                 }
                 if (d.modFile != null) {
                     JButton off = disableButton(dialog, owner, instance, java.util.Collections.singletonList(d.modFile), d.modName);

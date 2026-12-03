@@ -22,7 +22,7 @@ import java.util.Set;
  */
 public final class PreLaunchCheck {
 
-    public enum Kind { DUPLICATE, WRONG_LOADER, WRONG_GAME, INCOMPATIBLE, MISSING }
+    public enum Kind { DUPLICATE, WRONG_LOADER, WRONG_GAME, INCOMPATIBLE, MISSING, WRONG_DEP }
 
     /** Одна проблема: що сказати гравцю і які файли вимкнути, щоб її прибрати. */
     public static final class Issue {
@@ -234,6 +234,9 @@ public final class PreLaunchCheck {
         // парою гру не запускає, і в #194 саме вона давала «Причину визначити не вдалося»
         boolean crashed = instance.getContentDir() != null && new File(instance.getContentDir(), BuildDoctor.LAST_CRASH).isFile();
         incompatible(info, off, out, crashed ? new HashSet<InstanceMods.Mod>() : trusted, loader, game);
+        // 2в. 03.12.2026 (тікет #199): залежність стоїть, але не тієї версії, яку мод вимагає (Iris 1.6.11 хоче Sodium рівно
+        // 0.5.3, а стоїть 0.4.10). Завантажувач таку гру не запустить. «Надто стару» оновлює сам ModVersionFix
+        wrongDep(info, off, out, crashed ? new HashSet<InstanceMods.Mod>() : trusted, loader, game, ModVersionFix.applies(instance));
         // 3. бракує обов'язкового мода (серед того, що лишиться увімкненим)
         Set<String> have = new HashSet<String>();
         for (Map.Entry<InstanceMods.Mod, ModInfo> e : info.entrySet()) if (!off.contains(e.getKey())) have.addAll(e.getValue().provides);
@@ -318,6 +321,40 @@ public final class PreLaunchCheck {
                 InstanceMods.Mod other = byId.get(id);
                 if (other == null || other == optifine || off.contains(other) || bothPack(trusted, optifine, other)) continue;
                 conflict(info, optifine, other, off, out);
+                break;
+            }
+        }
+    }
+
+    /**
+     * 03.12.2026 (тікет #199): умови версій залежностей ({@link DepRanges}): мод A вимагає B такої версії, а стоїть інша.
+     * Вимикається A (B потрібен іншим модам). Лише точне «не підходить»: версія з літерами, шаблон, вкладений мод чи
+     * заглушка «0.0.0» не чіпаються. Нижня межа, яку {@link ModVersionFix} оновить сам ({@code autoFix}), тут не
+     * показується, щоб не було двох знахідок на одну пару.
+     */
+    private static void wrongDep(Map<InstanceMods.Mod, ModInfo> info, Set<InstanceMods.Mod> off, List<Issue> out,
+                                 Set<InstanceMods.Mod> trusted, String loader, String game, boolean autoFix) {
+        Map<String, InstanceMods.Mod> byId = new LinkedHashMap<String, InstanceMods.Mod>();
+        for (Map.Entry<InstanceMods.Mod, ModInfo> e : info.entrySet()) {
+            if (off.contains(e.getKey())) continue;
+            for (String id : e.getValue().provides) if (!byId.containsKey(id)) byId.put(id, e.getKey());
+        }
+        for (Map.Entry<InstanceMods.Mod, ModInfo> e : info.entrySet()) {
+            if (off.contains(e.getKey())) continue;
+            ModInfo a = e.getValue();
+            for (DepRanges.Cond c : DepRanges.of(a, e.getKey().file, loader, game)) {
+                InstanceMods.Mod target = byId.get(c.id);
+                if (target == null || target == e.getKey() || off.contains(target) || bothPack(trusted, target, e.getKey())) continue;
+                String have = versionFor(info.get(target), c.id, loader, game);
+                if (have == null || !Boolean.FALSE.equals(c.accepts(have))) continue;
+                String min = (loader == null ? a : a.forLoader(loader, game)).minVersions.get(c.id);
+                if (autoFix && min != null && ModVersionFix.older(have, min, game, loader)) continue;
+                Issue is = new Issue(Kind.WRONG_DEP, c.by, info.get(target).name + " " + have);
+                is.extra = c.text();
+                is.disable.add(e.getKey());
+                is.other = target;
+                out.add(is);
+                off.add(e.getKey());
                 break;
             }
         }

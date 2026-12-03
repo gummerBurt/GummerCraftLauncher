@@ -542,6 +542,27 @@ public final class ModrinthBrowse {
                                   List<String> missing, List<String> conflicts, java.util.Set<String> seen, int depth,
                                   String versionId, boolean strict)
             throws IOException, InterruptedException {
+        return install(kind, hit, gameVersion, shaderLoaders, dir, installed, missing, conflicts, seen, depth, versionId, strict, depth > 0);
+    }
+
+    /**
+     * 03.12.2026 (тікет #199): поставити мод як залежність модів збірки: лише версію, яка підходить усім модам теки,
+     * що її вимагають ({@link DepRanges}), а не найновішу. Жодна не підходить: {@link DepRanges.NoFit} з поясненням.
+     */
+    public static String installForBuild(Kind kind, Hit hit, String gameVersion, String[] shaderLoaders, File dir, List<String> installed,
+                                         List<String> missing, List<String> conflicts) throws IOException, InterruptedException {
+        return install(kind, hit, gameVersion, shaderLoaders, dir, installed, missing, conflicts, new java.util.HashSet<String>(), 0,
+                null, false, true);
+    }
+
+    /**
+     * @param fitBuild 03.12.2026: лише версії, які приймають усі моди теки, що вимагають цей мод (залежності; вибір
+     *                 гравця і звичайне «Встановити» не обмежуються)
+     */
+    private static String install(Kind kind, Hit hit, String gameVersion, String[] shaderLoaders, File dir, List<String> installed,
+                                  List<String> missing, List<String> conflicts, java.util.Set<String> seen, int depth,
+                                  String versionId, boolean strict, boolean fitBuild)
+            throws IOException, InterruptedException {
         seen.add(hit.id);
         // 17.11.2026: мод без завантажувача не ставимо: без фільтра API віддає будь-яку версію, і для Fabric
         // приходили Forge-збірки залежностей (architectury-...-forge.jar), з якими гра падає на старті
@@ -574,6 +595,25 @@ public final class ModrinthBrowse {
             JsonNode[] c = new JsonNode[]{v, primary};
             if (versionId != null && versionId.equals(v.path("id").asText(""))) pinned = c;
             ("release".equals(v.path("version_type").asText("release")) ? releases : others).add(c);
+        }
+        // 03.12.2026 (тікет #199): Indium для Fabric 1.20 вимагає Sodium рівно 0.4.10, а Iris 1.6.11 рівно 0.5.3, і для
+        // 1.20 є лише 0.4.10. Раніше ставилась найновіша (0.4.10), перевірка нічого не бачила, гра падала. Тепер версії,
+        // які точно не приймає хоч один мод збірки, відкидаються; не лишилось жодної: гравцю, яка пара не сходиться
+        if (fitBuild && !strict && kind == Kind.MOD) {
+            List<DepRanges.Cond> conds = DepRanges.forSlug(dir, hit.slug, shaderLoaders[0].toLowerCase(Locale.ROOT), gameVersion);
+            if (!conds.isEmpty()) {
+                int before = releases.size() + others.size();
+                List<DepRanges.Cond> why = new ArrayList<DepRanges.Cond>();
+                releases = fittingBuild(releases, conds, gameVersion, why);
+                others = fittingBuild(others, conds, gameVersion, why);
+                if (pinned != null && !releases.contains(pinned) && !others.contains(pinned)) pinned = null;
+                if (releases.size() + others.size() < before) {
+                    log.info("Modrinth " + hit.slug + ": " + (before - releases.size() - others.size()) + " of " + before
+                            + " versions do not fit the build " + why);
+                }
+                if (before > 0 && releases.isEmpty() && others.isEmpty()) throw new DepRanges.NoFit(hit.title, why, gameVersion);
+                if (pinned == null) versionId = null;
+            }
         }
         if (versionId != null && pinned == null) {
             if (strict) throw new IOException(NO_VERSION);
@@ -679,6 +719,17 @@ public final class ModrinthBrowse {
         return new Object[]{bestPart, best};
     }
 
+    /** 03.12.2026: версії, яких не відкидає жодна умова {@code conds}; відкинули: умова в {@code why} (без повторів). */
+    private static List<JsonNode[]> fittingBuild(List<JsonNode[]> list, List<DepRanges.Cond> conds, String game, List<DepRanges.Cond> why) {
+        List<JsonNode[]> out = new ArrayList<JsonNode[]>();
+        for (JsonNode[] c : list) {
+            DepRanges.Cond no = DepRanges.rejecting(conds, DepRanges.modrinthVersion(c[0].path("version_number").asText(null), game));
+            if (no == null) out.add(c);
+            else if (!why.contains(no)) why.add(no);
+        }
+        return out;
+    }
+
     /** Скільки найбільше версій качаємо, шукаючи ту, що йде під завантажувач збірки (двійковий пошук). */
     private static final int MAX_LOADER_TRIES = 8;
 
@@ -774,6 +825,11 @@ public final class ModrinthBrowse {
             if (!"mod".equals(proj.path("project_type").asText("mod")) || here || depth >= 3) continue;
             try {
                 install(Kind.MOD, d, gameVersion, loaders, dir, installed, missing, conflicts, seen, depth + 1, pins.get(pid), false);
+            } catch (DepRanges.NoFit e) {
+                // 03.12.2026 (тікет #199): жодна версія не підходить модам збірки; з CurseForge теж не беремо (там була
+                // б та сама версія), гравцю пояснення, яка пара не сходиться
+                log.info("Modrinth dependency " + d.slug + " not installed: " + e.getMessage());
+                if (missing != null) missing.add(e.explain());
             } catch (ModUpdates.LoaderTooOld e) {
                 // 25.11.2026 (тікет #122): жодна версія залежності не йде під завантажувач збірки; з CurseForge теж не
                 // беремо (там вимоги до завантажувача не звіряються), гравця попередить вікно

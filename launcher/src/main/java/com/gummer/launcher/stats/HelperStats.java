@@ -266,7 +266,8 @@ public final class HelperStats {
 
     private static String issue(PreLaunchCheck.Issue is, Set<File> known) {
         String k = is.kind == PreLaunchCheck.Kind.MISSING ? "M" : is.kind == PreLaunchCheck.Kind.WRONG_LOADER ? "L"
-                : is.kind == PreLaunchCheck.Kind.WRONG_GAME ? "G" : is.kind == PreLaunchCheck.Kind.DUPLICATE ? "D" : "I";
+                : is.kind == PreLaunchCheck.Kind.WRONG_GAME ? "G" : is.kind == PreLaunchCheck.Kind.DUPLICATE ? "D"
+                : is.kind == PreLaunchCheck.Kind.WRONG_DEP ? "V" : "I";
         File jar = is.disable.isEmpty() ? null : is.disable.get(0).file;
         String id = jar != null && known.contains(jar) ? idOf(jar) : null;
         if (id == null) return k + "." + CUSTOM;
@@ -276,7 +277,7 @@ public final class HelperStats {
                 String x = d.trim().toLowerCase(Locale.ROOT);
                 if (ID.matcher(x).matches()) s.append('.').append(x);
             }
-        } else if (is.kind == PreLaunchCheck.Kind.INCOMPATIBLE && is.other != null) {
+        } else if ((is.kind == PreLaunchCheck.Kind.INCOMPATIBLE || is.kind == PreLaunchCheck.Kind.WRONG_DEP) && is.other != null) {
             String other = known.contains(is.other.file) ? idOf(is.other.file) : null;
             s.append('.').append(other != null ? other : CUSTOM);
         }

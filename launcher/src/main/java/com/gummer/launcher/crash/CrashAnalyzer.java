@@ -93,6 +93,12 @@ public final class CrashAnalyzer {
         public String depVersion;
         /** 27.11.2026: modBreaksMod: B стоїть бетою чи альфою, тож кнопка «Поставити стабільну», інакше «попередню». */
         public boolean depPrerelease;
+        /**
+         * 03.12.2026 (тікет #200): modBreaksMod: новіша версія мода A на Modrinth під цю збірку, або null. Тоді головна дія
+         * «Оновити A» ({@link #lookForUpdate}): старий A найчастіше не знає нової версії B (Fancy World Animations 1.3.1
+         * з жовтня і EntityCulling 1.12.2 з листопада, для 26.3 вже є fwa 1.3.12).
+         */
+        public String modUpdate;
         /** 27.11.2026: modSuspect: для якої версії гри зроблено мод (з його версії, «+mc26.2») і на якій збірка. */
         public String modFor;
         public String gameVersion;
@@ -827,7 +833,19 @@ public final class CrashAnalyzer {
     static Diagnosis modBreaksMod(String t, File source) {
         Matcher m = Pattern.compile("(?:Critical injection failure|InjectionError|InvalidInjectionException|InvalidMixinException)"
                 + "[^\\n]*? in ([A-Za-z0-9_.\\-]+\\.json):([A-Za-z0-9_.$]+) from mod ([a-z0-9_\\-]+)").matcher(t);
-        if (!m.find()) return null;
+        // 03.12.2026 (тікет #200, Fancy World Animations 1.3.1 і EntityCulling 1.12.2 на Fabric 26.3): Fabric пише
+        // спершу міксин, потім помилку: «Mixin apply for mod fwa failed fwa.client.mixins.json:compat.entityculling.
+        // CullTaskMixin from mod fwa -> ...: ...InvalidMixinException» (@Shadow field culling was not located), у звіті
+        // про збій «Mixin [fwa.client.mixins.json:compat.entityculling.CullTaskMixin from mod fwa] ... FAILED during
+        // APPLY». Без цього виходило загальне «Мод не зміг завантажитись (Fancy World Animations)» без кнопки для B
+        if (!m.find()) {
+            m = Pattern.compile("Mixin apply(?: for mod [a-z0-9_\\-]+)? failed ([A-Za-z0-9_.\\-]+\\.json):([A-Za-z0-9_.$]+) from mod "
+                    + "([a-z0-9_\\-]+)[^\\n]*?(?:InvalidMixinException|InvalidInjectionException|InjectionError)").matcher(t);
+            if (!m.find()) {
+                m = Pattern.compile("Mixin \\[([A-Za-z0-9_.\\-]+\\.json):([A-Za-z0-9_.$]+) from mod ([a-z0-9_\\-]+)\\][^\\n]*FAILED during APPLY").matcher(t);
+                if (!m.find()) return null;
+            }
+        }
         String a = m.group(3);
         if (BUILTIN.contains(a)) return null;
         String b = null;
@@ -872,6 +890,25 @@ public final class CrashAnalyzer {
             return out;
         } catch (RuntimeException e) {
             return fallback;
+        }
+    }
+
+    /**
+     * 03.12.2026 (тікет #200): для modBreaksMod з кнопками ({@code FIX_OTHER_MOD}) дізнатись, чи є новіша версія мода A
+     * ({@link Diagnosis#modUpdate}). Мережа: лише після вильоту гри, не з потоку інтерфейсу і не в скані «Помічника»
+     * (він без мережі). Без інтернету чи мода не з Modrinth: нічого, кнопки як раніше.
+     */
+    public static void lookForUpdate(Instance instance, Diagnosis d) {
+        if (instance == null || d == null || !"modBreaksMod".equals(d.key) || d.action != Action.FIX_OTHER_MOD || d.modFile == null) return;
+        try {
+            String game = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
+            String[] loaders = com.gummer.launcher.manage.ModrinthBrowse.loadersOf(com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD, instance);
+            if (game == null || loaders == null || loaders.length == 0) return;
+            com.gummer.launcher.manage.ModUpdates.Update u = com.gummer.launcher.manage.ModUpdates
+                    .check(java.util.Collections.singletonList(d.modFile), game, loaders).get(d.modFile);
+            if (u != null) d.modUpdate = u.versionNumber;
+        } catch (RuntimeException e) {
+            // перевірка оновлення не має заважати вікну вильоту
         }
     }
 

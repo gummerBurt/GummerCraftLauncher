@@ -25,6 +25,10 @@ import java.util.logging.Logger;
  * Modrinth за sha1 файлу: його версія знає точні проєкти залежностей (так ставиться саме те, що потрібно, під цю гру і
  * завантажувач). Мод не з Modrinth: залежність шукається за її id (на Modrinth slug зазвичай той самий) з кількома
  * відомими розбіжностями. Нічого не видаляє і не міняє: лише додає файли. Не з потоку інтерфейсу.
+ * <p>
+ * 03.12.2026 (тікет #199): ставиться не найновіша версія залежності, а та, яку приймають усі моди збірки, що її
+ * вимагають ({@link DepRanges}): раніше для Indium ставився Sodium 0.4.10, хоча Iris у тій самій збірці вимагав 0.5.3.
+ * Такої немає: нічого не ставиться, у {@code missing} пояснення, яка пара не сходиться.
  */
 public final class DepFetch {
 
@@ -107,8 +111,12 @@ public final class DepFetch {
                 h.slug = proj.path("slug").asText(slug);
                 h.title = proj.path("title").asText(id);
                 if (seen.contains(h.id) || ModrinthBrowse.looksInstalled(dir, h.id, h.slug)) continue;
-                ModrinthBrowse.install(ModrinthBrowse.Kind.MOD, h, game, loaders, dir, installed, miss, null);
+                // 03.12.2026 (тікет #199): версія, яка підходить усім модам збірки, що вимагають цю залежність
+                ModrinthBrowse.installForBuild(ModrinthBrowse.Kind.MOD, h, game, loaders, dir, installed, miss, null);
                 seen.add(h.id);
+            } catch (DepRanges.NoFit e) {
+                log.info("Dependency " + id + " not installed: " + e.getMessage());
+                miss.add(e.explain());
             } catch (IOException e) {
                 // 25.11.2026 (власник: «чого немає на модрінті, потрібно спробувати знайти на курс форджі»): немає на
                 // Modrinth чи немає там під цю гру: той самий мод на CurseForge, лише точний збіг slug чи назви

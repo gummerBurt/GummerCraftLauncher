@@ -118,6 +118,15 @@ public final class ModInfo {
     public final Map<String, java.util.List<String>> breaksFabric = new java.util.TreeMap<String, java.util.List<String>>();
     public final Map<String, String> breaksMaven = new java.util.TreeMap<String, String>();
     /**
+     * 03.12.2026 (тікет #199, UaDennis: Iris 1.6.11 у збірці Fabric 1.20 вимагає Sodium рівно «0.5.3», а стояв 0.4.10):
+     * повні умови версій залежностей (id -> умова), а не лише нижня межа ({@link #minVersions}). Fabric {@code depends} і
+     * Quilt {@code versions} (будь-яка з умов масиву: точна версія, «&lt;», «~», «^», «>=a &lt;b»), Forge і NeoForge
+     * {@code versionRange} (Maven-діапазон; і для необов'язкових, бо завантажувач перевіряє діапазон, якщо мод стоїть).
+     * Перевіряє {@link PreLaunchCheck} ({@code WRONG_DEP}) і вибір версії залежності ({@link DepRanges}).
+     */
+    public final Map<String, java.util.List<String>> needsFabric = new java.util.TreeMap<String, java.util.List<String>>();
+    public final Map<String, String> needsMaven = new java.util.TreeMap<String, String>();
+    /**
      * 25.11.2026 (тікет #122): найменша версія завантажувача, яку вимагає мод (fabric, quilt, forge, neoforge -> версія), з
      * {@code depends.fabricloader} Fabric, {@code depends quilt_loader} Quilt і {@code versionRange} залежності forge чи
      * neoforge. Для {@link ModUpdates}: новіша версія мода може вимагати новіший завантажувач, ніж стоїть у збірці (Create
@@ -296,6 +305,7 @@ public final class ModInfo {
             Map.Entry<String, JsonNode> d = it.next();
             m.depend(d.getKey());
             m.needs(d.getKey(), fabricMin(d.getValue()));
+            m.needsFabric(d.getKey(), strings(d.getValue()));
             if ("minecraft".equalsIgnoreCase(d.getKey().trim())) m.mcFabric.addAll(strings(d.getValue()));
         }
         for (Iterator<Map.Entry<String, JsonNode>> it = n.path("breaks").fields(); it.hasNext(); ) {
@@ -487,6 +497,7 @@ public final class ModInfo {
             else if (!d.path("optional").asBoolean(false) && !d.has("any")) {
                 m.depend(d.path("id").asText(null));
                 if (d.has("versions")) m.needs(d.path("id").asText(null), fabricMin(d.path("versions")));
+                if (d.has("versions")) m.needsFabric(d.path("id").asText(null), strings(d.path("versions")));
             }
         }
         return m;
@@ -616,6 +627,11 @@ public final class ModInfo {
             boolean required = "true".equalsIgnoreCase(d.get("mandatory")) || "required".equalsIgnoreCase(d.get("type"));
             if (required && !"SERVER".equalsIgnoreCase(d.get("side"))) m.depend(d.get("modId"));
             if (!"SERVER".equalsIgnoreCase(d.get("side"))) m.needs(d.get("modId"), mavenMin(d.get("versionRange")));
+            // 03.12.2026: повний діапазон; «incompatible» це breaksMaven, «discouraged» лише попередження NeoForge
+            String type = d.get("type") == null ? "" : d.get("type").trim().toLowerCase(Locale.ROOT);
+            if (!"SERVER".equalsIgnoreCase(d.get("side")) && !"incompatible".equals(type) && !"discouraged".equals(type)) {
+                m.needsMaven(d.get("modId"), d.get("versionRange"));
+            }
             String depId = d.get("modId") == null ? "" : d.get("modId").trim().toLowerCase(Locale.ROOT);
             // 19.11.2026: діапазон версій гри Forge перевіряє і для необов'язкової залежності (minecraft є завжди)
             if ("minecraft".equals(depId) && d.get("versionRange") != null && !"SERVER".equalsIgnoreCase(d.get("side"))) m.mcMaven.add(d.get("versionRange"));
@@ -633,6 +649,26 @@ public final class ModInfo {
             if (was == null || ModVersionFix.compare(min, was) > 0) loaderMin.put(loader, min);
         }
         if (!id.isEmpty() && !SYSTEM.contains(id)) minVersions.put(id, min);
+    }
+
+    /** 03.12.2026: умова Fabric чи Quilt для залежності (не гра і не завантажувач: їх перевіряють окремо). */
+    private void needsFabric(String id, java.util.List<String> cond) {
+        if (id == null || cond == null || cond.isEmpty()) return;
+        id = id.trim().toLowerCase(Locale.ROOT);
+        if (id.isEmpty() || SYSTEM.contains(id) || LOADER_IDS.containsKey(id) || id.equals("minecraft")) return;
+        for (String c : cond) if (c == null || c.contains("${")) return;
+        if (cond.size() == 1 && cond.get(0).trim().equals("*")) return;
+        needsFabric.put(id, cond);
+    }
+
+    /** 03.12.2026: діапазон Forge чи NeoForge для залежності; лише справжній діапазон у дужках (без дужок це рекомендація). */
+    private void needsMaven(String id, String range) {
+        if (id == null || range == null) return;
+        id = id.trim().toLowerCase(Locale.ROOT);
+        String r = range.trim();
+        if (id.isEmpty() || SYSTEM.contains(id) || LOADER_IDS.containsKey(id) || id.equals("minecraft")) return;
+        if (r.contains("${") || !(r.startsWith("[") || r.startsWith("("))) return;
+        needsMaven.put(id, r);
     }
 
     /** id залежності -> завантажувач, як його звуть {@link LoaderVersion} (fabric, quilt, forge, neoforge). */

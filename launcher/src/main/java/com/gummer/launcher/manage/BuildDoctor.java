@@ -423,7 +423,8 @@ public final class BuildDoctor {
         String key = is.kind == PreLaunchCheck.Kind.DUPLICATE ? "prelaunch.duplicate"
                 : is.kind == PreLaunchCheck.Kind.WRONG_LOADER ? "prelaunch.wrongLoader"
                 : is.kind == PreLaunchCheck.Kind.WRONG_GAME ? "prelaunch.wrongGame"
-                : is.kind == PreLaunchCheck.Kind.INCOMPATIBLE ? "helper.find.incompatible" : "prelaunch.missing";
+                : is.kind == PreLaunchCheck.Kind.INCOMPATIBLE ? "helper.find.incompatible"
+                : is.kind == PreLaunchCheck.Kind.WRONG_DEP ? "helper.find.wrongDep" : "prelaunch.missing";
         return tr(key, is.mod, is.detail, is.extra);
     }
 

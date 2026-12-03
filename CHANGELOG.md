@@ -4,6 +4,12 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.43.5
+
+- **Точні версії залежностей.** Якщо мод вимагає не просто «таку або новішу» версію іншого мода, а саме певну (наприклад, Iris для Minecraft 1.20 вимагає рівно Sodium 0.5.3), перевірка перед запуском і «Помічник» тепер це бачать і пишуть, яка пара не сходиться, замість вильоту гри. Раніше лаунчер дивився лише на найменшу потрібну версію.
+- **Докачування залежностей під усі моди збірки.** Коли лаунчер докачує мод, якого бракує, він бере версію, яка підходить усім модам збірки, що його потребують, а не просто найновішу. Якщо такої версії для цієї гри немає, лаунчер нічого не ставить і пише, який мод якої версії вимагає.
+- **Мод, що не вбудувався в інший мод.** Виліт, коли сумісність одного мода з іншим не підходить до його версії (наприклад, стара Fancy World Animations з новою EntityCulling), лаунчер тепер називає парою модів і на Fabric, а не загальним «мод не зміг завантажитись». Якщо для першого мода вже є новіша версія, головна кнопка у вікні вильоту оновлює саме його, а поточна версія зберігається, щоб її можна було повернути.
+
 ## 1.43.4
 
 - **Будь-який zip зі збіркою.** Імпорт тепер відкриває не лише модпаки Modrinth і CurseForge, а й zip без їхнього опису: експорт Prism Launcher чи MultiMC, архів з текою mods і файли сервера модпака. Версію гри та модлоадер лаунчер визначає з самих модів, а файли, потрібні лише серверу (скрипти запуску, налаштування сервера, інсталятор), не копіює. Якщо в архіві справді немає збірки, лаунчер так і пише, а не показує технічну помилку.
@@ -484,6 +490,8 @@
 ---
 
 ## English changelog
+
+**1.43.5:** Exact dependency versions: if a mod needs not just "this or newer" version of another mod but a specific one (for example, Iris for Minecraft 1.20 needs exactly Sodium 0.5.3), the pre-launch check and the helper now see it and say which pair does not match instead of the game crashing. Before, the launcher only looked at the lowest version needed. Dependencies for all mods of the build: when the launcher downloads a missing mod, it takes the version that fits every mod of the build that needs it, not just the newest one. If there is no such version for this game, the launcher installs nothing and says which mod needs which version. A mod that did not hook into another mod: a crash where one mod's compatibility code does not fit the other mod's version (for example, an old Fancy World Animations with a new EntityCulling) is now named as a pair of mods on Fabric too, not a general "a mod could not load". If the first mod already has a newer version, the main button in the crash window updates exactly that mod and keeps the current version so you can restore it.
 
 **1.43.4:** Any zip with a build: import now opens not only Modrinth and CurseForge modpacks but also zips without their description: a Prism Launcher or MultiMC export, an archive with a mods folder, and modpack server files. The launcher tells the game version and the loader from the mods themselves and does not copy files only the server needs (start scripts, server settings, installer). If the archive really has no build, the launcher says so instead of showing a technical error. Crashes the game could not record: if the game crashed while loading but Minecraft could not even write its crash report, the launcher used to treat it as a normal exit. Now it shows the crash window and says honestly that the real cause is hidden, with advice on what to do. Harmless mod warnings in such a log no longer give a false "files are damaged".
 
