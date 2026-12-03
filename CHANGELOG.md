@@ -4,6 +4,10 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.43.7
+
+- **Швидший онлайн і вхід на сервери.** Онлайн серверів GummerCraft і StalDayZ на картках тепер приходить з нашого сайту, а не пінгом кожного лаунчера через захист серверів. Онлайн видно одразу, навіть коли захист гальмує, і лаунчери більше не навантажують вхід на сервери, тож заходити у гру має стати швидше.
+
 ## 1.43.6
 
 - **Та сама збірка від друга не качається вдруге.** Кожна збірка, яку ти шлеш другові чи експортуєш у файл, отримує свій номер, і він переходить до всіх її копій: через запрошення, через файл, через будь-скількох друзів. Якщо друг кличе тебе з тією самою збіркою, а в тебе вона вже є з тими самими модами, лаунчер не качає її ще раз, а одразу чекає світ друга. Якщо друг додав чи прибрав мод, збірка вже інша, і лаунчер скачає її, щоб ти точно зайшов у світ друга. Працює, коли новий лаунчер стоїть у обох.
@@ -495,6 +499,8 @@
 ---
 
 ## English changelog
+
+**1.43.7:** The online count of GummerCraft and StalDayZ on the cards now comes from our website instead of every launcher pinging the servers through their DDoS protection. The count shows right away even when the protection is slow, and launchers no longer add load to joining the servers, so getting into the game should be faster.
 
 **1.43.6:** The same build from a friend is not downloaded again: every build you send to a friend or export to a file gets its own id, and all its copies keep it, through invites, files and any number of friends. If a friend invites you with the same build and you already have it with the same mods, the launcher does not download it again and goes straight to waiting for the friend's world. If the friend added or removed a mod, it is a different build, and the launcher downloads it so you can join. This works when both of you have the new launcher. Clearer "The world is open": the friend invite now says to click "Join your friend": the launcher starts the build and joins the world by itself, no address needed. Copying the address is only for when the game is already running.
 

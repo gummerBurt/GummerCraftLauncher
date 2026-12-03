@@ -19,8 +19,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Онлайн сервера для картки (з 1.32): звичайний «пінг зі списку серверів» Minecraft (Server List Ping), той самий,
- * що робить гра в меню мультиплеєра. Нічого на серверах міняти не треба, працює і через TCPShield.
- * Результат кешується на хвилину, помилка дає null (картка просто без онлайну).
+ * що робить гра в меню мультиплеєра. Помилка дає null (картка просто без онлайну).
+ * З 1.43.7 наші сервери (список "known" у {@link #FEED_URL}) не пінгуються, онлайн береться з файлу node01;
+ * якщо файл недоступний, наші адреси пінгуються не частіше, ніж раз на 5 хв, чужі як і раніше.
  */
 public final class ServerPing {
 
@@ -43,11 +44,31 @@ public final class ServerPing {
     private ServerPing() {
     }
 
+    // 03.12.2026 (1.43.7): онлайн наших серверів береться з файлу, який node01 оновлює кожні 10 с прямими пінгами
+    // всередині мережі. Пінг кожного відкритого лаунчера через TCPShield (Free-план, поріг мітигації 5 підключень/с
+    // на всю мережу) при ~250 гравцях лаунчера на добу впирався в поріг, і TCPShield гальмував вхід у гру всім.
+    static final String FEED_URL = "https://launch.gummercraft.fun/status/online.json";
+    private static final long FEED_MS = 10_000L;
+    /** Файл недоступний: наші адреси пінгуються самі, але не частіше, ніж раз на 5 хв. */
+    private static final long FALLBACK_MS = 300_000L;
+    private static final Object feedLock = new Object();
+    private static long feedAt;
+    private static java.util.Set<String> feedKnown;
+    private static Map<String, Status> feedServers;
+
     /** Адреса «host» або «host:port». Блокує до ~5 с, тож лише не з EDT. */
     public static Status query(String address) {
         if (address == null || address.trim().isEmpty()) return null;
+        String host = split(address.trim())[0].toLowerCase(java.util.Locale.ROOT);
+        boolean feedOk = loadFeed();
+        boolean ours;
+        synchronized (feedLock) {
+            if (feedOk && feedKnown.contains(host)) return feedServers.get(host);
+            ours = isOurHost(host) || (feedKnown != null && feedKnown.contains(host));
+        }
+        long ttl = ours ? FALLBACK_MS : CACHE_MS;
         Object[] cached = cache.get(address);
-        if (cached != null && System.currentTimeMillis() - (Long) cached[0] < CACHE_MS) {
+        if (cached != null && System.currentTimeMillis() - (Long) cached[0] < ttl) {
             return (Status) cached[1];
         }
         Status s;
@@ -58,6 +79,57 @@ public final class ServerPing {
         }
         cache.put(address, new Object[]{System.currentTimeMillis(), s});
         return s;
+    }
+
+    private static long feedOkAt;
+
+    static boolean isOurHost(String host) {
+        return host.equals("gummercraft.fun") || host.endsWith(".gummercraft.fun")
+                || host.equals("staldayz.com") || host.endsWith(".staldayz.com")
+                || host.equals("gummer.cc") || host.endsWith(".gummer.cc");
+    }
+
+    /** true: свіжий файл онлайну є (з нього і відповідати); false: недоступний чи застарілий. */
+    private static boolean loadFeed() {
+        synchronized (feedLock) {
+            long now = System.currentTimeMillis();
+            if (now - feedAt < FEED_MS) return feedServers != null && now - feedOkAt < 60_000L;
+            feedAt = now;
+            java.net.HttpURLConnection c = null;
+            try {
+                c = (java.net.HttpURLConnection) new java.net.URL(FEED_URL).openConnection();
+                c.setConnectTimeout(4000);
+                c.setReadTimeout(4000);
+                c.setUseCaches(false);
+                c.setRequestProperty("User-Agent", "GummerCraftLauncher");
+                if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
+                // Застарілий файл (служба на node01 зупинилась): годинник сервера проти дати файлу, не годинник гравця.
+                long date = c.getDate(), modified = c.getLastModified();
+                if (date > 0 && modified > 0 && date - modified > 120_000L) throw new IOException("stale");
+                JsonNode root;
+                try (java.io.InputStream in = c.getInputStream()) {
+                    root = Json.newMapper().readTree(in);
+                }
+                java.util.Set<String> known = new java.util.HashSet<String>();
+                for (JsonNode k : root.path("known")) known.add(k.asText().toLowerCase(java.util.Locale.ROOT));
+                Map<String, Status> servers = new java.util.HashMap<String, Status>();
+                java.util.Iterator<Map.Entry<String, JsonNode>> it = root.path("servers").fields();
+                while (it.hasNext()) {
+                    Map.Entry<String, JsonNode> e = it.next();
+                    servers.put(e.getKey().toLowerCase(java.util.Locale.ROOT),
+                            new Status(e.getValue().path("online").asInt(), e.getValue().path("max").asInt()));
+                }
+                if (known.isEmpty()) throw new IOException("empty");
+                feedKnown = known;
+                feedServers = servers;
+                feedOkAt = now;
+                return true;
+            } catch (Exception e) {
+                return feedServers != null && now - feedOkAt < 60_000L;
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }
     }
 
     static String[] split(String address) {

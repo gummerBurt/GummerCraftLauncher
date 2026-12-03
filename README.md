@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.43.6
+## What's new in 1.43.7
+
+**1.43.7 (hotfix):** Faster online count and joining. The online count of GummerCraft and StalDayZ on the cards now comes from our website instead of every launcher pinging the servers through their DDoS protection. The count shows right away even when the protection is slow, and launchers no longer add load to joining the servers, so getting into the game should be faster.
 
 **1.43.6 (hotfix):** The same build from a friend is not downloaded again: every build you send to a friend or export to a file gets its own id, and all its copies keep it, through invites, files and any number of friends. If a friend invites you with the same build and you already have it with the same mods, the launcher does not download it again and goes straight to waiting for the friend's world. If the friend added or removed a mod, it is a different build, and the launcher downloads it so you can join. This works when both of you have the new launcher. Clearer "The world is open": the friend invite now says to click "Join your friend": the launcher starts the build and joins the world by itself, no address needed. Copying the address is only for when the game is already running.
 
