@@ -153,6 +153,11 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
             log.info("Game exited with code 0 after an uncaught exception in its main thread: treated as a crash");
             exit = 1;
         }
+        // 04.12.2026 (тікет #232): гра записала звіт про виліт (Not Enough Crashes показав свій екран), а вийшла з кодом 0
+        if (exit == 0 && instance != null && com.gummer.launcher.crash.CrashAnalyzer.reportedCrash(console)) {
+            log.info("Game exited with code 0 after it saved a crash report: treated as a crash");
+            exit = 1;
+        }
         final int exitCode = exit;
         // 25.11.2026 (тікет #111): гра, що падає до старту свого логу (код 1, без logs/latest.log і crash-report),
         // лишала звернення без тексту помилки: він був лише у вікні «Консоль». Хвіст консолі цього запуску кладемо в теку

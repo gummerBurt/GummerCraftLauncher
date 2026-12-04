@@ -431,6 +431,42 @@ public final class CrashAnalyzer {
         return UNCAUGHT_MAIN.matcher(console).find() && !console.contains("Stopping!");
     }
 
+    /**
+     * 04.12.2026 (тікет #232, Homestead з Not Enough Crashes): гра записала звіт про виліт, але процес закрився з кодом
+     * 0. Not Enough Crashes замість вильоту показує свій екран помилки («Minecraft ran into a problem! Report saved
+     * to: ...»), гравець закриває його, і гра виходить звичайно, з «Stopping!». Лаунчер рахував це виходом у меню: без
+     * вікна вильоту, «Помічник» «0 проблем». Ці рядки гра пише лише після справжнього вильоту, звичайний вихід їх не має.
+     * Якщо гравець через «Назад у меню» грав далі, вікно все одно покаже той виліт: він справді був.
+     */
+    private static final Pattern REPORTED_CRASH = Pattern.compile(
+            "/FATAL\\]: Minecraft ran into a problem! Report saved to|#@!@# Game crashed! Crash report saved to");
+
+    /**
+     * 04.12.2026 (тікет #232): список «Suspected Mods» (його пише і Not Enough Crashes на Fabric) починається з
+     * вбудованого («Minecraft (minecraft), ModernFix (modernfix), Fabric Loader, Perfect Plushie API
+     * (perfectplushieapi), ...»), а винний мод далі. Беремо той мод зі списку, чий id є в першому рядку стеку
+     * («at knot//com.nyfaria.perfectplushieapi.PlushiesLootTableModifier...»). Немає такого: null, як раніше.
+     */
+    static String suspectedInTopFrame(String t) {
+        Matcher list = Pattern.compile("Suspected Mods?:\\s*([^\\n]+)").matcher(t);
+        Matcher frame = Pattern.compile("\\n\\s*at (?:[a-z]+//)*(?:MC//)?([A-Za-z0-9_.$]+)\\.[A-Za-z0-9_$<>]+\\(").matcher(t);
+        int report = Math.max(0, t.lastIndexOf("---- Minecraft Crash Report ----")); // стек самого звіту, не ранніх помилок логу
+        if (!list.find(report) || !frame.find(report)) return null;
+        String cls = frame.group(1).toLowerCase(java.util.Locale.ROOT);
+        Matcher one = Pattern.compile("\\(([a-z0-9_\\-]+)\\)").matcher(list.group(1));
+        while (one.find()) {
+            String id = one.group(1);
+            if (BUILTIN.contains(id) || id.startsWith("fabric-") || id.length() < 4) continue;
+            String bare = id.replace("_", "").replace("-", "");
+            for (String part : cls.split("\\.")) if (part.equals(id) || part.equals(bare)) return id;
+        }
+        return null;
+    }
+
+    public static boolean reportedCrash(String console) {
+        return console != null && !console.isEmpty() && REPORTED_CRASH.matcher(console).find();
+    }
+
     /** Причини, де винного мода не названо: до них підказка про нові моди ({@link RecentMods}). */
     private static final java.util.Set<String> RECENT_KEYS = new java.util.HashSet<String>(java.util.Arrays.asList(
             "unknown", "corrupt", "modConflict", "mixin", "modCrash", "worldTick", "duplicateMod", "crashReportBroken"));
@@ -848,6 +884,8 @@ public final class CrashAnalyzer {
         if (suspected.find() && !BUILTIN.contains(suspected.group(2))) {
             return new Diagnosis("modCrash", Action.NONE, suspected.group(2), source);
         }
+        String inFrame = suspectedInTopFrame(t);
+        if (inFrame != null) return new Diagnosis("modCrash", Action.NONE, inFrame, source);
         // 01.12.2026 (проба пробного запуску помічника): Fabric не зміг запустити мод при старті і сам каже чий
         Matcher entry = Pattern.compile("Could not execute entrypoint stage '[^']+' due to errors, provided by '([a-z0-9_\\-]+)'").matcher(t);
         if (entry.find() && !BUILTIN.contains(entry.group(1))) {

@@ -4,6 +4,11 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.43.9
+
+- **Вильоти зі збірок з Not Enough Crashes.** Якщо в збірці стоїть Not Enough Crashes, гра після вильоту показує свій екран помилки, а потім закривається так, ніби гравець просто вийшов. Лаунчер раніше вважав це звичайним виходом: вікна вильоту не було, а «Помічник» писав «0 проблем». Тепер такий виліт впізнається за звітом, який гра встигла записати, і лаунчер показує вікно з причиною та кнопками. Якщо звіт починає список підозрюваних модів із самого Minecraft, лаунчер називає мод, у коді якого стався виліт (наприклад, Perfect Plushie API, вбудовану в Perfect Homestead Plushies), і кнопка «Вимкнути» вимикає саме його.
+- **Правки текстів.** Порада про мод під новішу Java, про застарілий драйвер відеокарти і про теку даних без доступу на запис стали зрозумілішими.
+
 ## 1.43.8
 
 - **Fabric API знову знаходиться для збірок із Sodium.** Помічник і перевірка перед запуском плутали версію модуля всередині Fabric API з версією самого Fabric API і писали, що потрібної версії для цієї гри немає. Тепер Fabric API докачується, як і має.
@@ -510,6 +515,8 @@
 ---
 
 ## English changelog
+
+**1.43.9:** Crashes in builds with Not Enough Crashes: with Not Enough Crashes the game shows its own error screen after a crash and then closes as if the player just quit. The launcher used to count that as a normal exit: no crash window, and the helper said "0 problems". Now such a crash is recognised by the report the game managed to save, and the launcher shows the crash window with the cause and buttons. If the report lists Minecraft itself first among the suspected mods, the launcher names the mod whose code crashed (for example, Perfect Plushie API inside Perfect Homestead Plushies), and "Disable" disables exactly that mod. Clearer texts: the advice about a mod made for a newer Java, an outdated graphics driver and a data folder without write access.
 
 **1.43.8:** Fabric API is found again for builds with Sodium: the helper and the pre-launch check mixed up the version of a module inside Fabric API with the version of Fabric API itself. "Fix the build" works when the game folder is in OneDrive: a locked old snapshot is moved aside instead of stopping the fix and "Restore". A mod made for a newer Java: instead of reinstalling the same Java over and over, the launcher names the mod and the Java it needs, and "Run on Java N" installs it and runs the build on it from now on. The FPS preset no longer installs ImmediatelyFast into a build with OptiFine. Clearer crashes: the mod whose mixin failed to apply is named, mod pairs are recognised on Forge 1.20.1 too, and an outdated graphics driver checked by the game itself is shown with the card and both versions. A game that froze after the world was saved is no longer called a crash. A disconnect report from a server that is not ours explains that first and opens support only on a separate button. If Windows "Controlled folder access" stops the launcher from writing to its data folder, it says so right at start with the Windows protection and move buttons.
 
