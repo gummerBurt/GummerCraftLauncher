@@ -510,6 +510,8 @@ public final class Launcher {
                 SwingHelper.setSwingProperties(tr("launcher.appTitle", launcher.getVersion()));
                 UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
                 Window mainWindow = launcher.showLauncherWindow();
+                // 04.12.2026 (тікет #214): тека даних без запису (контрольований доступ до папок): одразу пояснення
+                com.gummer.launcher.util.DataDirCheck.warnIfNotWritable(mainWindow, launcher);
                 // 1.36.2 (java4shell): Java самого лаунчера оновлюється новим GummerCraft.exe, якщо стара
                 com.gummer.launcher.util.LauncherJreUpdate.start(launcher, mainWindow);
             } catch (Throwable t) {

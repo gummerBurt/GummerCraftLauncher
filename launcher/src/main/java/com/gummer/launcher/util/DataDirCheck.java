@@ -104,6 +104,33 @@ public final class DataDirCheck {
         return parent != null && parent.isDirectory();
     }
 
+    /**
+     * 04.12.2026 (тікет #214): на старті (потік інтерфейсу) перевірити, що в теку даних можна писати. «Контрольований доступ
+     * до папок» Windows мовчки не дає створити теку в «Документах», Java потім пише лише «The system cannot find the path
+     * specified», налаштування не зберігаються, а збірки «не встановлено». Тоді одразу вікно доступу (ErrorExplainer
+     * «access») з кнопками «Відкрити захист Windows» і «Перевстановити до нової теки».
+     */
+    public static void warnIfNotWritable(Window owner, Launcher launcher) {
+        File base = launcher.getBaseDir();
+        if (writable(base)) return;
+        log.warning("Data dir is not writable: " + base);
+        com.gummer.launcher.crash.CrashDialog.launcher = launcher;
+        com.skcraft.launcher.swing.SwingHelper.showErrorDialog(owner, SharedLocale.tr("datadir.notWritable", base.getAbsolutePath()),
+                SharedLocale.tr("errorTitle"), new java.nio.file.AccessDeniedException(base.getAbsolutePath()));
+    }
+
+    /** Тека є (чи створилась) і в неї записується тимчасовий файл. */
+    static boolean writable(File dir) {
+        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) return false;
+        try {
+            File probe = File.createTempFile(".write-check", ".tmp", dir);
+            if (!probe.delete()) probe.deleteOnExit();
+            return true;
+        } catch (IOException | SecurityException e) {
+            return false;
+        }
+    }
+
     /** З вікна вильоту (потік інтерфейсу): пояснення і перехід на безпечну теку з перезапуском. */
     public static void offerMove(Window owner, Launcher launcher) {
         final File base = launcher.getBaseDir();

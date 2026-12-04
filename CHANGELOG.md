@@ -4,6 +4,17 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.43.8
+
+- **Fabric API знову знаходиться для збірок із Sodium.** Помічник і перевірка перед запуском плутали версію модуля всередині Fabric API з версією самого Fabric API і писали, що потрібної версії для цієї гри немає. Тепер Fabric API докачується, як і має.
+- **«Лагодити збірку» на OneDrive.** Якщо тека гри лежить в OneDrive, помічник не міг прибрати свій старий знімок збірки і нічого не лагодив, а «Повернути як було» падала. Тепер зайнята тека відкладається вбік і прибирається пізніше, а лагодження і повернення працюють.
+- **Мод під новішу Java.** Якщо мод збірки зроблено для новішої Java, ніж та, на якій запускається гра (наприклад, мод під Java 21 у збірці 1.20.1), лаунчер більше не перевстановлює ту саму Java по колу. Він називає мод і потрібну Java, а кнопка «Запускати на Java N» (і «Лагодити збірку» в помічнику) ставить цю Java і далі запускає збірку на ній.
+- **Пресет ФПС і OptiFine.** Пресет більше не ставить ImmediatelyFast у збірку з OptiFine: разом вони не запускаються.
+- **Зрозуміліші вильоти.** Лаунчер називає мод, чий міксин не вставився в код гри (раніше такий стек губився за попередженням у лозі). Пару модів, де один мод не знайшов потрібного місця в іншому, тепер видно і на Forge 1.20.1 (наприклад, Fracture Point і TaCZ, Superb Warfare і GeckoLib), з кнопками іншої версії і вимкнення. Застарий драйвер відеокарти, який перевіряє сама гра (Minecraft 26.x і Sodium), показується з назвою відеокарти, встановленою і потрібною версіями.
+- **Зависання під час закриття не виліт.** Якщо гра після виходу зависла, а світ уже збережено (сторож закриття Minecraft 26.x чи вікно, закрите як «Не відповідає»), лаунчер так і пише: світ збережено, грати можна далі.
+- **Чужі сервери.** Звіт про відключення з сервера, який не належить GummerCraft, більше не відкриває одразу звернення в нашу підтримку: спершу пояснення, що це чужий сервер, звернення лише на окрему кнопку.
+- **Захист Windows і тека в «Документах».** Якщо «Контрольований доступ до папок» не дає лаунчеру писати в теку даних, лаунчер одразу на старті показує вікно з кнопками «Відкрити захист Windows» і «Перевстановити до нової теки», а помилку «не знайдено шлях» під час встановлення пояснює так само.
+
 ## 1.43.7
 
 - **Швидший онлайн і вхід на сервери.** Онлайн серверів GummerCraft і StalDayZ на картках тепер приходить з нашого сайту, а не пінгом кожного лаунчера через захист серверів. Онлайн видно одразу, навіть коли захист гальмує, і лаунчери більше не навантажують вхід на сервери, тож заходити у гру має стати швидше.
@@ -499,6 +510,8 @@
 ---
 
 ## English changelog
+
+**1.43.8:** Fabric API is found again for builds with Sodium: the helper and the pre-launch check mixed up the version of a module inside Fabric API with the version of Fabric API itself. "Fix the build" works when the game folder is in OneDrive: a locked old snapshot is moved aside instead of stopping the fix and "Restore". A mod made for a newer Java: instead of reinstalling the same Java over and over, the launcher names the mod and the Java it needs, and "Run on Java N" installs it and runs the build on it from now on. The FPS preset no longer installs ImmediatelyFast into a build with OptiFine. Clearer crashes: the mod whose mixin failed to apply is named, mod pairs are recognised on Forge 1.20.1 too, and an outdated graphics driver checked by the game itself is shown with the card and both versions. A game that froze after the world was saved is no longer called a crash. A disconnect report from a server that is not ours explains that first and opens support only on a separate button. If Windows "Controlled folder access" stops the launcher from writing to its data folder, it says so right at start with the Windows protection and move buttons.
 
 **1.43.7:** The online count of GummerCraft and StalDayZ on the cards now comes from our website instead of every launcher pinging the servers through their DDoS protection. The count shows right away even when the protection is slow, and launchers no longer add load to joining the servers, so getting into the game should be faster.
 

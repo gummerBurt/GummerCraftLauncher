@@ -158,7 +158,11 @@ public final class CrashDialog {
                 // 29.11.2026: {6} скільки вільно на диску, {7} диск, {8} порожні конфіги через кому
                 d.freeBytes >= 0 ? DiskCheck.human(d.freeBytes) : "?", d.drive != null ? d.drive : "?", blankNames(d),
                 // 03.12.2026: {9} новіша версія мода A (modBreaksMod)
-                d.modUpdate != null ? d.modUpdate : "?"};
+                d.modUpdate != null ? d.modUpdate : "?",
+                // 04.12.2026: {10} деталь без дужок (номер Java для javaVersion)
+                d.detail != null ? d.detail : "?",
+                // 04.12.2026 (тікет #210): {11} встановлена, {12} потрібна версія драйвера відеокарти
+                d.driverHave != null ? d.driverHave : "?", d.driverNeed != null ? d.driverNeed : "?"};
     }
 
     /** 29.11.2026: назви порожніх конфігів для тексту («waila_plugins.json5, sodium-options.json»). */
@@ -417,7 +421,9 @@ public final class CrashDialog {
 
     /** Показати з EDT. openConsole: що робить «Відкрити консоль» (може бути null). */
     public static void show(final Window owner, final Instance instance, final CrashAnalyzer.Diagnosis d, final Runnable openConsole) {
-        final JDialog dialog = new JDialog(owner, tr("crash.windowTitle"), Dialog.ModalityType.MODELESS);
+        // 04.12.2026 (тікети #204, #205): гра зависла під час виходу, світ збережено: не «закрилась з помилкою»
+        final boolean hang = "exitHang".equals(d.key);
+        final JDialog dialog = new JDialog(owner, tr(hang ? "crash.exitHang.windowTitle" : "crash.windowTitle"), Dialog.ModalityType.MODELESS);
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
 
         JPanel p = new JPanel(new BorderLayout(0, 14));
@@ -451,9 +457,11 @@ public final class CrashDialog {
                 : "worldDataMissing".equals(d.key) && d.depName == null ? "crash.worldDataMissing.adviceNoPack"
                 // 03.12.2026 (тікет #200): у мода A є новіша версія: порада оновити A
                 : "modBreaksMod".equals(d.key) && ownMods && d.modUpdate != null && d.modFile != null ? "crash.modBreaksMod.adviceUpdate"
+                // 04.12.2026 (тікет #230): мод під новішу Java, номер Java відомий
+                : d.action == CrashAnalyzer.Action.NEWER_JAVA ? (d.modName != null ? "crash.javaVersion.adviceNeed" : "crash.javaVersion.adviceNeedNoMod")
                 : "crash." + d.key + ".advice";
         String html = "<html><div style=\"width: 440px\">"
-                + "<span style=\"font-size: 15px\"><b>" + SwingHelper.htmlEscape(tr("crash.headline", instance.getTitle())) + "</b></span><br><br>"
+                + "<span style=\"font-size: 15px\"><b>" + SwingHelper.htmlEscape(tr(hang ? "crash.exitHang.headline" : "crash.headline", instance.getTitle())) + "</b></span><br><br>"
                 + "<b>" + SwingHelper.htmlEscape(title(d, detail)) + "</b><br>"
                 + SwingHelper.htmlEscape(tr(adviceKey, args(d, detail))).replace("\n", "<br>")
                 + autoFixHtml(autoFixes)
@@ -484,6 +492,26 @@ public final class CrashDialog {
                         UiHooks.reinstall.run(owner, instance);
                     });
                 }
+                break;
+            case NEWER_JAVA:
+                // 04.12.2026 (тікет #230): збірка запускатиметься на потрібній Java (Instance#javaAtLeast); лаунчер
+                // докачає її при запуску, і перевстановлення збірки цього не скине
+                primary = new JButton(tr("crash.action.newerJava", d.detail));
+                primary.addActionListener(e -> {
+                    dialog.dispose();
+                    try {
+                        int need = Integer.parseInt(d.detail.trim());
+                        instance.setJavaAtLeast(need);
+                        instance.setUpdatePending(true);
+                        com.skcraft.launcher.persistence.Persistence.commitAndForget(instance);
+                        java.util.logging.Logger.getLogger(CrashDialog.class.getName()).info("Java for " + instance.getName()
+                                + " raised to at least " + need + " (now " + instance.getJavaRuntime() + ")");
+                    } catch (RuntimeException ex) {
+                        java.util.logging.Logger.getLogger(CrashDialog.class.getName()).warning("Newer Java not set: " + ex);
+                        return;
+                    }
+                    if (UiHooks.launchInstance != null) UiHooks.launchInstance.accept(instance);
+                });
                 break;
             case DISABLE_MOD:
                 if (d.modFile != null) {
@@ -794,7 +822,7 @@ public final class CrashDialog {
         }
         final UiHooks.InstanceAction rollback = UiHooks.rollback;
         final String backup = instance.isMrpack() ? com.gummer.launcher.modrinth.MrpackUpdate.backupVersion(instance) : null;
-        if (backup != null && rollback != null) {
+        if (backup != null && rollback != null && !hang) {
             JButton b = new JButton(tr("crash.action.rollback", backup));
             b.setToolTipText(tr("crash.action.rollbackTip"));
             b.addActionListener(e -> {
@@ -805,7 +833,7 @@ public final class CrashDialog {
         }
         // 01.12.2026: «Помічник» збірки: повна перевірка і «Лагодити збірку» (цей вилітний помічник коротший і точковий)
         final UiHooks.InstanceAction helper = UiHooks.openHelper;
-        if (helper != null && com.gummer.launcher.manage.BuildDoctor.supported(instance)) {
+        if (helper != null && !hang && com.gummer.launcher.manage.BuildDoctor.supported(instance)) {
             JButton b = new JButton(tr("crash.action.helper"));
             b.setToolTipText(tr("crash.action.helperTip"));
             b.addActionListener(e -> {
@@ -821,7 +849,7 @@ public final class CrashDialog {
             buttons.add(console);
         }
         final UiHooks.Support support = UiHooks.support;
-        if (support != null) {
+        if (support != null && !hang) {
             JButton write = new JButton(tr("crash.action.support"));
             write.addActionListener(e -> {
                 dialog.dispose();

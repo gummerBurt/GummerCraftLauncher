@@ -7,6 +7,7 @@ package com.gummer.launcher.crash;
 import com.skcraft.launcher.LauncherException;
 
 import javax.net.ssl.SSLException;
+import java.io.File;
 import java.io.FileNotFoundException;
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;
@@ -68,6 +69,13 @@ public final class ErrorExplainer {
             if (c instanceof FileNotFoundException && m.contains("(access is denied)")) {
                 return "access";
             }
+            // 04.12.2026 (тікет #214): «Контрольований доступ до папок» мовчки не дає створити теку, і Java пише «The system
+            // cannot find the path specified» про файл у ній. Лише коли теки справді немає (запис у неї не вдався)
+            if ((c instanceof FileNotFoundException || c instanceof java.nio.file.NoSuchFileException)
+                    && (m.contains("cannot find the path specified") || m.contains("не вдається знайти вказаний шлях")
+                    || m.contains("не удается найти указанный путь")) && parentMissing(c.getMessage())) {
+                return "access";
+            }
             if (m.contains("checksum") || m.contains("hash mismatch") || m.contains("sha1") && m.contains("mismatch")) {
                 return "corrupt";
             }
@@ -99,6 +107,15 @@ public final class ErrorExplainer {
             }
         }
         return com.skcraft.launcher.util.SharedLocale.tr("errors.why." + why);
+    }
+
+    /** «C:\...\instance.json (The system cannot find the path specified)»: чи немає теки, де мав лежати файл. */
+    static boolean parentMissing(String message) {
+        if (message == null) return false;
+        int cut = message.indexOf(" (");
+        String path = cut > 0 ? message.substring(0, cut) : message;
+        File parent = new File(path.trim()).getParentFile();
+        return parent != null && parent.isAbsolute() && !parent.isDirectory();
     }
 
     /** 27.11.2026: причини, де Windows чи антивірус не дає доступу до файлів: у вікні кнопки захисту Windows і перенесення. */

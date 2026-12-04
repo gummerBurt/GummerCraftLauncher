@@ -26,6 +26,8 @@ public final class CrashAnalyzer {
         MEMORY,
         /** Перевстановити пак (зіпсовані або зайві файли, моди). */
         REINSTALL,
+        /** 04.12.2026: мод зібрано під новішу Java: збірка запускатиметься на ній ({@link Diagnosis#detail} номер Java). */
+        NEWER_JAVA,
         /** Оновити драйвер відеокарти: відкрити інструкцію. */
         DRIVERS,
         /** 17.11.2026: вимкнути мод, який звалив гру ({@link Diagnosis#modFile}). */
@@ -117,6 +119,12 @@ public final class CrashAnalyzer {
          * все ж є (тоді не та його версія), і назва набору даних ({@link #depName}, наприклад «KubeJS Resource Pack»).
          */
         public boolean modPresent;
+        /** 04.12.2026 (тікет #210): встановлена і потрібна версії драйвера відеокарти (driverTooOld). */
+        public String driverHave;
+        public String driverNeed;
+        /** 04.12.2026 (тікети #209, #226): пара без «from mod» (Forge): конфіг міксинів мода A і клас мода B, куди він не вставився. */
+        public String mixinConfig;
+        public String mixinTarget;
 
         Diagnosis(String key, Action action, String detail, File source) {
             this(key, action, detail, source, null);
@@ -137,6 +145,15 @@ public final class CrashAnalyzer {
     }
 
     private static final int TAIL = 512 * 1024;
+    /**
+     * «has been compiled by a more recent version of the Java Runtime (class file version 65.0)», старіша Java:
+     * «Unsupported major.minor version 52.0». «class file versions up to» (множина) сюди не потрапляє.
+     */
+    private static final Pattern CLASS_VERSION = Pattern.compile("(?:class file version|major\\.minor version) (\\d{2})");
+    /** «...only recognizes class file versions up to 61.0». */
+    private static final Pattern CLASS_VERSION_HAVE = Pattern.compile("recognizes class file versions up to (\\d{2})");
+    /** Клас, який не прочитався: «de/miraculixx/veinminer/Veinminer has been compiled by». */
+    private static final Pattern CLASS_NAME = Pattern.compile("([\\w/$]+) has been compiled by a more recent version");
     /**
      * Драйвери відеокарт AMD, NVIDIA, Intel у стеку вильоту JVM: лише як кадр стеку ({@code [atio6axx.dll+0x192b60]}).
      * 25.11.2026 (тікет #113): без «+0x» шаблон ловив звичайний рядок Minecraft 1.21 «Found graphics adapter: ...
@@ -176,6 +193,11 @@ public final class CrashAnalyzer {
         String t = text.toString();
         File source = crash != null ? crash : hsErr;
 
+        // 04.12.2026 (тікети #204, #205): гра зависла під час виходу, а світ уже збережено. Це не виліт: вікно без
+        // «напиши в підтримку», у статистиці помічника окремий вид exitHang
+        Diagnosis hang = exitHang(crash != null ? tail(crash) : null, console, latest.isFile() && latest.lastModified() >= startedAt - 5000 ? tail(latest) : null, exitCode, source);
+        if (hang != null) return hang;
+
         // 19.11.2026: старий Minecraft і кирилиця в шляху: першим, бо такий виліт інакше схожий на пошкоджені файли
         Diagnosis path = oldGamePath(instance, t, source);
         if (path != null) return path;
@@ -210,6 +232,44 @@ public final class CrashAnalyzer {
         Diagnosis suspect = suspect(instance, withoutQuietLines(t), source);
         if (suspect != null) return withRecent(instance, suspect);
         return withRecent(instance, new Diagnosis("unknown", Action.NONE, null, source));
+    }
+
+    /** Див. тікет #210: виробник, встановлена і потрібна версії драйвера. */
+    private static final Pattern DRIVER_TOO_OLD = Pattern.compile(
+            "currently installed (\\w+) Graphics Driver is not compatible\\.?\\s*Installed version: (\\S+)\\s*Required version: (\\S+)");
+    /** Назва відеокарти: «OpenGL Renderer: Intel(R) HD Graphics 4000» чи «Found graphics adapter: ... description='...'». */
+    private static final Pattern GPU_NAME = Pattern.compile("OpenGL Renderer: ([^\\r\\n]+)|graphics adapter: [^\\n]*?description='([^']+)'");
+
+    /** Код виходу 0xCFFFFFFF: Windows примусово закрила процес (найчастіше «Не відповідає» і гравець закрив вікно). */
+    static final int KILLED_HUNG = -805306369;
+    /** Рядки, після яких світ уже збережено і гра виходить: сервер світу зупинено, клієнт «Stopping!». */
+    private static final Pattern SAVED_AND_STOPPING = Pattern.compile(
+            "All chunks are saved|All dimensions are saved|\\]: Stopping!|\\]: Stopping server");
+    /** Помилка після збереження: тоді це справжній виліт під час виходу, а не зависання. */
+    private static final Pattern ERROR_AFTER = Pattern.compile("(?m)/(?:ERROR|FATAL)\\]|Exception in thread |^Caused by: |^\\s+at [a-zA-Z]");
+
+    /**
+     * 04.12.2026 (тікети #204, #205): гра зависла під час закриття. (1) Звіт Minecraft 26.x «Watchdog (Client shutdown
+     * from post-main)»: Java не закрилась за ~15 с після виходу, її тримали потоки модів. (2) Код {@link #KILLED_HUNG}, а
+     * в кінці лога світ збережено і після того немає помилок. Інакше null.
+     */
+    static Diagnosis exitHang(String crashText, String console, String latest, int exitCode, File source) {
+        if (crashText != null) {
+            return crashText.contains("Client shutdown from post-main") ? new Diagnosis("exitHang", Action.NONE, null, source) : null;
+        }
+        if (exitCode != KILLED_HUNG) return null;
+        for (String log : new String[]{latest, console}) {
+            if (log == null || log.isEmpty()) continue;
+            Matcher m = SAVED_AND_STOPPING.matcher(log);
+            int last = -1;
+            while (m.find()) last = m.end();
+            if (last < 0) continue;
+            String after = log.substring(last);
+            // лише хвіст: збереження далеко від кінця значить, що гра після нього ще працювала (вихід у меню і нова гра)
+            if (after.split("\n", -1).length > 40) continue;
+            if (!ERROR_AFTER.matcher(after).find()) return new Diagnosis("exitHang", Action.NONE, null, source);
+        }
+        return null;
     }
 
     /** Причини, які мало місця на диску (менше {@link DiskCheck#TIGHT}) пояснює краще, ніж вони самі. */
@@ -471,6 +531,9 @@ public final class CrashAnalyzer {
         boolean quiet = false;
         for (String line : t.split("\n", -1)) {
             if (line.startsWith("[")) quiet = QUIET_LINE.matcher(line).find();
+            // 04.12.2026 (тікет #231): необроблений виняток Java пише в консоль без «[»; це новий запис, а не продовження
+            // попереднього WARN (там був «COM exception ... PagingFile», і весь стек вильоту з міксином пропадав)
+            else if (line.startsWith("Exception in thread ")) quiet = false;
             if (!quiet) out.append(line).append('\n');
         }
         return out.toString();
@@ -582,6 +645,17 @@ public final class CrashAnalyzer {
         if (jvm.find()) {
             return new Diagnosis("jvmArg", Action.JVM_ARG, firstGroup(jvm), source);
         }
+        // 04.12.2026 (тікет #210): Minecraft 26.x і Sodium самі перевіряють драйвер: «The game failed to start because the
+        // currently installed Intel Graphics Driver is not compatible. Installed version: ... Required version: ...»
+        Matcher drv = DRIVER_TOO_OLD.matcher(t);
+        if (drv.find()) {
+            Matcher gpu = GPU_NAME.matcher(t);
+            String name = gpu.find() ? (gpu.group(1) != null ? gpu.group(1) : gpu.group(2)).trim() : drv.group(1);
+            Diagnosis out = new Diagnosis("driverTooOld", Action.DRIVERS, drv.group(1), source, null, name);
+            out.driverHave = drv.group(2);
+            out.driverNeed = drv.group(3);
+            return out;
+        }
         if (t.contains("java.lang.OutOfMemoryError") || t.contains("Java heap space")
                 || t.contains("GC overhead limit exceeded")) {
             return new Diagnosis("memory", Action.MEMORY, null, source);
@@ -595,6 +669,20 @@ public final class CrashAnalyzer {
             return new Diagnosis("macArch", Action.REINSTALL, null, source);
         }
         if (t.contains("UnsupportedClassVersionError") || t.contains("has been compiled by a more recent version of the Java Runtime")) {
+            // 04.12.2026 (тікет #230): мод зібрано під новішу Java, ніж просить версія гри (Veinminer під Java 21, class
+            // 65, у збірці Fabric 1.20.1 на Java 17). «Перевстановити» ставило ту саму Java 17, і гравець ходив по колу.
+            // Тепер номер потрібної Java (class - 44) і кнопка запускати збірку на ній.
+            Matcher cv = CLASS_VERSION.matcher(t);
+            int need = 0;
+            while (cv.find()) need = Math.max(need, Integer.parseInt(cv.group(1)) - 44);
+            Matcher have = CLASS_VERSION_HAVE.matcher(t);
+            int known = have.find() ? Integer.parseInt(have.group(1)) - 44 : 0;
+            if (need >= 8 && need > known) {
+                Matcher who = CLASS_NAME.matcher(t);
+                // ім'я класу без пакета («Veinminer»), щоб гравець упізнав мод; повна назва в лозі гри
+                String cls = who.find() ? who.group(1).substring(who.group(1).lastIndexOf('/') + 1) : null;
+                return new Diagnosis("javaVersion", Action.NEWER_JAVA, String.valueOf(need), source, null, cls);
+            }
             return new Diagnosis("javaVersion", Action.REINSTALL, null, source);
         }
         if (t.contains("Pixel format not accelerated") || t.contains("WGL: The driver does not appear to support OpenGL")
@@ -686,6 +774,15 @@ public final class CrashAnalyzer {
         Matcher mixin = Pattern.compile("Mixin apply(?: for mod ([A-Za-z0-9_\\-]+))? failed").matcher(strict);
         if (mixin.find()) {
             return new Diagnosis("mixin", Action.REINSTALL, mixin.group(1), source);
+        }
+        // 04.12.2026 (тікети #231, #226): міксин мода не вставився в код самої гри, а рядка «Mixin apply for mod X failed»
+        // немає: «Critical injection failure: ... in immediatelyfast-common.mixins.json:core.MixinGlDebug» (ImmediatelyFast з
+        // OptiFine), «MixinApplyError: Mixin [mixins.superbwarfare.json:GeoModelAccessor] ... FAILED during APPLY». Мод
+        // береться з назви конфігу міксинів, кнопку «Вимкнути» дасть withMod, якщо такий мод у збірці є
+        Matcher inj = MIXIN_CONFIG_FAIL.matcher(strict);
+        if (inj.find()) {
+            String id = inj.group(1) != null ? inj.group(1) : inj.group(2);
+            return new Diagnosis("mixin", Action.REINSTALL, mixinModId(id), source);
         }
         // 25.11.2026: мод звертається до класу іншого мода, якого немає (див. withClassOwner): перший рядок стеку після
         // NoClassDefFoundError у коді мода, а не гри чи завантажувача, і бракує не класу самої гри
@@ -843,7 +940,7 @@ public final class CrashAnalyzer {
                     + "([a-z0-9_\\-]+)[^\\n]*?(?:InvalidMixinException|InvalidInjectionException|InjectionError)").matcher(t);
             if (!m.find()) {
                 m = Pattern.compile("Mixin \\[([A-Za-z0-9_.\\-]+\\.json):([A-Za-z0-9_.$]+) from mod ([a-z0-9_\\-]+)\\][^\\n]*FAILED during APPLY").matcher(t);
-                if (!m.find()) return null;
+                if (!m.find()) return forgePair(t, source);
             }
         }
         String a = m.group(3);
@@ -861,6 +958,33 @@ public final class CrashAnalyzer {
         return d;
     }
 
+    /** Міксин без «from mod», що не знайшов ціль у класі мода (група 1 клас «a.b.C» чи «a/b/C», група 2 конфіг міксинів). */
+    private static final Pattern MIXIN_NO_TARGET = Pattern.compile(
+            "(?:could not find any targets matching '[^']*' in |No candidates were found matching \\S+ in )([A-Za-z0-9_$/]+(?:\\.[A-Za-z0-9_$/]+)*)"
+            + "[^\\n]*?(?:Applicator Phase -> |for )([A-Za-z0-9_.\\-]+\\.json):");
+
+    /**
+     * 04.12.2026 (тікети #209, #226): Forge 1.20.1 не пише «from mod»: «Critical injection failure: @Inject ... could not
+     * find any targets matching 'handleInventoryAmmo' in com.tacz.guns.client.gui.overlay.GunHudOverlay. ... ->
+     * fracturepoint.mixins.json:...» чи «No candidates were found matching animTime:D in software/bernie/geckolib/model/
+     * GeoModel for mixins.superbwarfare.json:...». Моди A і B за файлами знайде {@link #withBreaks}. Ціль у самій грі: null.
+     */
+    static Diagnosis forgePair(String t, File source) {
+        Matcher m = MIXIN_NO_TARGET.matcher(t);
+        if (!m.find()) return null;
+        String target = m.group(1).replace('/', '.');
+        for (String own : new String[]{"net.minecraft.", "com.mojang.", "java.", "net.minecraftforge.", "net.neoforged.", "net.fabricmc."}) {
+            if (target.startsWith(own)) return null;
+        }
+        String config = m.group(2);
+        String a = mixinModId(config.substring(0, config.length() - ".json".length()));
+        if (a == null) return null;
+        Diagnosis d = new Diagnosis("modBreaksMod", Action.NONE, a + " → " + target.substring(target.lastIndexOf('.') + 1), source);
+        d.mixinConfig = config;
+        d.mixinTarget = target;
+        return d;
+    }
+
     /**
      * Знайти A і B у збірці. B на місці (увімкнений, не з модпака StalDayZ): кнопка поставити іншу версію B, другим
      * варіантом вимкнути A. B немає: як раніше, «Гру, схоже, вбив мод A».
@@ -872,6 +996,12 @@ public final class CrashAnalyzer {
             com.gummer.launcher.manage.InstanceMods.Mod ma = null, mb = null;
             for (com.gummer.launcher.manage.InstanceMods.Mod m : com.gummer.launcher.manage.InstanceMods.list(instance)) {
                 if (!m.enabled) continue;
+                if (d.mixinConfig != null) {
+                    // тікети #209, #226: A той, у чиєму jar цей конфіг міксинів, B той, у чиєму jar клас-ціль
+                    if (ma == null && hasAny(m.file, java.util.Collections.singleton(d.mixinConfig))) ma = m;
+                    else if (mb == null && hasAny(m.file, java.util.Collections.singleton(d.mixinTarget.replace('.', '/') + ".class"))) mb = m;
+                    continue;
+                }
                 com.gummer.launcher.manage.ModInfo info = com.gummer.launcher.manage.ModInfo.of(m.file);
                 if (ma == null && info.provides.contains(a)) ma = m;
                 else if (mb == null && info.provides.contains(d.depId)) mb = m;
@@ -880,9 +1010,12 @@ public final class CrashAnalyzer {
             com.gummer.launcher.manage.ModInfo ia = com.gummer.launcher.manage.ModInfo.of(ma.file);
             com.gummer.launcher.manage.ModInfo ib = com.gummer.launcher.manage.ModInfo.of(mb.file);
             String na = ia.name != null ? ia.name : a;
-            String nb = ib.name != null ? ib.name : d.depId;
+            // тікети #209, #226: id мода B з його jar (у тексті вильоту лише клас)
+            String bId = d.depId != null ? d.depId : ib.id;
+            if (bId == null) return fallback;
+            String nb = ib.name != null ? ib.name : bId;
             Diagnosis out = new Diagnosis("modBreaksMod", Action.FIX_OTHER_MOD, na + " → " + nb, d.source, ma.file, na);
-            out.depId = d.depId;
+            out.depId = bId;
             out.depFile = mb.file;
             out.depName = nb;
             out.depVersion = ib.version;
@@ -1001,6 +1134,21 @@ public final class CrashAnalyzer {
             // не читається
         }
         return false;
+    }
+
+    /** Конфіг міксинів, що не вставився (див. виклик): група 1 «Critical injection failure», група 2 «MixinApplyError». */
+    private static final Pattern MIXIN_CONFIG_FAIL = Pattern.compile(
+            "Critical injection failure:[^\\n]*? in ([A-Za-z0-9_.\\-]+?)\\.json:"
+            + "|MixinApplyError: Mixin \\[([A-Za-z0-9_.\\-]+?)\\.json:[^\\]]*\\][^\\n]*FAILED during APPLY");
+
+    /** «immediatelyfast-common.mixins» -> «immediatelyfast», «mixins.superbwarfare» -> «superbwarfare». */
+    static String mixinModId(String config) {
+        String s = config.toLowerCase(java.util.Locale.ROOT);
+        s = s.replaceAll("(^|\\.)mixins?(\\.|$)", "$1$2").replaceAll("^\\.+|\\.+$", "");
+        int dot = s.indexOf('.');
+        if (dot > 0) s = s.substring(0, dot);
+        s = s.replaceAll("[-_](common|forge|fabric|neoforge|quilt|client|core)$", "");
+        return s.isEmpty() ? null : s;
     }
 
     /** id, які не є «винним модом»: сама гра і завантажувачі. */

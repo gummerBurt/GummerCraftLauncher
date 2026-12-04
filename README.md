@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.43.7
+## What's new in 1.43.8
+
+**1.43.8 (hotfix):** Fabric API is found again for builds with Sodium: the helper and the pre-launch check mixed up the version of a module inside Fabric API with the version of Fabric API itself. "Fix the build" works when the game folder is in OneDrive: a locked old snapshot is moved aside instead of stopping the fix and "Restore". A mod made for a newer Java: instead of reinstalling the same Java over and over, the launcher names the mod and the Java it needs, and "Run on Java N" installs it and runs the build on it from now on. The FPS preset no longer installs ImmediatelyFast into a build with OptiFine. Clearer crashes: the mod whose mixin failed to apply is named, mod pairs are recognised on Forge 1.20.1 too, and an outdated graphics driver checked by the game itself is shown with the card and both versions. A game that froze after the world was saved is no longer called a crash. A disconnect report from a server that is not ours explains that first and opens support only on a separate button. If Windows "Controlled folder access" stops the launcher from writing to its data folder, it says so right at start with the Windows protection and move buttons.
 
 **1.43.7 (hotfix):** Faster online count and joining. The online count of GummerCraft and StalDayZ on the cards now comes from our website instead of every launcher pinging the servers through their DDoS protection. The count shows right away even when the protection is slow, and launchers no longer add load to joining the servers, so getting into the game should be faster.
 

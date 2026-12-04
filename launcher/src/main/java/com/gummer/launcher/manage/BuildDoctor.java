@@ -377,7 +377,11 @@ public final class BuildDoctor {
         try {
             r.crash = lastCrash(instance);
             if (r.crash != null) {
-                r.findings.add(new Finding(Kind.LAST_CRASH, tr("helper.find.crash", com.gummer.launcher.crash.CrashDialog.titleOf(r.crash)), false, false));
+                // 04.12.2026 (тікет #230): «мод під новішу Java» помічник лагодить сам (Instance#javaAtLeast)
+                boolean java = newerJava(r.crash) > 0;
+                r.findings.add(new Finding(Kind.LAST_CRASH, java
+                        ? tr("helper.find.crashJava", r.crash.modName != null ? r.crash.modName : "?", newerJava(r.crash))
+                        : tr("helper.find.crash", com.gummer.launcher.crash.CrashDialog.titleOf(r.crash)), java, false));
             }
         } catch (RuntimeException e) {
             log.log(Level.WARNING, "Helper: last crash analysis failed", e);
@@ -489,6 +493,16 @@ public final class BuildDoctor {
         return out;
     }
 
+    /** Номер Java, під яку зібрано мод з останнього вильоту, якщо збірка ще не на ній; інакше 0. */
+    static int newerJava(CrashAnalyzer.Diagnosis d) {
+        if (d == null || d.action != CrashAnalyzer.Action.NEWER_JAVA || d.detail == null) return 0;
+        try {
+            return Integer.parseInt(d.detail.trim());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     /** Розбір останнього вильоту, якщо після нього гра ще не закривалась без помилки; інакше null. */
     static CrashAnalyzer.Diagnosis lastCrash(Instance instance) {
         File f = new File(instance.getContentDir(), LAST_CRASH);
@@ -571,6 +585,13 @@ public final class BuildDoctor {
                     res.failed.add(tr("helper.fail.loader", lv.title(), e.getLocalizedMessage()));
                 }
             }
+        }
+        // 1б. мод під новішу Java (04.12.2026, тікет #230): збірка далі на ній, і встановлення це докачає
+        int java = newerJava(before.crash);
+        if (java > 0) {
+            instance.setJavaAtLeast(java);
+            res.done.add(tr("helper.done.newerJava", java));
+            res.needsInstall = true;
         }
         // 2. файли модпака
         if (!before.badPackFiles.isEmpty()) {
@@ -847,9 +868,10 @@ public final class BuildDoctor {
         static File take(Instance instance) throws IOException {
             File content = instance.getContentDir();
             File d = dir(instance);
-            if (d.exists()) deleteTree(d.toPath()); // лише попередній знімок помічника, нічого іншого
+            sweepAside(instance);
+            clearOld(d); // лише попередній знімок помічника, нічого іншого
             File tmp = new File(d.getPath() + ".tmp");
-            if (tmp.exists()) deleteTree(tmp.toPath());
+            clearOld(tmp);
             if (!tmp.mkdirs()) throw new IOException("Cannot create " + tmp);
             File mods = new File(content, "mods");
             if (mods.isDirectory()) linkTree(mods.toPath(), new File(tmp, "mods").toPath());
@@ -900,7 +922,7 @@ public final class BuildDoctor {
             if (info == null) throw new IOException("No helper snapshot for " + instance.getName());
             File content = instance.getContentDir();
             File after = new File(content, AFTER);
-            if (after.exists()) deleteTree(after.toPath());
+            clearOld(after);
             after.mkdirs();
             for (String part : new String[]{"mods", "config"}) {
                 File now = new File(content, part);
@@ -929,7 +951,14 @@ public final class BuildDoctor {
                 instance.setUpdatePending(true);
                 com.skcraft.launcher.persistence.Persistence.commitAndForget(instance);
             }
-            deleteTree(d.toPath());
+            // 04.12.2026: збірку вже повернуто; знімок прибирається без права зірвати «Повернути як було». Спершу
+            // snapshot.json, щоб знімок, який не вдалось прибрати цілком, уже не вважався чинним.
+            Files.deleteIfExists(new File(d, "snapshot.json").toPath());
+            try {
+                deleteTree(d.toPath());
+            } catch (IOException e) {
+                log.info("Helper snapshot not fully removed (" + e + "), left for later");
+            }
             Badges.forget(instance);
             log.info("Helper snapshot restored for " + instance.getName() + (loaderChanged ? ", loader version restored" : ""));
         }
@@ -962,6 +991,43 @@ public final class BuildDoctor {
             }
         }
 
+        /**
+         * 04.12.2026 (тікет #220, тека гри в OneDrive): старий знімок не видалявся ({@code AccessDeniedException} на
+         * теці {@code config/alexsmobs}), і «Лагодити збірку» нічого не робила («snapshot failed, nothing changed»),
+         * а «Повернути як було» падала на теці {@code loader}. Windows не дає видалити теку чи файл, поки його тримає
+         * інша програма (OneDrive, антивірус, індексатор щойно створених файлів) чи на ньому позначка «лише читання».
+         * Тому {@link #deleteTree} знімає позначку і пробує ще кілька разів, а якщо теку так і не вдалось прибрати,
+         * вона відкладається вбік ({@code ...-old-<час>}) і прибирається наступного разу: знімок і повернення
+         * через неї вже не зриваються.
+         */
+        static void clearOld(File d) throws IOException {
+            if (!d.exists()) return;
+            try {
+                deleteTree(d.toPath());
+                return;
+            } catch (IOException e) {
+                log.info("Helper: cannot remove " + d + " (" + e + "), moving it aside");
+            }
+            File aside = new File(d.getPath() + "-old-" + System.currentTimeMillis());
+            Files.move(d.toPath(), aside.toPath());
+        }
+
+        /** Відкладені {@link #clearOld} теки, які тоді не вдалось прибрати (без помилок, якщо й зараз не вийде). */
+        static void sweepAside(Instance instance) {
+            File g = new File(instance.getContentDir(), ".gummer");
+            File[] list = g.listFiles();
+            if (list == null) return;
+            for (File f : list) {
+                String n = f.getName();
+                if (!f.isDirectory() || !n.startsWith("helper-snapshot") || !n.contains("-old-")) continue;
+                try {
+                    deleteTree(f.toPath());
+                } catch (IOException e) {
+                    log.info("Helper: " + f + " still locked (" + e + ")");
+                }
+            }
+        }
+
         static void deleteTree(java.nio.file.Path p) throws IOException {
             if (!Files.exists(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
             if (Files.isDirectory(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
@@ -969,7 +1035,27 @@ public final class BuildDoctor {
                     for (java.nio.file.Path c : (Iterable<java.nio.file.Path>) s::iterator) deleteTree(c);
                 }
             }
-            Files.delete(p);
+            for (int i = 0; ; i++) {
+                try {
+                    Files.delete(p);
+                    return;
+                } catch (java.nio.file.AccessDeniedException | java.nio.file.DirectoryNotEmptyException e) {
+                    if (i >= 5) throw e;
+                    try {
+                        Files.setAttribute(p, "dos:readonly", false, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                    } catch (IOException | UnsupportedOperationException | IllegalArgumentException ignored) {
+                        // не Windows чи атрибут недоступний: лише повтор
+                    }
+                    try {
+                        Thread.sleep(100L << Math.min(i, 3));
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw e;
+                    }
+                } catch (java.nio.file.NoSuchFileException e) {
+                    return;
+                }
+            }
         }
     }
 

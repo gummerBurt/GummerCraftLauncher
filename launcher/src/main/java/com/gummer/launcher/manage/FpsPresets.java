@@ -368,7 +368,7 @@ public final class FpsPresets {
         File dir = InstanceMods.modsDir(instance);
         dir.mkdirs();
         int minor = minorOf(game);
-        boolean renderer = false;
+        boolean renderer = false, optifine = false;
         java.util.Set<String> have = new java.util.HashSet<String>();
         for (InstanceMods.Mod m : InstanceMods.list(instance)) {
             String n = m.file.getName().toLowerCase(Locale.ROOT);
@@ -377,6 +377,7 @@ public final class FpsPresets {
             for (String id : new String[]{"sodium", "embeddium", "rubidium", "magnesium", "xenon", "optifine", "optifabric", "nvidium", "celeritas"}) {
                 if (mi.provides.contains(id) || n.startsWith(id)) renderer = true;
             }
+            if (mi.provides.contains("optifine") || mi.provides.contains("optifabric") || n.startsWith("optifine") || n.startsWith("optifabric")) optifine = true;
         }
         List<String> slugs = new ArrayList<String>();
         if (!renderer) {
@@ -391,7 +392,10 @@ public final class FpsPresets {
         }
         slugs.add("ferrite-core");
         slugs.add("entityculling");
-        slugs.add("immediatelyfast");
+        // 04.12.2026 (тікет #231): ImmediatelyFast з OptiFine падає ще на старті (міксин MixinGlDebug не знаходить
+        // свого місця в коді, який міняє OptiFine), а пресет ставив його в збірку Forge 1.20.1 з OptiFine
+        if (optifine) r.skipped.add("ImmediatelyFast: " + com.skcraft.launcher.util.SharedLocale.tr("fps.mods.hasOptifine"));
+        else slugs.add("immediatelyfast");
         List<String> added = readAdded(instance);
         for (String slug : slugs) {
             // id мода в jar не завжди як slug на Modrinth (ferrite-core -> ferritecore)

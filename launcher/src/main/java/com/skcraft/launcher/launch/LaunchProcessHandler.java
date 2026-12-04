@@ -172,8 +172,11 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
             }
         }
         final com.gummer.launcher.crash.CrashAnalyzer.Diagnosis crash = diagnosis;
+        // 04.12.2026 (тікети #204, #205): зависла під час виходу, світ збережено: для «Помічника» і нових модів як чисте закриття
+        final boolean exitHang = crash != null && "exitHang".equals(crash.key);
+        if (exitHang) com.gummer.launcher.crash.RecentMods.markOk(instance, startedAt);
         // 01.12.2026: відмітка вильоту для «Помічника» («Проблем: N», рядок про останній виліт); чисте закриття прибирає
-        if (instance != null) com.gummer.launcher.manage.BuildDoctor.gameEnded(instance, startedAt, exitCode, crash != null ? crash.key : null);
+        if (instance != null) com.gummer.launcher.manage.BuildDoctor.gameEnded(instance, startedAt, exitHang ? 0 : exitCode, crash != null ? crash.key : null);
         // 02.12.2026: анонімна статистика «що казала перевірка перед запуском і чим скінчилась гра» (HelperStats)
         com.gummer.launcher.stats.HelperStats.gameEnded(launcher, instance, startedAt, exitCode, console, crash);
 
@@ -380,10 +383,20 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                     showWrongCaseNick(report, nicks);
                 } else if (com.gummer.launcher.support.DisconnectReport.isPortOnly(report.server)) {
                     showPortOnlyHint(report.server.replace(":25565", ""));
-                } else if (report.isInvalidSession() && !report.isOurServer()) {
-                    // 28.11.2026 (тікети #148, #151): відмова чужого ліцензійного сервера, підтримка GummerCraft тут не допоможе
-                    JOptionPane.showMessageDialog(owner, tr("disconnect.foreignSession.text", report.server),
-                            tr("disconnect.foreignSession.title"), JOptionPane.INFORMATION_MESSAGE);
+                } else if (!report.isOurServer()) {
+                    // 28.11.2026 (тікети #148, #151): відмова чужого ліцензійного сервера, підтримка GummerCraft тут не допоможе.
+                    // 04.12.2026 (тікет #215): так само з будь-якою іншою причиною (сервер вимкнений, «Connection refused»,
+                    // бан, вайтлист): спершу пояснення, звернення до нас лише на окрему кнопку
+                    String text = report.isInvalidSession() ? tr("disconnect.foreignSession.text", report.server)
+                            : tr("disconnect.foreign.text", report.server);
+                    if (support == null) {
+                        JOptionPane.showMessageDialog(owner, text, tr("disconnect.foreignSession.title"), JOptionPane.INFORMATION_MESSAGE);
+                    } else {
+                        Object[] options = {tr("disconnect.foreign.support"), tr("disconnect.foreign.ok")};
+                        int choice = JOptionPane.showOptionDialog(owner, text, tr("disconnect.foreignSession.title"),
+                                JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, options, options[1]);
+                        if (choice == 0) support.open(null, report.topic(), report.text());
+                    }
                 } else if (support != null && report.isAuthTimeout()) {
                     // 1.41.6 (тікети #146, #148, #149): спершу пояснення про /login, звернення лише якщо гравець хоче
                     Object[] options = {tr("disconnect.authTimeout.forgot"), tr("disconnect.authTimeout.support"),

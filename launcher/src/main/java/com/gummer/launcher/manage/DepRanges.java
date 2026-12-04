@@ -87,10 +87,21 @@ final class DepRanges {
             String n = f.getName().toLowerCase(Locale.ROOT);
             if (!f.isFile() || !n.endsWith(".jar") || n.startsWith(".")) continue;
             for (Cond c : of(ModInfo.of(f), f, loader, game)) {
+                if (isApiModule(c.id, s)) continue;
                 if (c.id.equals(s) || s.equals(DepFetch.slugOf(c.id)) || c.id.replace('_', '-').equals(s)) out.add(c);
             }
         }
         return out;
+    }
+
+    /**
+     * 04.12.2026 (тікети #228, #229): умова на модуль Fabric API ({@code fabric-rendering-fluids-v1 >=2.0.0} у Sodium)
+     * це версія модуля всередині Fabric API, а не версія самого Fabric API (0.116.x). Звіряти її з версіями Fabric API
+     * на Modrinth не можна: відкидались усі 38 версій, і помічник писав «для 1.21.1 такої немає». Модуль з {@code slug}
+     * пов'язує лише {@link DepFetch#slugOf} (модулі «fabric-...-vN» це «fabric-api»), тож такі умови тут пропускаються.
+     */
+    static boolean isApiModule(String id, String slug) {
+        return id != null && !id.equals(slug) && id.startsWith("fabric-") && id.matches(".*-v[0-9]+$");
     }
 
     /** Перша умова, якій версія точно не підходить, або null. */

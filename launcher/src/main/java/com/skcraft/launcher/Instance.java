@@ -36,7 +36,14 @@ public class Instance implements Comparable<Instance> {
     private String icon;
     @JsonProperty("launch")
     private LaunchModifier launchModifier;
+    @JsonProperty("javaRuntime")
     private String javaRuntime;
+    /**
+     * 04.12.2026 (тікет #230): не нижче цієї Java для збірки (мод зібрано під новішу Java, ніж просить версія гри:
+     * Veinminer під Java 21 у збірці 1.20.1 на Java 17). Ставить «Новіша Java» у вікні вильоту чи помічник;
+     * встановлення збірки заново ({@link #setJavaRuntime} з маніфесту) цього не скидає.
+     */
+    private Integer javaAtLeast;
     private InstanceSettings settings = new InstanceSettings();
 
     @JsonIgnore private File dir;
@@ -76,6 +83,23 @@ public class Instance implements Comparable<Instance> {
     private long playSeconds;
 
     /** Назва, за якою визначається тип і версія: для копії назва оригіналу, інакше власна. */
+    /**
+     * Java збірки: як просить версія гри, але не нижче {@link #javaAtLeast} (до найближчої Java, яку ставить лаунчер:
+     * 8, 17, 21, 25). Нечислову назву (свій рантайм модпака) не чіпає. У instance.json пишеться саме поле.
+     */
+    @JsonIgnore
+    public String getJavaRuntime() {
+        return raiseJava(javaRuntime, javaAtLeast);
+    }
+
+    static String raiseJava(String runtime, Integer atLeast) {
+        if (atLeast == null || atLeast <= 0 || runtime == null || !runtime.trim().matches("[0-9]+")) return runtime;
+        int have = Integer.parseInt(runtime.trim());
+        if (have >= atLeast) return runtime;
+        for (int c : new int[]{8, 17, 21, 25}) if (c >= atLeast) return String.valueOf(c);
+        return String.valueOf(atLeast);
+    }
+
     @JsonIgnore
     public String getKindName() {
         return copyOf != null && !copyOf.isEmpty() ? copyOf : name;
