@@ -423,7 +423,10 @@ public final class CrashDialog {
     public static void show(final Window owner, final Instance instance, final CrashAnalyzer.Diagnosis d, final Runnable openConsole) {
         // 04.12.2026 (тікети #204, #205): гра зависла під час виходу, світ збережено: не «закрилась з помилкою»
         final boolean hang = "exitHang".equals(d.key);
-        final JDialog dialog = new JDialog(owner, tr(hang ? "crash.exitHang.windowTitle" : "crash.windowTitle"), Dialog.ModalityType.MODELESS);
+        // 05.12.2026 (тікет #256): зависання під час завантаження чи гри теж не «закрилась з помилкою»
+        final boolean frozen = "loadHang".equals(d.key) || "playHang".equals(d.key);
+        final String hangKey = hang || frozen ? "crash." + d.key : null;
+        final JDialog dialog = new JDialog(owner, tr(hangKey != null ? hangKey + ".windowTitle" : "crash.windowTitle"), Dialog.ModalityType.MODELESS);
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
 
         JPanel p = new JPanel(new BorderLayout(0, 14));
@@ -456,6 +459,7 @@ public final class CrashDialog {
                         + (d.freeBytes >= 0 && d.freeBytes < CrashAnalyzer.PAGE_FILE_DISK ? "Disk" : "")
                 // 30.11.2026 (тікет #171): виліт у коді OpenGL під час гри: ширша порада про драйвер
                 // 05.12.2026 (тікети #234, #241): стара Intel HD на останньому драйвері: оновлювати нема куди
+                : frozen && d.oneDrive ? "crash." + d.key + ".adviceOneDrive"
                 : "driver".equals(d.key) && d.oldIntel ? "crash.driver.adviceOldIntel"
                 : "driver".equals(d.key) && d.glCrash ? "crash.driver.adviceGl"
                 // 30.11.2026 (тікет #142): мод, на який посилаються дані світу, є, але не тієї версії; чи без назви даних
@@ -467,7 +471,7 @@ public final class CrashDialog {
                 : d.action == CrashAnalyzer.Action.NEWER_JAVA ? (d.modName != null ? "crash.javaVersion.adviceNeed" : "crash.javaVersion.adviceNeedNoMod")
                 : "crash." + d.key + ".advice";
         String html = "<html><div style=\"width: 440px\">"
-                + "<span style=\"font-size: 15px\"><b>" + SwingHelper.htmlEscape(tr(hang ? "crash.exitHang.headline" : "crash.headline", instance.getTitle())) + "</b></span><br><br>"
+                + "<span style=\"font-size: 15px\"><b>" + SwingHelper.htmlEscape(tr(hangKey != null ? hangKey + ".headline" : "crash.headline", instance.getTitle())) + "</b></span><br><br>"
                 + "<b>" + SwingHelper.htmlEscape(title(d, detail)) + "</b><br>"
                 + SwingHelper.htmlEscape(tr(adviceKey, args(d, detail))).replace("\n", "<br>")
                 + autoFixHtml(autoFixes)
@@ -582,7 +586,14 @@ public final class CrashDialog {
             }
             case MOVE_DATA_DIR:
                 // 20.11.2026 (тікет #88): лише після справжнього вильоту, щоб не чіпати тих, у кого гра з Документів іде
-                if (launcher != null) {
+                if (launcher != null && frozen) {
+                    // 05.12.2026 (тікет #256): тека в OneDrive: перенести гру повністю (DataDirMoveUi), а не нову порожню теку
+                    primary = new JButton(tr("datadir.moveGameButton"));
+                    primary.addActionListener(e -> {
+                        dialog.dispose();
+                        com.gummer.launcher.util.DataDirMoveUi.pickAndMove(owner, launcher);
+                    });
+                } else if (launcher != null) {
                     primary = new JButton(tr("datadir.moveButton"));
                     primary.addActionListener(e -> {
                         dialog.dispose();

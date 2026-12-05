@@ -368,10 +368,8 @@ public class ConfigurationDialog extends JDialog {
                 fc.addActionListener(action -> {
                     if (action.getActionCommand().equals("ApproveSelection")) {
                         fc.setVisible(false);
-                        BootstrapConfig.get().setWorkingDirectory(fc.getSelectedFile());
-                        BootstrapConfig.get().save();
-                        installDirText.setText(BootstrapConfig.get().getWorkingDirectory().getAbsolutePath());
-                        RestartRequiredDialog.show(ConfigurationDialog.this);
+                        // 05.12.2026: як у ConfigurationDialogFlat, перенесення разом з файлами (DataDirMoveUi)
+                        com.gummer.launcher.util.DataDirMoveUi.pickAndMove(ConfigurationDialog.this, launcher);
                     }
                 });
                 fc.showDialog(ConfigurationDialog.this, SharedLocale.tr("options.installDir.fileChooser.buttonAccept"));

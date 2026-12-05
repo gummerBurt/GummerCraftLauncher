@@ -383,20 +383,11 @@ public class ConfigurationDialogFlat extends JDialog {
         installDirText.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent mouseEvent) {
-                File picked = new com.gummer.launcher.swing.NativeFileDialog(ConfigurationDialogFlat.this)
-                        .folder(BootstrapConfig.get().getWorkingDirectory())
-                        .okLabel(SharedLocale.tr("options.installDir.fileChooser.buttonAccept"))
-                        .openFolder();
-                if (picked == null) return;
-                BootstrapConfig.get().setWorkingDirectory(picked);
-                BootstrapConfig.get().save();
-                installDirText.setText(BootstrapConfig.get().getWorkingDirectory().getAbsolutePath());
-                save();
-                SelfRestart.restartRequiredDialog(
-                    ConfigurationDialogFlat.class,
-                    SharedLocale.tr("options.needrestartforsuretitle"),
-                    SharedLocale.tr("options.needrestartforsure")
-                );
+                // 05.12.2026 (тікети #251, #254): перенесення разом зі збірками, світами, акаунтом і налаштуваннями
+                // (раніше лише нова тека в bootstrap.yml: гравець опинявся без акаунта, а старі гігабайти лишались)
+                Window parent = getOwner() != null ? getOwner() : ConfigurationDialogFlat.this;
+                save(); // зберігає налаштування (вони переїдуть разом з текою) і закриває це вікно
+                com.gummer.launcher.util.DataDirMoveUi.pickAndMove(parent, launcher);
             }
         });
 

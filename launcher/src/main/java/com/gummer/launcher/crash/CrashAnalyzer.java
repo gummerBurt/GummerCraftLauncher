@@ -124,6 +124,8 @@ public final class CrashAnalyzer {
          * VBO, менша дальність, без віртуальних моніторів.
          */
         public boolean oldIntel;
+        /** 05.12.2026 (тікет #256): зависання (loadHang, playHang), а тека даних в OneDrive: кнопка «Перенести гру». */
+        public boolean oneDrive;
         /**
          * 30.11.2026 (тікет #142): worldDataMissing: мод, на який посилаються дані збірки ({@link #modName}), у збірці
          * все ж є (тоді не та його версія), і назва набору даних ({@link #depName}, наприклад «KubeJS Resource Pack»).
@@ -207,6 +209,14 @@ public final class CrashAnalyzer {
         // «напиши в підтримку», у статистиці помічника окремий вид exitHang
         Diagnosis hang = exitHang(crash != null ? tail(crash) : null, console, latest.isFile() && latest.lastModified() >= startedAt - 5000 ? tail(latest) : null, exitCode, source);
         if (hang != null) return hang;
+        // 05.12.2026 (тікет #256): Windows закрила гру, що не відповідала (код 0xCFFFFFFF), без звіту про збій і hs_err.
+        // Це зависання, а не виліт: у логах до моменту закриття звичайні WARN, і раніше було «не вдалося визначити»
+        Diagnosis frozen = freezeHang(instance, latest.isFile() && latest.lastModified() >= startedAt - 5000 ? tail(latest) : null,
+                console, exitCode, crash, hsErr, source);
+        if (frozen != null) {
+            Diagnosis space = lowDisk(instance, frozen, source);
+            return space != null ? space : frozen;
+        }
 
         // 19.11.2026: старий Minecraft і кирилиця в шляху: першим, бо такий виліт інакше схожий на пошкоджені файли
         Diagnosis path = oldGamePath(instance, t, source);
@@ -295,6 +305,30 @@ public final class CrashAnalyzer {
             if (!ERROR_AFTER.matcher(after).find()) return new Diagnosis("exitHang", Action.NONE, null, source);
         }
         return null;
+    }
+
+    /** Гра вже у світі чи на сервері: зависання сталося під час гри, а не під час завантаження. */
+    private static final Pattern IN_WORLD = Pattern.compile(
+            "logged in with entity id|Preparing spawn area|Started serving on|Connecting to [^\\r\\n]*?, ?\\d+|joined the game|Loaded \\d+ advancements");
+
+    /**
+     * 05.12.2026 (тікет #256): код {@link #KILLED_HUNG} без звіту про збій і без hs_err. loadHang: лог обривається до
+     * входу у світ (TaCZ на NeoForge 1.21.1, лог закінчився через хвилину після старту посеред завантаження ресурсів);
+     * playHang: гра вже була у світі. Тека в OneDrive (у #256 «файл зайнятий іншим процесом»): кнопка «Перенести гру».
+     */
+    static Diagnosis freezeHang(Instance instance, String latest, String console, int exitCode, File crash, File hsErr, File source) {
+        if (exitCode != KILLED_HUNG || crash != null || hsErr != null) return null;
+        String log = latest != null && !latest.isEmpty() ? latest : console;
+        boolean inWorld = log != null && IN_WORLD.matcher(log).find();
+        boolean oneDrive = false;
+        try {
+            oneDrive = com.gummer.launcher.util.DataDirMove.inOneDrive(instance.getContentDir());
+        } catch (RuntimeException ignored) {
+            // без OneDrive
+        }
+        Diagnosis d = new Diagnosis(inWorld ? "playHang" : "loadHang", oneDrive ? Action.MOVE_DATA_DIR : Action.NONE, null, source);
+        d.oneDrive = oneDrive;
+        return d;
     }
 
     /** Причини, які мало місця на диску (менше {@link DiskCheck#TIGHT}) пояснює краще, ніж вони самі. */

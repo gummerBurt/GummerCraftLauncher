@@ -78,6 +78,8 @@ public class FancyLauncher {
                     // лише конструктор вікна, і кеш акаунта та друзів на старті часто не бачив входу: профіль і друзі з
                     // диска не читались, вікно «Акаунт ГК» чекало мережу (власник: «на секунду немає ніякої інформації»)
                     com.gummer.launcher.prefs.LauncherPrefs.init(launcher.getBaseDir());
+                    // 05.12.2026: після перенесення теки даних прибрати зі старої те, що тримав старий лаунчер (у фоні)
+                    com.gummer.launcher.util.DataDirMove.finishPending(launcher.getBaseDir());
                     // 30.11.2026: голови скінів друзів для аватарок («Друзі», «Повідомлення»), у фоні з кешем на диску.
                     // 01.12.2026: перед Friends, бо перший же список друзів (з диска) одразу підтягує їхні голови
                     com.gummer.launcher.account.FriendHeads.start(launcher.getProperties(), launcher.getBaseDir());

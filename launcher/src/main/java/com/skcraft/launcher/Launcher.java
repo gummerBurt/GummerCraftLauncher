@@ -512,6 +512,7 @@ public final class Launcher {
                 Window mainWindow = launcher.showLauncherWindow();
                 // 04.12.2026 (тікет #214): тека даних без запису (контрольований доступ до папок): одразу пояснення
                 com.gummer.launcher.util.DataDirCheck.warnIfNotWritable(mainWindow, launcher);
+                com.gummer.launcher.util.DataDirMove.finishPending(launcher.getBaseDir());
                 // 1.36.2 (java4shell): Java самого лаунчера оновлюється новим GummerCraft.exe, якщо стара
                 com.gummer.launcher.util.LauncherJreUpdate.start(launcher, mainWindow);
             } catch (Throwable t) {

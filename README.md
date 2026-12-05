@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.43.12
+## What's new in 1.43.13
+
+**1.43.13 (hotfix):** Move the game to another folder or drive from the settings ("Data folder"): packs, worlds, Java, your account and settings move along, with progress and a Cancel button, and the old folder is deleted to free the space. A game that froze and was closed by Windows is shown as a freeze while loading or playing, not as an unknown crash.
 
 **1.43.12 (hotfix):** Builds imported from TLauncher keep their mods and the right game version (TLauncher keeps them in `versions/<name>`). The "Play with a friend" mod e4all 2.5.5 and 2.6.0 crash Fabric 1.18-1.19.3 although Modrinth lists them as compatible: the launcher installs 2.3.0 there and replaces a broken one. When two mods contain the same library and Java refuses to start, the crash window names both and offers to turn one off. Builds with Luna (Otherworld and other Luna Pixel Studios packs) already have e4mc inside, so the helper no longer adds e4all on top.
 

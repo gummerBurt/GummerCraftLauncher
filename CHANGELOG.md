@@ -4,6 +4,11 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.43.13
+
+- **Перенести гру в іншу теку чи на інший диск.** У налаштуваннях натисни на шлях у картці «Тека даних» і вибери теку чи просто диск (на непорожньому диску лаунчер сам створить теку GummerCraft). Лаунчер перенесе все: збірки, світи, Java, акаунт та налаштування, покаже, скільки це займає і скільки вільно, і перезапуститься вже з нової теки. На тому самому диску це кілька секунд, на інший диск копія з поступом і кнопкою «Скасувати», а стара тека потім видаляється і звільняє місце. Якщо щось піде не так, усе залишається як було. Можна і «Почати з порожньої теки»: тоді переїдуть лише акаунт та налаштування. Раніше лаунчер лише запам'ятовував нову теку: гравець опинявся без акаунта, збірки качались заново, а старі файли залишались на диску C.
+- **Гра зависла під час завантаження.** Якщо гра перестала відповідати і її закрила Windows (код 0xCFFFFFFF), а звіту про збій немає, вікно пише, що це зависання, а не виліт: під час завантаження чи вже під час гри, і що робити. Раніше було «причину визначити не вдалося». Якщо тека гри в OneDrive, у вікні є кнопка «Перенести гру».
+
 ## 1.43.12
 
 - **Імпорт збірок з TLauncher.** Збірки, які TLauncher встановлює у свою теку (`versions/<назва>`), переносяться разом з модами, налаштуваннями і світами, а версія гри визначається правильно. Раніше лаунчер брав спільну теку `.minecraft`, де модів цієї збірки немає, а версією гри ставала назва збірки (наприклад, «Veriti»), і така збірка не запускалась.
@@ -538,6 +543,8 @@
 ---
 
 ## English changelog
+
+**1.43.13:** Move the game to another folder or drive: in the settings click the path in the "Data folder" card and choose a folder or just a drive (on a non-empty drive the launcher creates a GummerCraft folder). The launcher moves everything: packs, worlds, Java, your account and settings, shows how much space it takes and how much is free, and restarts from the new folder. On the same drive it takes seconds; to another drive it copies with progress and a Cancel button, then deletes the old folder to free the space. If anything goes wrong, everything stays as it was. "Start with an empty folder" moves only the account and settings. Before, the launcher only remembered the new folder: the player ended up signed out, packs downloaded again and the old files stayed on drive C. The game froze while loading: when the game stopped responding and Windows closed it (code 0xCFFFFFFF) with no crash report, the window says it froze rather than crashed, while loading or while playing, and what to do, instead of "could not determine the cause". With the game folder in OneDrive the window offers "Move the game".
 
 **1.43.12:** Builds imported from TLauncher: builds TLauncher installs into its own folder (`versions/<name>`) are moved with their mods, settings and worlds, and the game version is detected correctly; before, the launcher took the shared `.minecraft` without the build's mods and used the build name (e.g. "Veriti") as the game version. The friend play mod on Fabric 1.18-1.19.3: new e4all versions (2.5.5, 2.6.0) are marked compatible with 1.18 on Modrinth but crash the game before 1.19.4; the launcher does not install them there, and the "Play with a friend" helper replaces such an installed version with one that works (2.3.0). Two mods with the same library ("Modules ... export package ..."): the crash window names both and offers to turn one off, the friend play mod (e4all, e4mc) first. Builds with friend play built in: Luna (the core mod of Luna Pixel Studios packs such as Otherworld) already contains e4mc, so the helper no longer installs e4all on top of it, and it does not install e4all or e4mc into Forge and NeoForge builds where another mod carries the same library.
 
