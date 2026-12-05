@@ -57,6 +57,16 @@ public class LaunchSupervisor {
         final LaunchListener listener = options.getListener();
 
         try {
+            // 05.12.2026 (тікет #240): ця збірка вже йде (часто ще вантажиться без вікна): друга копія забирає ще стільки ж
+            // пам'яті і падає з «Java не змогла виділити пам'ять». Спершу питаємо, за замовчуванням не запускаємо
+            if (options.getSession() == null && com.gummer.launcher.util.Uninstall.RUNNING_BUILDS.contains(instance.getName())) {
+                log.info("Launch of " + instance.getName() + ": this build is already running, asking first");
+                if (!SwingHelper.confirmDialog(window, tr("launcher.alreadyRunning", instance.getTitle()),
+                        tr("launcher.alreadyRunningTitle"))) {
+                    com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
+                    return;
+                }
+            }
             boolean update = options.getUpdatePolicy().isUpdateEnabled() && instance.isUpdatePending();
 
             // 22.11.2026: відеокарти читаються заново на кожен запуск (за замовчуванням гра йде на дискретній, Gpu),

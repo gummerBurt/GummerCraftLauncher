@@ -4,6 +4,15 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.43.11
+
+- **Гра вже запущена.** Якщо натиснути «Грати» ще раз, поки ця сама збірка вантажиться чи вже відкрита, лаунчер спершу питає, чи запускати другу копію. Друга копія забирала ще стільки ж пам'яті і падала з «Java не змогла виділити пам'ять».
+- **Вимкнений файл підкачки.** Якщо Java не отримала пам'ять, а файл підкачки Windows вимкнено, лаунчер так і каже і показує, як увімкнути автоматичний розмір, замість «зменш пам'ять».
+- **Старі Intel HD 2000-4000.** Виліт у драйвері такої відеокарти більше не радить оновити драйвер (новіших Intel не випускає): порада увімкнути VBO, зменшити дальність промальовування, закрити програми з віртуальним монітором.
+- **Антивірус не дає запустити гру.** Коли Windows не дає лаунчеру запускати програми (навіть Java гри), вікно помилки пояснює, що це антивірус, а не тека з файлами.
+- **Вхід в «Акаунт ГК» через Microsoft.** Хто купив Minecraft, може увійти в акаунт GummerCraft чи StalDayZ кнопкою «Увійти через Microsoft (ліцензія Minecraft)» у вікні входу, без пароля. Ліцензію перевіряє Mojang, наш сервер не отримує ні пароля, ні токена Microsoft, лише нік і номер ліцензії. Якщо акаунт з таким ніком уже є, лаунчер один раз просить його старий пароль, щоб прив'язати ліцензію; якщо немає, пропонує створити. Акаунти персоналу входять лише з паролем.
+- **Гра з другом поруч і друг здалеку.** Якщо збірка налаштована для гри поруч, а ти пускаєш друга через «Попроситись у гру», лаунчер одразу каже, що світ відкрито лише для твоєї мережі, і як перемкнути на гру через інтернет. Підказка другові, що не дочекався світу, теж про це.
+
 ## 1.43.10
 
 - **Винний мод, коли звіт про збій його не назвав.** Якщо гра впала в коді мода, а звіт про збій винного не назвав (на Fabric так майже завжди), лаунчер знаходить мод за першим рядком стеку і пропонує вимкнути саме його. Раніше було «причину визначити не вдалося» (наприклад, Chunky разом з Distant Horizons чи SmoothGUI у збірках на NeoForge).
@@ -522,6 +531,8 @@
 ---
 
 ## English changelog
+
+**1.43.11:** Starting the same build twice now asks first: the second copy took the same memory again and crashed. A turned-off Windows page file is named as the cause, with steps to turn it on, instead of "lower the memory". Crashes in the driver of old Intel HD 2000-4000 no longer advise updating the driver (there are no newer ones): turn on VBO, lower the render distance, close virtual display programs. When Windows does not let the launcher start any programs, the error says it is the antivirus, not the folder. Letting a friend in on a build set up to play nearby now says the world is open only to your network and how to switch to playing over the internet. Sign in to the GummerCraft account with Microsoft: whoever bought Minecraft can sign in to the GummerCraft or StalDayZ account with "Sign in with Microsoft (Minecraft license)", no password. Mojang checks the license; our server gets neither the password nor a Microsoft token, only the nickname and license id. If an account with that nickname already exists, the launcher asks once for its old password to link the license; if not, it offers to create one. Staff accounts sign in with the password only.
 
 **1.43.10:** The guilty mod when the crash report does not name it: if the game crashed in a mod's code and the report names no culprit (almost always on Fabric), the launcher finds the mod by the first line of the stack and offers to disable exactly that mod, instead of "could not determine the cause" (for example Chunky with Distant Horizons, or SmoothGUI in NeoForge builds). An empty settings file is no longer blamed without evidence: only when the crash report is about that mod, and a file the mod itself creates empty again is no longer removed before every start or offered as a fix over and over. When Windows ran out of memory: if Java could not get memory although the game gets little, or the game crashed "in the driver" while RAM and the page file were full, the launcher says Windows ran out of memory instead of advising to lower the game memory or update the driver, and shows how much is free on the system drive when the page file cannot grow. No more memory than the computer has: if the settings ask for more than the computer can give, the launcher gives the game RAM minus 2 GB for this launch (60% on computers with up to 6 GB), so Windows and other programs keep something. The setting itself is not changed.
 

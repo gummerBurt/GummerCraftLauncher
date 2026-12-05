@@ -212,11 +212,25 @@ public final class FriendNotices {
             boolean ok = com.gummer.launcher.lan.LanAgent.letIn(in, ask.nick);
             if (!ok) Toasts.show(FunIcon.Kind.CONFUSED, tr("notify.joinManualTitle"), tr("notify.joinManual"), null);
         }
-        background(() -> Friends.act("join_answer", "id", ask.id, "ok", yes ? "1" : "0"), () -> {
+        // 05.12.2026 (тікет #246): у збірці лише мод для гри поруч (LAN World Plug-n-Play і т. ін.), без e4all / e4mc.
+        // Світ відкривається лише для домашньої мережі, адреси для друга немає, і друг «далеко» чекав даремно, а хост
+        // бачив «вже йде до тебе». Тепер хост одразу знає, що треба вибрати «Далеко» в «Грі з другом»
+        final boolean[] lanOnly = new boolean[1];
+        background(() -> {
+            Friends.act("join_answer", "id", ask.id, "ok", yes ? "1" : "0");
+            if (yes && in != null) {
+                com.gummer.launcher.manage.FriendPlay.Result r = com.gummer.launcher.manage.FriendPlay.existing(in);
+                lanOnly[0] = r != null && r.mode == com.gummer.launcher.manage.FriendPlay.Mode.LAN;
+            }
+            return null;
+        }, () -> {
             if (yes && in != null && !ask.have && launcher != null) {
                 // у друга немає цієї збірки: вона їде тим самим шляхом, що і «Запросити в гру»
                 FriendInvite.sendForJoin(null, launcher, in, ask.nick);
-            } else if (yes) {
+            }
+            if (yes && lanOnly[0]) {
+                Toasts.show(FunIcon.Kind.CONFUSED, tr("notify.joinLanOnlyTitle"), tr("notify.joinLanOnly", ask.nick), null);
+            } else if (yes && (in == null || ask.have || launcher == null)) {
                 Toasts.show(FunIcon.Kind.CHECK, tr("notify.joinLetTitle", ask.nick), tr("notify.joinLet"), null);
             }
         });

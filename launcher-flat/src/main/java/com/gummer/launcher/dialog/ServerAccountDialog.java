@@ -107,6 +107,8 @@ public class ServerAccountDialog extends JDialog {
     private final JPasswordField loginPass = new JPasswordField(18);
     private final JButton loginButton = new JButton(tr("serverAccount.login"));
     private final JLabel loginStatus = new JLabel(" ");
+    /** 05.12.2026: вхід через ліцензію Minecraft ({@link com.gummer.launcher.account.MicrosoftGc}). */
+    private final JButton msButton = new JButton(tr("serverAccount.ms.button"));
     // реєстрація
     private final JTextField regNick = new JTextField(18);
     private final JPasswordField regPass = new JPasswordField(18);
@@ -266,10 +268,24 @@ public class ServerAccountDialog extends JDialog {
         p.add(AccountUi.field(loginPass, null), "h 38!");
         p.add(KidUi.iconButton(LookUi.primary(loginButton), FunIcon.Kind.PLAY), "h 42!, gaptop 12");
         loginStatus.setFont(loginStatus.getFont().deriveFont(Font.BOLD, 12.5f));
-        p.add(loginStatus, "wmin 0, gaptop 2");
+        // 05.12.2026 (власник: «менші відстані між кнопками»): порожній рядок стану не займає місця
+        p.add(loginStatus, "wmin 0, gaptop 2, hidemode 3");
+        loginStatus.setVisible(!loginStatus.getText().trim().isEmpty());
+        loginStatus.addPropertyChangeListener("text", e -> {
+            Object t = e.getNewValue();
+            loginStatus.setVisible(t != null && !t.toString().trim().isEmpty());
+        });
         JButton forgot = AccountUi.link(tr("serverAccount.forgot"));
+        forgot.setBorder(BorderFactory.createEmptyBorder(2, 6, 2, 6));
         forgot.addActionListener(e -> forgotPassword(loginNick.getText().trim()));
-        p.add(forgot, "growx 0, alignx center");
+        p.add(forgot, "growx 0, alignx center, gaptop 4");
+        // 05.12.2026 (власник: «Окрема можливість внизу ..або... Авторизуватись через майкрософт аккаунт з ліцензією»)
+        JLabel or = new JLabel(tr("serverAccount.ms.or"), SwingConstants.CENTER);
+        or.setForeground(UIManager.getColor("Label.disabledForeground"));
+        p.add(or, "gaptop 0");
+        p.add(KidUi.iconButton(LookUi.secondary(msButton), FunIcon.Kind.UNLOCK), "h 38!, gaptop 2");
+        msButton.setToolTipText(tr("serverAccount.ms.tip"));
+        msButton.addActionListener(e -> doMicrosoft());
         box.add(p);
         box.add(AccountUi.tip(FunIcon.Kind.SHIELD, tr("serverAccount.loginHint")), "wmin 0");
 
@@ -315,6 +331,131 @@ public class ServerAccountDialog extends JDialog {
             loginStatus.setText(" ");
             showAccount(l, openSkins);
         }, ex -> {
+            loginButton.setEnabled(true);
+            fail(loginStatus, errorText(ex));
+        });
+    }
+
+    // ------------------------------------------------------------------ 05.12.2026: вхід через Microsoft
+
+    /**
+     * Акаунт Microsoft з ліцензією Minecraft: збережений (з «Вибору акаунта») чи новий вхід у браузері. Токен Microsoft
+     * на наш сервер не йде: лаунчер сам підтверджує ліцензію в Mojang, сервер лише питає Mojang (MicrosoftGc).
+     */
+    private void doMicrosoft() {
+        List<SavedSession> saved = com.gummer.launcher.account.MicrosoftGc.saved(launcher);
+        SavedSession pick = null;
+        if (!saved.isEmpty()) {
+            Object[] opts = new Object[saved.size() + 1];
+            for (int i = 0; i < saved.size(); i++) opts[i] = saved.get(i).getUsername();
+            opts[saved.size()] = tr("serverAccount.ms.other");
+            Object c = JOptionPane.showInputDialog(this, tr("serverAccount.ms.which"), tr("serverAccount.ms.title"),
+                    JOptionPane.QUESTION_MESSAGE, null, opts, opts[0]);
+            if (c == null) return;
+            int idx = java.util.Arrays.asList(opts).indexOf(c);
+            pick = idx >= 0 && idx < saved.size() ? saved.get(idx) : null;
+        }
+        final SavedSession chosen = pick;
+        busy(msButton, loginStatus, tr(chosen == null ? "serverAccount.ms.browser" : "serverAccount.ms.checking"));
+        loginButton.setEnabled(false);
+        background(() -> com.gummer.launcher.account.MicrosoftGc.verify(api, com.gummer.launcher.account.MicrosoftGc.session(launcher, chosen)),
+                this::msSignedIn, this::msFailed);
+    }
+
+    private void msSignedIn(Login l) {
+        addLocalAccount(l.nick);
+        msButton.setEnabled(true);
+        loginButton.setEnabled(true);
+        loginStatus.setText(" ");
+        showAccount(l, openSkins);
+    }
+
+    private void msFailed(Throwable ex) {
+        msButton.setEnabled(true);
+        loginButton.setEnabled(true);
+        if (ex instanceof AccountException) {
+            AccountException a = (AccountException) ex;
+            if ("ms_link_needed".equals(a.code) && a.proof != null) {
+                loginStatus.setText(" ");
+                msLinkAsk(a.nick, a.proof);
+                return;
+            }
+            if ("ms_no_account".equals(a.code) && a.proof != null) {
+                loginStatus.setText(" ");
+                msCreateAsk(a.nick, a.proof);
+                return;
+            }
+            if ("ms_nick_linked_other".equals(a.code)) {
+                fail(loginStatus, tr("serverAccount.error.ms_nick_linked_other", a.nick == null ? "?" : a.nick));
+                return;
+            }
+        }
+        if (ex instanceof com.skcraft.launcher.auth.AuthenticationException || ex instanceof InterruptedException) {
+            String m = ex.getLocalizedMessage();
+            fail(loginStatus, tr("serverAccount.ms.failed", m == null || m.isEmpty() ? ex.getClass().getSimpleName() : m));
+            return;
+        }
+        if (!(ex instanceof AccountException) && ex instanceof IOException) {
+            log.log(Level.INFO, "Microsoft sign-in failed", ex);
+            fail(loginStatus, tr("serverAccount.ms.failed", ex.getLocalizedMessage()));
+            return;
+        }
+        fail(loginStatus, errorText(ex));
+    }
+
+    /**
+     * На сервері вже є акаунт з ніком ліцензії: прив'язати можна лише його старим паролем (інакше чужа ліцензія з таким
+     * самим ніком відкрила б чужий акаунт). Текст власника 05.12.
+     */
+    private void msLinkAsk(String nick, String proof) {
+        JPasswordField pass = new JPasswordField(18);
+        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, fillx, gap 0 8", "[0:0:,grow,fill]", ""));
+        p.setOpaque(false);
+        JTextArea text = wrapText(tr("serverAccount.ms.linkText", nick), false);
+        text.setColumns(36);
+        p.add(text, "w 420!");
+        p.add(AccountUi.label(tr("serverAccount.ms.oldPassword", nick)), "gaptop 4");
+        p.add(pass, "h 34!");
+        SwingUtilities.invokeLater(pass::requestFocusInWindow);
+        Object[] opts = {tr("serverAccount.ms.link"), tr("serverAccount.ms.forgot"), tr("serverAccount.ms.cancel")};
+        int r = JOptionPane.showOptionDialog(this, p, tr("serverAccount.ms.linkTitle"), JOptionPane.DEFAULT_OPTION,
+                JOptionPane.QUESTION_MESSAGE, null, opts, opts[0]);
+        if (r == 1) {
+            forgotPassword(nick);
+            return;
+        }
+        String pw = new String(pass.getPassword());
+        if (r != 0) return;
+        if (pw.isEmpty()) {
+            fail(loginStatus, tr("serverAccount.fillBoth"));
+            return;
+        }
+        busy(msButton, loginStatus, tr("serverAccount.ms.linking"));
+        loginButton.setEnabled(false);
+        background(() -> api.msLink(proof, pw), this::msSignedIn, ex -> {
+            msButton.setEnabled(true);
+            loginButton.setEnabled(true);
+            if (ex instanceof AccountException && "bad_credentials".equals(((AccountException) ex).code)) {
+                fail(loginStatus, tr("serverAccount.ms.badPassword"));
+                msLinkAsk(nick, proof); // ще раз; ліміти від підбору на сервері ті самі, що для входу
+                return;
+            }
+            fail(loginStatus, errorText(ex));
+        });
+    }
+
+    /** Ніка ліцензії на сервері ще немає: новий акаунт ГК лише після згоди гравця. */
+    private void msCreateAsk(String nick, String proof) {
+        int r = JOptionPane.showConfirmDialog(this, tr("serverAccount.ms.createText", nick), tr("serverAccount.ms.createTitle"),
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
+        if (r != JOptionPane.OK_OPTION) return;
+        busy(msButton, loginStatus, tr("serverAccount.registering"));
+        loginButton.setEnabled(false);
+        background(() -> api.msCreate(proof), l -> {
+            msSignedIn(l);
+            JOptionPane.showMessageDialog(this, tr("serverAccount.ms.created", l.nick), tr("serverAccount.title"), JOptionPane.INFORMATION_MESSAGE);
+        }, ex -> {
+            msButton.setEnabled(true);
             loginButton.setEnabled(true);
             fail(loginStatus, errorText(ex));
         });

@@ -86,6 +86,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         final long startedAt = System.currentTimeMillis();
         // 1.36.3: поки гра йде, кнопки видалення в налаштуваннях відмовляють
         com.gummer.launcher.util.Uninstall.RUNNING_GAMES.incrementAndGet();
+        com.gummer.launcher.util.Uninstall.RUNNING_BUILDS.add(instance.getName());
         // 21.11.2026: статус у Discord «у грі: <збірка>»
         com.gummer.launcher.discord.DiscordPresence.gameStarted(instance, startedAt);
         // 29.11.2026: друзі бачать «Грає на Main (1.21)» чи «Грає в «Назва»»
@@ -125,6 +126,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         }
 
         com.gummer.launcher.util.Uninstall.RUNNING_GAMES.decrementAndGet();
+        com.gummer.launcher.util.Uninstall.RUNNING_BUILDS.remove(instance.getName());
         // 29.11.2026: час гри збірки (власник: «писати, скільки гравець на якій збірці зіграв», лише новий час)
         com.gummer.launcher.util.PlayTime.add(instance, System.currentTimeMillis() - startedAt);
         com.gummer.launcher.discord.DiscordPresence.gameEnded();

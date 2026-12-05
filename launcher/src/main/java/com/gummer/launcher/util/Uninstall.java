@@ -48,6 +48,12 @@ public final class Uninstall {
     /** Скільки ігор зараз запущено з лаунчера: поки гра йде, її файли зайняті і видаляти нічого не можна. */
     public static final AtomicInteger RUNNING_GAMES = new AtomicInteger();
 
+    /**
+     * 05.12.2026 (тікет #240): які збірки зараз запущені (назви). Гравець натиснув «Грати» ще раз, поки гра довго
+     * вантажилась, і друга копія не отримала пам'яті. Повторний запуск тієї самої збірки спершу питає.
+     */
+    public static final java.util.Set<String> RUNNING_BUILDS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     /** Збірки і те, що лаунчер докачає сам. */
     static final String[] BUILD_ENTRIES = {"instances", "libraries", "assets", "versions", "loaders", "runtime",
             "runtime-prev", "temp"};

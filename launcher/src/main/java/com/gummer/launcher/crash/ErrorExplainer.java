@@ -46,6 +46,12 @@ public final class ErrorExplainer {
                     || m.contains("потенційно небажане")) {
                 return "virus";
             }
+            // 05.12.2026 (тікет #245): «Cannot run program ...\java: CreateProcess error=5, Access is denied». У того гравця
+            // так само не запускались C:\WINDOWS\System32\reg.exe і powershell: антивірус (360 Total Security) не дає
+            // лаунчеру запускати жодних програм. Це не запис файлу і не тека: перенесення даних не допоможе
+            if (m.contains("cannot run program") && m.contains("error=5")) {
+                return "runBlocked";
+            }
             if (m.contains("not enough space") || m.contains("no space left") || m.contains("disk full")) {
                 return "disk";
             }

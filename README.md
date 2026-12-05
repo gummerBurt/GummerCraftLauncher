@@ -59,7 +59,7 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 **Accounts and interface**
 - Microsoft sign-in or an offline account with any nickname. Installed builds also start without internet.
-- An optional GummerCraft account: skins for our servers and a player page with statistics.
+- An optional GummerCraft account: skins for our servers and a player page with statistics. Since 1.43.11 owners of Minecraft can sign in to it with Microsoft, without a password.
 - Three looks: Liquid Glass, Classic and Library. English or Ukrainian, switched with a flag without a restart.
 
 **Platforms**
@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.43.10
+## What's new in 1.43.11
+
+**1.43.11 (hotfix):** Sign in to the GummerCraft account with Microsoft: whoever bought Minecraft can sign in to the GummerCraft or StalDayZ account without a password. Mojang checks the license, our server gets neither the password nor a Microsoft token, only the nickname and license id. An existing account with the same nickname is linked once with its old password. Starting the same build twice now asks first. A turned-off Windows page file is named as the cause of "Java could not get memory", with steps to turn it on. Crashes in the driver of old Intel HD 2000-4000 no longer advise updating the driver. When an antivirus does not let the launcher start programs, the error says so. Letting a friend in on a build set up to play nearby says the world is open only to your network.
 
 **1.43.10 (hotfix):** The guilty mod when the crash report does not name it: the launcher finds the mod by the first line of the stack and offers to disable exactly that mod instead of "could not determine the cause". An empty settings file is no longer blamed for a crash without evidence and is no longer removed over and over if the mod itself creates it empty. When Windows ran out of memory (RAM and page file), the launcher says so instead of advising to lower the game memory or update the driver. If the settings ask for more memory than the computer has, the game gets RAM minus 2 GB for this launch.
 

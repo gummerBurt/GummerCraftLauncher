@@ -90,6 +90,8 @@ public final class ServerAccount {
         public final int retryAfter;
         /** 29.11.2026: для {@code upload_offset} скільки байт уже на сервері, інакше -1. */
         public long have = -1;
+        /** 05.12.2026: вхід через Microsoft ({@code ms_link_needed}, {@code ms_no_account}): нік акаунта і підписаний результат перевірки. */
+        public String nick, proof;
 
         public AccountException(String code, int retryAfter, Throwable cause) {
             super(code, cause);
@@ -210,6 +212,39 @@ public final class ServerAccount {
     public Login register(String nick, String password) throws IOException {
         JsonNode n = post(Target.STALDAYZ, "register", form("username", nick, "password", password), TIMEOUT_MS);
         Login l = loginFrom(n);
+        remember(l);
+        return l;
+    }
+
+    /**
+     * 05.12.2026: вхід через ліцензію Minecraft, крок 1: одноразовий код для перевірки (дія {@code ms_challenge}).
+     * Токен Microsoft на наш сервер не йде ніколи: з цим кодом лаунчер сам іде до Mojang ({@link MicrosoftGc}).
+     */
+    public String msChallenge() throws IOException {
+        return post(Target.STALDAYZ, "ms_challenge", form(), TIMEOUT_MS).path("challenge").asText("");
+    }
+
+    /**
+     * Крок 2: сервер питає Mojang, чи власник ліцензії {@code name} щойно зайшов з кодом {@code challenge}. Акаунт уже
+     * прив'язано: вхід. Інакше {@link AccountException} {@code ms_link_needed} (є акаунт з цим ніком, потрібен його
+     * старий пароль) чи {@code ms_no_account} (створити), обидва з {@code nick} і {@code proof}.
+     */
+    public Login msLogin(String challenge, String name) throws IOException {
+        Login l = loginFrom(post(Target.STALDAYZ, "ms_login", form("challenge", challenge, "name", name), TIMEOUT_MS));
+        remember(l);
+        return l;
+    }
+
+    /** Прив'язати ліцензію до наявного акаунта з тим самим ніком: старий пароль цього акаунта. */
+    public Login msLink(String proof, String password) throws IOException {
+        Login l = loginFrom(post(Target.STALDAYZ, "ms_link", form("proof", proof, "password", password), TIMEOUT_MS));
+        remember(l);
+        return l;
+    }
+
+    /** Новий акаунт ГК з ніком ліцензії (такого ніка ще немає). */
+    public Login msCreate(String proof) throws IOException {
+        Login l = loginFrom(post(Target.STALDAYZ, "ms_create", form("proof", proof), TIMEOUT_MS));
         remember(l);
         return l;
     }
@@ -403,7 +438,10 @@ public final class ServerAccount {
         if (!n.path("ok").asBoolean(false)) {
             String err = n.path("error").asText("server_error");
             if ("token_invalid".equals(err)) forget();
-            throw new AccountException(err, n.path("retryAfter").asInt(0), null);
+            AccountException ae = new AccountException(err, n.path("retryAfter").asInt(0), null);
+            ae.nick = n.hasNonNull("nick") ? n.path("nick").asText() : null;
+            ae.proof = n.hasNonNull("proof") ? n.path("proof").asText() : null;
+            throw ae;
         }
         return n;
     }

@@ -111,11 +111,19 @@ public final class CrashAnalyzer {
         public java.util.List<String> blankConfigs = java.util.Collections.emptyList();
         /** 05.12.2026: memoryCommit, грі дано понад 40% оперативної: порада зменшити пам'ять гри (#216, #217: 4 ГБ з 8). */
         public boolean heapHigh;
+        /** 05.12.2026 (тікет #240): memoryCommit, файл підкачки Windows вимкнено (TotalPageFile дорівнює оперативній). */
+        public boolean pageFileOff;
         /**
          * 30.11.2026 (тікет #171): driver: Java впала в коді OpenGL під час гри (кадр {@code org.lwjgl.opengl} у
          * hs_err), тож порада ширша: чисте встановлення драйвера, Threaded optimization, віртуальні монітори.
          */
         public boolean glCrash;
+        /**
+         * 05.12.2026 (тікети #234, #241): driver у ig6icd / ig7icd (Intel HD 2000-4000, 2011-2012 роки). Intel більше не
+         * випускає для них драйверів, гравець уже на останньому (10.18.10.5161), тож порада «онови драйвер» марна:
+         * VBO, менша дальність, без віртуальних моніторів.
+         */
+        public boolean oldIntel;
         /**
          * 30.11.2026 (тікет #142): worldDataMissing: мод, на який посилаються дані збірки ({@link #modName}), у збірці
          * все ж є (тоді не та його версія), і назва набору даних ({@link #depName}, наприклад «KubeJS Resource Pack»).
@@ -212,6 +220,11 @@ public final class CrashAnalyzer {
         // 05.12.2026 (тікет #238): Java не отримала пам'ять, хоча грі дано небагато: забився файл підкачки Windows
         // (і #216: «драйвер», а насправді пам'ять закінчилась, див. pageFileFull)
         if (d != null && hsErr != null) d = pageFileFull(tail(hsErr), d);
+        if (d != null && "driver".equals(d.key) && hsErr != null && OLD_INTEL.matcher(head(hsErr, 8192)).find()) {
+            Diagnosis o = new Diagnosis("driver", Action.NONE, null, d.source);
+            o.oldIntel = true;
+            d = o;
+        }
         // 29.11.2026 (тікети #164-#166): лаунчер сам міряє вільне місце і шукає порожні конфіги модів. На повному диску
         // мод не дописав свій конфіг (WTHIT), а помилки запису в лозі немає: моди її ковтають, і раніше було «невідомо»
         Diagnosis space = lowDisk(instance, d, source);
@@ -1343,10 +1356,16 @@ public final class CrashAnalyzer {
             xmx = Character.toLowerCase(x.group(2).charAt(0)) == 'g' ? v * 1024 : v;
         }
         if (xmx <= 0 || physical <= 0) return d;
-        if (driver ? avail > 64 || physicalFree > 300 : avail > 512 || xmx > physical * 6 / 10) return d;
-        boolean high = xmx > physical * 4 / 10;
+        // 05.12.2026 (тікет #240): 16 ГБ, грі 4, «TotalPageFile size 16286M» = оперативна, тобто файлу підкачки немає.
+        // Вільно 3,4 ГБ пам'яті з урахуванням зайнятого іншими програмами (і другою копією гри), а гра просить 4 ГБ одразу.
+        // Порада «зменш пам'ять» тут хибна: увімкнути файл підкачки
+        long total = Long.parseLong(pf.group(1));
+        boolean off = !driver && total <= physical + 256 && avail < xmx + 512 && xmx <= physical * 6 / 10;
+        if (!off && (driver ? avail > 64 || physicalFree > 300 : avail > 512 || xmx > physical * 6 / 10)) return d;
+        boolean high = !off && xmx > physical * 4 / 10;
         Diagnosis out = new Diagnosis("memoryCommit", high ? Action.MEMORY : Action.NONE, DiskCheck.human(xmx * 1024 * 1024), d.source);
         out.heapHigh = high;
+        out.pageFileOff = off;
         String sys = System.getenv("SystemDrive");
         File root = new File((sys != null && !sys.isEmpty() ? sys : "C:") + File.separator);
         out.freeBytes = DiskCheck.free(root);
@@ -1471,6 +1490,21 @@ public final class CrashAnalyzer {
             if (best == null || f.lastModified() > best.lastModified()) best = f;
         }
         return best;
+    }
+
+    /** hs_err: «Problematic frame: # C  [ig7icd64.dll+0x22ee7]», драйвер Intel HD 2000-4000 (Sandy і Ivy Bridge). */
+    static final Pattern OLD_INTEL = Pattern.compile("Problematic frame:\\s*#\\s*C\\s+\\[ig[67]icd(64|32)\\.dll\\+0x", Pattern.CASE_INSENSITIVE);
+
+    /** Перші {@code max} байт файлу (рядок проблемного кадру hs_err на початку, а {@link #tail} читає кінець). */
+    static String head(File f, int max) {
+        try (java.io.InputStream in = new java.io.FileInputStream(f)) {
+            byte[] b = new byte[max];
+            int n = 0, r;
+            while (n < max && (r = in.read(b, n, max - n)) > 0) n += r;
+            return new String(b, 0, n, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException e) {
+            return "";
+        }
     }
 
     private static String tail(File f) {
