@@ -32,7 +32,9 @@ import java.util.zip.ZipFile;
  * за шляхом, розміром і часом зміни файлу (перейменування в .disabled дає новий шлях, але той самий вміст: ключ без
  * суфікса .disabled).
  */
-public final class ModInfo {
+public final class ModInfo implements java.io.Serializable {
+    // 06.12.2026: без serialVersionUID навмисно: Java рахує його з будови класу, тож будь-яка зміна ModInfo (розбір,
+    // нові поля) сама робить кеш на диску ({@link DiskCache}) недійсним
 
     public final String id;
     public final String name;
@@ -63,7 +65,7 @@ public final class ModInfo {
      */
     public final java.util.Set<String> loaders = new java.util.TreeSet<String>();
     /** 02.12.2026: шляхи вкладених jar, уже прочитаних при розборі (щоб загальний прохід не читав їх удруге). */
-    private final java.util.Set<String> nestedSeen = new java.util.HashSet<String>();
+    private transient java.util.Set<String> nestedSeen = new java.util.HashSet<String>();
 
     /**
      * 19.11.2026: умови версії Minecraft з опису мода для {@link PreLaunchCheck}. Fabric: {@code depends.minecraft} (рядок
@@ -87,6 +89,14 @@ public final class ModInfo {
      * {@code mods.toml}, а тут з {@code neoforge.mods.toml}; null, якщо його немає.
      */
     public ModInfo neoView;
+    /**
+     * 06.12.2026 (власник, RLCraft 2.9.2d: помічник по колу «EnhancedVisuals потребує creativecore 2.0.0, а стоїть 1.10»,
+     * «Полагодити» нічого не дає): у jar під Forge 1.12.2 лишився {@code META-INF/mods.toml} від порту на 1.16 з умовою
+     * {@code creativecore [2.0.0,)}. Forge до 1.13 {@code mods.toml} не читає зовсім (лише {@code mcmod.info} і
+     * анотацію {@code @Mod}), тож для збірок до 1.13 тут опис без умов з {@code mods.toml}: з {@code mcmod.info}, якщо
+     * він є, інакше лише id, назва і версія. null, якщо в jar немає {@code mods.toml}. Брати через {@link #forLoader}.
+     */
+    public ModInfo legacyView;
 
     /**
      * Опис так, як його читає завантажувач збірки: Forge лише {@code mods.toml}, NeoForge до 1.20.5 теж (з 1.20.5 лише
@@ -101,7 +111,13 @@ public final class ModInfo {
     }
 
     public ModInfo forLoader(String loader, String game) {
-        if ("forge".equals(loader)) return forgeView != null ? forgeView : this;
+        if ("forge".equals(loader)) {
+            if (legacyView != null) {
+                int[] g = McRange.parse(game);
+                if (g != null && McRange.cmp(g, new int[]{1, 13}) < 0) return legacyView;
+            }
+            return forgeView != null ? forgeView : this;
+        }
         if ("neoforge".equals(loader)) {
             int[] g = McRange.parse(game);
             boolean old = g != null && McRange.cmp(g, new int[]{1, 20, 5}) < 0;
@@ -170,6 +186,7 @@ public final class ModInfo {
 
     /** Відомості про мод (з кешу, якщо файл не змінився). Ніколи не null. */
     public static ModInfo of(File jar) {
+        DiskCache.load();
         String key = key(jar);
         ModInfo cached = CACHE.get(key);
         if (cached != null) return cached;
@@ -181,12 +198,143 @@ public final class ModInfo {
         }
         if (info == null) info = new ModInfo(null, baseName(jar), null, null, null, null);
         CACHE.put(key, info);
+        DiskCache.changed();
         return info;
     }
 
     /** 24.11.2026: відомості з кешу без читання jar, або null, якщо цей файл (з таким розміром і датою) ще не читали. */
     public static ModInfo peek(File jar) {
+        DiskCache.load();
         return CACHE.get(key(jar));
+    }
+
+    /** 06.12.2026: тримати прочитане на диску (з {@link com.skcraft.launcher.Launcher}, один раз на старті). */
+    public static void useDiskCache(File file) {
+        DiskCache.use(file);
+    }
+
+    /**
+     * 06.12.2026 (власник: «ЗНОВУ фпс лаунчера пішов» і «іконки "оновлення" та синя "гра з друзями" з'являються з
+     * запізненням»). Кеш {@link #CACHE} жив лише в пам'яті, тож на кожному старті синій значок ({@link FriendReady}),
+     * «Проблем: N» ({@link BuildDoctor.Badges}) і «Набори модів» заново читали всі jar усіх збірок, ще й паралельно та
+     * часом ті самі. Замір на збірках власника: 21 збірка, 1173 jar, 5,6 с в одному потоці холодно, 20 мс з кешем.
+     * Тут прочитане зберігається у файл: ключ той самий (шлях, розмір, час зміни), у заголовку відбиток будови класу
+     * ({@code serialVersionUID}, який Java рахує сама), тож будь-яка зміна розбору робить старий файл недійсним. Читаються
+     * лише класи з {@link #ALLOWED}. Запис у фоні через 3 с після останньої зміни і при виході, атомарно.
+     */
+    static final class DiskCache {
+        private static final int FORMAT = 1;
+        private static final java.util.Set<String> ALLOWED = new java.util.HashSet<String>(java.util.Arrays.asList(
+                ModInfo.class.getName(), String.class.getName(), java.util.TreeSet.class.getName(), java.util.TreeMap.class.getName(),
+                java.util.ArrayList.class.getName(), java.util.HashSet.class.getName(), java.util.HashMap.class.getName(),
+                Integer.class.getName(), Long.class.getName(), Number.class.getName()));
+        private static volatile File file;
+        private static volatile boolean loaded;
+        private static volatile boolean dirty;
+        private static final Object LOCK = new Object();
+        private static final java.util.concurrent.ScheduledExecutorService SAVER = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "modinfo-cache");
+            t.setDaemon(true);
+            t.setPriority(Thread.MIN_PRIORITY);
+            return t;
+        });
+        private static java.util.concurrent.ScheduledFuture<?> pending;
+
+        static void use(File f) {
+            if (f == null || file != null) return;
+            file = f;
+            Runtime.getRuntime().addShutdownHook(new Thread(DiskCache::save, "modinfo-cache-exit"));
+        }
+
+        static long stamp() {
+            return java.io.ObjectStreamClass.lookup(ModInfo.class).getSerialVersionUID();
+        }
+
+        static void load() {
+            if (loaded || file == null) return;
+            synchronized (LOCK) {
+                if (loaded) return;
+                loaded = true;
+                File f = file;
+                if (!f.isFile()) return;
+                long t0 = System.nanoTime();
+                try (java.io.ObjectInputStream in = new java.io.ObjectInputStream(new java.io.BufferedInputStream(new java.io.FileInputStream(f))) {
+                    @Override
+                    protected Class<?> resolveClass(java.io.ObjectStreamClass desc) throws IOException, ClassNotFoundException {
+                        if (!ALLOWED.contains(desc.getName())) throw new java.io.InvalidClassException(desc.getName(), "not allowed in the mod info cache");
+                        return super.resolveClass(desc);
+                    }
+                }) {
+                    if (in.readInt() != FORMAT || in.readLong() != stamp()) return;
+                    int n = in.readInt();
+                    int took = 0;
+                    for (int i = 0; i < n; i++) {
+                        String key = (String) in.readObject();
+                        ModInfo m = (ModInfo) in.readObject();
+                        if (key != null && m != null && CACHE.putIfAbsent(key, m) == null) took++;
+                    }
+                    java.util.logging.Logger.getLogger(ModInfo.class.getName()).info("Mod info cache: " + took + " mods in "
+                            + (System.nanoTime() - t0) / 1000000 + " ms");
+                } catch (Exception | Error e) {
+                    // битий, старий чи чужий файл: просто читаємо jar, як раніше
+                    java.util.logging.Logger.getLogger(ModInfo.class.getName()).info("Mod info cache ignored: " + e);
+                }
+            }
+        }
+
+        static void changed() {
+            if (file == null) return;
+            dirty = true;
+            synchronized (LOCK) {
+                if (pending != null) pending.cancel(false);
+                pending = SAVER.schedule(DiskCache::save, 3, java.util.concurrent.TimeUnit.SECONDS);
+            }
+        }
+
+        static void save() {
+            File f = file;
+            if (f == null || !dirty) return;
+            synchronized (LOCK) {
+                if (!dirty) return;
+                dirty = false;
+                // лише jar, які ще лежать на місці (видалені й оновлені моди з файлу випадають)
+                java.util.List<Map.Entry<String, ModInfo>> keep = new java.util.ArrayList<Map.Entry<String, ModInfo>>();
+                for (Map.Entry<String, ModInfo> e : CACHE.entrySet()) {
+                    String k = e.getKey();
+                    int a = k.lastIndexOf('|'), b = a > 0 ? k.lastIndexOf('|', a - 1) : -1;
+                    if (b <= 0) continue;
+                    String path = k.substring(0, b);
+                    File jar = new File(path);
+                    if (!jar.isFile()) jar = new File(path + InstanceMods.DISABLED);
+                    if (jar.isFile()) keep.add(e);
+                }
+                File dir = f.getParentFile();
+                if (dir != null && !dir.isDirectory() && !dir.mkdirs()) return;
+                File tmp = new File(dir, f.getName() + ".tmp");
+                try (java.io.ObjectOutputStream out = new java.io.ObjectOutputStream(new java.io.BufferedOutputStream(new java.io.FileOutputStream(tmp)))) {
+                    out.writeInt(FORMAT);
+                    out.writeLong(stamp());
+                    out.writeInt(keep.size());
+                    for (Map.Entry<String, ModInfo> e : keep) {
+                        out.writeObject(e.getKey());
+                        out.writeObject(e.getValue());
+                    }
+                } catch (IOException | RuntimeException e) {
+                    tmp.delete();
+                    return;
+                }
+                try {
+                    java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                            java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                } catch (IOException e) {
+                    try {
+                        java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    } catch (IOException e2) {
+                        tmp.delete();
+                    }
+                }
+            }
+        }
     }
 
     /** Лише ідентифікатор мода (modId), або null. */
@@ -235,6 +383,8 @@ public final class ModInfo {
                 // 19.11.2026: OptiFine (у новіших jar є mods.toml з id optifine, у старих лише класи встановлювача)
                 if (zip.getEntry("optifine/Installer.class") != null || zip.getEntry("optifine/OptiFineClassTransformer.class") != null) m.provide("optifine");
                 allNested(zip, m);
+                // id з обох описів і вкладених jar: «бракує мода» в збірці 1.12 не має з'явитись через вибір опису
+                if (m.legacyView != null) m.legacyView.provides.addAll(m.provides);
             }
             return m;
         }
@@ -260,8 +410,17 @@ public final class ModInfo {
                 }
                 return m;
             }
-            if (old != null) return forge(old, zip, jar);
             String mcmod = text(zip, "mcmod.info");
+            if (old != null) {
+                ModInfo m = forge(old, zip, jar);
+                try {
+                    if (mcmod != null) m.legacyView = mcmod(MAPPER.readTree(mcmod), jar);
+                } catch (IOException | RuntimeException e) {
+                    // зіпсований mcmod.info: нижче опис лише з id
+                }
+                if (m.legacyView == null) m.legacyView = new ModInfo(m.id, m.name, m.version, m.description, m.url, m.iconPath);
+                return m;
+            }
             if (mcmod != null) return mcmod(MAPPER.readTree(mcmod), jar);
             // без опису мода (старі порти, бібліотеки): назва і версія з MANIFEST.MF, якщо є
             String[] mf = manifestTitle(zip);

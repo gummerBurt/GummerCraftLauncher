@@ -126,6 +126,8 @@ public class Runner implements Callable<Process>, ProgressObservable {
         if (!trial) com.gummer.launcher.vanilla.GamePrefs.snapshot(instance);
         // 17.11.2026: моди модпаку, які гравець вимкнув у вікні «Збірка», оновлення паку качає знову: вимкнути ще раз
         com.gummer.launcher.manage.InstanceMods.reapplyDisabled(instance);
+        // 06.12.2026: бібліотеки модів з LibLoader (TickProfiler у RLCraft), яких уже немає ні на jcenter, ні на Maven Central
+        com.gummer.launcher.manage.LibLoaderLibs.beforeLaunch(instance);
         if (!trial) {
             // 17.11.2026: мод вимагає новішу версію іншого мода, ніж стоїть (The Pixelmon Modpack 9.1.13 кладе byg 1.1.6, а
             // Pixelmon вимагає 1.3.4+): поставити потрібну з Modrinth до запуску, інакше гра стає на «only supports ... or above»

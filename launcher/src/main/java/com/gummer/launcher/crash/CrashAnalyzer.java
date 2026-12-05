@@ -907,6 +907,18 @@ public final class CrashAnalyzer {
         // 25.11.2026 (тікети #111, #113, JINJI): «Контрольований доступ до папок» не дав модам записати конфіг, далі
         // ланцюжок NoClassDefFoundError і гра не змогла навіть створити crash-reports. Стоїть вище причин у модах, бо ті
         // вильоти лише наслідок, і нижче конфліктів модів, які Forge і Fabric визначають ще до будь-якого запису
+        // 06.12.2026 (власник, RLCraft 2.9.2d): мод з LibLoader (TickProfiler) не скачав свою бібліотеку (jcenter закрито,
+        // на Maven Central її немає), і Forge 1.12 падає ще до меню з «FileNotFoundException: https://...WhoCalled-1.1.jar».
+        // Лаунчер кладе такі бібліотеки сам (LibLoaderLibs); сюди потрапляє, лише коли й дзеркала не відповіли
+        if (t.contains("org.minimallycorrect.libloader") && (t.contains("FileNotFoundException") || t.contains("No way to acquire dependency")
+                || t.contains("Couldn't extract/download library") || t.contains("UnknownHostException"))) {
+            Matcher lib = Pattern.compile("Downloading library ([A-Za-z0-9_.\\-]+)").matcher(t);
+            String name = null;
+            while (lib.find()) name = lib.group(1);
+            Matcher url = Pattern.compile("FileNotFoundException: https?://\\S+/([A-Za-z0-9_.\\-]+)\\.jar").matcher(t);
+            if (url.find()) name = url.group(1);
+            return new Diagnosis("libDownload", Action.NONE, name, source);
+        }
         Matcher denied = ACCESS_DENIED.matcher(t);
         if (denied.find()) {
             String path = firstGroup(denied).trim();

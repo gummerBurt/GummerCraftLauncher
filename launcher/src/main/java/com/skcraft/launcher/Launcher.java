@@ -103,6 +103,8 @@ public final class Launcher {
         com.gummer.launcher.support.SupportLogBuffer.install(); // лог лаунчера для звернень у підтримку (1.32)
         com.gummer.launcher.support.LauncherLogFile.install(this.baseDir); // і у файл logs/launcher.log (16.11.2026)
         com.gummer.launcher.util.JavaSecurity.protectLauncherJvm(); // 1.36.1, java4shell: прапорець для Java лаунчера
+        // 06.12.2026: прочитані описи модів на диску, щоб старт не перечитував усі jar усіх збірок (ModInfo.DiskCache)
+        com.gummer.launcher.manage.ModInfo.useDiskCache(new File(this.baseDir, "cache/modinfo.bin"));
         this.instances = new InstanceList(this);
         com.gummer.launcher.curseforge.CurseBrowse.use(this); // 24.11.2026: залежності модів Modrinth можуть прийти з CurseForge
         com.gummer.launcher.manage.ModSets.useUrl(getProperties().getProperty("modSetsUrl")); // 26.11.2026: набори модів, свіжий список з CDN

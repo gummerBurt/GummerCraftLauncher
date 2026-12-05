@@ -620,6 +620,16 @@ public final class BuildDoctor {
             }
             if (!changed) break;
         }
+        // 06.12.2026 (власник, RLCraft: «тисну полагодити, нічо не відбувається»): що так і лишилось, гравець бачить
+        // прямо, а не той самий екран знову
+        try {
+            for (ModVersionFix.Problem p : ModVersionFix.find(instance)) {
+                String s = tr("helper.fail.depOld", p.by, p.dep, p.need);
+                if (!res.failed.contains(s)) res.failed.add(s);
+            }
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "Helper: dependency version recheck failed", e);
+        }
         // 4. конфіги
         if (before.blankConfigs) {
             say.accept(tr("helper.step.configs"));

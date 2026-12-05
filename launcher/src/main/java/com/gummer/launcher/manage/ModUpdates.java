@@ -486,6 +486,14 @@ public final class ModUpdates {
             File nf = com.gummer.launcher.curseforge.CurseBrowse.replace(launcher, u.file, u.cf, u.currentNumber, game, loaders, missing, conflicts);
             // CurseForge: інших версій тут не перебираємо; не йде під завантажувач збірки, повертаємо як було
             ModInfo info = ModInfo.of(nf);
+            // 06.12.2026 (власник, RLCraft: CreativeCore 1.10.70 замінено на 1.10.71, а вимога «2.0.0» так і лишилась):
+            // з CurseForge ставиться найновіша, і якщо її версія все одно нижча за потрібну, це не виправлення: назад
+            if (atLeast != null && info.version != null && !info.version.contains("${")
+                    && ModVersionFix.compare(ModVersionFix.strip(info.version, game), ModVersionFix.strip(atLeast, game)) < 0) {
+                ModRollback.Entry back = ModRollback.recentFor(nf);
+                if (back != null) ModRollback.rollback(back);
+                throw new IOException("No fitting version of " + u.file.getName() + " >= " + atLeast + " (found " + info.version + ")");
+            }
             if (have != null && !have.fits(info)) {
                 ModRollback.Entry back = ModRollback.recentFor(nf);
                 if (back != null) {
