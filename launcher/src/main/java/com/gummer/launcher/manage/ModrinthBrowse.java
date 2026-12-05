@@ -963,6 +963,72 @@ public final class ModrinthBrowse {
         return false;
     }
 
+    /**
+     * 05.12.2026 (гаммер: «IBE Editor я тільки на 1.19 знайшов і переклацав всьо в кожній версії»): для яких завантажувачів
+     * і версій гри мод є, коротко для підказки в пошуку збірки: «Forge: 1.19.4, 1.19.2; Fabric: 1.20.1». Версії гри від
+     * новішої, не більше {@code perLoader} на завантажувач (далі «…»), лише релізи, якщо вони є. Порожньо, якщо версій немає.
+     */
+    public static String availability(List<PackVersion> versions, int perLoader) {
+        if (versions == null || versions.isEmpty()) return "";
+        Map<String, java.util.TreeSet<String>> by = new java.util.LinkedHashMap<String, java.util.TreeSet<String>>();
+        for (String l : new String[]{"fabric", "quilt", "forge", "neoforge"}) {
+            by.put(l, new java.util.TreeSet<String>(ModrinthBrowse::compareGame));
+        }
+        for (PackVersion v : versions) {
+            for (String l : v.loaders) {
+                java.util.TreeSet<String> set = by.get(l);
+                if (set == null) continue;
+                for (String g : v.games) if (g.matches("\\d+\\.\\d+(\\.\\d+)?")) set.add(g);
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, java.util.TreeSet<String>> e : by.entrySet()) {
+            if (e.getValue().isEmpty()) continue;
+            if (sb.length() > 0) sb.append("; ");
+            String l = e.getKey();
+            sb.append(l.equals("neoforge") ? "NeoForge" : Character.toUpperCase(l.charAt(0)) + l.substring(1)).append(": ");
+            int n = 0;
+            for (String g : e.getValue().descendingSet()) {
+                if (n == perLoader) {
+                    sb.append(", …");
+                    break;
+                }
+                if (n > 0) sb.append(", ");
+                sb.append(g);
+                n++;
+            }
+        }
+        return sb.toString();
+    }
+
+    /** Порівняння версій гри «1.19.2» і «1.20» за числами. */
+    static int compareGame(String a, String b) {
+        String[] x = a.split("\\."), y = b.split("\\.");
+        for (int i = 0; i < Math.max(x.length, y.length); i++) {
+            int p = i < x.length ? Integer.parseInt(x[i]) : 0, q = i < y.length ? Integer.parseInt(y[i]) : 0;
+            if (p != q) return Integer.compare(p, q);
+        }
+        return Integer.compare(x.length, y.length);
+    }
+
+    /**
+     * 05.12.2026: чи назва знайденого мода справді про те, що гравець шукав (для «є лише під інші версії»): назви без
+     * пробілів і знаків, одна містить іншу. Інакше пошук без фільтра версії показував би просто популярні моди.
+     */
+    public static boolean nameMatches(String title, String query) {
+        String t = title == null ? "" : title.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", "");
+        String q = query == null ? "" : query.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", "");
+        if (q.length() < 3 || t.isEmpty()) return false;
+        return t.contains(q) || q.contains(t) && t.length() >= 4;
+    }
+
+    /** 05.12.2026: назва мода точно та, що гравець шукав (без пробілів, знаків і регістру). */
+    public static boolean sameName(String title, String query) {
+        String t = title == null ? "" : title.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", "");
+        String q = query == null ? "" : query.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", "");
+        return !q.isEmpty() && t.equals(q);
+    }
+
     /** 17.11.2026: поставити саме цю версію модпака як нову збірку (див. {@link #installModpack}). */
     public static String installModpackVersion(com.skcraft.launcher.Launcher launcher, Hit hit, PackVersion version,
                                                com.gummer.launcher.modrinth.MrpackPacks importer) throws Exception {

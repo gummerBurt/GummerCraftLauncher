@@ -30,24 +30,32 @@ public final class DataDirMoveUi {
     private DataDirMoveUi() {
     }
 
+    /*
+     * 05.12.2026 (проба 1.43.13 записала теку проби в справжній bootstrap.yml гаммера, і його лаунчер відкрився без
+     * збірок): що вікна роблять з установкою, винесено сюди. У лаунчері це справжні bootstrap.yml і перезапуск; проба
+     * підставляє свої і нічого справжнього не чіпає.
+     */
+    /** Записати нову теку даних. */
+    static DataDirMove.IOAction<File> switchTo = DataDirMove::switchBootstrap;
+    /** Перезапустити лаунчер з нової теки; false: не вдалося (тоді вікно «перезапусти сам»). */
+    static java.util.function.BooleanSupplier restarter = SelfRestart::relaunchBootstrap;
+    /** Тека даних з bootstrap.yml (null: його немає). */
+    static java.util.function.Supplier<File> configured = () -> BootstrapConfig.get().getWorkingDirectory();
+
+    /** Тека з bootstrap.yml або null (і для DataDirCheck). */
+    static File configuredDir() {
+        try {
+            return configured.get();
+        } catch (RuntimeException e) {
+            log.log(Level.INFO, "Data dir: no bootstrap.yml", e);
+            return null;
+        }
+    }
+
     /** З потоку інтерфейсу. */
     public static void pickAndMove(Window owner, Launcher launcher) {
         final File base = launcher.getBaseDir().getAbsoluteFile();
-        if (Uninstall.RUNNING_GAMES.get() > 0) {
-            info(owner, tr("datadir.gameRunning"), JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-        File configured = null;
-        try {
-            configured = BootstrapConfig.get().getWorkingDirectory();
-        } catch (RuntimeException e) {
-            log.log(Level.INFO, "Data dir: no bootstrap.yml", e);
-        }
-        if (configured == null || !DataDirMove.same(configured.getAbsoluteFile(), base)) {
-            // портативний лаунчер: тека даних це тека самого лаунчера, bootstrap.yml її не задає
-            info(owner, tr("datadir.portable", base.getAbsolutePath()), JOptionPane.INFORMATION_MESSAGE);
-            return;
-        }
+        if (!canMove(owner, base)) return;
         File start = base.getParentFile() != null ? base.getParentFile() : base;
         File picked = new com.gummer.launcher.swing.NativeFileDialog(owner)
                 .title(tr("datadir.pick.title"))
@@ -55,8 +63,48 @@ public final class DataDirMoveUi {
                 .okLabel(tr("options.installDir.fileChooser.buttonAccept"))
                 .openFolder();
         if (picked == null) return;
-        final DataDirMove.Target t = DataDirMove.resolve(picked, base);
+        proceed(owner, base, picked, DataDirMove.resolve(picked, base), null);
+    }
+
+    /**
+     * 05.12.2026 (гаммер: «Якщо справді є небезпека, що гравець перенесе папку лаунчера, а потім його відкриє і побачить
+     * порожній лаунчер, як я - робимо ВЖЕ»): перенести в уже вибрану лаунчером теку (кнопка вікна вильоту «шлях з
+     * літерами, яких Java не бачить» і вікна «Windows не дає писати в теку»). Раніше там перемикалась лише тека з
+     * акаунтом і налаштуваннями, і модпаки та свої збірки гравця лишались у старій теці: лаунчер відкривався без них.
+     * Тепер те саме повне перенесення, що і в «Теці даних».
+     *
+     * @param why пояснення, чому переносити (над питанням з розміром), або null
+     */
+    public static void moveTo(Window owner, Launcher launcher, File target, String why) {
+        final File base = launcher.getBaseDir().getAbsoluteFile();
+        if (!canMove(owner, base)) return;
+        proceed(owner, base, target, DataDirMove.resolve(target, base), why);
+    }
+
+    /** Гра не запущена і теку задає bootstrap.yml (портативний лаунчер не переносимо, лише пояснення). */
+    private static boolean canMove(Window owner, File base) {
+        if (Uninstall.RUNNING_GAMES.get() > 0) {
+            info(owner, tr("datadir.gameRunning"), JOptionPane.WARNING_MESSAGE);
+            return false;
+        }
+        File cfg = configuredDir();
+        if (cfg == null || !DataDirMove.same(cfg.getAbsoluteFile(), base)) {
+            // портативний лаунчер: тека даних це тека самого лаунчера, bootstrap.yml її не задає
+            info(owner, tr("datadir.portable", base.getAbsolutePath()), JOptionPane.INFORMATION_MESSAGE);
+            return false;
+        }
+        return true;
+    }
+
+    /** Скільки збірок у теці даних (теки в instances): для попередження, що їх не буде видно. */
+    static int builds(File base) {
+        File[] d = new File(base, "instances").listFiles(File::isDirectory);
+        return d == null ? 0 : d.length;
+    }
+
+    private static void proceed(Window owner, final File base, File picked, final DataDirMove.Target t, String why) {
         String where = t.dir.getAbsolutePath();
+        String lead = why == null || why.isEmpty() ? "" : why + "\n\n";
         switch (t.kind) {
             case SAME:
                 info(owner, tr("datadir.same"), JOptionPane.INFORMATION_MESSAGE);
@@ -75,9 +123,10 @@ public final class DataDirMoveUi {
                 return;
             case EXISTING: {
                 Object[] o = {tr("datadir.existingButton"), tr("button.cancel")};
-                if (choose(owner, tr("datadir.existing", where), o, JOptionPane.QUESTION_MESSAGE) != 0) return;
+                // збірки теперішньої теки в лаунчері тоді не видно: кажемо чесно скільки
+                if (choose(owner, lead + tr("datadir.existing", where, builds(base)), o, JOptionPane.QUESTION_MESSAGE) != 0) return;
                 try {
-                    DataDirMove.useExisting(base, t.dir, DataDirMove::switchBootstrap);
+                    DataDirMove.useExisting(base, t.dir, switchTo);
                 } catch (IOException | RuntimeException e) {
                     log.log(Level.WARNING, "Data dir: switch failed", e);
                     info(owner, tr("datadir.failed", String.valueOf(e.getMessage())), JOptionPane.ERROR_MESSAGE);
@@ -103,7 +152,7 @@ public final class DataDirMoveUi {
         String drive = DiskCheck.drive(t.dir);
         boolean noSpace = !sameDisk && free >= 0 && free < size[0] + DataDirMove.MARGIN;
 
-        StringBuilder msg = new StringBuilder();
+        StringBuilder msg = new StringBuilder(lead);
         if (noSpace) {
             msg.append(tr("datadir.noSpace", drive, DiskCheck.human(free), DiskCheck.human(size[0])));
         } else {
@@ -120,9 +169,22 @@ public final class DataDirMoveUi {
         boolean all = !noSpace && a == 0;
         if (!fresh && !all) return;
 
+        int n = builds(base);
+        if (fresh && n > 0) {
+            // «з порожньої» лишає модпаки і свої збірки в старій теці: лаунчер без них, як порожній. Ще раз спитати
+            Object[] o = noSpace ? new Object[]{tr("datadir.freshAnyway"), tr("button.cancel")}
+                    : new Object[]{tr("datadir.moveAll"), tr("datadir.freshAnyway"), tr("button.cancel")};
+            int b = choose(owner, tr("datadir.freshWarn", n, base.getAbsolutePath()), o, JOptionPane.WARNING_MESSAGE);
+            if (!noSpace && b == 0) {
+                fresh = false;
+                all = true;
+            } else if (b != (noSpace ? 0 : 1)) {
+                return;
+            }
+        }
         if (fresh) {
             try {
-                DataDirMove.useExisting(base, t.dir, DataDirMove::switchBootstrap);
+                DataDirMove.useExisting(base, t.dir, switchTo);
             } catch (IOException | RuntimeException e) {
                 log.log(Level.WARNING, "Data dir: fresh switch failed", e);
                 info(owner, tr("datadir.failed", String.valueOf(e.getMessage())), JOptionPane.ERROR_MESSAGE);
@@ -186,7 +248,7 @@ public final class DataDirMoveUi {
                     public boolean cancelled() {
                         return stop.get();
                     }
-                }, DataDirMove::switchBootstrap);
+                }, switchTo);
             } catch (Throwable e) {
                 outcome[0] = e;
             } finally {
@@ -213,7 +275,7 @@ public final class DataDirMoveUi {
     }
 
     private static void restart(Window owner) {
-        if (!SelfRestart.relaunchBootstrap()) {
+        if (!restarter.getAsBoolean()) {
             info(owner, tr("datadir.restartManually"), JOptionPane.INFORMATION_MESSAGE);
         }
     }

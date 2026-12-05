@@ -100,6 +100,12 @@ public final class ModrinthPage extends JPanel {
     private boolean loadedOnce;
     private boolean gamesLoaded;
     private boolean busy;
+    /** 05.12.2026: вкладки «Модпаки» і «Моди» (для {@link #focusMod}). */
+    private com.gummer.launcher.look.ListModeSwitch tabs;
+    /** 05.12.2026: мод, який показати, щойно сторінку відкриють (див. {@link #focusMod}). */
+    private ModrinthBrowse.Hit pendingFocus;
+    /** 05.12.2026: мод, чия картка після пошуку стає першою, з рамкою і відкритим меню «Встановити». */
+    private ModrinthBrowse.Hit focusHit;
 
     public ModrinthPage(Launcher launcher, Consumer<String> installed, Consumer<String> play) {
         this(launcher, false, installed, play);
@@ -120,7 +126,7 @@ public final class ModrinthPage extends JPanel {
         top.setOpaque(false);
         if (curse) title.setText(tr("cpage.title"));
         top.add(title);
-        com.gummer.launcher.look.ListModeSwitch tabs = new com.gummer.launcher.look.ListModeSwitch(
+        tabs = new com.gummer.launcher.look.ListModeSwitch(
                 tr("mpage.tab.packs"), tr("mpage.tab.mods"), false, mods -> setKind(mods ? ModrinthBrowse.Kind.MOD : ModrinthBrowse.Kind.MODPACK));
         top.add(tabs, "aligny center, w 220!, h 30!");
         headerSlot.setOpaque(false);
@@ -192,14 +198,53 @@ public final class ModrinthPage extends JPanel {
             debounce.stop();
             reload();
         });
-        loaderBox.addActionListener(e -> reload());
+        loaderBox.addActionListener(e -> {
+            if (!adjusting) reload();
+        });
         gameBox.addActionListener(e -> {
-            if (gamesLoaded) reload();
+            if (gamesLoaded && !adjusting) reload();
         });
         categoryBox.addActionListener(e -> {
             if (!adjusting) reload();
         });
-        sortBox.addActionListener(e -> reload());
+        sortBox.addActionListener(e -> {
+            if (!adjusting) reload();
+        });
+    }
+
+    /**
+     * 05.12.2026 (гаммер: «кнопочка котра відкриє цей мод в меню "додати+" вже з цим модом вибраним»): з пошуку збірки,
+     * коли мода немає під її версію. Вкладка «Моди», фільтри скинуто, у пошуку назва мода, його картка першою з рамкою, і
+     * одразу відкривається її меню «Встановити» (у збірку, що підходить, чи нова збірка з цим модом). Якщо сторінку ще не
+     * показували, це станеться в {@link #shown()}.
+     */
+    public void focusMod(ModrinthBrowse.Hit hit) {
+        pendingFocus = hit;
+        if (loadedOnce) applyFocus();
+    }
+
+    private void applyFocus() {
+        ModrinthBrowse.Hit h = pendingFocus;
+        pendingFocus = null;
+        if (h == null) return;
+        focusHit = h;
+        adjusting = true;
+        try {
+            loaderBox.setSelectedIndex(0);
+            if (gameBox.getItemCount() > 0) gameBox.setSelectedIndex(0);
+            sortBox.setSelectedIndex(0);
+            if (categoryBox.getItemCount() > 0) categoryBox.setSelectedIndex(0);
+            search.setText(LookUi.plainText(h.title));
+        } finally {
+            adjusting = false;
+        }
+        debounce.stop();
+        if (kind != ModrinthBrowse.Kind.MOD && tabs != null) {
+            tabs.setInstalledOnly(true); // слухач вкладок: setKind(MOD), а він перешукує
+            debounce.stop();
+            if (kind == ModrinthBrowse.Kind.MOD) return;
+        }
+        reload();
     }
 
     /** Вкладка «Модпаки» чи «Моди»: свій заголовок, підказка, категорії; пошук і фільтри лишаються. */
@@ -271,6 +316,10 @@ public final class ModrinthPage extends JPanel {
 
     /** Сторінку показано: перший раз завантажити найпопулярніші модпаки і список версій гри. */
     public void shown() {
+        if (loadedOnce && pendingFocus != null) {
+            applyFocus();
+            return;
+        }
         if (loadedOnce) {
             // 18.11.2026 (власник: «після видалення збірки в модрінті вона залишилась як "встановлено"»): позначка
             // рахувалась лише при пошуку. Тепер при кожному поверненні на сторінку вона звіряється з диском у фоні, і якщо
@@ -289,7 +338,8 @@ public final class ModrinthPage extends JPanel {
             return;
         }
         loadedOnce = true;
-        reload();
+        if (pendingFocus != null) applyFocus();
+        else reload();
         if (curse) loadCurseCategories(kind);
         ModrinthBrowse.POOL.submit(() -> {
             try {
@@ -338,13 +388,17 @@ public final class ModrinthPage extends JPanel {
         more.setEnabled(false);
         ModrinthBrowse.POOL.submit(() -> {
             try {
-                final ModrinthBrowse.Page page = curse
-                        ? com.gummer.launcher.curseforge.CurseBrowse.search(launcher, k, query, game, loader, curseCat,
+                // 05.12.2026: розумний пошук (помилки, «IBEEditor», спершу збіг назви, під ним опис), див. SmartSearch
+                final boolean cf = curse;
+                final ModrinthBrowse.Page page = com.gummer.launcher.manage.SmartSearch.search(
+                        (cf ? "cf|" + curseCat : "mr|" + category) + "|page|" + game + "|" + loader, k, query, from,
+                        sort == ModrinthBrowse.Sort.BEST, (qq, off) -> cf
+                        ? com.gummer.launcher.curseforge.CurseBrowse.search(launcher, k, qq, game, loader, curseCat,
                         sort == ModrinthBrowse.Sort.NEWEST ? com.gummer.launcher.curseforge.CurseBrowse.Sort.NEWEST
                                 : sort == ModrinthBrowse.Sort.UPDATED ? com.gummer.launcher.curseforge.CurseBrowse.Sort.UPDATED
-                                : com.gummer.launcher.curseforge.CurseBrowse.Sort.BEST, from)
-                        : ModrinthBrowse.search(k, query, game,
-                        loader != null ? new String[]{loader} : null, from, ModrinthBrowse.Filter.POPULAR, sort, category);
+                                : com.gummer.launcher.curseforge.CurseBrowse.Sort.BEST, off)
+                        : ModrinthBrowse.search(k, qq, game,
+                        loader != null ? new String[]{loader} : null, off, ModrinthBrowse.Filter.POPULAR, sort, category));
                 boolean iconAdded = false;
                 for (ModrinthBrowse.Hit h : page.hits) {
                     if (k != ModrinthBrowse.Kind.MODPACK) continue;
@@ -382,7 +436,22 @@ public final class ModrinthPage extends JPanel {
 
     private void show(ModrinthBrowse.Page page, int from) {
         results.remove(more);
-        for (ModrinthBrowse.Hit h : page.hits) results.add(new Card(h, kind));
+        Card focused = null;
+        final ModrinthBrowse.Hit want = from == 0 && kind == ModrinthBrowse.Kind.MOD ? focusHit : null;
+        if (from == 0) focusHit = null;
+        if (want != null) {
+            // мод з пошуку збірки першим, навіть якщо пошук за назвою поставив його нижче чи не знайшов
+            ModrinthBrowse.Hit same = null;
+            for (ModrinthBrowse.Hit h : page.hits) if (want.id != null && want.id.equals(h.id)) same = h;
+            focused = new Card(same != null ? same : want, kind);
+            focused.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(LookTheme.palette().accent, 2, true), BorderFactory.createEmptyBorder(2, 2, 2, 2)));
+            results.add(focused);
+        }
+        for (ModrinthBrowse.Hit h : page.hits) {
+            if (want != null && want.id != null && want.id.equals(h.id)) continue;
+            results.add(new Card(h, kind));
+        }
         offset = from + page.hits.size();
         // 24.11.2026 (власник: «чому знайдено лише 10000 модпаків курсфордж?»): CurseForge більше 10000 не рахує
         status.setText(page.total == 0 ? tr("manage.browse.nothing")
@@ -394,6 +463,13 @@ public final class ModrinthPage extends JPanel {
         }
         results.revalidate();
         results.repaint();
+        if (focused != null) {
+            final Card c = focused;
+            SwingUtilities.invokeLater(() -> {
+                scroll.getVerticalScrollBar().setValue(0);
+                if (c.isShowing() && c.modInstall != null) c.modMenu(c.modInstall);
+            });
+        }
     }
 
     static String loaderTitle(String loader) {
@@ -566,6 +642,8 @@ public final class ModrinthPage extends JPanel {
         private final JButton versionsButton = LookUi.secondary(new JButton(tr("mpage.versions")));
         private final JPanel actions = new JPanel(new MigLayout("insets 0, gap 6", "[][][]", "[]"));
         private List<ModrinthBrowse.PackVersion> loaded;
+        /** Кнопка «Встановити» картки мода (для {@link #focusMod}), для модпаків null. */
+        private JButton modInstall;
 
         Card(final ModrinthBrowse.Hit h, ModrinthBrowse.Kind cardKind) {
             super(new BorderLayout());
@@ -599,6 +677,7 @@ public final class ModrinthPage extends JPanel {
                 install.putClientProperty("FlatLaf.styleClass", null);
                 install.addActionListener(e -> modMenu(install));
                 actions.add(install, "h 30!");
+                modInstall = install;
             } else {
                 if (h.installed && play != null) {
                     JButton go = LookUi.primary(new JButton(tr("mpage.play")));

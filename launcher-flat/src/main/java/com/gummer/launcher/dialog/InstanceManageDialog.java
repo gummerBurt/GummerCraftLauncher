@@ -83,6 +83,14 @@ public class InstanceManageDialog extends JDialog {
         default void buildUpdated(Instance instance) {
             instanceChanged();
         }
+
+        /**
+         * 05.12.2026: відкрити «Додати +» на сторінці Modrinth чи CurseForge з цим модом (вкладка «Моди», картка мода і
+         * його меню «Встановити»). false, якщо головне вікно цього не вміє.
+         */
+        default boolean openModPage(com.gummer.launcher.manage.ModrinthBrowse.Hit hit, boolean curse) {
+            return false;
+        }
     }
 
     private final Launcher launcher;
@@ -2960,9 +2968,12 @@ public class InstanceManageDialog extends JDialog {
                 com.gummer.launcher.manage.ModrinthBrowse.Page found = null;
                 Exception error = null;
                 try {
-                    found = cf ? com.gummer.launcher.curseforge.CurseBrowse.search(launcher, kind, q, game, curseLoader(), null,
-                            com.gummer.launcher.curseforge.CurseBrowse.Sort.BEST, from)
-                            : com.gummer.launcher.manage.ModrinthBrowse.search(kind, q, game, loaders, from, f);
+                    // 05.12.2026: розумний пошук (помилки, «IBEEditor», спершу збіг назви, під ним опис), див. SmartSearch
+                    found = com.gummer.launcher.manage.SmartSearch.search((cf ? "cf" : "mr|" + f) + "|manage|" + game + "|"
+                                    + (loaders == null ? "" : String.join(",", loaders)), kind, q, from, true,
+                            (qq, off) -> cf ? com.gummer.launcher.curseforge.CurseBrowse.search(launcher, kind, qq, game, curseLoader(), null,
+                                    com.gummer.launcher.curseforge.CurseBrowse.Sort.BEST, off)
+                                    : com.gummer.launcher.manage.ModrinthBrowse.search(kind, qq, game, loaders, off, f));
                     for (com.gummer.launcher.manage.ModrinthBrowse.Hit h : found.hits) h.installed = looksInstalled(h);
                 } catch (Exception ex) {
                     error = ex;
@@ -2979,6 +2990,7 @@ public class InstanceManageDialog extends JDialog {
                         total = page.total;
                         offset = from + page.hits.size();
                         hits = page.hits;
+                        if (!append) elsewhere(gen, q, cf, page);
                         // CurseForge більше 10000 не рахує (curseforge.CurseBrowse.MAX_RESULTS)
                         status.setText(total == 0 ? tr("manage.browse.nothing")
                                 : cf && total >= com.gummer.launcher.curseforge.CurseBrowse.MAX_RESULTS ? tr("cpage.foundMany")
@@ -3023,6 +3035,82 @@ public class InstanceManageDialog extends JDialog {
                         if (sp[0] != null) SwingUtilities.invokeLater(() -> sp[0].getVerticalScrollBar().setValue(keep[0]));
                     };
                     step[0].run();
+                });
+            });
+        }
+
+        /**
+         * 05.12.2026 (гаммер: «IBE Editor я тільки на 1.19 знайшов і переклацав всьо в кожній версії. бісить»): пошук
+         * збірки фільтрує за версією гри і завантажувачем, і мод, якого під них немає, не показувався зовсім. Тепер другим
+         * запитом без фільтра шукаються моди з тією ж назвою; ті, що є лише під інші версії, стають нагорі списку сірими,
+         * без «Встановити», з переліком версій і кнопкою «Відкрити в «Додати +»». Лише моди і лише пошук за назвою.
+         */
+        void elsewhere(final int gen, final String q, final boolean cf, final com.gummer.launcher.manage.ModrinthBrowse.Page main) {
+            if (kind != com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD || game == null || q == null || q.trim().length() < 3) return;
+            final java.util.Set<String> seen = new java.util.HashSet<String>();
+            for (com.gummer.launcher.manage.ModrinthBrowse.Hit h : main.hits) seen.add(h.id);
+            final boolean none = main.total == 0;
+            final String[] need = cf ? (curseLoader() != null ? new String[]{curseLoader()} : null) : loaders;
+            if (need == null) return;
+            com.gummer.launcher.manage.ModrinthBrowse.POOL.execute(() -> {
+                final List<Object[]> out = new ArrayList<Object[]>();
+                try {
+                    // 05.12.2026: той самий розумний пошук, щоб «IBEEditor» чи «jorneymap» знаходили мод і тут
+                    com.gummer.launcher.manage.ModrinthBrowse.Page any = com.gummer.launcher.manage.SmartSearch.search(
+                            (cf ? "cf" : "mr") + "|elsewhere", kind, q, 0, true, (qq, off) -> cf
+                                    ? com.gummer.launcher.curseforge.CurseBrowse.search(launcher, kind, qq, null, null, null,
+                                    com.gummer.launcher.curseforge.CurseBrowse.Sort.BEST, off)
+                                    : com.gummer.launcher.manage.ModrinthBrowse.search(kind, qq, null, null, off));
+                    List<com.gummer.launcher.manage.ModrinthBrowse.Hit> cand = new ArrayList<com.gummer.launcher.manage.ModrinthBrowse.Hit>();
+                    java.util.List<String> qs = java.util.Collections.singletonList(q);
+                    for (com.gummer.launcher.manage.ModrinthBrowse.Hit h : any.hits) {
+                        // під збірку щось знайшлось: лише мод з точно цією назвою (на «Sodium» інакше лізли «Create
+                        // Fabric Sodium Fix» і подібні); нічого не знайшлось: і схожі назви, з помилкою теж
+                        if (seen.contains(h.id)) continue;
+                        int t = com.gummer.launcher.manage.SmartSearch.tier(h, qs);
+                        if (none ? t >= 1 : t == 3) cand.add(h);
+                    }
+                    // найкращий збіг пошуку без фільтра і є той мод, що шукали («tacz» → «[TaCZ] Timeless and Classics
+                    // Zero»): якщо під збірку його немає, теж показати; для «jei», «Sodium» він уже серед знайдених
+                    if (!none && !any.hits.isEmpty()) {
+                        com.gummer.launcher.manage.ModrinthBrowse.Hit top = any.hits.get(0);
+                        if (!seen.contains(top.id) && !cand.contains(top)) cand.add(0, top);
+                    }
+                    // під збірку нічого, а назва не збіглась дослівно («IBE» замість «IBE Editor»): два найкращі збіги пошуку
+                    if (cand.isEmpty() && none) {
+                        for (com.gummer.launcher.manage.ModrinthBrowse.Hit h : any.hits) {
+                            if (cand.size() >= 2) break;
+                            if (!seen.contains(h.id)) cand.add(h);
+                        }
+                    }
+                    for (com.gummer.launcher.manage.ModrinthBrowse.Hit h : cand) {
+                        if (out.size() >= 3 || gen != generation) break;
+                        List<com.gummer.launcher.manage.ModrinthBrowse.PackVersion> vs = cf
+                                ? com.gummer.launcher.curseforge.CurseBrowse.modVersions(launcher, h)
+                                : com.gummer.launcher.manage.ModrinthBrowse.modVersions(h.id);
+                        // версія під збірку є (мод просто далі в списку) чи немає жодної, яку лаунчер уміє поставити
+                        if (vs.isEmpty() || com.gummer.launcher.manage.ModrinthBrowse.fits(vs, game, need)) continue;
+                        out.add(new Object[]{h, com.gummer.launcher.manage.ModrinthBrowse.availability(vs, 8)});
+                    }
+                } catch (Exception ex) {
+                    java.util.logging.Logger.getLogger(InstanceManageDialog.class.getName()).log(java.util.logging.Level.INFO,
+                            "Search without version filter failed: " + q, ex);
+                }
+                if (out.isEmpty()) return;
+                SwingUtilities.invokeLater(() -> {
+                    if (gen != generation) return; // уже новий пошук
+                    int at = 0;
+                    JLabel head = new JLabel(tr("manage.browse.elsewhereTitle", loaderTitle(need), game));
+                    head.setForeground(pal.text2);
+                    head.setFont(head.getFont().deriveFont(Font.BOLD, 12.5f));
+                    results.add(head, "wmin 0, gaptop 2", at++);
+                    for (Object[] o : out) {
+                        results.add(new HitRow((com.gummer.launcher.manage.ModrinthBrowse.Hit) o[0], (String) o[1], cf), "wmin 0", at++);
+                    }
+                    if (none) status.setText(tr("manage.browse.elsewhereOnly"));
+                    results.revalidate();
+                    results.repaint();
+                    relayoutLater(results);
                 });
             });
         }
@@ -3076,6 +3164,14 @@ public class InstanceManageDialog extends JDialog {
 
         final class HitRow extends JPanel {
             HitRow(final com.gummer.launcher.manage.ModrinthBrowse.Hit h) {
+                this(h, null, false);
+            }
+
+            /**
+             * @param elsewhere не null: мода немає під цю збірку, це перелік версій, під які він є (див. {@link #elsewhere});
+             *                  рядок без «Встановити» і «Версія...», з підказкою і «Відкрити в «Додати +»»
+             */
+            HitRow(final com.gummer.launcher.manage.ModrinthBrowse.Hit h, final String elsewhere, final boolean cf) {
                 super(new MigLayout("insets 8 10 8 8, gap 12 2, fillx", "[" + ICON + "!][grow,fill][]", "[]"));
                 setOpaque(false);
                 // 17.11.2026: іконка з пам'яті одразу, інакше у своєму пулі Modrinth (6 паралельно); довантажена лише
@@ -3117,9 +3213,36 @@ public class InstanceManageDialog extends JDialog {
                 // колонками, і «Встановлено» стояло на 6 px лівіше за «Встановити» в сусідніх рядках
                 JPanel actions = new JPanel(new MigLayout("insets 0, gap 6, hidemode 3", "[right]", "[]"));
                 actions.setOpaque(false);
-                actions.add(versions, "h 32!, split 2");
-                actions.add(install, "h 32!");
+                if (elsewhere != null) {
+                    // 05.12.2026: під цю збірку версії немає: замість «Встановити» перехід у «Додати +» з цим модом
+                    final JButton open = LookUi.secondary(new JButton(tr("manage.browse.elsewhereOpen")));
+                    open.setToolTipText(tr(cf ? "manage.browse.elsewhereOpenTipCurse" : "manage.browse.elsewhereOpenTip"));
+                    open.addActionListener(e -> {
+                        final String url = com.gummer.launcher.manage.ModrinthBrowse.projectUrl(kind, h);
+                        dispose();
+                        SwingUtilities.invokeLater(() -> {
+                            if (host == null || !host.openModPage(h, cf)) SwingHelper.openURL(url, getOwner());
+                        });
+                    });
+                    actions.add(open, "h 32!");
+                    name.setForeground(pal.text2);
+                } else {
+                    actions.add(versions, "h 32!, split 2");
+                    actions.add(install, "h 32!");
+                }
                 add(actions, "spany 3, aligny center, wrap");
+                if (elsewhere != null) {
+                    // 05.12.2026 (гаммер: «Там забагато тексту. Хоча нехай перерахунок версій буде, але якщо навести на
+                    // підказку мишкою»): коротко, а версії у спливній підказці
+                    JTextArea why = LookUi.body(tr("manage.browse.elsewhereHint"), true);
+                    why.setFont(why.getFont().deriveFont(Font.BOLD, 12f));
+                    why.setForeground(pal.warn);
+                    if (!elsewhere.isEmpty()) {
+                        why.setToolTipText(tr("manage.browse.elsewhereHintTip", elsewhere));
+                        name.setToolTipText(why.getToolTipText());
+                    }
+                    add(why, "skip 1, wmin 0, wrap");
+                }
                 if (h.description != null && !h.description.isEmpty()) {
                     JTextArea d = LookUi.body(cut(h.description, 200), true);
                     if (d.getCaret() instanceof javax.swing.text.DefaultCaret) {

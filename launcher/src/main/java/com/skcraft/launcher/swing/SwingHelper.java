@@ -374,7 +374,7 @@ public final class SwingHelper {
                 Window w = SwingUtilities.getWindowAncestor(move);
                 if (w != null) w.dispose();
                 com.gummer.launcher.util.DataDirCheck.offerMove(parent instanceof Window ? (Window) parent
-                        : parent != null ? SwingUtilities.getWindowAncestor(parent) : null, launcher);
+                        : parent != null ? SwingUtilities.getWindowAncestor(parent) : null, launcher, false);
             });
             if (row.getComponentCount() > 0) row.add(Box.createHorizontalStrut(8));
             row.add(move);

@@ -1740,6 +1740,11 @@ public class LauncherFrameFlat2 extends JFrame {
             }
 
             @Override
+            public boolean openModPage(com.gummer.launcher.manage.ModrinthBrowse.Hit hit, boolean curse) {
+                return LauncherFrameFlat2.this.openModPage(hit, curse);
+            }
+
+            @Override
             public void artChanged() {
                 refreshInstancesQuietly();
                 packArtChanged();
@@ -2150,6 +2155,29 @@ public class LauncherFrameFlat2 extends JFrame {
         } else {
             reselect(name);
         }
+    }
+
+    /**
+     * 05.12.2026: «Відкрити в «Додати +»» з пошуку збірки (мода немає під її версію): список «Усі», рядок Modrinth чи
+     * CurseForge, на його сторінці вкладка «Моди» з цим модом (ModrinthPage.focusMod).
+     */
+    private boolean openModPage(com.gummer.launcher.manage.ModrinthBrowse.Hit hit, boolean curse) {
+        ModrinthPage page = curse ? curseforgePage : modrinthPage;
+        if (page == null || hit == null) return false;
+        Instance row = curse ? InstanceTableModel.CURSEFORGE : InstanceTableModel.MODRINTH;
+        page.focusMod(hit);
+        launcher.getConfig().setLastInstanceAll(row.getName());
+        if (listSwitchRef != null && listSwitchRef.isInstalledOnly()) {
+            listSwitchRef.setInstalledOnly(false); // слухач перемикача: setInstalledOnly(false), він вибирає запам'ятований рядок
+        } else {
+            reselect(row.getName());
+        }
+        if (getSelectedInstance() != row) {
+            page.focusMod(null);
+            return false;
+        }
+        toFront();
+        return true;
     }
 
     private void setInstalledOnly(boolean on) {

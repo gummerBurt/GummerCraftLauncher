@@ -32,11 +32,11 @@ import java.util.logging.Level;
  * кожним запуском (власник: «змушувати міняти теку з документів в appdata я б не дуже хотів без нагальної потреби»).
  * Гравці, у яких гра з Документів іде, цього ніколи не побачать.</p>
  *
- * <p><b>Перехід</b> ({@link #offerMove}): нова тека в {@code bootstrap.yml} (як налаштування «Тека даних») на безпечну
+ * <p><b>Перехід</b> ({@link #offerMove}): з 05.12.2026 повне перенесення ({@link DataDirMoveUi#moveTo}) на безпечну
  * ({@code %LOCALAPPDATA%\GummerCraft\data} поруч з установкою лаунчера, якщо шлях підходить, інакше
- * {@code C:\GummerCraft}; тека створюється лише після «Перейти»), копія дрібних файлів гравця (акаунти, налаштування,
- * розмова з підтримкою), перезапуск. Збірки з CDN докачаються самі, старі файли лишаються на місці. Портативний
- * лаунчер (тека не з {@code bootstrap.yml}) не чіпається: лише порада.</p>
+ * {@code C:\GummerCraft}): усі збірки, світи, Java, акаунт, налаштування, з розміром, поступом, «Скасувати», відкатом і
+ * перезапуском. До того лише дрібні файли гравця і нова тека, а модпаки і свої збірки лишались у старій теці (лаунчер
+ * відкривався без них). Портативний лаунчер (тека не з {@code bootstrap.yml}) не чіпається: лише порада.</p>
  */
 @Log
 public final class DataDirCheck {
@@ -131,21 +131,32 @@ public final class DataDirCheck {
         }
     }
 
-    /** З вікна вильоту (потік інтерфейсу): пояснення і перехід на безпечну теку з перезапуском. */
+    /** З вікна вильоту «шлях з літерами, яких Java не бачить» (потік інтерфейсу). */
     public static void offerMove(Window owner, Launcher launcher) {
+        offerMove(owner, launcher, true);
+    }
+
+    /**
+     * Перенести гру на безпечну теку. 05.12.2026: повним перенесенням ({@link DataDirMoveUi#moveTo}: усі збірки, світи,
+     * Java, акаунт, з розміром, поступом, «Скасувати» і відкатом). Раніше тут перемикалась лише тека з акаунтом і
+     * налаштуваннями, а модпаки і свої збірки гравця лишались у старій теці: лаунчер відкривався без них.
+     *
+     * @param badLetters true: з вікна вильоту (пояснення про літери в шляху); false: з вікна «Windows не дає писати в
+     *                   теку» (пояснення вже у ньому)
+     */
+    public static void offerMove(Window owner, Launcher launcher, boolean badLetters) {
         final File base = launcher.getBaseDir();
-        File configured = null;
-        try {
-            configured = BootstrapConfig.get().getWorkingDirectory();
-        } catch (RuntimeException e) {
-            log.log(Level.INFO, "Data dir: no bootstrap.yml", e);
-        }
+        File configured = DataDirMoveUi.configuredDir();
         boolean viaBootstrap = configured != null && configured.getAbsoluteFile().equals(base.getAbsoluteFile());
         File target = viaBootstrap ? safeDir() : null;
+        String why = badLetters ? SharedLocale.tr("datadir.badLetters", base.getAbsolutePath()) : null;
+        if (target != null) {
+            DataDirMoveUi.moveTo(owner, launcher, target, why);
+            return;
+        }
 
-        String why = SharedLocale.tr("datadir.badLetters", base.getAbsolutePath());
-        String what = target != null ? SharedLocale.tr("datadir.move", target.getAbsolutePath()) : SharedLocale.tr("datadir.manual");
-        JTextArea text = new JTextArea(why + "\n\n" + what);
+        String what = SharedLocale.tr("datadir.manual");
+        JTextArea text = new JTextArea(why == null ? what : why + "\n\n" + what);
         text.setLineWrap(true);
         text.setWrapStyleWord(true);
         text.setEditable(false);
@@ -155,42 +166,6 @@ public final class DataDirCheck {
         text.setSize(new Dimension(460, 10));
         text.setPreferredSize(new Dimension(460, text.getPreferredSize().height));
 
-        if (target == null) {
-            JOptionPane.showMessageDialog(owner, text, SharedLocale.tr("datadir.title"), JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-        String moveLabel = SharedLocale.tr("datadir.moveButton");
-        Object[] options = {moveLabel, SharedLocale.tr("button.cancel")};
-        int a = JOptionPane.showOptionDialog(owner, text, SharedLocale.tr("datadir.title"), JOptionPane.DEFAULT_OPTION,
-                JOptionPane.WARNING_MESSAGE, null, options, options[0]);
-        if (a != 0) return;
-        try {
-            move(base, target);
-        } catch (IOException | RuntimeException e) {
-            log.log(Level.WARNING, "Data dir: move failed", e);
-            JOptionPane.showMessageDialog(owner, SharedLocale.tr("datadir.moveFailed", String.valueOf(e.getMessage())),
-                    SharedLocale.tr("datadir.title"), JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-        if (!SelfRestart.relaunchBootstrap()) {
-            JOptionPane.showMessageDialog(owner, SharedLocale.tr("datadir.restartManually"), SharedLocale.tr("datadir.title"),
-                    JOptionPane.INFORMATION_MESSAGE);
-        }
-    }
-
-    /** Копія дрібних файлів гравця і нова тека в bootstrap.yml. Пакетний доступ для перевірки. */
-    static void move(File from, File to) throws IOException {
-        Files.createDirectories(to.toPath());
-        for (String name : CARRY) {
-            File src = new File(from, name);
-            File dst = new File(to, name);
-            if (src.isFile() && !dst.exists()) {
-                Files.copy(src.toPath(), dst.toPath(), StandardCopyOption.COPY_ATTRIBUTES);
-            }
-        }
-        BootstrapConfig cfg = BootstrapConfig.get();
-        cfg.setWorkingDirectory(to.getAbsoluteFile());
-        cfg.save();
-        log.info("Data dir moved: " + from.getAbsolutePath() + " -> " + to.getAbsolutePath());
+        JOptionPane.showMessageDialog(owner, text, SharedLocale.tr("datadir.title"), JOptionPane.WARNING_MESSAGE);
     }
 }
