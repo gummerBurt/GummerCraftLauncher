@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.43.9
+## What's new in 1.43.10
+
+**1.43.10 (hotfix):** The guilty mod when the crash report does not name it: the launcher finds the mod by the first line of the stack and offers to disable exactly that mod instead of "could not determine the cause". An empty settings file is no longer blamed for a crash without evidence and is no longer removed over and over if the mod itself creates it empty. When Windows ran out of memory (RAM and page file), the launcher says so instead of advising to lower the game memory or update the driver. If the settings ask for more memory than the computer has, the game gets RAM minus 2 GB for this launch.
 
 **1.43.9 (hotfix):** Crashes in builds with Not Enough Crashes: with Not Enough Crashes the game shows its own error screen after a crash and then closes as if the player just quit. The launcher used to count that as a normal exit: no crash window, and the helper said "0 problems". Now such a crash is recognised by the report the game managed to save, and the launcher shows the crash window with the cause and buttons. If the report lists Minecraft itself first among the suspected mods, the launcher names the mod whose code crashed (for example, Perfect Plushie API inside Perfect Homestead Plushies), and "Disable" disables exactly that mod. Clearer texts: the advice about a mod made for a newer Java, an outdated graphics driver and a data folder without write access.
 

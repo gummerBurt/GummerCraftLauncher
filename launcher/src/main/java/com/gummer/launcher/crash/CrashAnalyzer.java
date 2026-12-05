@@ -109,6 +109,8 @@ public final class CrashAnalyzer {
         public String drive;
         /** 29.11.2026: blankConfig і disk: порожні конфіги модів (шляхи від теки гри). */
         public java.util.List<String> blankConfigs = java.util.Collections.emptyList();
+        /** 05.12.2026: memoryCommit, грі дано понад 40% оперативної: порада зменшити пам'ять гри (#216, #217: 4 ГБ з 8). */
+        public boolean heapHigh;
         /**
          * 30.11.2026 (тікет #171): driver: Java впала в коді OpenGL під час гри (кадр {@code org.lwjgl.opengl} у
          * hs_err), тож порада ширша: чисте встановлення драйвера, Threaded optimization, віртуальні монітори.
@@ -202,12 +204,19 @@ public final class CrashAnalyzer {
         Diagnosis path = oldGamePath(instance, t, source);
         if (path != null) return path;
         // 30.11.2026 (тікет #142): текст самого звіту про збій окремо: помилки, яких у ньому немає, гра пережила
-        Diagnosis d = match(t, source, crash != null ? tail(crash) : null);
+        String crashText = crash != null ? tail(crash) : null;
+        Diagnosis d = match(t, source, crashText);
+        // 05.12.2026 (тікети #235, #236): звіт про збій є, але винного не назвав. Мод, чий код першим стоїть у стеку звіту
+        // (Chunky у Fabric, SmoothGUI у NeoForge), певніший за порожні конфіги і за «причину визначити не вдалося»
+        if (d == null && crashText != null) d = topFrameMod(instance, crashText, source);
+        // 05.12.2026 (тікет #238): Java не отримала пам'ять, хоча грі дано небагато: забився файл підкачки Windows
+        // (і #216: «драйвер», а насправді пам'ять закінчилась, див. pageFileFull)
+        if (d != null && hsErr != null) d = pageFileFull(tail(hsErr), d);
         // 29.11.2026 (тікети #164-#166): лаунчер сам міряє вільне місце і шукає порожні конфіги модів. На повному диску
         // мод не дописав свій конфіг (WTHIT), а помилки запису в лозі немає: моди її ковтають, і раніше було «невідомо»
         Diagnosis space = lowDisk(instance, d, source);
         if (space != null) return space;
-        Diagnosis blank = blankConfig(instance, d, source);
+        Diagnosis blank = blankConfig(instance, d, source, crashText);
         if (blank != null) return blank;
         if (d != null && "worldDataMissing".equals(d.key)) return withDataMod(instance, d);
         boolean accessViolation = exitCode == -1073741819 || exitCode == -1073740791;
@@ -277,7 +286,7 @@ public final class CrashAnalyzer {
             "corrupt", "brokenConfig", "brokenFmlConfig", "disk", "modCrash", "unknown"));
     /** Причини, певніші за мало місця навіть на майже повному диску: Java не стартувала з інших причин. */
     private static final java.util.Set<String> SPACE_STRONGER = new java.util.HashSet<String>(java.util.Arrays.asList(
-            "jvmArg", "launcherLocked", "memoryTooHigh", "javaVersion", "macArch"));
+            "jvmArg", "launcherLocked", "memoryTooHigh", "memoryCommit", "javaVersion", "macArch"));
 
     /**
      * 29.11.2026: мало місця на диску збірки. Менше {@link DiskCheck#LOW}: головна причина (крім {@link #SPACE_STRONGER});
@@ -302,18 +311,62 @@ public final class CrashAnalyzer {
         return out;
     }
 
+    /**
+     * Головна частина останнього звіту про збій: опис і стек до «A detailed walkthrough», без приміток NeoForge і Forge
+     * до кадрів ({@code ~[jar]} і {@code {neoforge:mixin[... from mod X, ...]}}: там усі моди, які чіпали клас, а не винні).
+     */
+    static String crashHead(String crashText) {
+        int from = Math.max(0, crashText.lastIndexOf("---- Minecraft Crash Report ----"));
+        int to = crashText.indexOf("A detailed walkthrough", from);
+        String head = crashText.substring(from, to > from ? to : crashText.length());
+        return head.replaceAll("\\{[^}\\n]*\\}", "").replaceAll("~\\[[^\\]\\n]*\\]", "");
+    }
+
+    /**
+     * Звіт про збій стосується цього конфігу: у головній частині ({@link #crashHead}) є ім'я файлу, його тека в
+     * {@code config/} чи початок імені до «-»/«_» (від 4 літер). WTHIT (#164): {@code config/waila/waila_plugins.json5} і
+     * {@code mcp.mobius.waila.config.PluginConfig.reload} у стеку.
+     */
+    static boolean crashMentions(String crashText, String configPath) {
+        String head = crashHead(crashText).toLowerCase(java.util.Locale.ROOT);
+        String path = configPath.toLowerCase(java.util.Locale.ROOT);
+        String name = path.substring(path.lastIndexOf('/') + 1);
+        if (head.contains(name)) return true;
+        java.util.Set<String> tokens = new java.util.HashSet<String>(java.util.Arrays.asList(head.split("[^a-z0-9_]+")));
+        java.util.List<String> keys = new java.util.ArrayList<String>();
+        String[] parts = path.split("/");
+        if (parts.length > 2) keys.add(parts[1]); // config/<тека>/...
+        String base = name.contains(".") ? name.substring(0, name.indexOf('.')) : name;
+        keys.add(base);
+        keys.add(base.split("[-_]")[0]);
+        for (String k : keys) {
+            if (k.length() >= 4 && !"config".equals(k) && !"client".equals(k) && !"common".equals(k) && tokens.contains(k)) return true;
+        }
+        return false;
+    }
+
     /** Причини, які порожній конфіг мода пояснює краще (мод упав, читаючи порожній файл). */
     private static final java.util.Set<String> BLANK_WEAK = new java.util.HashSet<String>(java.util.Arrays.asList(
-            "corrupt", "brokenConfig", "brokenFmlConfig", "modCrash"));
+            "corrupt", "brokenConfig", "brokenFmlConfig", "modCrash", "modStack"));
 
-    /** 29.11.2026: порожні конфіги модів, коли певнішої причини немає: кнопка відновити (з модпака) чи прибрати. */
-    static Diagnosis blankConfig(Instance instance, Diagnosis d, File source) {
+    /**
+     * 29.11.2026: порожні конфіги модів, коли певнішої причини немає: кнопка відновити (з модпака) чи прибрати.
+     * 05.12.2026 (тікет #236): якщо є звіт про збій, лише конфіг, про який цей звіт (див. {@link #crashMentions}). У #236
+     * гра падала на відкритті інвентаря («Can only blur once per frame»), а помічник тричі поспіль називав порожній
+     * gameplay.toml Biomes O' Plenty.
+     */
+    static Diagnosis blankConfig(Instance instance, Diagnosis d, File source, String crashText) {
         if (d != null && !BLANK_WEAK.contains(d.key)) return null;
         java.util.List<String> blanks;
         try {
             blanks = ConfigRepair.find(instance);
         } catch (RuntimeException e) {
             return null;
+        }
+        if (crashText != null) {
+            java.util.List<String> related = new java.util.ArrayList<String>();
+            for (String b : blanks) if (crashMentions(crashText, b)) related.add(b);
+            blanks = related;
         }
         if (blanks.isEmpty()) return null;
         String first = blanks.get(0).substring(blanks.get(0).lastIndexOf('/') + 1);
@@ -449,7 +502,9 @@ public final class CrashAnalyzer {
      */
     static String suspectedInTopFrame(String t) {
         Matcher list = Pattern.compile("Suspected Mods?:\\s*([^\\n]+)").matcher(t);
-        Matcher frame = Pattern.compile("\\n\\s*at (?:[a-z]+//)*(?:MC//)?([A-Za-z0-9_.$]+)\\.[A-Za-z0-9_$<>]+\\(").matcher(t);
+        // 05.12.2026: і кадри NeoForge 1.21+ («at TRANSFORMER/perfectplushieapi@1.1.0/com.nyfaria...»), раніше вони не
+        // збігались зовсім, і правило мовчало для NeoForge
+        Matcher frame = Pattern.compile("\\n\\s*at (?:[A-Za-z]+/)?(?:[a-z0-9_.\\-]+@[^/\\s]+/)?(?:[a-z]+//)*(?:MC//)?/?([A-Za-z0-9_.$]+)\\.[A-Za-z0-9_$<>]+\\(").matcher(t);
         int report = Math.max(0, t.lastIndexOf("---- Minecraft Crash Report ----")); // стек самого звіту, не ранніх помилок логу
         if (!list.find(report) || !frame.find(report)) return null;
         String cls = frame.group(1).toLowerCase(java.util.Locale.ROOT);
@@ -891,7 +946,9 @@ public final class CrashAnalyzer {
         if (entry.find() && !BUILTIN.contains(entry.group(1))) {
             return new Diagnosis("modCrash", Action.NONE, entry.group(1), source);
         }
-        Matcher fromMod = Pattern.compile("from mod ([a-z0-9_\\-]+)").matcher(strict);
+        // 05.12.2026 (тікет #236): без приміток NeoForge до кадрів («{neoforge:mixin[APP:blur.mixins.json:X from mod blur,
+        // ...]}»): там перелік усіх модів з міксинами в цьому класі, і першим був Blur, хоча він лише читав поле
+        Matcher fromMod = Pattern.compile("from mod ([a-z0-9_\\-]+)").matcher(strict.replaceAll("\\{[^}\\n]*\\}", ""));
         while (fromMod.find()) {
             if (!BUILTIN.contains(fromMod.group(1))) return new Diagnosis("modCrash", Action.NONE, fromMod.group(1), source);
         }
@@ -1162,6 +1219,139 @@ public final class CrashAnalyzer {
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    /**
+     * Кадр стеку: група 1 id мода з кадру NeoForge і Forge 1.21+ («at TRANSFORMER/smoothgui@2.1.0/com.ezzenix...»), група 2
+     * клас. Префікси «knot//», «MC//», «java.base/» пропускаються.
+     */
+    private static final Pattern STACK_FRAME = Pattern.compile(
+            "(?m)^\\s*at (?:[A-Za-z0-9_.\\-]+/)?(?:([a-z0-9_.\\-]+)@[^/\\s]+/)?/?([A-Za-z0-9_$.]+)\\.[A-Za-z0-9_$<>\\-]+\\(");
+    /** Скільки перших кадрів звіту дивитись: далі вже код, що лише викликав місце вильоту. */
+    private static final int TOP_FRAMES = 12;
+
+    /**
+     * 05.12.2026 (тікети #235, #236): звіт про збій є, а винного мода він не назвав (Fabric «Suspected Mods» не пише,
+     * NeoForge 26.x теж не завжди). Беремо перший кадр стеку звіту, що не є кодом гри, Java чи завантажувача: id мода з
+     * кадру NeoForge, інакше jar збірки, у якому лежить клас кадру. #235: «IllegalStateException: Chunky is not loaded» у
+     * {@code org.popcraft.chunky.ChunkyProvider} (Distant Horizons звернувся до Chunky до його запуску), було «причину
+     * визначити не вдалося». #236: «Can only blur once per frame», перший мод у стеку {@code smoothgui}, було «порожній
+     * конфіг». Мод з модпака StalDayZ (заблокований) чи мод, якого не знайдено в збірці: null, як раніше.
+     */
+    static Diagnosis topFrameMod(Instance instance, String crashText, File source) {
+        try {
+            Matcher f = STACK_FRAME.matcher(crashHead(crashText));
+            java.util.List<String> ids = new java.util.ArrayList<String>();
+            java.util.List<String> classes = new java.util.ArrayList<String>();
+            for (int n = 0; f.find() && n < TOP_FRAMES; n++) {
+                String module = f.group(1), cls = f.group(2);
+                if (module != null) {
+                    if (BUILTIN.contains(module) || module.startsWith("fabric") || module.contains(".")) continue;
+                    ids.add(module);
+                    classes.add(null);
+                    break; // NeoForge сам назвав мод кадру
+                }
+                if (platformClass(cls) || libraryClass(cls) || cls.indexOf('.') < 0) continue;
+                ids.add(null);
+                classes.add(classEntry(cls));
+            }
+            if (ids.isEmpty()) return null;
+            boolean anyClass = false;
+            for (String c : classes) anyClass |= c != null;
+            com.gummer.launcher.manage.InstanceMods.Mod best = null;
+            int bestAt = Integer.MAX_VALUE;
+            for (com.gummer.launcher.manage.InstanceMods.Mod m : com.gummer.launcher.manage.InstanceMods.list(instance)) {
+                if (!m.enabled) continue;
+                int at = -1;
+                com.gummer.launcher.manage.ModInfo info = null;
+                for (int i = 0; i < ids.size() && i < bestAt && at < 0; i++) {
+                    if (ids.get(i) != null) {
+                        if (info == null) info = com.gummer.launcher.manage.ModInfo.of(m.file);
+                        if (info.provides.contains(ids.get(i))) at = i;
+                    }
+                }
+                if (at < 0 && anyClass) {
+                    try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(m.file)) {
+                        for (int i = 0; i < classes.size() && i < bestAt && at < 0; i++) {
+                            if (classes.get(i) != null && z.getEntry(classes.get(i)) != null) at = i;
+                        }
+                    } catch (IOException | RuntimeException ignored) {
+                        // не jar чи пошкоджений: далі
+                    }
+                }
+                if (at >= 0 && at < bestAt) {
+                    best = m;
+                    bestAt = at;
+                }
+            }
+            if (best == null || best.locked) return null;
+            com.gummer.launcher.manage.ModInfo info = com.gummer.launcher.manage.ModInfo.of(best.file);
+            String name = info.name != null ? info.name : best.name;
+            return new Diagnosis("modStack", Action.DISABLE_MOD, name, source, best.file);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Бібліотеки, які гра і завантажувачі вантажать самі, а моди часто вшивають у свій jar (Guava, Netty, LWJGL...).
+     * Кадр у них не показує мод: #86, #93, #98 «ConcurrentModificationException» у {@code com.google.common.collect.
+     * HashBiMap} (Forge 1.16.5), а jar мода з вшитою Guava інакше став би «винним».
+     */
+    private static boolean libraryClass(String cls) {
+        for (String p : new String[]{"com.google.", "org.apache.", "io.netty.", "org.lwjgl.", "it.unimi.", "org.slf4j.", "com.fasterxml.",
+                "org.joml.", "oshi.", "com.electronwill.", "net.jodah.", "com.ibm.icu.", "org.jetbrains.", "org.intellij.", "io.github.llamalad7."}) {
+            if (cls.startsWith(p)) return true;
+        }
+        return false;
+    }
+
+    /** hs_err Windows: «TotalPageFile size 18145M (AvailPageFile size 78M)». */
+    private static final Pattern PAGE_FILE = Pattern.compile("TotalPageFile size (\\d+)M \\(AvailPageFile size (\\d+)M\\)");
+    /** hs_err: «system-wide physical 16113M (572M free)». */
+    private static final Pattern PHYSICAL = Pattern.compile("physical (\\d+)M \\((\\d+)M free\\)");
+    private static final Pattern XMX = Pattern.compile("-Xmx(\\d+)([mMgG])\\b");
+    /** Менше цього вільного на системному диску: Windows не може збільшити файл підкачки (порада звільнити місце). */
+    static final long PAGE_FILE_DISK = 5L * 1024 * 1024 * 1024;
+
+    /**
+     * 05.12.2026 (тікет #238): «There is insufficient memory for the Java Runtime Environment», а грі дано лише 4 ГБ з 16.
+     * Причина не в налаштуванні: у Windows закінчилась уся пам'ять разом з файлом підкачки (hs_err: вільно 572 МБ
+     * оперативної, «AvailPageFile size 78M»). Того ж гравця #237: на диску C: 271 МБ, тож файл підкачки не міг вирости.
+     * Порада «зменш пам'ять до 4 ГБ» тут хибна. Грі дано до 60% оперативної і файл підкачки майже повний: memoryCommit,
+     * з вільним місцем системного диска. Інакше як було.
+     *
+     * <p>Те саме з «driver» (перевірка всіх hs_err тікетів 05.12): #216, ПК з 8 ГБ, виліт у ig9icd64.dll, а вільно 98 МБ
+     * оперативної і 17 МБ файлу підкачки; через день той самий ПК дав #217 (memoryTooHigh, 0 МБ файлу підкачки). Драйвер
+     * упав, бо Windows не дала йому пам'яті: оновлення драйвера тут не допоможе. Для driver поріг суворіший (обидва майже
+     * на нулі), щоб справжній виліт драйвера на зайнятому ПК лишався драйвером. Понад 40% оперативної грі:
+     * {@link Diagnosis#heapHigh}, порада зменшити пам'ять гри (на 8 ГБ віддати 4 разом з браузером не вийде).
+     */
+    static Diagnosis pageFileFull(String t, Diagnosis d) {
+        boolean driver = "driver".equals(d.key) && !d.glCrash;
+        if (!driver && !"memoryTooHigh".equals(d.key)) return d;
+        Matcher pf = PAGE_FILE.matcher(t);
+        Matcher ph = PHYSICAL.matcher(t);
+        if (!pf.find() || !ph.find()) return d;
+        long avail = Long.parseLong(pf.group(2));
+        long physical = Long.parseLong(ph.group(1));
+        long physicalFree = Long.parseLong(ph.group(2));
+        long xmx = 0;
+        Matcher x = XMX.matcher(t);
+        while (x.find()) {
+            long v = Long.parseLong(x.group(1));
+            xmx = Character.toLowerCase(x.group(2).charAt(0)) == 'g' ? v * 1024 : v;
+        }
+        if (xmx <= 0 || physical <= 0) return d;
+        if (driver ? avail > 64 || physicalFree > 300 : avail > 512 || xmx > physical * 6 / 10) return d;
+        boolean high = xmx > physical * 4 / 10;
+        Diagnosis out = new Diagnosis("memoryCommit", high ? Action.MEMORY : Action.NONE, DiskCheck.human(xmx * 1024 * 1024), d.source);
+        out.heapHigh = high;
+        String sys = System.getenv("SystemDrive");
+        File root = new File((sys != null && !sys.isEmpty() ? sys : "C:") + File.separator);
+        out.freeBytes = DiskCheck.free(root);
+        out.drive = DiskCheck.drive(root);
+        return out;
     }
 
     /** У jar є хоч один з цих файлів міксинів (у корені, як їх пише Mixin). */

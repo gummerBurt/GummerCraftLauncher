@@ -450,6 +450,9 @@ public final class CrashDialog {
                 // місце закінчилось під час гри, а зараз його вже досить: не писати «вільно лише»
                 : "disk".equals(d.key) && d.freeBytes >= DiskCheck.TIGHT ? "crash.disk.adviceWas"
                 : "disk".equals(d.key) && !d.blankConfigs.isEmpty() ? "crash.disk.adviceConfig"
+                // 05.12.2026 (тікет #238): файл підкачки Windows повний; на системному диску мало місця, щоб він виріс
+                : "memoryCommit".equals(d.key) ? "crash.memoryCommit.advice" + (d.heapHigh ? "High" : "")
+                        + (d.freeBytes >= 0 && d.freeBytes < CrashAnalyzer.PAGE_FILE_DISK ? "Disk" : "")
                 // 30.11.2026 (тікет #171): виліт у коді OpenGL під час гри: ширша порада про драйвер
                 : "driver".equals(d.key) && d.glCrash ? "crash.driver.adviceGl"
                 // 30.11.2026 (тікет #142): мод, на який посилаються дані світу, є, але не тієї версії; чи без назви даних

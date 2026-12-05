@@ -91,6 +91,47 @@ public final class ConfigRepair {
         List<String> out = new ArrayList<String>();
         int[] seen = {0};
         scan(root, new File(root, "config"), 0, seen, out);
+        if (out.isEmpty()) return out;
+        // 05.12.2026 (тікет #236, Biomes O' Plenty у BMC6): лаунчер уже прибирав цей файл, а мод знову створив його
+        // порожнім. Отже, порожній це його нормальний стан, а не пошкодження: не називати причиною вильоту і не прибирати
+        // перед кожним запуском (гравець ходив по колу: «Полагодити», той самий виліт, знову той самий конфіг)
+        Set<String> moved = movedBefore(root);
+        if (moved.isEmpty()) return out;
+        List<String> kept = new ArrayList<String>();
+        for (String path : out) {
+            String name = path.substring(path.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+            if (!moved.contains(path.toLowerCase(Locale.ROOT)) && !moved.contains("?/" + name)) kept.add(path);
+        }
+        return kept;
+    }
+
+    /** Список прибраних конфігів: рядок на файл, шлях від теки гри. */
+    private static final String MOVED_LIST = "moved.txt";
+
+    /**
+     * Шляхи конфігів, які лаунчер уже переносив у {@code .gummer/broken-config} (малими літерами). Перенесені до
+     * 1.43.10 записано лише як {@code <час>-<ім'я>}: для них «?/ім'я» (без теки).
+     */
+    static Set<String> movedBefore(File root) {
+        Set<String> out = new HashSet<String>();
+        File dir = new File(new File(root, ".gummer"), "broken-config");
+        File[] files = dir.listFiles();
+        if (files == null) return out;
+        for (File f : files) {
+            String n = f.getName();
+            if (n.equals(MOVED_LIST)) {
+                try {
+                    for (String line : Files.readAllLines(f.toPath(), java.nio.charset.StandardCharsets.UTF_8)) {
+                        if (!line.trim().isEmpty()) out.add(line.trim().toLowerCase(Locale.ROOT));
+                    }
+                } catch (IOException e) {
+                    log.log(Level.FINE, "Could not read " + f, e);
+                }
+                continue;
+            }
+            int dash = n.indexOf('-');
+            if (dash > 0 && n.substring(0, dash).matches("[0-9]+")) out.add("?/" + n.substring(dash + 1).toLowerCase(Locale.ROOT));
+        }
         return out;
     }
 
@@ -119,6 +160,12 @@ public final class ConfigRepair {
                 Files.move(f.toPath(), new File(dir, System.currentTimeMillis() + "-" + f.getName()).toPath(),
                         StandardCopyOption.REPLACE_EXISTING);
                 fixes.add(new Fix(path, false));
+                try {
+                    Files.write(new File(dir, MOVED_LIST).toPath(), (path + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                            java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+                } catch (IOException ex) {
+                    log.log(Level.FINE, "Could not note moved config " + path, ex);
+                }
             } catch (IOException ex) {
                 log.log(Level.WARNING, "Could not move empty config " + path, ex);
             }

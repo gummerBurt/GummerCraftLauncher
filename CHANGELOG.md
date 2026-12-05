@@ -4,6 +4,13 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.43.10
+
+- **Винний мод, коли звіт про збій його не назвав.** Якщо гра впала в коді мода, а звіт про збій винного не назвав (на Fabric так майже завжди), лаунчер знаходить мод за першим рядком стеку і пропонує вимкнути саме його. Раніше було «причину визначити не вдалося» (наприклад, Chunky разом з Distant Horizons чи SmoothGUI у збірках на NeoForge).
+- **Порожній файл налаштувань більше не причина без доказів.** Лаунчер називає порожній конфіг причиною вильоту, лише якщо звіт про збій стосується цього мода. Якщо мод сам знову створює порожній файл, лаунчер більше не прибирає його перед кожним запуском і не пропонує «полагодити» по колу.
+- **Коли в Windows закінчилась пам'ять.** Якщо Java не отримала пам'ять, хоча грі дано небагато, чи гра впала «в драйвері», коли оперативна пам'ять і файл підкачки вже зайняті, лаунчер пише, що в Windows закінчилась пам'ять, а не радить зменшити пам'ять гри чи оновити драйвер. Якщо файл підкачки не може вирости через майже повний системний диск, вікно каже, скільки там вільно.
+- **Не більше пам'яті, ніж є в комп'ютері.** Якщо в налаштуваннях стоїть більше пам'яті, ніж комп'ютер може дати, лаунчер на цей запуск дає грі оперативну пам'ять мінус 2 ГБ (на комп'ютері до 6 ГБ 60%), щоб Windows та іншим програмам щось лишилось. Саме налаштування не змінюється.
+
 ## 1.43.9
 
 - **Вильоти зі збірок з Not Enough Crashes.** Якщо в збірці стоїть Not Enough Crashes, гра після вильоту показує свій екран помилки, а потім закривається так, ніби гравець просто вийшов. Лаунчер раніше вважав це звичайним виходом: вікна вильоту не було, а «Помічник» писав «0 проблем». Тепер такий виліт впізнається за звітом, який гра встигла записати, і лаунчер показує вікно з причиною та кнопками. Якщо звіт починає список підозрюваних модів із самого Minecraft, лаунчер називає мод, у коді якого стався виліт (наприклад, Perfect Plushie API, вбудовану в Perfect Homestead Plushies), і кнопка «Вимкнути» вимикає саме його.
@@ -515,6 +522,8 @@
 ---
 
 ## English changelog
+
+**1.43.10:** The guilty mod when the crash report does not name it: if the game crashed in a mod's code and the report names no culprit (almost always on Fabric), the launcher finds the mod by the first line of the stack and offers to disable exactly that mod, instead of "could not determine the cause" (for example Chunky with Distant Horizons, or SmoothGUI in NeoForge builds). An empty settings file is no longer blamed without evidence: only when the crash report is about that mod, and a file the mod itself creates empty again is no longer removed before every start or offered as a fix over and over. When Windows ran out of memory: if Java could not get memory although the game gets little, or the game crashed "in the driver" while RAM and the page file were full, the launcher says Windows ran out of memory instead of advising to lower the game memory or update the driver, and shows how much is free on the system drive when the page file cannot grow. No more memory than the computer has: if the settings ask for more than the computer can give, the launcher gives the game RAM minus 2 GB for this launch (60% on computers with up to 6 GB), so Windows and other programs keep something. The setting itself is not changed.
 
 **1.43.9:** Crashes in builds with Not Enough Crashes: with Not Enough Crashes the game shows its own error screen after a crash and then closes as if the player just quit. The launcher used to count that as a normal exit: no crash window, and the helper said "0 problems". Now such a crash is recognised by the report the game managed to save, and the launcher shows the crash window with the cause and buttons. If the report lists Minecraft itself first among the suspected mods, the launcher names the mod whose code crashed (for example, Perfect Plushie API inside Perfect Homestead Plushies), and "Disable" disables exactly that mod. Clearer texts: the advice about a mod made for a newer Java, an outdated graphics driver and a data folder without write access.
 

@@ -359,6 +359,21 @@ public class Runner implements Callable<Process>, ProgressObservable {
      *
      * @throws IOException on I/O error
      */
+    /** Найбільше МБ, яке можна дати грі на цьому ПК (див. виклик), або 0, якщо оперативну не вдалося дізнатись. */
+    static int memoryCeiling() {
+        try {
+            return memoryCeiling(Environment.getTotalSystemMemory() / (1024L * 1024));
+        } catch (RuntimeException | LinkageError e) {
+            return 0;
+        }
+    }
+
+    static int memoryCeiling(long ramMb) {
+        if (ramMb <= 0) return 0;
+        long ceiling = ramMb <= 6144 ? ramMb * 6 / 10 : ramMb - 2048;
+        return (int) Math.max(1024, ceiling);
+    }
+
     private void addJvmArgs() throws IOException, LauncherException {
         Optional<MemorySettings> memorySettings = Optional.ofNullable(instance.getSettings().getMemorySettings());
 
@@ -382,6 +397,14 @@ public class Runner implements Callable<Process>, ProgressObservable {
         } else {
             log.info("Max memory " + maxMemory + " MB (" + (plan[1] == com.gummer.launcher.manage.MemoryAdvice.FROM_BUILD
                     ? "this build's own setting" : "launcher setting" + (config.isMemoryChosen() ? ", chosen by the player" : "")) + ")");
+        }
+        // 05.12.2026 (тікет #235, гаммер: «виправляй споріднені»): гравець виставив 15360 МБ на ПК з 15289 МБ, і гра двічі
+        // стартувала з -Xms15360M -Xmx15360M: Windows і решті програм не лишалось нічого. Стеля: оперативна мінус 2 ГБ
+        // (на ПК до 6 ГБ 60% оперативної), не нижче 1 ГБ. Лише на цей запуск, налаштування гравця не міняється
+        int ceiling = memoryCeiling();
+        if (ceiling > 0 && maxMemory > ceiling) {
+            log.warning("Max memory " + maxMemory + " MB is more than this computer can give, lowered to " + ceiling + " MB for this launch");
+            maxMemory = ceiling;
         }
         if (minMemory > maxMemory) minMemory = maxMemory;
 
