@@ -389,7 +389,7 @@ public final class CrashDialog {
     /** Причини в модах: для них кнопка «Моди збірки». */
     private static final java.util.Set<String> MOD_KEYS = new java.util.HashSet<String>(java.util.Arrays.asList(
             "duplicateMod", "modConflict", "mixin", "missingDep", "depTooOld", "modCrash", "modClassMissing",
-            "modBreaksMod", "modSuspect", "modStack", "modLoaderApi"));
+            "modBreaksMod", "modSuspect", "modStack", "modLoaderApi", "packageClash", "friendModClash", "friendModVersion"));
     /** Причини, де стара порада радить перевстановити пак: для збірок зі своїми модами є інша (adviceOwn). */
     private static final java.util.Set<String> OWN_ADVICE = new java.util.HashSet<String>(java.util.Arrays.asList(
             "duplicateMod", "modConflict", "mixin"));

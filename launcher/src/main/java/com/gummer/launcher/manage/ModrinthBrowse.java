@@ -592,6 +592,11 @@ public final class ModrinthBrowse {
             }
             if (primary == null && v.path("files").size() > 0) primary = v.path("files").get(0);
             if (primary == null) continue;
+            // 05.12.2026 (тікет #249): версія, яка на цій грі точно не запускається, хоч і заявлена сумісною
+            if (kind == Kind.MOD && KnownBadVersions.bad(hit.slug, v.path("version_number").asText(""), gameVersion, shaderLoaders[0])) {
+                log.info("Modrinth " + hit.slug + " " + v.path("version_number").asText("") + ": known not to work on " + gameVersion + ", skipped");
+                continue;
+            }
             JsonNode[] c = new JsonNode[]{v, primary};
             if (versionId != null && versionId.equals(v.path("id").asText(""))) pinned = c;
             ("release".equals(v.path("version_type").asText("release")) ? releases : others).add(c);

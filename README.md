@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.43.11
+## What's new in 1.43.12
+
+**1.43.12 (hotfix):** Builds imported from TLauncher keep their mods and the right game version (TLauncher keeps them in `versions/<name>`). The "Play with a friend" mod e4all 2.5.5 and 2.6.0 crash Fabric 1.18-1.19.3 although Modrinth lists them as compatible: the launcher installs 2.3.0 there and replaces a broken one. When two mods contain the same library and Java refuses to start, the crash window names both and offers to turn one off. Builds with Luna (Otherworld and other Luna Pixel Studios packs) already have e4mc inside, so the helper no longer adds e4all on top.
 
 **1.43.11 (hotfix):** Sign in to the GummerCraft account with Microsoft: whoever bought Minecraft can sign in to the GummerCraft or StalDayZ account without a password. Mojang checks the license, our server gets neither the password nor a Microsoft token, only the nickname and license id. An existing account with the same nickname is linked once with its old password. Starting the same build twice now asks first. A turned-off Windows page file is named as the cause of "Java could not get memory", with steps to turn it on. Crashes in the driver of old Intel HD 2000-4000 no longer advise updating the driver. When an antivirus does not let the launcher start programs, the error says so. Letting a friend in on a build set up to play nearby says the world is open only to your network.
 

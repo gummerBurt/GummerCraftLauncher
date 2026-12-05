@@ -4,6 +4,13 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.43.12
+
+- **Імпорт збірок з TLauncher.** Збірки, які TLauncher встановлює у свою теку (`versions/<назва>`), переносяться разом з модами, налаштуваннями і світами, а версія гри визначається правильно. Раніше лаунчер брав спільну теку `.minecraft`, де модів цієї збірки немає, а версією гри ставала назва збірки (наприклад, «Veriti»), і така збірка не запускалась.
+- **Мод для гри з другом на Fabric 1.18-1.19.3.** Нові версії e4all (2.5.5 і 2.6.0) на Modrinth позначені сумісними з 1.18, але на версіях до 1.19.4 гра з ними падає при старті. Лаунчер їх тут не встановлює, а вже встановлену таку версію помічник «Гра з другом» замінює на ту, що працює (2.3.0).
+- **Два моди з однією бібліотекою.** Якщо гра не стартує, бо два моди містять ту саму бібліотеку («Modules ... export package ...»), вікно вильоту називає обидва і пропонує вимкнути один. Якщо один з них e4all чи e4mc, які лаунчер встановлює для гри з другом, кнопка вимикає саме його.
+- **Збірки, де гра з другом уже вбудована.** Мод Luna (ядро збірок Luna Pixel Studios, як-от Otherworld) уже містить e4mc. Помічник «Гра з другом» більше не встановлює поверх нього e4all, з яким гра не запускалась. Так само він не встановлює e4all чи e4mc у збірки Forge і NeoForge, де інший мод несе ту саму бібліотеку.
+
 ## 1.43.11
 
 - **Гра вже запущена.** Якщо натиснути «Грати» ще раз, поки ця сама збірка вантажиться чи вже відкрита, лаунчер спершу питає, чи запускати другу копію. Друга копія забирала ще стільки ж пам'яті і падала з «Java не змогла виділити пам'ять».
@@ -531,6 +538,8 @@
 ---
 
 ## English changelog
+
+**1.43.12:** Builds imported from TLauncher: builds TLauncher installs into its own folder (`versions/<name>`) are moved with their mods, settings and worlds, and the game version is detected correctly; before, the launcher took the shared `.minecraft` without the build's mods and used the build name (e.g. "Veriti") as the game version. The friend play mod on Fabric 1.18-1.19.3: new e4all versions (2.5.5, 2.6.0) are marked compatible with 1.18 on Modrinth but crash the game before 1.19.4; the launcher does not install them there, and the "Play with a friend" helper replaces such an installed version with one that works (2.3.0). Two mods with the same library ("Modules ... export package ..."): the crash window names both and offers to turn one off, the friend play mod (e4all, e4mc) first. Builds with friend play built in: Luna (the core mod of Luna Pixel Studios packs such as Otherworld) already contains e4mc, so the helper no longer installs e4all on top of it, and it does not install e4all or e4mc into Forge and NeoForge builds where another mod carries the same library.
 
 **1.43.11:** Starting the same build twice now asks first: the second copy took the same memory again and crashed. A turned-off Windows page file is named as the cause, with steps to turn it on, instead of "lower the memory". Crashes in the driver of old Intel HD 2000-4000 no longer advise updating the driver (there are no newer ones): turn on VBO, lower the render distance, close virtual display programs. When Windows does not let the launcher start any programs, the error says it is the antivirus, not the folder. Letting a friend in on a build set up to play nearby now says the world is open only to your network and how to switch to playing over the internet. Sign in to the GummerCraft account with Microsoft: whoever bought Minecraft can sign in to the GummerCraft or StalDayZ account with "Sign in with Microsoft (Minecraft license)", no password. Mojang checks the license; our server gets neither the password nor a Microsoft token, only the nickname and license id. If an account with that nickname already exists, the launcher asks once for its old password to link the license; if not, it offers to create one. Staff accounts sign in with the password only.
 

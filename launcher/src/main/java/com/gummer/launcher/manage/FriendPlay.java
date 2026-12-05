@@ -112,6 +112,7 @@ public final class FriendPlay {
         String[] loaders = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, instance);
         File dir = InstanceMods.modsDir(instance);
         dir.mkdirs();
+        dropKnownBad(instance, game, loaders, r);
         Set<String> have = installedIds(instance);
         String[] ids = mode == Mode.LAN ? LAN_IDS : NET_IDS;
         String already = firstPresent(have, ids);
@@ -120,7 +121,22 @@ public final class FriendPlay {
             r.slug = slugOfId(already);
             r.alreadyHad = true;
         } else {
-            for (String slug : mode == Mode.LAN ? LAN_MODS : NET_MODS) {
+            // 05.12.2026 (тікети #223, #224, #250): e4all і e4mc несуть свою бібліотеку QUIC (netty). На Forge і NeoForge
+            // Java не стартує, якщо інший мод збірки несе ту саму (luna_minecraft в Otherworld): такий мод не ставимо
+            String[] quic = mode == Mode.INTERNET ? quicElsewhere(dir) : null;
+            // Luna (luna_minecraft, ядро збірок Luna Pixel Studios, як-от Otherworld) несе в собі весь e4mc: гра з другом
+            // через інтернет у збірці вже є, свій мод не потрібен
+            if (quic != null && quic[1] != null) {
+                r.mod = quic[0] + " (e4mc)";
+                r.slug = "e4mc";
+                r.alreadyHad = true;
+            }
+            String quicOwner = quic != null && !"fabric".equalsIgnoreCase(loaders[0]) && !"quilt".equalsIgnoreCase(loaders[0]) ? quic[0] : null;
+            for (String slug : r.mod != null ? new String[0] : mode == Mode.LAN ? LAN_MODS : NET_MODS) {
+                if (quicOwner != null && (slug.startsWith("e4all") || slug.startsWith("e4mc"))) {
+                    r.notes.add(titleOf(slug) + ": " + SharedLocale.tr("friend.quicClash", quicOwner));
+                    continue;
+                }
                 String title = installOne(slug, game, loaders, dir, r);
                 if (title != null) {
                     r.mod = title;
@@ -461,6 +477,69 @@ public final class FriendPlay {
         log.info("Friend play mods removed from " + instance.getName() + ": " + gone);
         FriendReady.recheck(instance);
         return n;
+    }
+
+    /**
+     * 05.12.2026 (тікет #249): мод «Гри з другом», версія якого на цій грі точно не запускається ({@link KnownBadVersions}),
+     * прибирається, щоб помічник поставив робочу (e4all 2.6.0 на Fabric 1.19 падав при старті, 2.3.0 працює).
+     */
+    private static void dropKnownBad(Instance instance, String game, String[] loaders, Result r) {
+        if (loaders == null || loaders.length == 0) return;
+        for (InstanceMods.Mod m : InstanceMods.list(instance)) {
+            ModInfo info = ModInfo.of(m.file);
+            if (info.id == null || !KnownBadVersions.bad(info.id, info.version, game, loaders[0])) continue;
+            if (m.file.delete()) {
+                log.info("Friend play: removed " + m.file.getName() + " (" + info.id + " " + info.version + " does not work on " + game + ")");
+                r.notes.add(SharedLocale.tr("friend.badVersionReplaced", info.name != null ? info.name : info.id, info.version));
+            }
+        }
+    }
+
+    /** Пакет QUIC (netty), який несуть e4all і e4mc. */
+    private static final String QUIC = "io/netty/incubator/codec/quic/";
+
+    /**
+     * Мод збірки (не e4all, не e4mc), який несе ту саму бібліотеку QUIC, сам чи вкладеним jar (Forge jarjar, Fabric
+     * jars): {назва, "e4mc" якщо в ньому весь e4mc (Luna), інакше null}, або null. Див. тікет #250.
+     */
+    static String[] quicElsewhere(File dir) {
+        File[] jars = dir.listFiles((d, n) -> n.toLowerCase(Locale.ROOT).endsWith(".jar"));
+        if (jars == null) return null;
+        for (File jar : jars) {
+            String low = jar.getName().toLowerCase(Locale.ROOT);
+            if (low.startsWith("e4all") || low.startsWith("e4mc")) continue;
+            try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(jar)) {
+                if (hasQuic(z)) return new String[]{nameOf(jar), z.getEntry("link/e4mc/E4mcClient.class") != null ? "e4mc" : null};
+            } catch (IOException | RuntimeException e) {
+                // не читається: не наш випадок
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasQuic(java.util.zip.ZipFile z) throws IOException {
+        java.util.Enumeration<? extends java.util.zip.ZipEntry> en = z.entries();
+        while (en.hasMoreElements()) {
+            java.util.zip.ZipEntry e = en.nextElement();
+            String n = e.getName();
+            if (n.startsWith(QUIC)) return true;
+            if (n.endsWith(".jar") && (n.startsWith("META-INF/jarjar/") || n.startsWith("META-INF/jars/"))) {
+                String inner = n.toLowerCase(Locale.ROOT);
+                if (!inner.contains("netty") && !inner.contains("quic") && !inner.contains("luna")) continue; // лише схожі, щоб не читати сотні jar
+                try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(z.getInputStream(e))) {
+                    java.util.zip.ZipEntry ie;
+                    while ((ie = in.getNextEntry()) != null) {
+                        if (ie.getName().startsWith(QUIC)) return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String nameOf(File jar) {
+        ModInfo info = ModInfo.of(jar);
+        return info.name != null ? info.name : jar.getName();
     }
 
     private static Set<String> installedIds(Instance instance) {

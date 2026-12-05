@@ -240,6 +240,9 @@ public final class CrashAnalyzer {
         if (d != null && d.action == Action.RESET_CONFIG) return withConfig(instance, d);
         if (d != null && "modClassMissing".equals(d.key)) return withRecent(instance, withClassOwner(instance, d));
         if (d != null && "modBreaksMod".equals(d.key)) return withRecent(instance, withBreaks(instance, d));
+        if (d != null && ("packageClash".equals(d.key) || "modCrash".equals(d.key) && d.missingClass != null)) {
+            return withRecent(instance, withFriendOrPair(instance, d));
+        }
         if (d != null) return withRecent(instance, withMod(instance, d));
         // 20.11.2026 (тікет #88): шлях з літерами, яких немає в кодовій сторінці Windows для програм: Java бачить «?»
         // замість них і не знаходить файлів. Будь-яка версія гри; часто гра падає ще до логу, тож без умови на текст,
@@ -834,6 +837,25 @@ public final class CrashAnalyzer {
         if (oldFabric.find()) {
             return new Diagnosis("depTooOld", Action.NONE, oldFabric.group(1).trim() + " → " + oldFabric.group(3).trim() + " " + oldFabric.group(2) + "+", source);
         }
+        // 05.12.2026 (тікети #223, #224, #250): два моди несуть ту саму бібліотеку, і Java відмовляється будувати модулі
+        // («Modules luna_minecraft and e4all export package io.netty.incubator.codec.quic to module dungeonsdelight»).
+        // Гра падає до першого кадру, звіту про збій немає. Кнопку «Вимкнути» дасть withPackageClash
+        Matcher clash = PACKAGE_CLASH.matcher(t);
+        if (clash.find()) {
+            Diagnosis c = new Diagnosis("packageClash", Action.NONE, clash.group(1) + " / " + clash.group(2), source);
+            c.depId = clash.group(3);
+            return c;
+        }
+        // 05.12.2026 (тікет #249): мод викликає метод класу гри, якого в цій версії гри немає (e4all 2.5.5+ на Fabric
+        // 1.19: «AbstractMethodError: Receiver class link.e4all.E4allTranslations$FallbackLanguage does not define or
+        // inherit an implementation of the resolved method ... of abstract class net.minecraft.class_2477»). Мод зроблено
+        // під іншу версію гри; винного шукає withClassJar за класом
+        Matcher am = ABSTRACT_GAME.matcher(t);
+        if (am.find()) {
+            Diagnosis c = new Diagnosis("modCrash", Action.NONE, guessModId(am.group(1)), source);
+            c.missingClass = am.group(1).replace('.', '/') + ".class";
+            return c;
+        }
         Matcher dup = Pattern.compile("Mod ([A-Za-z0-9_\\-]+) is present multiple times|Found duplicate mods?[^\\n]*?([A-Za-z0-9_\\-]+)").matcher(t);
         if (dup.find()) {
             return new Diagnosis("duplicateMod", Action.REINSTALL, firstGroup(dup), source);
@@ -1371,6 +1393,84 @@ public final class CrashAnalyzer {
         out.freeBytes = DiskCheck.free(root);
         out.drive = DiskCheck.drive(root);
         return out;
+    }
+
+    /** Див. тікет #250: група 1 і 2 модулі (моди), група 3 пакет. */
+    private static final Pattern PACKAGE_CLASH = Pattern.compile(
+            "Modules ([A-Za-z0-9_.\\-]+) and ([A-Za-z0-9_.\\-]+) export package ([A-Za-z0-9_.]+) to module");
+    /** Див. тікет #249: група 1 клас мода, якому бракує методу класу самої гри. */
+    private static final Pattern ABSTRACT_GAME = Pattern.compile(
+            "AbstractMethodError: Receiver class ([A-Za-z0-9_.$]+) does not define or inherit an implementation of the resolved method"
+            + "[^\\n]*? of (?:abstract class|interface) (?:net\\.minecraft\\.|com\\.mojang\\.)");
+
+    /** id мода з назви класу: «link.e4all.X» -> «e4all», «com.example.coolmod.X» -> «coolmod». */
+    static String guessModId(String cls) {
+        String[] p = cls.split("\\.");
+        if (p.length >= 3 && (p[0].equals("com") || p[0].equals("net") || p[0].equals("org") || p[0].equals("io") || p[0].equals("dev"))) return p[2].toLowerCase(java.util.Locale.ROOT);
+        return p.length >= 2 ? p[1].toLowerCase(java.util.Locale.ROOT) : cls.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** Моди «Гри з другом» через інтернет, які лаунчер ставить сам ({@code FriendPlay.NET_IDS}). */
+    static boolean friendNetMod(String id) {
+        if (id == null) return false;
+        String low = id.toLowerCase(java.util.Locale.ROOT);
+        return low.startsWith("e4all") || low.startsWith("e4mc");
+    }
+
+    /**
+     * 05.12.2026 (тікети #250, #249): знайти jar модулів пари (packageClash) чи власника класу (modCrash з missingClass).
+     * Один з них мод «Гри з другом» (e4all, e4mc), якого лаунчер поставив сам: friendModClash чи friendModVersion з
+     * кнопкою «Вимкнути» саме його. Пара без нього: packageClash з кнопкою для другого мода пари.
+     */
+    private static Diagnosis withFriendOrPair(Instance instance, Diagnosis d) {
+        try {
+            java.util.List<com.gummer.launcher.manage.InstanceMods.Mod> mods = com.gummer.launcher.manage.InstanceMods.list(instance);
+            if ("packageClash".equals(d.key)) {
+                String[] ab = d.detail.split(" / ");
+                com.gummer.launcher.manage.InstanceMods.Mod[] found = new com.gummer.launcher.manage.InstanceMods.Mod[2];
+                String[] names = new String[2];
+                for (int i = 0; i < 2; i++) {
+                    String id = ab[i].toLowerCase(java.util.Locale.ROOT);
+                    for (com.gummer.launcher.manage.InstanceMods.Mod m : mods) {
+                        if (!m.enabled) continue;
+                        com.gummer.launcher.manage.ModInfo info = com.gummer.launcher.manage.ModInfo.of(m.file);
+                        if (id.equals(info.id == null ? null : info.id.toLowerCase(java.util.Locale.ROOT)) || info.provides.contains(id)
+                                || m.file.getName().toLowerCase(java.util.Locale.ROOT).startsWith(id.replace('_', '-'))
+                                || m.file.getName().toLowerCase(java.util.Locale.ROOT).startsWith(id)) {
+                            found[i] = m;
+                            names[i] = info.name != null ? info.name : ab[i];
+                            break;
+                        }
+                    }
+                    if (names[i] == null) names[i] = ab[i];
+                }
+                int friend = friendNetMod(ab[0]) ? 0 : friendNetMod(ab[1]) ? 1 : -1;
+                int off = friend >= 0 ? friend : found[1] != null && !found[1].locked ? 1 : found[0] != null && !found[0].locked ? 0 : -1;
+                Diagnosis out = new Diagnosis(friend >= 0 ? "friendModClash" : "packageClash",
+                        off >= 0 && found[off] != null && !found[off].locked ? Action.DISABLE_MOD : Action.NONE,
+                        names[0] + " / " + names[1], d.source, off >= 0 && found[off] != null ? found[off].file : null,
+                        off >= 0 ? names[off] : null);
+                out.depName = off >= 0 ? names[1 - off] : names[1];
+                out.depId = d.depId;
+                return out;
+            }
+            if (d.missingClass != null) {
+                for (com.gummer.launcher.manage.InstanceMods.Mod m : mods) {
+                    if (!m.enabled || !hasAny(m.file, java.util.Collections.singleton(d.missingClass))) continue;
+                    com.gummer.launcher.manage.ModInfo info = com.gummer.launcher.manage.ModInfo.of(m.file);
+                    String name = info.name != null ? info.name : d.detail;
+                    boolean friend = friendNetMod(info.id) || friendNetMod(d.detail);
+                    Action a = m.locked ? Action.NONE : Action.DISABLE_MOD;
+                    Diagnosis out = new Diagnosis(friend ? "friendModVersion" : "modCrash", a, name, d.source, m.file, name);
+                    out.missingClass = d.missingClass;
+                    return out;
+                }
+                if (friendNetMod(d.detail)) return new Diagnosis("friendModVersion", Action.NONE, d.detail, d.source, null, d.detail);
+            }
+        } catch (RuntimeException ignored) {
+            // без кнопки
+        }
+        return withMod(instance, d);
     }
 
     /** У jar є хоч один з цих файлів міксинів (у корені, як їх пише Mixin). */

@@ -111,6 +111,8 @@ public final class LauncherImport implements ProgressObservable {
         public boolean loose;
         /** 03.12.2026: у теці лежать файли сервера (server.properties, eula.txt, run.bat): модів лише для клієнта там може не бути. */
         public boolean serverFiles;
+        /** 05.12.2026 (тікет #248): версія гри з бібліотек версії (forge 1.20.1-47.4.28, intermediary 1.20.1), або null. */
+        String libMc;
 
         public String loaderTitle() {
             switch (loader) {
@@ -557,6 +559,14 @@ public final class LauncherImport implements ProgressObservable {
         }
         // Окрема тека гри профілю (SKlauncher і TLauncher так ставлять модпаки) належить лише цій збірці і копіюється
         // цілком, як збірка Prism. Сама .minecraft спільна: без файлів лаунчерів і без тек інших профілів у ній.
+        // 05.12.2026 (тікет #248, збірка Veriti з TLauncher): TLauncher ставить свої збірки в versions/<назва> (там mods,
+        // config, saves), а в профілі теки гри не пише. Раніше бралась сама .minecraft, де модів цієї збірки немає
+        for (String[] p : profiles) {
+            if (p[2] == null || p[2].trim().isEmpty()) {
+                File vd = new File(new File(dot, "versions"), p[1]);
+                if (new File(vd, "mods").isDirectory()) p[2] = vd.getAbsolutePath();
+            }
+        }
         List<File> own = new ArrayList<File>();
         for (String[] p : profiles) {
             File gd = gameDirOf(dot, p[2]);
@@ -570,6 +580,9 @@ public final class LauncherImport implements ProgressObservable {
             f.dotMinecraft = same(f.gameDir, dot);
             if (f.dotMinecraft) f.nested.addAll(own);
             versionJson(f, dot, p[1], 0);
+            // 05.12.2026 (тікет #248): json збірки TLauncher без inheritsFrom, і версією гри ставала назва «Veriti»
+            // (у лозі «forge Veriti-47.4.28»). Версія з бібліотек певніша за id, що не схожий на версію гри
+            if (f.libMc != null && (f.mc == null || !looksLikeGame(f.mc))) f.mc = f.libMc;
             if (f.mc == null) parseVersionId(f, p[1]);
             out.add(finish(f));
         }
@@ -591,8 +604,13 @@ public final class LauncherImport implements ProgressObservable {
                 else if (ga.equals("net.minecraftforge:forge") || ga.equals("net.minecraftforge:fmlloader")) {
                     String fv = g[2]; // 1.20.1-47.2.0 (finish додасть версію гри назад)
                     loader(f, "forge", fv.contains("-") ? fv.substring(fv.indexOf('-') + 1) : fv);
+                    if (fv.contains("-") && looksLikeGame(fv.substring(0, fv.indexOf('-')))) f.libMc = fv.substring(0, fv.indexOf('-'));
                 } else if (ga.equals("net.neoforged:neoforge")) {
                     loader(f, "neoforge", g[2]);
+                    String[] nv = g[2].split("\\.");
+                    if (nv.length >= 2 && f.libMc == null) f.libMc = neoMc(nv[0], nv[1]);
+                } else if (ga.equals("net.fabricmc:intermediary") || ga.equals("org.quiltmc:hashed")) {
+                    if (looksLikeGame(g[2])) f.libMc = g[2];
                 }
             }
             String parent = v.path("inheritsFrom").asText(null);
@@ -634,6 +652,11 @@ public final class LauncherImport implements ProgressObservable {
         }
         Matcher p = Pattern.compile("^(" + PLAIN.pattern() + ")").matcher(id);
         if (p.find()) f.mc = p.group(1); // 1.20.1-OptiFine_HD_U_I6 і подібне: ваніль
+    }
+
+    /** Схоже на версію гри: 1.20.1, 26.3, 26.3-snapshot-9, b1.7.3, a1.0.4, 23w13a. */
+    static boolean looksLikeGame(String v) {
+        return v != null && v.matches("(?:[ab]?[0-9]+\\.[0-9]+(?:\\.[0-9]+)?(?:[-_][0-9A-Za-z.\\-]+)?|[0-9]{2}w[0-9]{2}[a-z])");
     }
 
     /** NeoForge 21.1.x = Minecraft 1.21.1, 20.4.x = 1.20.4, 21.0.x = 1.21. */
