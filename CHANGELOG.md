@@ -4,6 +4,10 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.43.19
+
+- **Плашка «Користувачів: N» на macOS.** У вигляді Liquid Glass на Mac підпис обрізався до «Користува...», бо шрифт macOS ширший. Тепер підпис сам трохи зменшується, щоб влізти повністю.
+
 ## 1.43.18
 
 - **Скільки людей уже користуються лаунчером.** На головному екрані у всіх трьох виглядах з'явилась плашка «Користувачів: N». Це кількість різних комп'ютерів, з яких лаунчер звертався до нашого сервера з травня 2026 року. Лаунчер бере одне число раз за запуск, нічого про тебе не надсилає. Якщо числа немає, плашки не видно.
@@ -576,6 +580,8 @@
 ---
 
 ## English changelog
+
+**1.43.19:** The "Users: N" card on macOS: in the Liquid Glass look on a Mac the caption was cut to "Користува..." because the macOS font is wider; now the caption gets a little smaller to fit.
 
 **1.43.18:** How many people already use the launcher: the home screen in all three looks shows a "Users: N" card, the number of different computers that asked our server from the launcher since May 2026; the launcher fetches this one number once per start and sends nothing about you; without a number the card is hidden. Laptops with two graphics cards run the game on the stronger one with old AMD cards too: the launcher did not recognise discrete AMD Radeon HD (for example HD 7700M), R5, R7 and R9 M, Radeon 520-640 and FirePro, so it did not see the second card and the game ran on the weak integrated Intel. A crash in shaders: if the graphics driver crashes right when shaders (Iris, Oculus or OptiFine) are being turned on, the crash window says so, names the shader pack and offers "Turn off shaders"; the game starts without them and the pack stays in place; on a PC with two graphics cards where the build does not run on the discrete one, there is also "Run on <graphics card>". "mipLevels must be at most": when an animated texture of a resource pack (often a server resource pack) is too small for the chosen "Mipmap Levels", the game crashed while loading resources; the crash window now explains it and lowers "Mipmap Levels" to a value the texture loads with.
 

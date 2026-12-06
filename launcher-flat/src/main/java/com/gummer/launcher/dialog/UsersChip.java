@@ -48,7 +48,15 @@ final class UsersChip extends JPanel {
         icon.setHorizontalAlignment(SwingConstants.CENTER);
         icon.setIcon(new FunIcon(FunIcon.Kind.FRIENDS, ICON - 2));
         add(icon, "w " + ICON + "!, h " + ICON + "!");
-        JPanel lines = new JPanel(new MigLayout("insets 0, gap 0, wrap 1", "[grow]", "[]0[]"));
+        // 06.12.2026 (гаммер, знімок з MacBook): колонка фіксована 112 px, а шрифт macOS ширший, тож «Користувачів»
+        // обрізалось до «Користува...». Після розкладки підпис зменшується, доки не влізе (fitCaption), не менше 70%.
+        JPanel lines = new JPanel(new MigLayout("insets 0, gap 0, wrap 1", "[grow]", "[]0[]")) {
+            @Override
+            public void doLayout() {
+                super.doLayout();
+                fitCaption();
+            }
+        };
         lines.setOpaque(false);
         lines.add(caption, "wmin 0");
         lines.add(number, "wmin 0");
@@ -70,6 +78,18 @@ final class UsersChip extends JPanel {
         number.setFont(numberFont.deriveFont((float) (numberFont.getSize2D() * z)));
         revalidate();
         repaint();
+    }
+
+    /** Підпис на всю ширину рядка: якщо текст ширший за місце, шрифт менший (до 70% від звичайного), без трикрапки. */
+    private void fitCaption() {
+        int avail = caption.getWidth();
+        String t = caption.getText();
+        if (avail <= 0 || t == null || t.isEmpty()) return;
+        Font base = captionFont.deriveFont((float) (captionFont.getSize2D() * zoom));
+        float size = base.getSize2D();
+        int need = caption.getFontMetrics(base).stringWidth(t);
+        if (need > avail) size = Math.max(size * 0.7f, size * avail / need - 0.25f);
+        if (Math.abs(caption.getFont().getSize2D() - size) > 0.01f) caption.setFont(base.deriveFont(size));
     }
 
     private NumberFormat numberFormat() {

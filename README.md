@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.43.18
+## What's new in 1.43.19
+
+**1.43.19 (hotfix):** On macOS in the Liquid Glass look the caption of the "Users: N" card is no longer cut to "Користува...": it gets a little smaller to fit.
 
 **1.43.18 (hotfix):** A "Users: N" card on the home screen (one number from our server once per start, nothing about you is sent). Laptops with old discrete AMD cards (Radeon HD 7700M, R5/R7/R9 M, Radeon 520-640, FirePro) now run the game on the discrete card instead of the integrated Intel. A driver crash in shaders is named plainly in the crash window, with "Turn off shaders" and "Run on <graphics card>". "mipLevels must be at most" from a resource pack is explained, and a button lowers "Mipmap Levels".
 
