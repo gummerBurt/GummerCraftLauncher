@@ -4,6 +4,13 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.43.20
+
+- **«Забув пароль?» без зайвих звернень.** Якщо акаунта з таким ніком ще немає, лаунчер так і каже і пропонує створити його, а не надсилає звернення. Вхід з ніком, якого немає, теж пише «Такого акаунта немає» замість «неправильний нік або пароль». Якщо лаунчер уже увійшов у цей акаунт, новий пароль задається одразу.
+- **Адмін бачить, що акаунт твій.** Перед зверненням лаунчер питає наш сервер, чи пишеш ти з тієї самої адреси, з якої заходили в акаунт. Адмін бачить відповідь у зверненні і не питає твою IP-адресу; самі адреси нікому не показуються. Якщо адреса інша, форма попросить дописати, що знаєш про акаунт, бо інакше адмін не зможе перевірити, що він твій.
+
+- **Лаунчер можна закріпити на панелі завдань (Windows).** Правий клік по значку запущеного лаунчера тепер показує «Закріпити на панелі завдань». Закріплений значок запускає лаунчер, а відкритий лаунчер стає саме на нього, без другого значка поруч.
+
 ## 1.43.19
 
 - **Плашка «Користувачів: N» на macOS.** У вигляді Liquid Glass на Mac підпис обрізався до «Користува...», бо шрифт macOS ширший. Тепер підпис сам трохи зменшується, щоб влізти повністю.
@@ -580,6 +587,8 @@
 ---
 
 ## English changelog
+
+**1.43.20:** "Forgot password?" without needless tickets: if there is no account with this nick yet, the launcher says so and offers to create it instead of sending a ticket; signing in with a nick that does not exist also says "No such account" instead of "wrong nick or password"; if the launcher is already signed in to this account, a new password is set right away. An admin sees the account is yours: before the ticket the launcher asks our server whether you write from the same address the account was used from; the admin sees the answer and does not ask for your IP address, and the addresses themselves are shown to nobody. If the address is different, the form asks you to add what you know about the account. The launcher can be pinned to the taskbar (Windows): right-click the icon of the running launcher and choose "Pin to taskbar"; the pinned icon starts the launcher, and the open launcher sits on it instead of a second icon next to it.
 
 **1.43.19:** The "Users: N" card on macOS: in the Liquid Glass look on a Mac the caption was cut to "Користува..." because the macOS font is wider; now the caption gets a little smaller to fit.
 

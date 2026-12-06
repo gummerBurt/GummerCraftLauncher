@@ -250,6 +250,9 @@ public class SupportDialog extends JDialog {
         SwingUtilities.invokeLater(textArea::requestFocusInWindow);
     }
 
+    /** 06.12.2026: відповіді перевірки «Забув пароль?» замість номера розмови (номери Chatwoot додатні). */
+    private static final int NO_ACCOUNT = -1, NEED_INFO = -2;
+
     private void submit() {
         final String nick = nickField.getText().trim();
         final String topic = (String) topicBox.getSelectedItem();
@@ -263,19 +266,48 @@ public class SupportDialog extends JDialog {
         }
         final boolean logs = logsCheck.isSelected();
         final Instance selected = selectedInstance.get();
-        formError.setText(tr("support.sending"));
+        final boolean password = SupportService.isPasswordText(text);
+        // нік акаунта, від якого забуто пароль, з тексту звернення (поле «Нік» може бути іншим акаунтом лаунчера)
+        final String forgotNick = password ? SupportService.passwordNick(text) : null;
+        formError.setText(tr(password ? "support.passwordChecking" : "support.sending"));
         sendButton.setEnabled(false);
         new SwingWorker<Integer, Void>() {
             @Override
             protected Integer doInBackground() throws Exception {
-                return service.submit(nick, topic, text, contact, logs, selected);
+                java.util.Map<String, Object> extra = null;
+                if (forgotNick != null) {
+                    // 06.12.2026 (гаммер, тікети «забув пароль»): спершу сервер акаунтів. Ніка немає: звернення не треба,
+                    // лише реєстрація. Адреса не збігається і гравець нічого не дописав: адмін не зможе перевірити.
+                    // Адреса збігається: адмін бачить це в нотатці і не питає «напиши свій IP». Сервер не відповів: як раніше.
+                    try {
+                        com.gummer.launcher.account.ServerAccount.ForgotCheck c =
+                                new com.gummer.launcher.account.ServerAccount(service.launcherProperties()).forgot(forgotNick);
+                        if (!c.account) return NO_ACCOUNT;
+                        if (!c.ipMatches() && !SupportService.passwordInfoAdded(text)) return NEED_INFO;
+                        if (c.proof != null) extra = java.util.Collections.<String, Object>singletonMap("forgot_proof", c.proof);
+                    } catch (java.io.IOException e) {
+                        log.log(Level.INFO, "Support: forgot check failed, sending as before: " + e);
+                    }
+                }
+                return service.submit(nick, topic, text, contact, logs, selected, extra);
             }
 
             @Override
             protected void done() {
                 sendButton.setEnabled(true);
                 try {
-                    get();
+                    int conv = get();
+                    if (conv == NO_ACCOUNT) {
+                        formError.setText(" ");
+                        if (ServerAccountDialog.askCreateAccount(SupportDialog.this, forgotNick)) dispose();
+                        return;
+                    }
+                    if (conv == NEED_INFO) {
+                        formError.setText(tr("support.passwordNeedInfo"));
+                        textArea.requestFocusInWindow();
+                        textArea.setCaretPosition(textArea.getDocument().getLength());
+                        return;
+                    }
                     pendingText = null;
                     pendingTopic = null;
                     shownMaxId = -1;

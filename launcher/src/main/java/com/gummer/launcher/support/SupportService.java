@@ -8,6 +8,7 @@ import com.gummer.launcher.shared.Toolbox;
 import com.gummer.launcher.util.Json;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
+import com.skcraft.launcher.util.SharedLocale;
 
 import java.io.File;
 import java.io.IOException;
@@ -106,6 +107,49 @@ public class SupportService {
         return null;
     }
 
+    /** 06.12.2026: властивості лаунчера (адреса сервера акаунтів для перевірки «Забув пароль?» у формі). */
+    public java.util.Properties launcherProperties() {
+        return launcher.getProperties();
+    }
+
+    /**
+     * 06.12.2026: текст форми це звернення «Я забув пароль» (шаблон {@code support.passwordText} з вікна акаунта чи з гри):
+     * початок шаблону до ніка.
+     */
+    public static boolean isPasswordText(String text) {
+        String t = SharedLocale.tr("support.passwordText", "\u0001", "\u0001");
+        int at = t.indexOf('\u0001');
+        String prefix = at > 0 ? t.substring(0, at) : t;
+        return text != null && prefix.length() > 5 && text.trim().startsWith(prefix.trim());
+    }
+
+    /** Нік із тексту «Я забув пароль від акаунта X на сервері ...» або null (текст змінено чи нік не схожий на нік). */
+    public static String passwordNick(String text) {
+        String t = SharedLocale.tr("support.passwordText", "\u0001", "\u0002");
+        int a = t.indexOf('\u0001'), b = t.indexOf('\u0002');
+        if (text == null || a <= 0 || b <= a) return null;
+        String head = t.substring(0, a).trim(), mid = t.substring(a + 1, b);
+        String x = text.trim();
+        if (!x.startsWith(head)) return null;
+        int end = x.indexOf(mid.trim(), head.length());
+        if (end < 0) return null;
+        String nick = x.substring(head.length(), end).trim();
+        return ACCOUNT_NICK.matcher(nick).matches() ? nick : null;
+    }
+
+    /** Нік акаунта сервера (AuthMe дозволяє і кирилицю, як у вікні акаунта лаунчера). */
+    private static final Pattern ACCOUNT_NICK = Pattern.compile("[a-zA-Z0-9_а-яА-ЯіїєґІЇЄҐёЁ]{3,16}");
+
+    /**
+     * Чи гравець дописав щось після питання шаблону «Що знаю про акаунт ... :» (06.12.2026: з 23 звернень до цього дня
+     * поле не заповнив жоден). Немає двокрапки шаблону: текст переписано, вважаємо дописаним.
+     */
+    public static boolean passwordInfoAdded(String text) {
+        int at = text == null ? -1 : text.lastIndexOf("):");
+        if (at < 0) return true;
+        return text.substring(at + 2).trim().length() >= 8;
+    }
+
     /** Ключ тексту помилки, якщо нове звернення зараз не можна (частота), інакше null. */
     public synchronized String rateLimitError() {
         long now = System.currentTimeMillis();
@@ -125,6 +169,12 @@ public class SupportService {
      * @param withLogs додати лог лаунчера, лог гри і дані системи вкладенням
      */
     public int submit(String nick, String topic, String text, String contact, boolean withLogs, Instance selected) throws IOException {
+        return submit(nick, topic, text, contact, withLogs, selected, null);
+    }
+
+    /** @param extraAttrs додаткові атрибути розмови (06.12.2026: {@code forgot_proof} для «Забув пароль?»), може бути null */
+    public int submit(String nick, String topic, String text, String contact, boolean withLogs, Instance selected,
+                      Map<String, Object> extraAttrs) throws IOException {
         selected = real(selected);
         nick = nick.trim();
         contact = contact == null ? "" : contact.trim();
@@ -159,6 +209,7 @@ public class SupportService {
         attrs.put("launcher_os", System.getProperty("os.name") + " " + System.getProperty("os.version"));
         attrs.put("launcher_java", javaLine());
         if (selected != null) attrs.put("launcher_modpack", selected.getTitle() != null ? selected.getTitle() : selected.getName());
+        if (extraAttrs != null) attrs.putAll(extraAttrs);
         int conv = client.createConversation(sourceId, attrs);
 
         synchronized (this) {

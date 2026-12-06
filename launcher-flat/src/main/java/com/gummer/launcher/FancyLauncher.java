@@ -38,6 +38,8 @@ public class FancyLauncher {
         UiScaleFit.applySaved(baseDirFromArgs(args)); // теж до AWT: збережений масштаб для малого екрана (1.32)
         SwingExtras.enforceMacDefaults(); // tune and enforce macos defaults
         Launcher.setupLogger();
+        // 06.12.2026 (прохання гравця): «Закріпити на панелі завдань» на Windows, до першого вікна
+        com.gummer.launcher.util.WinTaskbar.install();
         // 17.11.2026: картинки з потоків (іконки Modrinth і модів, скіни, новини) читати з пам'яті, а не через тимчасовий
         // файл на диску: розпаковувач WebP читав його дрібними шматками, 20 іконок їли 1.6 с процесора, у 6 потоках
         // на мить усі ядра (вікно підвисало, шумів вентилятор). З пам'яті 46 мс

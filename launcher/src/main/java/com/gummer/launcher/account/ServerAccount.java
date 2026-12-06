@@ -92,6 +92,8 @@ public final class ServerAccount {
         public long have = -1;
         /** 05.12.2026: вхід через Microsoft ({@code ms_link_needed}, {@code ms_no_account}): нік акаунта і підписаний результат перевірки. */
         public String nick, proof;
+        /** 06.12.2026: {@code bad_credentials} при вході, а такого ніка на сервері немає зовсім (сервер з 06.12 каже {@code account:false}). */
+        public boolean noAccount;
 
         public AccountException(String code, int retryAfter, Throwable cause) {
             super(code, cause);
@@ -207,6 +209,33 @@ public final class ServerAccount {
         Login l = loginFrom(n);
         remember(l);
         return l;
+    }
+
+    /** Відповідь дії {@code forgot}: чи є акаунт, чи збігається адреса гравця ({@code last}, {@code reg}, {@code none}), підпис для звернення. */
+    public static final class ForgotCheck {
+        public final boolean account;
+        public final String ip, proof;
+
+        ForgotCheck(boolean account, String ip, String proof) {
+            this.account = account;
+            this.ip = ip;
+            this.proof = proof;
+        }
+
+        public boolean ipMatches() {
+            return "last".equals(ip) || "reg".equals(ip);
+        }
+    }
+
+    /**
+     * 06.12.2026 (тікети «забув пароль»): перед зверненням спитати сервер, чи є такий акаунт і чи пишемо з тієї ж адреси,
+     * з якої в нього заходили. Самі адреси сервер не віддає; підписаний {@code proof} іде в атрибут звернення, і helper
+     * Chatwoot показує адміну, збігається адреса чи ні.
+     */
+    public ForgotCheck forgot(String nick) throws IOException {
+        JsonNode n = post(Target.STALDAYZ, "forgot", form("username", nick), TIMEOUT_MS);
+        boolean account = n.path("account").asBoolean(true);
+        return new ForgotCheck(account, n.path("ip").asText(""), n.hasNonNull("proof") ? n.path("proof").asText() : null);
     }
 
     public Login register(String nick, String password) throws IOException {
@@ -441,6 +470,7 @@ public final class ServerAccount {
             AccountException ae = new AccountException(err, n.path("retryAfter").asInt(0), null);
             ae.nick = n.hasNonNull("nick") ? n.path("nick").asText() : null;
             ae.proof = n.hasNonNull("proof") ? n.path("proof").asText() : null;
+            ae.noAccount = n.has("account") && !n.path("account").asBoolean(true);
             throw ae;
         }
         return n;

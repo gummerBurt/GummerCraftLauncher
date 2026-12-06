@@ -505,6 +505,7 @@ public final class Launcher {
     public static void main(final String[] args) {
         SwingExtras.enforceMacDefaults(); // tune and enforce macos defaults
         setupLogger();
+        com.gummer.launcher.util.WinTaskbar.install(); // 06.12.2026: «Закріпити на панелі завдань» на Windows
 
         SwingUtilities.invokeLater(() -> {
             try {

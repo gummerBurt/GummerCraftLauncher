@@ -112,6 +112,8 @@ public class ServerAccountDialog extends JDialog {
     // реєстрація
     private final JTextField regNick = new JTextField(18);
     private final JPasswordField regPass = new JPasswordField(18);
+    /** 06.12.2026: перемкнути форму без входу на «Створити акаунт» (з «Такого акаунта немає»). */
+    private Runnable toRegister;
     private final JPasswordField regPass2 = new JPasswordField(18);
     private final JButton regButton = new JButton(tr("serverAccount.register"));
     private final JLabel regStatus = new JLabel(" ");
@@ -237,6 +239,10 @@ public class ServerAccountDialog extends JDialog {
             forms.show(formCards, "register");
             regNick.requestFocusInWindow();
         });
+        toRegister = () -> {
+            login.setSelected(false);
+            register.setSelected(true);
+        };
         // плитки стовпчиком ліворуч, форма праворуч: так і реєстрація з трьома полями влазить без прокрутки
         JPanel choice = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 10, fillx", "[grow,fill]", ""));
         choice.setOpaque(false);
@@ -332,6 +338,12 @@ public class ServerAccountDialog extends JDialog {
             showAccount(l, openSkins);
         }, ex -> {
             loginButton.setEnabled(true);
+            if (ex instanceof AccountException && ((AccountException) ex).noAccount) {
+                // 06.12.2026 (тікети #202, #206-208): нік ще не зареєстровано, а не «неправильний пароль»
+                fail(loginStatus, tr("serverAccount.noAccount.status", nick));
+                if (askCreateAccount(this, nick)) loginPass.setText("");
+                return;
+            }
             fail(loginStatus, errorText(ex));
         });
     }
@@ -668,7 +680,7 @@ public class ServerAccountDialog extends JDialog {
         me.add(new AvatarPicker(), "gaptop 6, gapbottom 4, wmin 0");
         // 30.11.2026: новий пароль гри одразу тут, без звернення (раніше «Забув пароль?» відкривало підтримку)
         JButton forgot = LookUi.secondary(new JButton(tr("serverAccount.newPassword")));
-        forgot.addActionListener(e -> NewPasswordDialog.open(this, launcher, () -> forgotPassword(login.nick)));
+        forgot.addActionListener(e -> NewPasswordDialog.open(this, launcher, () -> forgotTicket(login.nick)));
         me.add(forgot, "h 32!");
         JButton logout = LookUi.danger(new JButton(tr("serverAccount.logout")));
         logout.addActionListener(e -> {
@@ -1180,8 +1192,71 @@ public class ServerAccountDialog extends JDialog {
         Persistence.commitAndForget(launcher.getAccounts());
     }
 
-    /** Пароль скидають адміни вручну: форма підтримки з готовим текстом або бот, якщо форми немає. */
+    /**
+     * 06.12.2026 (гаммер, тікети «забув пароль»: 23 звернення, поле «що знаю про акаунт» порожнє в усіх, більшість ніків
+     * не існувала або щойно створена в лаунчері). Спершу без звернення: лаунчер увійшов у цей нік -> новий пароль одразу
+     * ({@link NewPasswordDialog}); ніка на сервері немає -> «Створити акаунт». Лише тоді звернення, і форма сама спитає
+     * сервер, чи збігається адреса (helper Chatwoot покаже це адміну).
+     */
     private void forgotPassword(String nick) {
+        if (nick == null || nick.trim().isEmpty()) {
+            fail(loginStatus, tr("serverAccount.forgotNeedNick"));
+            loginNick.requestFocusInWindow();
+            return;
+        }
+        final String n = nick.trim();
+        Login saved = ServerAccount.saved();
+        if (saved != null && saved.nick != null && saved.nick.equalsIgnoreCase(n)) {
+            NewPasswordDialog.open(this, launcher, () -> forgotTicket(n));
+            return;
+        }
+        busy(loginButton, loginStatus, tr("serverAccount.forgotChecking"));
+        background(() -> api.forgot(n), c -> {
+            loginButton.setEnabled(true);
+            loginStatus.setText(" ");
+            if (!c.account) askCreateAccount(this, n);
+            else forgotTicket(n);
+        }, ex -> {
+            loginButton.setEnabled(true);
+            loginStatus.setText(" ");
+            forgotTicket(n); // сервер не відповів чи старий: як раніше
+        });
+    }
+
+    /**
+     * «Такого акаунта немає»: пояснення і кнопка «Створити акаунт», яка відкриває реєстрацію з цим ніком (вікно
+     * акаунта збудоване наперед, {@link #prebuild}). true, якщо гравець вибрав створення.
+     */
+    static boolean askCreateAccount(Component parent, String nick) {
+        Object[] opts = {tr("serverAccount.noAccount.create"), tr("serverAccount.noAccount.cancel")};
+        int r = JOptionPane.showOptionDialog(parent, KidUi.dialogText(tr("serverAccount.noAccount.text", nick), 420),
+                tr("serverAccount.noAccount.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, opts, opts[0]);
+        if (r != 0) return false;
+        ServerAccountDialog d = open;
+        if (d == null || !d.isDisplayable()) {
+            JOptionPane.showMessageDialog(parent, KidUi.dialogText(tr("serverAccount.noAccount.openAccount"), 420),
+                    tr("serverAccount.noAccount.title"), JOptionPane.INFORMATION_MESSAGE);
+            return false;
+        }
+        d.showRegister(nick);
+        return true;
+    }
+
+    private void showRegister(String nick) {
+        showPage("cabinet");
+        if (ServerAccount.saved() == null && toRegister != null) {
+            toRegister.run();
+            regNick.setText(nick);
+            regPass.setText("");
+            regPass2.setText("");
+            SwingUtilities.invokeLater(regPass::requestFocusInWindow);
+        }
+        setVisible(true);
+        toFront();
+    }
+
+    /** Пароль скидають адміни вручну: форма підтримки з готовим текстом або бот, якщо форми немає. */
+    private void forgotTicket(String nick) {
         String text = tr("support.passwordText", nick.isEmpty() ? "?" : nick, tr("serverAccount.forgotServer"));
         if (support != null) {
             SupportDialog.showPrefilled(this, support, selectedInstance, "StalDayZ", text);
