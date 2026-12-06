@@ -308,7 +308,7 @@ public final class DataDirMove {
     /** Нова тека в {@code bootstrap.yml}. */
     public static void switchBootstrap(File to) throws IOException {
         try {
-            BootstrapConfig cfg = BootstrapConfig.get();
+            BootstrapConfig cfg = com.gummer.launcher.util.BootCfg.get();
             cfg.setWorkingDirectory(to.getAbsoluteFile());
             cfg.save();
         } catch (RuntimeException e) {

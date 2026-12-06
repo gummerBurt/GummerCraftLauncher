@@ -40,7 +40,7 @@ public final class DataDirMoveUi {
     /** Перезапустити лаунчер з нової теки; false: не вдалося (тоді вікно «перезапусти сам»). */
     static java.util.function.BooleanSupplier restarter = SelfRestart::relaunchBootstrap;
     /** Тека даних з bootstrap.yml (null: його немає). */
-    static java.util.function.Supplier<File> configured = () -> BootstrapConfig.get().getWorkingDirectory();
+    static java.util.function.Supplier<File> configured = () -> com.gummer.launcher.util.BootCfg.get().getWorkingDirectory();
 
     /** Тека з bootstrap.yml або null (і для DataDirCheck). */
     static File configuredDir() {

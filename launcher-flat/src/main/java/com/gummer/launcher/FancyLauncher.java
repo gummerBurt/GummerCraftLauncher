@@ -267,7 +267,7 @@ public class FancyLauncher {
             // класи YAML (~10-15 мс) і питає Windows про «Документи», раніше все це йшло в потоці інтерфейсу під час прогріву
             // налаштувань (найдовше блокування перших секунд, 220-265 мс)
             try {
-                com.gummer.launcher.shared.BootstrapConfig.get();
+                com.gummer.launcher.util.BootCfg.get();
             } catch (Throwable ignored) {
                 // прочитає вже саме вікно налаштувань
             }

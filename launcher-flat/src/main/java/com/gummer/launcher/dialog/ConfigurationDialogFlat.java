@@ -84,7 +84,7 @@ public class ConfigurationDialogFlat extends JDialog {
     private final FormPanel advancedPanel = new FormPanel();
     private final JTextField gameKeyText = new JTextField();
     //private final JTextArea  gameKeyText = new JTextArea(5, 10);
-    private final JTextField installDirText = new JTextField(BootstrapConfig.get().getWorkingDirectory().toString());
+    private final JTextField installDirText = new JTextField(com.gummer.launcher.util.BootCfg.get().getWorkingDirectory().toString());
     private final JPanel buttonsPanel = new JPanel(new BorderLayout());
 
     private final JLabel  bitsWarn = new JLabel(SharedLocale.tr("options.64BitJavaWarning"));
@@ -680,7 +680,7 @@ public class ConfigurationDialogFlat extends JDialog {
     private static File bootstrapDirFor(File base) {
         try {
             File boot = new File(com.gummer.launcher.shared.SharedData.getFileChooseDefaultDir(), "GummerCraft");
-            File wd = BootstrapConfig.get().getWorkingDirectory();
+            File wd = com.gummer.launcher.util.BootCfg.get().getWorkingDirectory();
             if (wd != null && wd.getCanonicalFile().equals(base.getCanonicalFile())) return boot;
         } catch (Exception ignored) {
             // нема bootstrap.yml: нема що прибирати

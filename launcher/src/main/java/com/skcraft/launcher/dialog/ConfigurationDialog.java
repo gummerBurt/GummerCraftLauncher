@@ -70,7 +70,7 @@ public class ConfigurationDialog extends JDialog {
     private final JPasswordField proxyPasswordText = new JPasswordField();
     private final FormPanel advancedPanel = new FormPanel();
     private final JTextField gameKeyText = new JTextField();
-    private final JTextField installDirText = new JTextField(BootstrapConfig.get().getWorkingDirectory().toString());
+    private final JTextField installDirText = new JTextField(com.gummer.launcher.util.BootCfg.get().getWorkingDirectory().toString());
     private final JTextField hwIdentity = new JTextField();
     private final LinedBoxPanel buttonsPanel = new LinedBoxPanel(true);
 
@@ -353,7 +353,7 @@ public class ConfigurationDialog extends JDialog {
         installDirText.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent mouseEvent) {
-                JFileChooser fc = new JFileChooser(BootstrapConfig.get().getWorkingDirectory());
+                JFileChooser fc = new JFileChooser(com.gummer.launcher.util.BootCfg.get().getWorkingDirectory());
                 fc.setFileFilter(new FileFilter() {
                     @Override
                     public boolean accept(File f) {
