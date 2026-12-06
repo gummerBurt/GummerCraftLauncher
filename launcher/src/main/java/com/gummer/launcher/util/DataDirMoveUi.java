@@ -118,19 +118,54 @@ public final class DataDirMoveUi {
             case BAD_LETTERS:
                 info(owner, tr("datadir.badLettersPick", where), JOptionPane.WARNING_MESSAGE);
                 return;
+            case BAD_CHAR:
+                info(owner, tr("datadir.badCharPick", where, DataDirCheck.badChar(where)), JOptionPane.WARNING_MESSAGE);
+                return;
             case NOT_WRITABLE:
                 info(owner, tr("datadir.notWritablePick", where), JOptionPane.WARNING_MESSAGE);
                 return;
             case EXISTING: {
-                Object[] o = {tr("datadir.existingButton"), tr("button.cancel")};
+                // 06.12.2026 (гравець: після переходу на теку на D «кудись віднялось 500МБ з диску С»): стара тека
+                // лишалась цілою, і лаунчер не казав, що її можна прибрати. Тепер видно, скільки вона займає, і можна
+                // перейти з видаленням. Видаляє вже новий лаунчер після перезапуску (позначка, як після перенесення:
+                // нічого не зайнято), лише наше і лише всередині старої теки, bootstrap.yml лишається
+                final long[] oldSize = {-1};
+                final List<File>[] oldEntries = new List[1];
+                runWithWait(owner, tr("datadir.counting"), () -> {
+                    oldEntries[0] = DataDirMove.entries(base);
+                    oldSize[0] = DataDirMove.size(oldEntries[0]);
+                });
+                boolean canFree = oldEntries[0] != null && !oldEntries[0].isEmpty() && oldSize[0] > 0
+                        && !new File(t.dir, DataDirMove.MARKER).exists(); // там ще не прибрано попереднє: не затираємо
+                String human = canFree ? DiskCheck.human(oldSize[0]) : "";
+                Object[] o = canFree ? new Object[]{tr("datadir.existingButton"), tr("datadir.existingFreeButton"), tr("button.cancel")}
+                        : new Object[]{tr("datadir.existingButton"), tr("button.cancel")};
                 // збірки теперішньої теки в лаунчері тоді не видно: кажемо чесно скільки
-                if (choose(owner, lead + tr("datadir.existing", where, builds(base)), o, JOptionPane.QUESTION_MESSAGE) != 0) return;
+                String ask = lead + tr("datadir.existing", where, builds(base));
+                if (canFree) ask += "\n\n" + tr("datadir.existingFree", base.getAbsolutePath(), human);
+                int a = choose(owner, ask, o, JOptionPane.QUESTION_MESSAGE);
+                boolean free = canFree && a == 1;
+                if (a != 0 && !free) return;
+                if (free) {
+                    Object[] c = {tr("datadir.existingFreeConfirm"), tr("button.cancel")};
+                    if (choose(owner, tr("datadir.existingFreeWarn", base.getAbsolutePath(), human, builds(base)), c,
+                            JOptionPane.WARNING_MESSAGE) != 0) return;
+                }
                 try {
                     DataDirMove.useExisting(base, t.dir, switchTo);
                 } catch (IOException | RuntimeException e) {
                     log.log(Level.WARNING, "Data dir: switch failed", e);
                     info(owner, tr("datadir.failed", String.valueOf(e.getMessage())), JOptionPane.ERROR_MESSAGE);
                     return;
+                }
+                if (free) {
+                    try {
+                        DataDirMove.writeMarker(t.dir, base, oldEntries[0]);
+                        log.info("Data dir: switched to existing " + t.dir + ", old " + base + " (" + oldSize[0] + " bytes) marked for cleanup");
+                    } catch (IOException e) {
+                        // перемкнуто, лише старе не прибереться само: не страшно, кажемо в лозі
+                        log.log(Level.WARNING, "Data dir: cleanup marker failed", e);
+                    }
                 }
                 restart(owner);
                 return;

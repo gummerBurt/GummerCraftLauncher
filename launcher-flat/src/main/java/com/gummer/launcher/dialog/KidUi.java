@@ -152,10 +152,7 @@ final class KidUi {
         c.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         c.add(FunIcon.label(icon, 64));
         c.add(LookUi.title(title, 16f), "gaptop 4");
-        JLabel s = new JLabel("<html><div style='text-align:center'>" + sub + "</div></html>");
-        s.setForeground(LookTheme.palette().text3);
-        s.setFont(s.getFont().deriveFont(12.5f));
-        s.setHorizontalAlignment(SwingConstants.CENTER);
+        CenterNote s = new CenterNote(sub, 220, 12.5f);
         c.add(s, "w 220!");
         c.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override
@@ -256,6 +253,60 @@ final class KidUi {
      * Два режими: вибір галочкою ({@link #selectable}, вибрана плитка з зеленою рамкою і галочкою в куті) або дія по кліку
      * (набори модів: відкрити набір). Миша, Enter і пробіл, як у {@link #choiceCard}.
      */
+    /**
+     * 06.12.2026 (гаммер: «відкриваєш налаштування - і тексти під Liquid Glass/Класика/Бібліотека пів секунди стоять в
+     * одному місці, а за пів секунди "їдуть" трохи вище»). Підпис у два рядки по центру фіксованої ширини. Звичайний html
+     * JLabel тут малювався двічі по-різному: розкладка вікна (MigLayout питає мінімальний і бажаний розмір) перемірювала
+     * html-розмітку на всю ширину тексту в один рядок (166 px замість 126), і перше малювання брало висоту одного рядка
+     * та ставило текст по центру мітки, на 8 px нижче. Саме малювання вже розкладало розмітку на справжню ширину, тож
+     * будь-яке наступне перемальовування (наведення миші, курсор) ставило текст на місце. Тепер ширина розмітки
+     * виставляється перед кожним розміром і кожним малюванням, і перший кадр такий самий, як решта.
+     */
+    static final class CenterNote extends JLabel {
+        private final int w;
+
+        CenterNote(String text, int width, float size) {
+            super("<html><div style='text-align:center'>" + text + "</div></html>");
+            this.w = width;
+            setForeground(LookTheme.palette().text3);
+            setFont(getFont().deriveFont(size));
+            setHorizontalAlignment(SwingConstants.CENTER);
+        }
+
+        private View fit(int width) {
+            View v = (View) getClientProperty(javax.swing.plaf.basic.BasicHTML.propertyKey);
+            if (v != null) {
+                Insets in = getInsets();
+                v.setSize(Math.max(1, width - in.left - in.right), 0);
+            }
+            return v;
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            View v = fit(w);
+            if (v == null) return super.getPreferredSize();
+            Insets in = getInsets();
+            return new Dimension(w, (int) Math.ceil(v.getPreferredSpan(View.Y_AXIS)) + in.top + in.bottom);
+        }
+
+        @Override
+        public Dimension getMinimumSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            fit(getWidth() > 0 ? getWidth() : w);
+            super.paintComponent(g);
+        }
+    }
+
     static final class Tile extends JPanel {
         private boolean hover, keyFocus, selected, selectable;
         private int focusCount;
@@ -276,19 +327,8 @@ final class KidUi {
             add(picture);
             add(LookUi.title(title, 15f), "gaptop 2");
             if (sub != null) {
-                JLabel s = new JLabel("<html><div style='text-align:center'>" + sub + "</div></html>");
-                s.setForeground(LookTheme.palette().text3);
-                s.setFont(s.getFont().deriveFont(12f));
-                s.setHorizontalAlignment(SwingConstants.CENTER);
-                // висота html-підпису на потрібну ширину одразу: інакше до першого показу рахувалась на один рядок,
-                // і другий рядок обрізався
-                View v = (View) s.getClientProperty(javax.swing.plaf.basic.BasicHTML.propertyKey);
                 int lw = width - 24;
-                if (v != null) {
-                    v.setSize(lw, 0);
-                    s.setPreferredSize(new Dimension(lw, (int) Math.ceil(v.getPreferredSpan(View.Y_AXIS))));
-                }
-                add(s, "w " + lw + "!");
+                add(new CenterNote(sub, lw, 12f), "w " + lw + "!");
             }
             status.setFont(status.getFont().deriveFont(Font.BOLD, 12f));
             status.setHorizontalAlignment(SwingConstants.CENTER);

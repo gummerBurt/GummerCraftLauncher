@@ -59,6 +59,21 @@ public final class DataDirCheck {
         }
     }
 
+    /**
+     * 06.12.2026 (гравець переніс гру в «D:\Gummercraft Minecraft 06.12.2026 3;29 16,6MB», бо Windows не дає двокрапку в
+     * назві, і гра падала з «Error occurred during initialization of VM»): знак, з яким Java з цієї теки не запуститься,
+     * або null. Крапка з комою (на Linux і macOS двокрапка) розділяє шляхи у списках Java: і її власний шлях до своїх
+     * бібліотек ({@code jimage.dll}), і classpath гри ріжуться на ній навпіл. Перевірено: java.exe з теки «a;b» не
+     * стартує. Знак оклику ламає адреси файлів усередині jar ({@code jar:file:...!/}), моди і Forge з такої теки не
+     * знаходять свої файли.
+     */
+    public static String badChar(String path) {
+        if (path == null) return null;
+        if (path.indexOf(File.pathSeparatorChar) >= 0) return String.valueOf(File.pathSeparatorChar);
+        if (path.indexOf('!') >= 0) return "!";
+        return null;
+    }
+
     /** OneDrive: сам по собі не причина, але нову теку туди не ставимо. */
     static boolean inOneDrive(String path) {
         String p = path.toLowerCase(Locale.ROOT).replace('/', '\\');
@@ -89,7 +104,7 @@ public final class DataDirCheck {
     /** Без запису на диск: чи підходить шлях і чи тека (або найближча наявна батьківська) наша і доступна. */
     static boolean usable(File dir) {
         String path = dir.getAbsolutePath();
-        if (!encodable(path) || inOneDrive(path)) return false;
+        if (!encodable(path) || badChar(path) != null || inOneDrive(path)) return false;
         if (dir.isDirectory()) {
             String[] names = dir.list();
             // чужа непорожня тека: не наша (немає config.json чи instances) - не беремо

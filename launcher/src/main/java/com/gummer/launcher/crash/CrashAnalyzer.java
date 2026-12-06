@@ -221,6 +221,10 @@ public final class CrashAnalyzer {
         // 19.11.2026: старий Minecraft і кирилиця в шляху: першим, бо такий виліт інакше схожий на пошкоджені файли
         Diagnosis path = oldGamePath(instance, t, source);
         if (path != null) return path;
+        // 06.12.2026: «;» чи «!» у шляху до гри: Java не стартує взагалі (або гра не знаходить своїх файлів), будь-яка
+        // інша причина з такої теки лише наслідок
+        path = badCharPath(instance, source);
+        if (path != null) return path;
         // 30.11.2026 (тікет #142): текст самого звіту про збій окремо: помилки, яких у ньому немає, гра пережила
         String crashText = crash != null ? tail(crash) : null;
         Diagnosis d = match(t, source, crashText);
@@ -1064,6 +1068,17 @@ public final class CrashAnalyzer {
             // без цієї поради
         }
         return null;
+    }
+
+    /** 06.12.2026: у шляху до збірки знак, з яким Java не працює ({@link com.gummer.launcher.util.DataDirCheck#badChar}). */
+    private static Diagnosis badCharPath(Instance instance, File source) {
+        try {
+            String path = instance.getContentDir().getAbsolutePath();
+            if (com.gummer.launcher.util.DataDirCheck.badChar(path) == null) return null;
+            return new Diagnosis("badChar", Action.MOVE_DATA_DIR, path, source);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     /** 20.11.2026: тека збірки з літерами, яких Windows не передасть Java (лише Windows). */

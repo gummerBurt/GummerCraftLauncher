@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.43.16
+## What's new in 1.43.17
+
+**1.43.17 (hotfix):** A data folder with ";" or "!" in its name is refused (Java cannot start the game from there), and the crash window explains it and moves the game. Switching to a folder that already has GummerCraft data offers to delete the old copy and free the space. Fewer stutters right after start, and the labels in the settings no longer slide into place.
 
 **1.43.16 (hotfix):** Badges are there from the first frame: the launcher checks the mods of all packs under the splash screen. The interface no longer jumps when data arrives: labels, buttons and lists keep their place. While Modrinth or CurseForge searches, grey placeholder cards and running dots show instead of the old results. The first search pages and the "Manage build" window are prepared in advance and open without delay.
 

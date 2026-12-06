@@ -80,6 +80,8 @@ public final class DataDirMove {
         FOREIGN,
         /** Windows не передасть цей шлях Java (літери поза кодовою сторінкою): гра звідти не запуститься. */
         BAD_LETTERS,
+        /** 06.12.2026: у шляху «;» чи «!» ({@link DataDirCheck#badChar}), Java з такої теки не запуститься. */
+        BAD_CHAR,
         /** Туди не можна писати. */
         NOT_WRITABLE
     }
@@ -113,6 +115,7 @@ public final class DataDirMove {
         }
         if (inside(b, t)) return new Target(Kind.FOREIGN, t); // нова тека містила б стару: не плутаємо їх
         if (!DataDirCheck.encodable(t.getAbsolutePath())) return new Target(Kind.BAD_LETTERS, t);
+        if (DataDirCheck.badChar(t.getAbsolutePath()) != null) return new Target(Kind.BAD_CHAR, t);
         File probe = t;
         while (probe != null && !probe.exists()) probe = probe.getParentFile();
         if (probe == null || !probe.isDirectory() || !Files.isWritable(probe.toPath())) return new Target(Kind.NOT_WRITABLE, t);

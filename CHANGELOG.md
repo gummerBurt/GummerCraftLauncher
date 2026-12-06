@@ -4,6 +4,13 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.43.17
+
+- **Тека з крапкою з комою чи знаком оклику в назві.** Java не запускається з теки, у шляху до якої є «;», а знак оклику «!» ламає читання файлів модів: гра закривалась одразу з «Error occurred during initialization of VM». Тепер «Тека даних» не дає перенести гру в таку теку і просить вибрати іншу, а якщо гра вже там, вікно вильоту прямо називає причину і кнопкою переносить гру в теку, яку ти вибереш.
+- **Перейти на іншу теку і звільнити місце.** Коли в «Теці даних» переходиш на теку, де вже є дані GummerCraft, лаунчер показує, скільки займає теперішня тека, і пропонує «Перейти і видалити стару». Раніше стара копія тихо лишалась на диску і займала місце.
+- **Менше підвисань у перші секунди.** Лаунчер більше не чекає на Windows у потоці інтерфейсу, щоб дізнатися теку «Документи», і читає свої налаштування заздалегідь у фоні, тож вікно налаштувань відкривається трохи швидше, а в перші секунди після старту лаунчер менше пригальмовує.
+- **Підписи в налаштуваннях більше не «їдуть».** Тексти під «Liquid Glass», «Класика» і «Бібліотека» одразу стоять на своєму місці, а не опускаються на мить і потім піднімаються. Те саме з підписами плиток у вікні «Що додамо?».
+
 ## 1.43.16
 
 - **Значки з першого кадру.** Лаунчер довше тримає заставку «З України, з любов'ю» (зазвичай частку секунди, не довше 8 секунд) і за цей час перевіряє моди всіх збірок. Синій значок «гра з другом», стрілки оновлень і «Проблем: N» видно одразу, як відкривається вікно, а не за мить після нього.
@@ -562,6 +569,8 @@
 ---
 
 ## English changelog
+
+**1.43.17:** A folder with a semicolon or an exclamation mark in its name: Java does not start from a folder whose path has ";", and "!" breaks reading mod files, so the game closed at once with "Error occurred during initialization of VM". "Data folder" now refuses to move the game into such a folder and asks for another one, and if the game is already there, the crash window names the cause and moves the game to a folder you choose. Switch to another folder and free the space: when "Data folder" switches to a folder that already has GummerCraft data, the launcher shows how much the current folder takes and offers "Switch and delete the old one"; before, the old copy silently stayed on the disk. Fewer stutters in the first seconds: the launcher no longer waits for Windows on the interface thread to find the "Documents" folder and reads its settings in advance in the background, so the settings window opens a little faster and the launcher stutters less right after start. Labels in the settings no longer "slide": the texts under "Liquid Glass", "Classic" and "Library" stand in place at once instead of dropping for a moment and rising back; the same for the tile labels in the "What shall we add?" window.
 
 **1.43.16:** Badges from the first frame: the launcher keeps the "From Ukraine with love" splash a little longer (usually a fraction of a second, never more than 8 seconds) and checks the mods of all packs meanwhile, so the blue "play with a friend" badge, update arrows and "Problems: N" show as soon as the window opens. The interface no longer jumps: in "Manage build" the "Enabled: N of M" label shows at once and does not push search, "Play with a friend" and "Sort"; tabs and lists do not shift when a scrollbar appears; the shaders card, hints and buttons that change their text ("Installing...") do not push their neighbours. Loading is visible: while Modrinth or CurseForge searches in "Add +" and "Find mods", grey placeholder cards fill the list and "Loading" with three running dots shows above it; a new search clears the old results at once, so an old mod can no longer be clicked; Enter searches again even if the text has not changed. Faster: the first Modrinth and CurseForge page and the "Manage build" window are prepared in advance while the launcher is idle, so they open without delay; CurseForge is asked only once per run.
 

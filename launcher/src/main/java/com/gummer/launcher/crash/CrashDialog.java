@@ -586,7 +586,9 @@ public final class CrashDialog {
             }
             case MOVE_DATA_DIR:
                 // 20.11.2026 (тікет #88): лише після справжнього вильоту, щоб не чіпати тих, у кого гра з Документів іде
-                if (launcher != null && frozen) {
+                // 06.12.2026: «;» чи «!» у шляху (badChar): гравець сам вибрав цю теку (часто на іншому диску, бо на C:
+                // мало місця), тож вибирає нову сам, а не автоматично %LOCALAPPDATA% на C:
+                if (launcher != null && (frozen || "badChar".equals(d.key))) {
                     // 05.12.2026 (тікет #256): тека в OneDrive: перенести гру повністю (DataDirMoveUi), а не нову порожню теку
                     primary = new JButton(tr("datadir.moveGameButton"));
                     primary.addActionListener(e -> {
