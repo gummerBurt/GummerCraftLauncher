@@ -162,7 +162,9 @@ public final class CrashDialog {
                 // 04.12.2026: {10} деталь без дужок (номер Java для javaVersion)
                 d.detail != null ? d.detail : "?",
                 // 04.12.2026 (тікет #210): {11} встановлена, {12} потрібна версія драйвера відеокарти
-                d.driverHave != null ? d.driverHave : "?", d.driverNeed != null ? d.driverNeed : "?"};
+                d.driverHave != null ? d.driverHave : "?", d.driverNeed != null ? d.driverNeed : "?",
+                // 06.12.2026: {13} шейдерпак у дужках з пробілом попереду (або порожньо), {14} найбільше «Рівнів MIP-текстур»
+                d.shaderPack != null ? " (" + d.shaderPack + ")" : "", d.mipMax >= 0 ? String.valueOf(d.mipMax) : "?"};
     }
 
     /** 29.11.2026: назви порожніх конфігів для тексту («waila_plugins.json5, sodium-options.json»). */
@@ -460,6 +462,9 @@ public final class CrashDialog {
                 // 30.11.2026 (тікет #171): виліт у коді OpenGL під час гри: ширша порада про драйвер
                 // 05.12.2026 (тікети #234, #241): стара Intel HD на останньому драйвері: оновлювати нема куди
                 : frozen && d.oneDrive ? "crash." + d.key + ".adviceOneDrive"
+                // 06.12.2026 (тікети #260, #262, #263): драйвер упав, коли шейдерпак збирав свої програми; #270 ресурс-пак сервера
+                : "driver".equals(d.key) && d.shaderCrash && d.action == CrashAnalyzer.Action.DISABLE_SHADERS ? (d.oldIntel ? "crash.driver.adviceShadersOldIntel" : "crash.driver.adviceShaders")
+                : "mipLevels".equals(d.key) && d.serverPack ? "crash.mipLevels.adviceServer"
                 : "driver".equals(d.key) && d.oldIntel ? "crash.driver.adviceOldIntel"
                 : "driver".equals(d.key) && d.glCrash ? "crash.driver.adviceGl"
                 // 30.11.2026 (тікет #142): мод, на який посилаються дані світу, є, але не тієї версії; чи без назви даних
@@ -632,6 +637,41 @@ public final class CrashDialog {
                     }
                 }
                 break;
+            case DISABLE_SHADERS:
+                // 06.12.2026 (тікети #260, #262, #263): Iris і Oculus enableShaders=false, OptiFine shaderPack=OFF
+                if (d.shaderConfig != null) {
+                    final java.io.File cfg = d.shaderConfig;
+                    primary = new JButton(tr("crash.action.disableShaders"));
+                    primary.setToolTipText(tr("crash.action.disableShadersTip"));
+                    primary.addActionListener(e -> {
+                        try {
+                            CrashAnalyzer.disableShaders(cfg);
+                            java.util.logging.Logger.getLogger(CrashDialog.class.getName()).info("Shaders disabled in " + cfg);
+                            dialog.dispose();
+                            JOptionPane.showMessageDialog(owner, tr("crash.shadersDisabled"), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                        } catch (java.io.IOException ex) {
+                            SwingHelper.showErrorDialog(dialog, tr("crash.shadersDisableFailed"), tr("errorTitle"), ex);
+                        }
+                    });
+                }
+                break;
+            case LOWER_MIPMAP:
+                // 06.12.2026 (тікет #270): «Рівні MIP-текстур» у options.txt збірки до того, що витримує текстура
+                if (d.mipMax >= 0) {
+                    final java.io.File options = new java.io.File(instance.getContentDir(), "options.txt");
+                    primary = new JButton(tr("crash.action.lowerMipmap", d.mipMax));
+                    primary.addActionListener(e -> {
+                        try {
+                            CrashAnalyzer.lowerMipmap(options, d.mipMax);
+                            java.util.logging.Logger.getLogger(CrashDialog.class.getName()).info("mipmapLevels set to " + d.mipMax + " in " + options);
+                            dialog.dispose();
+                            JOptionPane.showMessageDialog(owner, tr("crash.mipmapLowered", d.mipMax), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                        } catch (java.io.IOException ex) {
+                            SwingHelper.showErrorDialog(dialog, tr("crash.mipmapLowerFailed"), tr("errorTitle"), ex);
+                        }
+                    });
+                }
+                break;
             case WINDOWS_PROTECTION:
                 // 25.11.2026 (тікети #111, #113): сторінка «Захист від програм-вимагачів» у «Безпеці Windows» (Windows 10+);
                 // не відкрилась: лише текст поради
@@ -684,6 +724,25 @@ public final class CrashDialog {
                 break;
             default:
                 break;
+        }
+        // 06.12.2026 (тікети #260, #262, #263): виліт у драйвері, а в ПК дві відеокарти і збірка запускається не на окремій
+        // (гравець вибрав іншу в картці «Відеокарта»): запускати на окремій. Список відеокарт уже прочитано під час запуску
+        if ("driver".equals(d.key) && com.gummer.launcher.util.Gpu.choiceSupported() && com.gummer.launcher.util.Gpu.adaptersReady()
+                && com.gummer.launcher.util.Gpu.choice(instance) != com.gummer.launcher.util.Gpu.DISCRETE_GPU) {
+            final String gpu = com.gummer.launcher.util.Gpu.discreteOfHybrid();
+            if (gpu != null) {
+                JButton b = new JButton(tr("crash.action.discreteGpu", gpu));
+                b.setToolTipText(tr("crash.action.discreteGpuTip"));
+                b.addActionListener(e -> {
+                    com.gummer.launcher.util.Gpu.setChoice(instance, com.gummer.launcher.util.Gpu.DISCRETE_GPU);
+                    com.skcraft.launcher.persistence.Persistence.commitAndForget(instance);
+                    java.util.logging.Logger.getLogger(CrashDialog.class.getName()).info("Graphics card for " + instance.getName() + " set to discrete: " + gpu);
+                    dialog.dispose();
+                    JOptionPane.showMessageDialog(owner, tr("crash.discreteGpuSet", gpu), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                });
+                if (primary == null) primary = b;
+                else buttons.add(b);
+            }
         }
         // 30.11.2026 (тікет #142): дані світу посилаються на мод, якого немає: поруч із «Перевстановити» сторінка модпака
         // (там видно, чи цей мод треба ставити окремо)

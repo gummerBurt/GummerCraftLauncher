@@ -366,8 +366,12 @@ public class LauncherFrameFlat extends JFrame {
             accountBox = new JPanel(new MigLayout("insets 8 0 0 10, gap 0, wrap 1", "push[112!]", ""));
             accountBox.setOpaque(false);
         }
-        ((MigLayout) accountBox.getLayout()).setRowConstraints(accountChip != null ? "[36!]6[36!]6[32!]" : "[32!]");
+        ((MigLayout) accountBox.getLayout()).setRowConstraints(accountChip != null ? "[36!]6[36!]6[32!]6[]" : "[32!]6[]");
         accountBox.add(langFlagsRef, "growx, h 32!");
+        // 06.12.2026 (гаммер, ідея Боді #4): «Користувачів: N» плашкою UsersChip в стилі акаунта і скінів, під прапорцями
+        // і над наклейкою «Грати з другом» (гаммер: «між прапорами та над "грати з другом"»; до того була картка над
+        // Telegram, потім зверху ліворуч на картинці). Без числа (офлайн, помилка) її немає зовсім
+        usersChipRef = new UsersChip(launcher);
         sidebarButtonsPanel.add(telegramButton);
         sidebarButtonsPanel.add(Box.createVerticalStrut(5));
         sidebarButtonsPanel.add(discordButton);
@@ -414,11 +418,17 @@ public class LauncherFrameFlat extends JFrame {
         topArea = new JPanel(new BorderLayout()) {
             @Override
             public Dimension getPreferredSize() {
-                return new Dimension(super.getPreferredSize().width, topAreaHeight);
+                // 06.12.2026: колонка акаунта з плашкою «Користувачів» вища за 150 px: зона росте під неї, інакше обріже
+                int h = topAreaHeight;
+                if (accountBoxRef != null && accountBoxRef.isVisible()) h = Math.max(h, accountBoxRef.getPreferredSize().height);
+                return new Dimension(super.getPreferredSize().width, h);
             }
         };
         topArea.setOpaque(false);
         accountBoxRef = accountBox;
+        // 06.12.2026: плашка «Користувачів: N» під прапорцями (рядок без сталої висоти: без числа плашки немає і
+        // рядок нульовий, верхня зона лишається 150 px; з нею зона на 42 px вища, див. topArea.getPreferredSize)
+        if (accountBox != null) accountBox.add(usersChipRef, "growx, h 36!, hidemode 3");
         if (accountBox != null) topArea.add(accountBox, BorderLayout.EAST);
 
         // create bottom buttons panel with padding
@@ -1992,6 +2002,8 @@ public class LauncherFrameFlat extends JFrame {
     private com.gummer.launcher.look.LangFlags langFlagsRef;
     private DesignVote voteRef;
     private JComponent sourceLinkRef;
+    private UsersChip usersChipRef;
+
     private java.awt.image.BufferedImage coffeeImageRef, updateImageRef;
     private String lastPackKey;
 
@@ -2053,6 +2065,7 @@ public class LauncherFrameFlat extends JFrame {
             voteRef.setZoom(z);
         }
         if (sourceLinkRef != null) sourceLinkRef.setFont(sourceLinkRef.getFont().deriveFont((float) (11 * z)));
+        if (usersChipRef != null) usersChipRef.setZoom(z);
         ((CardInstanceTable) instancesTable).setZoom(z);
         if (friendStickerRow != null) {
             friendStickerRow.setLayout(new MigLayout("insets 0 0 0 " + zpx(10) + ", gap 0, hidemode 3", "push[" + zpx(112) + "!]", "[]"));
@@ -2065,14 +2078,15 @@ public class LauncherFrameFlat extends JFrame {
             lay.setLayoutConstraints("insets " + zpx(8) + " 0 0 " + zpx(10) + ", gap 0, wrap 1");
             lay.setColumnConstraints("push[" + zpx(112) + "!]");
             if (accountChip != null) {
-                lay.setRowConstraints("[" + zpx(36) + "!]" + zpx(6) + "[" + zpx(36) + "!]" + zpx(6) + "[" + zpx(32) + "!]");
+                lay.setRowConstraints("[" + zpx(36) + "!]" + zpx(6) + "[" + zpx(36) + "!]" + zpx(6) + "[" + zpx(32) + "!]" + zpx(6) + "[]");
                 lay.setComponentConstraints(accountChip, "growx, h " + zpx(36) + "!");
                 lay.setComponentConstraints(skinChipRef, "growx, h " + zpx(36) + "!");
                 accountChip.setZoom(z);
                 skinChipRef.setZoom(z);
             } else {
-                lay.setRowConstraints("[" + zpx(32) + "!]");
+                lay.setRowConstraints("[" + zpx(32) + "!]" + zpx(6) + "[]");
             }
+            if (usersChipRef != null) lay.setComponentConstraints(usersChipRef, "growx, h " + zpx(36) + "!, hidemode 3");
             if (langFlagsRef != null) {
                 lay.setComponentConstraints(langFlagsRef, "growx, h " + zpx(32) + "!");
                 langFlagsRef.setZoom(z);

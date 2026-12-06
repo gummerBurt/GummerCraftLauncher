@@ -83,12 +83,25 @@ public final class Gpu {
     /** Що записав лаунчер: рядки «шлях до exe», табуляція, ім'я збірки, табуляція, записане значення. */
     private static final String MARKER = "gpu-prefs.txt";
 
-    /** Окрема відеокарта: NVIDIA (крім віртуальних), AMD Radeon RX і Pro, Intel Arc A і B. */
+    /**
+     * Окрема відеокарта: NVIDIA (крім віртуальних), AMD Radeon RX і Pro, Intel Arc A і B.
+     *
+     * <p>06.12.2026 (тікети #260, #262, #263): і старі окремі AMD ноутбуків та ПК: Radeon HD 5000-8000 (HD 7700M,
+     * HD 8670M, HD 7850), R5/R7/R9 M (R7 M265), R7/R9 з номером (R9 270X), Radeon 520-640 і FirePro. «AMD Radeon HD 7700M
+     * Series» раніше не впізнавалась, тож лаунчер не бачив другої відеокарти, і гра йшла на Intel HD 4000 і падала в її
+     * драйвері. Вбудовані APU з тими ж назвами мають у кінці D чи G (HD 7660D, HD 8610G): вони в {@link #INTEGRATED}.
+     */
     private static final Pattern DISCRETE = Pattern.compile(
-            "(?i)nvidia (geforce|quadro|rtx|t[0-9]{3,4}|a[0-9]{3,4})|radeon(\\(tm\\))? (rx|pro)|arc(\\(tm\\))? [ab][0-9]{3}");
-    /** Вбудована: Intel (UHD, Iris, HD, Arc без номера моделі в Core Ultra), AMD Radeon Graphics і Vega у процесорі. */
+            "(?i)nvidia (geforce|quadro|rtx|t[0-9]{3,4}|a[0-9]{3,4})|radeon(\\(tm\\))? (rx|pro)|arc(\\(tm\\))? [ab][0-9]{3}"
+            + "|radeon(\\(tm\\))? hd [5-8][0-9]{3}m?(?![0-9dg])|radeon(\\(tm\\))? r[579] (m[0-9]{3}|[0-9]{3}x?(?![0-9]))"
+            + "|radeon(\\(tm\\))? [56][0-9]{2}x?(?![0-9m])|firepro");
+    /**
+     * Вбудована: Intel (UHD, Iris, HD, Arc без номера моделі в Core Ultra), AMD Radeon Graphics і Vega у процесорі.
+     * 06.12.2026: і старі APU AMD: Radeon HD xxxxD чи G (HD 7660D, HD 8610G), R5 і R7 Graphics.
+     */
     private static final Pattern INTEGRATED = Pattern.compile(
-            "(?i)intel.*(uhd|iris|hd graphics|arc(\\(tm\\))? graphics)|amd radeon(\\(tm\\))? (graphics|vega|[0-9]{3,4}m)|radeon(\\(tm\\))? vega");
+            "(?i)intel.*(uhd|iris|hd graphics|arc(\\(tm\\))? graphics)|amd radeon(\\(tm\\))? (graphics|vega|[0-9]{3,4}m)|radeon(\\(tm\\))? vega"
+            + "|radeon(\\(tm\\))? hd [0-9]{4}[dg]|radeon(\\(tm\\))? r[57] graphics");
     /** Рядок lspci з відеокартою: «01:00.0 3D controller: NVIDIA Corporation GA107M [GeForce RTX 3050 Mobile]». */
     private static final Pattern LSPCI = Pattern.compile("(?i)(VGA compatible controller|3D controller|Display controller)[^:]*:\\s*(.+)");
 

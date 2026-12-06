@@ -56,6 +56,16 @@ public final class CrashAnalyzer {
         FREE_DISK,
         /** 29.11.2026 (тікети #164-#166): порожні конфіги модів: докачати з модпака чи прибрати ({@link ConfigRepair#repair}). */
         REPAIR_CONFIG,
+        /**
+         * 06.12.2026 (тікети #260, #262, #263): драйвер відеокарти впав, коли шейдери (Iris, Oculus, OptiFine) збирали свої
+         * програми: вимкнути шейдери в конфігу збірки ({@link Diagnosis#shaderConfig}).
+         */
+        DISABLE_SHADERS,
+        /**
+         * 06.12.2026 (тікет #270): «mipLevels must be at most N»: зменшити «Рівні MIP-текстур» у {@code options.txt}
+         * до {@link Diagnosis#mipMax}.
+         */
+        LOWER_MIPMAP,
         /** Без особливої дії: лише підтримка. */
         NONE
     }
@@ -126,6 +136,21 @@ public final class CrashAnalyzer {
         public boolean oldIntel;
         /** 05.12.2026 (тікет #256): зависання (loadHang, playHang), а тека даних в OneDrive: кнопка «Перенести гру». */
         public boolean oneDrive;
+        /**
+         * 06.12.2026 (тікети #260, #262, #263): driver, а в Java-кадрах hs_err код шейдерів (Iris, Oculus, OptiFine Shaders):
+         * драйвер упав, коли шейдерпак збирав свої програми.
+         */
+        public boolean shaderCrash;
+        /** 06.12.2026: увімкнений шейдерпак збірки (назва файлу), або null. */
+        public String shaderPack;
+        /** 06.12.2026: конфіг, де шейдери ввімкнено ({@code config/iris.properties}, {@code oculus.properties}, {@code optionsshaders.txt}). */
+        public File shaderConfig;
+        /**
+         * 06.12.2026 (тікет #270): mipLevels: скільки рівнів MIP-текстур найбільше витримує найменша анімована текстура
+         * (на один менше, ніж просила гра), і чи прийшла вона з ресурс-пака сервера ({@code server/} у списку паків).
+         */
+        public int mipMax = -1;
+        public boolean serverPack;
         /**
          * 30.11.2026 (тікет #142): worldDataMissing: мод, на який посилаються дані збірки ({@link #modName}), у збірці
          * все ж є (тоді не та його версія), і назва набору даних ({@link #depName}, наприклад «KubeJS Resource Pack»).
@@ -239,6 +264,7 @@ public final class CrashAnalyzer {
             o.oldIntel = true;
             d = o;
         }
+        if (d != null && "driver".equals(d.key) && hsErr != null) d = withShaders(instance, d, tail(hsErr));
         // 29.11.2026 (тікети #164-#166): лаунчер сам міряє вільне місце і шукає порожні конфіги модів. На повному диску
         // мод не дописав свій конфіг (WTHIT), а помилки запису в лозі немає: моди її ковтають, і раніше було «невідомо»
         Diagnosis space = lowDisk(instance, d, source);
@@ -829,6 +855,17 @@ public final class CrashAnalyzer {
                 return new Diagnosis("javaVersion", Action.NEWER_JAVA, String.valueOf(need), source, null, cls);
             }
             return new Diagnosis("javaVersion", Action.REINSTALL, null, source);
+        }
+        // 06.12.2026 (тікет #270): анімована текстура ресурс-пака (часто ресурс-пака сервера) замала для вибраних «Рівнів
+        // MIP-текстур»: «mipLevels must be at most 4 for a texture of width 8 and height 8». Гра падає під час завантаження
+        // ресурсів; з меншим значенням у налаштуваннях графіки текстура вантажиться
+        Matcher mip = MIP_LEVELS.matcher(t);
+        if (mip.find()) {
+            Diagnosis m = new Diagnosis("mipLevels", Action.LOWER_MIPMAP, null, source);
+            // «at most 4 ... (asked for 5 mipLevels)»: рівнів разом з основним на один більше за «Рівні MIP-текстур»
+            m.mipMax = Integer.parseInt(mip.group(1)) - 1;
+            m.serverPack = SERVER_PACK.matcher(t).find();
+            return m;
         }
         if (t.contains("Pixel format not accelerated") || t.contains("WGL: The driver does not appear to support OpenGL")
                 || t.contains("GLFW error 65542") || t.contains("GLFW error 65543") || t.contains("No OpenGL context found")
@@ -1651,6 +1688,90 @@ public final class CrashAnalyzer {
             if (best == null || f.lastModified() > best.lastModified()) best = f;
         }
         return best;
+    }
+
+    /** 06.12.2026 (тікет #270): «mipLevels must be at most 4 for a texture of width 8 and height 8». */
+    static final Pattern MIP_LEVELS = Pattern.compile("mipLevels must be at most (\\d+) for a texture of width \\d+ and height \\d+");
+    /** 06.12.2026: ресурс-пак сервера в списку паків звіту про збій («Resource Packs: vanilla, ..., server/1»). */
+    static final Pattern SERVER_PACK = Pattern.compile("Resource Packs:[^\\n]*\\bserver/");
+    /** 06.12.2026 (тікети #260, #262, #263): Java-кадр hs_err у коді шейдерів Iris (і Oculus, форк Iris) чи OptiFine. */
+    static final Pattern SHADER_FRAME = Pattern.compile("(?m)^[Jj]\\s+[^\\n]*?(net\\.irisshaders\\.|net\\.coderbot\\.iris\\.|net\\.optifine\\.shaders\\.)");
+    /** Рядок конфігу шейдерів «ключ=значення». */
+    private static final Pattern PROP_LINE = Pattern.compile("(?m)^\\s*([A-Za-z]+)\\s*=\\s*(.*?)\\s*$");
+
+    /**
+     * 06.12.2026 (тікети #260, #262, #263): виліт у драйвері відеокарти (ig7icd64.dll, Intel HD 4000), а в Java-кадрах
+     * hs_err Iris збирав програми шейдерпака MakeUp-UltraFast ({@code glLinkProgram}). Порада «онови драйвер» тут ні до
+     * чого: без шейдерів гра на цій відеокарті йде. Позначити {@link Diagnosis#shaderCrash} і знайти конфіг, де шейдери
+     * ввімкнено (кнопка «Вимкнути шейдери»). Шейдери, вже вимкнені в конфігу, кнопки не дають.
+     */
+    static Diagnosis withShaders(Instance instance, Diagnosis d, String hsErr) {
+        if (hsErr == null || !SHADER_FRAME.matcher(hsErr).find()) return d;
+        d.shaderCrash = true;
+        File dir = instance.getContentDir();
+        for (String name : new String[]{"config/iris.properties", "config/oculus.properties"}) {
+            File f = new File(dir, name);
+            java.util.Map<String, String> p = props(f);
+            if (p == null) continue;
+            String pack = p.get("shaderPack");
+            if (!"false".equalsIgnoreCase(p.get("enableShaders")) && pack != null && !pack.isEmpty()) {
+                return shadersOff(d, f, pack);
+            }
+        }
+        File of = new File(dir, "optionsshaders.txt");
+        java.util.Map<String, String> p = props(of);
+        String pack = p != null ? p.get("shaderPack") : null;
+        if (pack != null && !pack.isEmpty() && !"OFF".equals(pack)) return shadersOff(d, of, "(internal)".equals(pack) ? null : pack);
+        return d;
+    }
+
+    /** Той самий діагноз driver, але з кнопкою «Вимкнути шейдери». */
+    private static Diagnosis shadersOff(Diagnosis d, File cfg, String pack) {
+        Diagnosis o = new Diagnosis(d.key, Action.DISABLE_SHADERS, d.detail, d.source);
+        o.glCrash = d.glCrash;
+        o.oldIntel = d.oldIntel;
+        o.shaderCrash = true;
+        o.shaderConfig = cfg;
+        o.shaderPack = pack;
+        return o;
+    }
+
+    /** Ключі файлу «ключ=значення», або null, якщо файлу немає. */
+    private static java.util.Map<String, String> props(File f) {
+        if (!f.isFile()) return null;
+        java.util.Map<String, String> out = new java.util.HashMap<String, String>();
+        Matcher m = PROP_LINE.matcher(head(f, 256 * 1024));
+        while (m.find()) out.put(m.group(1), m.group(2));
+        return out;
+    }
+
+    /**
+     * Вимкнути шейдери: Iris і Oculus {@code enableShaders=false}, OptiFine {@code shaderPack=OFF}. Решта файлу як була,
+     * вибраний шейдерпак Iris лишається вибраним (гравець увімкне його в грі, коли захоче).
+     */
+    public static void disableShaders(File cfg) throws IOException {
+        boolean optifine = cfg.getName().equals("optionsshaders.txt");
+        setProp(cfg, optifine ? "shaderPack" : "enableShaders", optifine ? "OFF" : "false", "=");
+    }
+
+    /** 06.12.2026 (тікет #270): «Рівні MIP-текстур» у {@code options.txt} не більше {@code max} (рядок {@code mipmapLevels:N}). */
+    public static void lowerMipmap(File options, int max) throws IOException {
+        setProp(options, "mipmapLevels", String.valueOf(Math.max(0, max)), ":");
+    }
+
+    /** Замінити значення ключа у файлі «ключ=значення» (чи «ключ:значення»), або дописати рядок; закінчення рядків як були. */
+    private static void setProp(File f, String key, String value, String sep) throws IOException {
+        String cfg = f.isFile() ? new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8) : "";
+        String nl = cfg.contains("\r\n") ? "\r\n" : "\n";
+        Matcher m = Pattern.compile("(?m)^([ \\t]*" + Pattern.quote(key) + "[ \\t]*" + Pattern.quote(sep) + ")[^\\r\\n]*").matcher(cfg);
+        if (m.find()) {
+            cfg = cfg.substring(0, m.start()) + m.group(1) + value + cfg.substring(m.end());
+        } else {
+            if (!cfg.isEmpty() && !cfg.endsWith("\n")) cfg += nl;
+            cfg += key + sep + value + nl;
+        }
+        if (f.getParentFile() != null) f.getParentFile().mkdirs();
+        java.nio.file.Files.write(f.toPath(), cfg.getBytes(StandardCharsets.UTF_8));
     }
 
     /** hs_err: «Problematic frame: # C  [ig7icd64.dll+0x22ee7]», драйвер Intel HD 2000-4000 (Sandy і Ivy Bridge). */

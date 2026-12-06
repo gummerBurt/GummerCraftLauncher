@@ -4,6 +4,13 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.43.18
+
+- **Скільки людей уже користуються лаунчером.** На головному екрані у всіх трьох виглядах з'явилась плашка «Користувачів: N». Це кількість різних комп'ютерів, з яких лаунчер звертався до нашого сервера з травня 2026 року. Лаунчер бере одне число раз за запуск, нічого про тебе не надсилає. Якщо числа немає, плашки не видно.
+- **Гра на ноутбуці з двома відеокартами йде на потужнішій і зі старими AMD.** Лаунчер не впізнавав окремі відеокарти AMD Radeon HD (наприклад, HD 7700M), R5, R7 і R9 M, Radeon 520-640 та FirePro, тому не бачив другої відеокарти, і гра запускалась на слабкій вбудованій Intel. Тепер такі ноутбуки запускають гру на окремій відеокарті.
+- **Виліт на шейдерах.** Якщо драйвер відеокарти падає саме тоді, коли вмикаються шейдери (Iris, Oculus чи OptiFine), вікно вильоту так і пише, називає шейдерпак і дає кнопку «Вимкнути шейдери»: гра запуститься без них, шейдерпак залишиться на місці. Якщо в комп'ютері дві відеокарти, а збірка запускається не на окремій, з'являється ще кнопка «Запускати на <відеокарта>».
+- **«mipLevels must be at most».** Коли анімована текстура ресурс-пака (часто ресурс-пака сервера) замала для вибраних «Рівнів MIP-текстур», гра падала під час завантаження ресурсів. Вікно вильоту тепер пояснює це і кнопкою зменшує «Рівні MIP-текстур» до значення, з яким текстура вантажиться.
+
 ## 1.43.17
 
 - **Тека з крапкою з комою чи знаком оклику в назві.** Java не запускається з теки, у шляху до якої є «;», а знак оклику «!» ламає читання файлів модів: гра закривалась одразу з «Error occurred during initialization of VM». Тепер «Тека даних» не дає перенести гру в таку теку і просить вибрати іншу, а якщо гра вже там, вікно вильоту прямо називає причину і кнопкою переносить гру в теку, яку ти вибереш.
@@ -569,6 +576,8 @@
 ---
 
 ## English changelog
+
+**1.43.18:** How many people already use the launcher: the home screen in all three looks shows a "Users: N" card, the number of different computers that asked our server from the launcher since May 2026; the launcher fetches this one number once per start and sends nothing about you; without a number the card is hidden. Laptops with two graphics cards run the game on the stronger one with old AMD cards too: the launcher did not recognise discrete AMD Radeon HD (for example HD 7700M), R5, R7 and R9 M, Radeon 520-640 and FirePro, so it did not see the second card and the game ran on the weak integrated Intel. A crash in shaders: if the graphics driver crashes right when shaders (Iris, Oculus or OptiFine) are being turned on, the crash window says so, names the shader pack and offers "Turn off shaders"; the game starts without them and the pack stays in place; on a PC with two graphics cards where the build does not run on the discrete one, there is also "Run on <graphics card>". "mipLevels must be at most": when an animated texture of a resource pack (often a server resource pack) is too small for the chosen "Mipmap Levels", the game crashed while loading resources; the crash window now explains it and lowers "Mipmap Levels" to a value the texture loads with.
 
 **1.43.17:** A folder with a semicolon or an exclamation mark in its name: Java does not start from a folder whose path has ";", and "!" breaks reading mod files, so the game closed at once with "Error occurred during initialization of VM". "Data folder" now refuses to move the game into such a folder and asks for another one, and if the game is already there, the crash window names the cause and moves the game to a folder you choose. Switch to another folder and free the space: when "Data folder" switches to a folder that already has GummerCraft data, the launcher shows how much the current folder takes and offers "Switch and delete the old one"; before, the old copy silently stayed on the disk. Fewer stutters in the first seconds: the launcher no longer waits for Windows on the interface thread to find the "Documents" folder and reads its settings in advance in the background, so the settings window opens a little faster and the launcher stutters less right after start. Labels in the settings no longer "slide": the texts under "Liquid Glass", "Classic" and "Library" stand in place at once instead of dropping for a moment and rising back; the same for the tile labels in the "What shall we add?" window.
 

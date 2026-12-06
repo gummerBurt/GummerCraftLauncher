@@ -367,11 +367,16 @@ public class LauncherFrameFlat3 extends JFrame {
         heroRight.add(notices, BorderLayout.NORTH);
         heroRightRef = heroRight;
         DesignVote vote = DesignVote.create(this, launcher, supportService, com.gummer.launcher.FancyLauncher.LOOK_LIBRARY);
-        voteRef3 = vote;
-        if (vote != null) {
-            vote.setPreferredSize(new Dimension(300, DesignVote.HEIGHT));
-            heroRight.add(vote, BorderLayout.SOUTH);
-        }
+        if (vote != null) vote.setPreferredSize(new Dimension(300, DesignVote.HEIGHT));
+        // 06.12.2026 (гаммер, ідея Боді #4): «Користувачів лаунчера від травня 2026 року: N» над «Вигляд» і лайком,
+        // переїжджає разом з ними (placeVote); без числа рядка немає
+        JPanel voteBox = new JPanel(new BorderLayout(0, 8));
+        voteBox.setOpaque(false);
+        com.gummer.launcher.look.UsersLine users = new com.gummer.launcher.look.UsersLine(launcher, 300, Ui.TEXT);
+        voteBox.add(users, BorderLayout.NORTH);
+        if (vote != null) voteBox.add(vote, BorderLayout.CENTER);
+        voteRef3 = voteBox;
+        heroRight.add(voteBox, BorderLayout.SOUTH);
         hero.add(heroRight, "cell 1 0, growy");
 
         // 17.11.2026: 700 замість 560, щоб у ряд кнопок влізла «Збірка» (Грати 232 + версія 236 + Збірка ~110 + ⋯ 64)
@@ -2127,7 +2132,7 @@ public class LauncherFrameFlat3 extends JFrame {
     /** 20.11.2026: права колонка порожніх «Встановлених» (див. wrapMain), герой і «Вигляд» з лайком. */
     private final JPanel emptyRight = new JPanel(new BorderLayout());
     private JPanel heroRightRef;
-    private DesignVote voteRef3;
+    private JPanel voteRef3; // 06.12.2026: «Вигляд» з лайком і рядок користувачів над ними
 
     /** 20.11.2026: «Вигляд» з лайком туди, що зараз видно (герой або порожні «Встановлені»). */
     private void placeVote(JPanel target) {

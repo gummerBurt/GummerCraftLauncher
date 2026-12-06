@@ -345,6 +345,9 @@ public class LauncherFrameFlat2 extends JFrame {
         community.add(telegramButton);
         community.add(discordButton);
         if (coffeeButton != null) community.add(coffeeButton);
+        // 06.12.2026 (гаммер, ідея Боді #4): картка «Користувачів лаунчера від травня 2026 року: N» над соцмережами;
+        // без числа її немає (hidemode 3 прибирає і відступ)
+        railBottom.add(new com.gummer.launcher.look.UsersLine(launcher, Ui.RAIL_W - 32, Ui.TEXT), "gapbottom 12, hidemode 3");
         railBottom.add(community);
         // 16.11.2026: лайк вигляду (один з IP) і «Фідбек по дизайну»
         DesignVote vote = DesignVote.create(this, launcher, supportService, com.gummer.launcher.FancyLauncher.LOOK_CLASSIC);
