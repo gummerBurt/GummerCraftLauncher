@@ -378,9 +378,12 @@ final class KidUi {
 
         /** Рядок стану під підписом (null: сховати); green: зеленим, інакше сірим. */
         void setStatus(String text, boolean green) {
-            status.setText(text);
+            // 06.12.2026 (гаммер: «кнопки бігають від догрузки даних»): напис під плиткою («Радимо для твого ПК», «✓ Готово
+            // до гри») з'являвся пізніше і робив плитку вищою, тож усе нижче з'їжджало. Щойно плитка має стан, місце під
+            // напис лишається завжди, без напису там пробіл
+            status.setText(text == null || text.isEmpty() ? " " : text);
             status.setForeground(green ? new Color(0x2EB872) : LookTheme.palette().text3);
-            status.setVisible(text != null);
+            status.setVisible(true);
             revalidate();
             repaint();
         }

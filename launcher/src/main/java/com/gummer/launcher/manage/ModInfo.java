@@ -244,6 +244,10 @@ public final class ModInfo implements java.io.Serializable {
             if (f == null || file != null) return;
             file = f;
             Runtime.getRuntime().addShutdownHook(new Thread(DiskCache::save, "modinfo-cache-exit"));
+            // одразу у фоні, поки будується вікно (заставка ще на екрані)
+            Thread t = new Thread(DiskCache::load, "modinfo-cache-load");
+            t.setDaemon(true);
+            t.start();
         }
 
         static long stamp() {

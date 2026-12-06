@@ -1115,6 +1115,20 @@ public final class BuildDoctor {
             if (instance != null && instance.peekDir() != null) COUNT.remove(instance.peekDir().getPath());
         }
 
+        /**
+         * 06.12.2026: порахувати зараз у цьому потоці (прогрів під заставкою, {@link StartupWarm}) для збірок, яких ще
+         * немає; повертає, скільки порахувано. Потім {@link #refresh} цих збірок уже не рахує.
+         */
+        public static int warm(Launcher launcher, List<Instance> list) {
+            int n = 0;
+            for (Instance i : list) {
+                if (!supported(i) || i.peekDir() == null || COUNT.containsKey(i.peekDir().getPath())) continue;
+                COUNT.put(i.peekDir().getPath(), quick(launcher, i));
+                n++;
+            }
+            return n;
+        }
+
         /** Порахувати для всіх своїх збірок, яких ще немає, у фоні; {@code changed} у потоці інтерфейсу. */
         public static void refresh(final Launcher launcher, final Runnable changed) {
             if (launcher == null) return;

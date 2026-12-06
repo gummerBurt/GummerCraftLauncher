@@ -290,6 +290,7 @@ public final class CurseBrowse {
         String key = q.toString();
         Object[] c = PAGES.get(key);
         if (c != null && System.currentTimeMillis() - (Long) c[0] < PAGE_TTL) return (ModrinthBrowse.Page) c[1];
+        ModrinthBrowse.checkCacheOnly(); // 06.12.2026: лише з пам'яті (ModrinthBrowse.cachedOnly)
         JsonNode a = call(launcher, Collections.<String, Object>singletonMap("search", q));
         ModrinthBrowse.Page page = new ModrinthBrowse.Page();
         page.total = a.path("total").asInt(0);

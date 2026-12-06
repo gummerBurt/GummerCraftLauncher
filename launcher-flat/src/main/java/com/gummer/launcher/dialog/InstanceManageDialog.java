@@ -155,6 +155,79 @@ public class InstanceManageDialog extends JDialog {
         if (d.changed && host != null) host.instanceChanged();
     }
 
+    /**
+     * 06.12.2026 (гаммер: «ФПС дропатись не має, а все підвантажуватись має або наперед»): перше за сеанс відкриття
+     * «Моди» тримало потік інтерфейсу ~0,3-0,4 с (Java вперше вантажить і компілює класи вікна: побудова 180 мс,
+     * розкладка 86 мс, малювання 40 мс), наступні ~0,1 с. Через кілька секунд після старту, у тиші (1,5 с без миші і
+     * клавіш), вікно однієї збірки з модами будується невидимим, розкладається і малюється в картинку, потім
+     * викидається. Кроки окремими подіями, кожен лише в тиші, тож гравцеві, що саме клацає, це не заважає.
+     */
+    public static void prewarm(final Window owner, final Launcher launcher) {
+        final long started = System.currentTimeMillis();
+        final InstanceManageDialog[] d = new InstanceManageDialog[1];
+        final int[] step = {0};
+        final Timer t = new Timer(500, null);
+        t.setInitialDelay(5000);
+        t.addActionListener(e -> {
+            if (com.gummer.launcher.look.PackPrewarm.idleMs() < 1500 && System.currentTimeMillis() - started < 120_000) return;
+            if (owner == null || !owner.isShowing() || System.currentTimeMillis() - started > 180_000) {
+                t.stop();
+                if (d[0] != null) d[0].dispose();
+                return;
+            }
+            long t0 = System.nanoTime();
+            try {
+                switch (step[0]++) {
+                    case 0: {
+                        Instance pick = null;
+                        com.skcraft.launcher.InstanceList list = launcher.getInstances();
+                        for (int i = 0; i < list.size() && pick == null; i++) {
+                            Instance x = list.get(i);
+                            if (x.isInstalled() && x.isLocal() && !x.isVanilla() && !InstanceMods.packModsLocked(x)
+                                    && x.getContentDir() != null && InstanceMods.modsDir(x).isDirectory()) pick = x;
+                        }
+                        if (pick == null) {
+                            t.stop();
+                            return;
+                        }
+                        d[0] = new InstanceManageDialog(owner, launcher, pick, null);
+                        break;
+                    }
+                    case 1:
+                        d[0].ensurePage(MODS);
+                        break;
+                    case 2:
+                        d[0].pages.show(d[0].pageHost, String.valueOf(MODS));
+                        d[0].getContentPane().validate();
+                        break;
+                    case 3: {
+                        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(Math.max(1, d[0].getWidth()),
+                                Math.max(1, d[0].getHeight()), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                        Graphics g = img.getGraphics();
+                        try {
+                            d[0].getContentPane().paint(g);
+                        } finally {
+                            g.dispose();
+                        }
+                        break;
+                    }
+                    default:
+                        t.stop();
+                        d[0].dispose();
+                        d[0] = null;
+                        return;
+                }
+                java.util.logging.Logger.getLogger(InstanceManageDialog.class.getName()).info("Manage window prewarm step "
+                        + (step[0] - 1) + " in " + (System.nanoTime() - t0) / 1000000 + " ms");
+            } catch (Throwable ex) {
+                t.stop();
+                if (d[0] != null) d[0].dispose();
+                java.util.logging.Logger.getLogger(InstanceManageDialog.class.getName()).log(java.util.logging.Level.FINE, "Manage window prewarm failed", ex);
+            }
+        });
+        t.start();
+    }
+
     // ------------------------------------------------------------------ каркас
 
     private LookUi.Nav nav;
@@ -1241,7 +1314,12 @@ public class InstanceManageDialog extends JDialog {
         tools.add(modsSort, "h 32!");
         modsCount.setForeground(pal.text3);
         modsCount.setFont(modsCount.getFont().deriveFont(12f));
-        tools.add(modsCount);
+        // 06.12.2026 (гаммер: «"Увімкнено: Н з Н" з'являється за мілісекунду і суне "пошук мода" "гра з другом" та
+        // "сортування" вліво, туди, де вони мали бути з самого початку»): лічильник мав нульову ширину, поки рядки модів
+        // не прочитані (до 1,2 с на 207 модах), а потім розсував ряд на 113 px. Тепер у нього постійна ширина під
+        // найдовший з його текстів, а число ставиться одразу зі списку файлів (fillMods)
+        modsCount.setHorizontalAlignment(SwingConstants.RIGHT);
+        tools.add(modsCount, "w " + modsCountWidth() + "!");
         c.add(tools, "wmin 0, gaptop 8, hidemode 3");
         c.add(modsList, "wmin 0, gaptop 6");
         p.add(c);
@@ -1284,6 +1362,17 @@ public class InstanceManageDialog extends JDialog {
         return modsSort.getSelectedIndex() == 2;
     }
     private final JLabel modsCount = new JLabel();
+
+    /** Ширина лічильника модів: найдовший з його текстів (число до 9999), щоб зміна тексту не рухала ряд. */
+    private int modsCountWidth() {
+        java.awt.FontMetrics fm = modsCount.getFontMetrics(modsCount.getFont());
+        int w = 0;
+        for (String t : new String[]{tr("manage.mods.count", 9999, 9999), tr("manage.mods.updatesShown", 9999),
+                tr("manage.mods.checking"), tr("manage.mods.notFound"), tr("manage.mods.noUpdates")}) {
+            w = Math.max(w, fm.stringWidth(t));
+        }
+        return Math.min(w + 4, 220);
+    }
     private final List<ModRow> modRows = new ArrayList<ModRow>();
     /** Підпис вмісту списку модів: файли (назва, розмір, дата) і вибір необов'язкових модів. */
     private String modsSignature(List<InstanceMods.Mod> mods, List<InstanceMods.Optional> optionals) {
@@ -1343,6 +1432,10 @@ public class InstanceManageDialog extends JDialog {
         // pendingUpdates порожній, і натискання нічого не робить
         if (mods.isEmpty()) updateAll.setVisible(false);
         modsSearch.getParent().setVisible(mods.size() > 6);
+        // 06.12.2026: «Увімкнено N з M» одразу зі списку файлів, не чекаючи назв і описів з jar
+        int on = 0;
+        for (InstanceMods.Mod m : mods) if (m.enabled) on++;
+        if (!mods.isEmpty() && !modsUpdatesOnly()) modsCount.setText(tr("manage.mods.count", on, mods.size()));
         if (mods.isEmpty()) {
             modsList.add(small(tr(instance.isBuiltIn() || instance.isInstalled() ? "manage.mods.empty" : "manage.mods.notInstalled")), "wmin 0");
             modsCount.setText("");
@@ -1370,7 +1463,9 @@ public class InstanceManageDialog extends JDialog {
             showModRows(ready, gen);
             return;
         }
-        modsList.add(small(tr("manage.mods.loading")), "wmin 0");
+        // 06.12.2026 (гаммер: «хоча б якийсь "індикатор завантаження"»): замість рядка «Завантаження...» сірі заглушки
+        // рядків модів з відблиском, стільки, скільки помітно у вікні: рядки приходять на їхнє місце
+        com.gummer.launcher.look.Loading.fill(modsList, Math.min(mods.size(), 8), MOD_ROW_H, ICON, "wmin 0");
         modsList.revalidate();
         modsList.repaint();
         if (!prefetchFits) {
@@ -1405,6 +1500,8 @@ public class InstanceManageDialog extends JDialog {
      * порція трохи більша за видиму частину списку, далі більшими.
      */
     private static final int MOD_ROWS_FIRST = 16, MOD_ROWS_CHUNK = 32;
+    /** Приблизна висота рядка мода (іконка, назва, опис, рядок файлу): для заглушок, поки рядки читаються. */
+    private static final int MOD_ROW_H = 64;
 
     /** Назви, описи й іконки з jar (паралельно, порядок списку зберігається). Не з потоку інтерфейсу. */
     private static List<Object[]> readModRows(List<InstanceMods.Mod> mods) {
@@ -1425,6 +1522,9 @@ public class InstanceManageDialog extends JDialog {
      */
     private void prefetchMods() {
         if (instance.isVanilla() || closedPack() || modsPrefetch != null) return;
+        // 06.12.2026: плани «Наборів модів» (і картки «Хочеш шейдери?») теж з відкриттям вікна, а не з першим показом
+        // «Моди» чи «Шейдери»: тоді плитки і картка будуються вже з написами, без очікування в потоці інтерфейсу
+        if (com.gummer.launcher.manage.ModSets.available(instance)) com.gummer.launcher.manage.ModSets.prefetch(instance);
         java.util.concurrent.CompletableFuture<List<Object[]>> f = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
             List<InstanceMods.Mod> mods = InstanceMods.list(instance);
             modsPrefetchSig = modsSignature(mods, InstanceMods.optionals(instance));
@@ -2425,7 +2525,25 @@ public class InstanceManageDialog extends JDialog {
         c.add(head, "wmin 0");
         final JTextArea hintText = LookUi.body(locked ? tr("manage.packs.hintLocked") : hint, true);
         c.add(hintText, "wmin 0");
-        if (page == SHADERS && !instance.isVanilla()) {
+        boolean hintKnown = false;
+        if (page == SHADERS && !instance.isVanilla() && com.gummer.launcher.manage.ModSets.available(instance)) {
+            // 06.12.2026 (проба: підказка мінялась на очах через ~50 мс): план «Шейдерів» уже порахований з відкриттям
+            // вікна (prefetchMods), і там видно, чи мод для шейдерів уже стоїть
+            java.util.concurrent.Future<com.gummer.launcher.manage.ModSets.Plan> f =
+                    com.gummer.launcher.manage.ModSets.planAsync(instance, com.gummer.launcher.manage.ModSets.SHADERS);
+            if (f.isDone()) {
+                try {
+                    com.gummer.launcher.manage.ModSets.Group g = f.get().group("shaderMod");
+                    if (g != null) {
+                        hintKnown = true;
+                        if (g.state == com.gummer.launcher.manage.ModSets.State.HAVE) hintText.setText(tr("manage.shaders.hintHave"));
+                    }
+                } catch (Exception ignored) {
+                    // далі як раніше, у фоні
+                }
+            }
+        }
+        if (page == SHADERS && !instance.isVanilla() && !hintKnown) {
             // 26.11.2026 (власник): мод для шейдерів уже стоїть - так і пишемо, а не «Шейдерам потрібен мод»
             new SwingWorker<Boolean, Void>() {
                 @Override
@@ -2509,36 +2627,55 @@ public class InstanceManageDialog extends JDialog {
         }
         if (!com.gummer.launcher.manage.ModSets.available(instance)) return c; // GummerCraft, StalDayZ: свій модпак
         final com.gummer.launcher.manage.ModSets.Plan[] plan = new com.gummer.launcher.manage.ModSets.Plan[1];
-        new SwingWorker<String, Void>() {
-            @Override
-            protected String doInBackground() throws Exception {
-                String have = com.gummer.launcher.manage.ModSets.shaderModIn(instance);
-                if (have != null) return have;
-                plan[0] = com.gummer.launcher.manage.ModSets.plan(instance, com.gummer.launcher.manage.ModSets.SHADERS);
-                return null;
+        // 06.12.2026 (проба «кнопки бігають»: картка з'являлась через ~50 мс після відкриття «Шейдери» і штовхала список
+        // ресурсів униз на 168 px): план той самий, що в «Наборах модів» (ModSets.planAsync, рахується з відкриттям
+        // вікна, див. prefetchMods). Готовий: картка будується одразу; ні: як раніше, у фоні
+        final java.util.concurrent.Future<com.gummer.launcher.manage.ModSets.Plan> f =
+                com.gummer.launcher.manage.ModSets.planAsync(instance, com.gummer.launcher.manage.ModSets.SHADERS);
+        final java.util.function.Consumer<com.gummer.launcher.manage.ModSets.Plan> apply = pl -> {
+            if (pl == null) return;
+            plan[0] = pl;
+            com.gummer.launcher.manage.ModSets.Group g = pl.group("shaderMod");
+            if (g == null || g.state == com.gummer.launcher.manage.ModSets.State.HAVE) return;
+            String[] loaders = com.gummer.launcher.manage.ModrinthBrowse.loadersOf(com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD, instance);
+            if (g.state == com.gummer.launcher.manage.ModSets.State.READY) {
+                text.setText(tr("shaders.helper.text", g.titles()));
+                install.setVisible(true);
+            } else {
+                text.setText(ModSetsPage.shaderNone(ModSetsPage.loaderTitle(loaders), mc));
+                toFabric.setVisible(fabric != null && fabric != instance && !instance.isFabric());
             }
+            c.setVisible(true);
+            c.revalidate();
+        };
+        com.gummer.launcher.manage.ModSets.Plan ready = null;
+        if (f.isDone()) {
+            try {
+                ready = f.get();
+            } catch (Exception ignored) {
+                // збій: у фоні ще раз нижче не пробуємо, картки просто немає
+                return c;
+            }
+        }
+        if (ready != null) {
+            apply.accept(ready);
+        } else {
+            new SwingWorker<com.gummer.launcher.manage.ModSets.Plan, Void>() {
+                @Override
+                protected com.gummer.launcher.manage.ModSets.Plan doInBackground() throws Exception {
+                    return f.get();
+                }
 
-            @Override
-            protected void done() {
-                try {
-                    if (get() != null || plan[0] == null) return;
-                } catch (Exception ex) {
-                    return;
+                @Override
+                protected void done() {
+                    try {
+                        apply.accept(get());
+                    } catch (Exception ignored) {
+                        // без картки
+                    }
                 }
-                com.gummer.launcher.manage.ModSets.Group g = plan[0].group("shaderMod");
-                if (g == null || g.state == com.gummer.launcher.manage.ModSets.State.HAVE) return;
-                String[] loaders = com.gummer.launcher.manage.ModrinthBrowse.loadersOf(com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD, instance);
-                if (g.state == com.gummer.launcher.manage.ModSets.State.READY) {
-                    text.setText(tr("shaders.helper.text", g.titles()));
-                    install.setVisible(true);
-                } else {
-                    text.setText(ModSetsPage.shaderNone(ModSetsPage.loaderTitle(loaders), mc));
-                    toFabric.setVisible(fabric != null && fabric != instance && !instance.isFabric());
-                }
-                c.setVisible(true);
-                c.revalidate();
-            }
-        }.execute();
+            }.execute();
+        }
         install.onClick(() -> {
             final com.gummer.launcher.manage.ModSets.Plan pl = plan[0];
             if (pl == null) return;
@@ -2839,7 +2976,8 @@ public class InstanceManageDialog extends JDialog {
         final String[] loaders;
         final JTextField query = new JTextField();
         final JPanel results = column();
-        final JLabel status = new JLabel();
+        /** 06.12.2026: «Завантажую» з крапками, що біжать; висота і ширина однакові з крапками і без. */
+        final com.gummer.launcher.look.Loading.Dots status = new com.gummer.launcher.look.Loading.Dots();
         final JButton more = LookUi.secondary(new JButton(tr("manage.browse.more")));
         /** 17.11.2026: лише для модів: популярне, лише для клієнта, для сервера. */
         final JComboBox<String> filter = new JComboBox<String>(new String[]{tr("manage.browse.sort.popular"),
@@ -2942,6 +3080,15 @@ public class InstanceManageDialog extends JDialog {
             return kind == com.gummer.launcher.manage.ModrinthBrowse.Kind.MODPACK ? loaders[0] : null;
         }
 
+        /** «Завантажую» без трьох крапок у кінці: їх малює {@link com.gummer.launcher.look.Loading.Dots}. */
+        String busyText() {
+            return tr("manage.browse.loading").replaceAll("[.…]+$", "");
+        }
+
+        boolean todoEmpty(List<?> l) {
+            return l == null || l.isEmpty();
+        }
+
         void loadIfNeeded() {
             if (loaded) return;
             loaded = true;
@@ -2955,10 +3102,14 @@ public class InstanceManageDialog extends JDialog {
             final com.gummer.launcher.manage.ModrinthBrowse.Filter f =
                     com.gummer.launcher.manage.ModrinthBrowse.Filter.values()[Math.max(0, filter.getSelectedIndex())];
             final boolean cf = curse;
-            status.setText(tr("manage.browse.loading"));
+            status.busy(busyText());
             more.setEnabled(false);
+            // 06.12.2026 (гаммер: «підгрузка до пів секунди, і гравець її БАЧИТЬ»; потім «новий пошук -- анімація
+            // завантаження -- новий результат»): старі результати прибираються одразу, на їхньому місці сірі заглушки
+            // карток тієї ж висоти, над ними «Завантажую» з крапками
             if (!append) {
                 results.removeAll();
+                com.gummer.launcher.look.Loading.fill(results, 5, HIT_ROW_H, ICON, "wmin 0");
                 results.revalidate();
                 results.repaint();
             }
@@ -2983,6 +3134,7 @@ public class InstanceManageDialog extends JDialog {
                 SwingUtilities.invokeLater(() -> {
                     if (gen != generation) return; // уже новий пошук
                     more.setEnabled(true);
+                    if (!append) results.removeAll(); // старі результати чи заглушки (див. вище)
                     List<com.gummer.launcher.manage.ModrinthBrowse.Hit> hits = java.util.Collections.emptyList();
                     try {
                         if (failed != null) throw failed;
@@ -2992,13 +3144,17 @@ public class InstanceManageDialog extends JDialog {
                         hits = page.hits;
                         if (!append) elsewhere(gen, q, cf, page);
                         // CurseForge більше 10000 не рахує (curseforge.CurseBrowse.MAX_RESULTS)
-                        status.setText(total == 0 ? tr("manage.browse.nothing")
+                        status.idle(total == 0 ? tr("manage.browse.nothing")
                                 : cf && total >= com.gummer.launcher.curseforge.CurseBrowse.MAX_RESULTS ? tr("cpage.foundMany")
                                 : tr("manage.browse.found", total));
                         more.setVisible(offset < total && !page.hits.isEmpty());
                     } catch (Exception ex) {
-                        status.setText(tr(cf ? "manage.browse.failedCurse" : "manage.browse.failed"));
+                        status.idle(tr(cf ? "manage.browse.failedCurse" : "manage.browse.failed"));
                         more.setVisible(false);
+                    }
+                    if (todoEmpty(hits)) {
+                        results.revalidate();
+                        results.repaint();
                     }
                     // 24.11.2026 (власник: «інтерфейс лаунчера має "літати"»): 20 рядків з описами разом тримали вікно
                     // ~75 мс; тепер порціями по 5 наступними подіями, вікно між ними відповідає. І лише коли пошук на
@@ -3124,7 +3280,7 @@ public class InstanceManageDialog extends JDialog {
             if (!SwingHelper.confirmDialog(InstanceManageDialog.this, tr("manage.browse.modpackConfirm", h.title, game,
                     loaderTitle(loaders)), tr("manage.browse.modpackConfirmTitle"))) return;
             install.setEnabled(false);
-            install.setText(tr("manage.browse.installing"));
+            com.gummer.launcher.look.Loading.keepWidth(install, tr("manage.browse.installing"));
             final com.gummer.launcher.modrinth.MrpackPacks importer = new com.gummer.launcher.modrinth.MrpackPacks();
             final boolean cf = com.gummer.launcher.curseforge.CurseBrowse.isCurseId(h.id);
             final com.google.common.util.concurrent.ListenableFuture<String> task = launcher.getExecutor().submit(
@@ -3136,14 +3292,14 @@ public class InstanceManageDialog extends JDialog {
             future.addListener(() -> {
                 try {
                     String name = task.get();
-                    install.setText(tr("manage.browse.installed"));
+                    com.gummer.launcher.look.Loading.keepWidth(install, tr("manage.browse.installed"));
                     com.gummer.launcher.stats.LaunchStats.added(launcher, "modpack");
                     host.copyCreated(name);
                     toast(tr("manage.browse.modpackDone", h.title));
                 } catch (Exception ex) {
                     Throwable t = ex.getCause() != null ? ex.getCause() : ex;
                     install.setEnabled(true);
-                    install.setText(tr("manage.browse.install"));
+                    com.gummer.launcher.look.Loading.keepWidth(install, tr("manage.browse.install"));
                     boolean noVersion = com.gummer.launcher.manage.ModrinthBrowse.NO_VERSION.equals(t.getMessage());
                     toast(noVersion ? tr("manage.browse.noVersion", h.title, game != null ? game : "?")
                             : tr("manage.browse.installFailed", h.title));
@@ -3161,6 +3317,8 @@ public class InstanceManageDialog extends JDialog {
         /** Рядок результату: іконка, назва, автор і завантаження, опис, «Сторінка», «Встановити». */
         /** Скільки рядків пошуку додається за одну подію потоку інтерфейсу. */
         private static final int HIT_ROWS_CHUNK = 5;
+        /** Приблизна висота картки результату (іконка 40, назва, опис у два рядки): для заглушок. */
+        private static final int HIT_ROW_H = 80;
 
         final class HitRow extends JPanel {
             HitRow(final com.gummer.launcher.manage.ModrinthBrowse.Hit h) {
@@ -3206,7 +3364,7 @@ public class InstanceManageDialog extends JDialog {
                 versions.setToolTipText(tr("manage.version.tip"));
                 versions.setVisible(kind == com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD && !h.installed);
                 if (h.installed) {
-                    install.setText(tr("manage.browse.installed"));
+                    com.gummer.launcher.look.Loading.keepWidth(install, tr("manage.browse.installed"));
                     install.setEnabled(false);
                 }
                 // 26.11.2026: обидві в одній клітинці (split): схована «Версія...» в окремій колонці лишала проміжок між
@@ -3287,7 +3445,7 @@ public class InstanceManageDialog extends JDialog {
             /** 26.11.2026: версії мода під цю збірку у фоні, потім вікно вибору; вибрана ставиться як звичайно. */
             void pickVersion(final com.gummer.launcher.manage.ModrinthBrowse.Hit h, final JButton install, final JButton versions) {
                 versions.setEnabled(false);
-                versions.setText(tr("manage.browse.loading"));
+                com.gummer.launcher.look.Loading.keepWidth(versions, tr("manage.browse.loading"));
                 final boolean cf = com.gummer.launcher.curseforge.CurseBrowse.isCurseId(h.id);
                 new SwingWorker<List<com.gummer.launcher.manage.ModrinthBrowse.PackVersion>, Void>() {
                     @Override
@@ -3299,7 +3457,7 @@ public class InstanceManageDialog extends JDialog {
                     @Override
                     protected void done() {
                         versions.setEnabled(true);
-                        versions.setText(tr("manage.version.button"));
+                        com.gummer.launcher.look.Loading.keepWidth(versions, tr("manage.version.button"));
                         List<com.gummer.launcher.manage.ModrinthBrowse.PackVersion> vs;
                         try {
                             vs = get();
@@ -3325,7 +3483,7 @@ public class InstanceManageDialog extends JDialog {
                             final String versionId) {
                     install.setEnabled(false);
                     versions.setEnabled(false);
-                    install.setText(tr("manage.browse.installing"));
+                    com.gummer.launcher.look.Loading.keepWidth(install, tr("manage.browse.installing"));
                     final List<String> got = java.util.Collections.synchronizedList(new ArrayList<String>());
                     final List<String> missing = java.util.Collections.synchronizedList(new ArrayList<String>());
                     final List<String> conflicts = java.util.Collections.synchronizedList(new ArrayList<String>());
@@ -3342,7 +3500,7 @@ public class InstanceManageDialog extends JDialog {
                         protected void done() {
                             try {
                                 String file = get();
-                                install.setText(tr("manage.browse.installed"));
+                                com.gummer.launcher.look.Loading.keepWidth(install, tr("manage.browse.installed"));
                                 versions.setVisible(false);
                                 if (kind == com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD) changed = true;
                                 refresh.run();
@@ -3365,7 +3523,7 @@ public class InstanceManageDialog extends JDialog {
                                 Throwable t = ex.getCause() != null ? ex.getCause() : ex;
                                 install.setEnabled(true);
                                 versions.setEnabled(true);
-                                install.setText(tr("manage.browse.install"));
+                                com.gummer.launcher.look.Loading.keepWidth(install, tr("manage.browse.install"));
                                 boolean noVersion = com.gummer.launcher.manage.ModrinthBrowse.NO_VERSION.equals(t.getMessage());
                                 toast(noVersion ? tr("manage.browse.noVersion", h.title, game != null ? game : "?")
                                         // 25.11.2026 (тікет #122): жодна версія не йде під завантажувач збірки
@@ -4338,8 +4496,9 @@ public class InstanceManageDialog extends JDialog {
     private static JScrollPane scroll(JPanel page) {
         JPanel track = new Track();
         track.add(page, BorderLayout.NORTH);
-        JScrollPane sp = new JScrollPane(track, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
-                ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        // 06.12.2026: місце під смугу прокрутки постійне, інакше догружений вміст звужував сторінку (StableScroll)
+        JScrollPane sp = com.gummer.launcher.look.StableScroll.install(new JScrollPane(track,
+                ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER));
         sp.setBorder(null);
         sp.setOpaque(false);
         sp.getViewport().setOpaque(false);

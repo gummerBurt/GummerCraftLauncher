@@ -160,8 +160,20 @@ public class FancyLauncher {
                     // Бібліотеки) і показується вже готовим, через два проходи черги подій (без помітної затримки)
                     Window first = launcher.getMainWindowSupplier().get();
                     first.validate();
-                    SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> first.setVisible(true)));
+                    // 06.12.2026 (власник: «Чому гра просто не може довше побути на цьому екрані завантаження щоб
+                    // підвантажити якомога більше»): заставка закривається з показом вікна, тож вікно показується після
+                    // прогріву значків і описів модів (StartupWarm, не довше 8 с). Чекає окремий потік, потік інтерфейсу
+                    // тим часом доробляє вікно
+                    com.gummer.launcher.manage.StartupWarm.start(launcher);
+                    Thread show = new Thread(() -> {
+                        com.gummer.launcher.manage.StartupWarm.await();
+                        SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> first.setVisible(true)));
+                    }, "GummerCraft show window");
+                    show.setDaemon(true);
+                    show.start();
                     prewarmOptions(launcher, first);
+                    // 06.12.2026: і вікно «Збірка» з «Моди» (перше відкриття за сеанс без ~0,3 с затупу)
+                    com.gummer.launcher.dialog.InstanceManageDialog.prewarm(first, launcher);
                     // 24.11.2026 (1.36.16): оновлення Java лаунчера і заміна непідписаного exe (installer.json). Виклик
                     // стояв лише в Launcher.main, а лаунчер стартує тут, тож з 1.36.2 автоматично це не запускалось ніколи
                     // (працювала лише кнопка «Оновити» в плитці «Оновлення Java»)

@@ -1,0 +1,269 @@
+/*
+ * Copyright (C) 2021-2026 GummerCraft <http://gummercraft.fun>
+ */
+
+package com.gummer.launcher.look;
+
+import javax.swing.*;
+import java.awt.*;
+import java.awt.geom.RoundRectangle2D;
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
+
+/**
+ * 06.12.2026 (гаммер: «підгрузка до пів секунди, і гравець її БАЧИТЬ. Ну туди хоча б якийсь "індикатор завантаження",
+ * якісь три крапочки які одна за другою йдуть»). Дві речі для місць, де дані йдуть з мережі:
+ * <ul>
+ * <li>{@link Dots}: підпис стану з трьома крапками, що загоряються одна за одною («Шукаю •••»). Розмір не змінюється від
+ * того, йде завантаження чи ні, тож сусіди не зсуваються.</li>
+ * <li>{@link Skeleton}: сіра заглушка картки результату тієї ж висоти (іконка і два рядки тексту) з легким відблиском, що
+ * пробігає зліва направо. Кладеться в список, поки перша сторінка ще не прийшла, тож список не стрибає з порожнечі.</li>
+ * </ul>
+ * Анімація одним таймером на всі видимі елементи, ~25 кадрів на секунду, і лише поки вони на екрані: малюються
+ * кілька прямокутників, потік інтерфейсу це не навантажує.
+ */
+public final class Loading {
+
+    private Loading() {
+    }
+
+    private static final Set<JComponent> LIVE = Collections.newSetFromMap(new WeakHashMap<JComponent, Boolean>());
+    private static Timer timer;
+    private static final long T0 = System.nanoTime();
+
+    /** Мілісекунди від завантаження класу: фаза анімації однакова для всіх елементів. */
+    static long now() {
+        return (System.nanoTime() - T0) / 1000000L;
+    }
+
+    private static void live(JComponent c, boolean on) {
+        if (on) LIVE.add(c);
+        else LIVE.remove(c);
+        if (!LIVE.isEmpty() && timer == null) {
+            timer = new Timer(40, e -> {
+                boolean any = false;
+                for (JComponent x : LIVE.toArray(new JComponent[0])) {
+                    if (x.isShowing()) {
+                        x.repaint();
+                        any = true;
+                    }
+                }
+                if (!any && LIVE.isEmpty() && timer != null) {
+                    timer.stop();
+                    timer = null;
+                }
+            });
+            timer.setCoalesce(true);
+            timer.start();
+        } else if (LIVE.isEmpty() && timer != null) {
+            timer.stop();
+            timer = null;
+        }
+    }
+
+    /** Підпис стану з трьома крапками, що біжать, поки йде завантаження. */
+    public static final class Dots extends JLabel {
+        private boolean busy;
+
+        public Dots() {
+            super(" ");
+        }
+
+        /** Почати показ завантаження з цим текстом (крапки малюються після нього). */
+        public void busy(String text) {
+            setText(text == null || text.isEmpty() ? " " : text);
+            if (!busy) {
+                busy = true;
+                live(this, true);
+            }
+            revalidate();
+            repaint();
+        }
+
+        /** Звичайний текст без крапок. */
+        public void idle(String text) {
+            if (busy) {
+                busy = false;
+                live(this, false);
+            }
+            setText(text == null || text.isEmpty() ? " " : text);
+            revalidate();
+            repaint();
+        }
+
+        public boolean isBusy() {
+            return busy;
+        }
+
+        @Override
+        public void setText(String text) {
+            super.setText(text == null || text.isEmpty() ? " " : text);
+        }
+
+        /** Місце під крапки є завжди, тож підпис однієї ширини з крапками і без. */
+        @Override
+        public Dimension getPreferredSize() {
+            Dimension d = super.getPreferredSize();
+            return new Dimension(d.width + dotsWidth(), d.height);
+        }
+
+        private int dotsWidth() {
+            return Math.round(getFont().getSize2D() * 2.2f);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            if (!busy) return;
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                FontMetrics fm = g2.getFontMetrics(getFont());
+                String t = getText();
+                int textW = " ".equals(t) ? 0 : fm.stringWidth(t);
+                Insets in = getInsets();
+                float size = Math.max(3f, getFont().getSize2D() * 0.32f);
+                float gap = size * 1.25f;
+                float x = in.left + textW + (textW > 0 ? size * 1.4f : 0);
+                float y = (getHeight() - size) / 2f + 1;
+                Color base = getForeground();
+                long t0 = now();
+                for (int i = 0; i < 3; i++) {
+                    // кожна крапка загоряється по черзі: хвиля 900 мс, зсув на третину
+                    double ph = ((t0 % 900) / 900.0 - i / 3.0 + 1.0) % 1.0;
+                    double a = ph < 0.5 ? 0.25 + 0.75 * Math.sin(ph * Math.PI * 2) : 0.25;
+                    a = Math.max(0.25, Math.min(1.0, a));
+                    g2.setColor(new Color(base.getRed(), base.getGreen(), base.getBlue(), (int) Math.round(a * base.getAlpha())));
+                    g2.fill(new java.awt.geom.Ellipse2D.Float(x + i * (size + gap), y, size, size));
+                }
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        @Override
+        public void addNotify() {
+            super.addNotify();
+            if (busy) live(this, true);
+        }
+
+        @Override
+        public void removeNotify() {
+            live(this, false);
+            super.removeNotify();
+        }
+    }
+
+    /** Сіра заглушка картки результату пошуку: іконка і два рядки, з відблиском. */
+    public static final class Skeleton extends JComponent {
+        private final int height, icon;
+
+        /**
+         * @param height висота, як у справжньої картки (тоді список не стрибає, коли вона приходить)
+         * @param icon   розмір квадрата іконки (0 без іконки)
+         */
+        public Skeleton(int height, int icon) {
+            this.height = height;
+            this.icon = icon;
+            setOpaque(false);
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            return new Dimension(100, height);
+        }
+
+        @Override
+        public Dimension getMinimumSize() {
+            return new Dimension(0, height);
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            return new Dimension(Integer.MAX_VALUE, height);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            LookTheme.Palette pal = LookTheme.palette();
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int w = getWidth(), h = getHeight();
+                int arc = Math.min(16, Math.max(6, pal.radius));
+                g2.setColor(pal.surface);
+                g2.fill(new RoundRectangle2D.Float(0, 0, w, h, arc, arc));
+                Color bar = mix(pal.surface, pal.text3, 0.22f);
+                g2.setColor(bar);
+                int pad = Math.max(10, (h - Math.max(icon, 36)) / 2);
+                int x = pad;
+                if (icon > 0) {
+                    g2.fill(new RoundRectangle2D.Float(x, (h - icon) / 2f, icon, icon, 10, 10));
+                    x += icon + 14;
+                }
+                int line = 11;
+                int y1 = h / 2 - line - 4, y2 = h / 2 + 4;
+                int avail = Math.max(40, w - x - pad);
+                g2.fill(new RoundRectangle2D.Float(x, y1, avail * 0.38f, line, line, line));
+                g2.fill(new RoundRectangle2D.Float(x, y2, avail * 0.72f, line - 2, line - 2, line - 2));
+                // відблиск: світліша смуга біжить зліва направо за 1,3 с
+                float ph = (now() % 1300) / 1300f;
+                float cx = -w * 0.3f + ph * w * 1.6f;
+                boolean dark = (pal.bg.getRed() + pal.bg.getGreen() + pal.bg.getBlue()) < 384;
+                Color hi = new Color(255, 255, 255, dark ? 14 : 40);
+                Color tr = new Color(255, 255, 255, 0);
+                g2.setClip(new RoundRectangle2D.Float(0, 0, w, h, arc, arc));
+                g2.setPaint(new LinearGradientPaint(cx - 90, 0, cx + 90, 0, new float[]{0f, 0.5f, 1f}, new Color[]{tr, hi, tr}));
+                g2.fillRect(0, 0, w, h);
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        @Override
+        public void addNotify() {
+            super.addNotify();
+            live(this, true);
+        }
+
+        @Override
+        public void removeNotify() {
+            live(this, false);
+            super.removeNotify();
+        }
+    }
+
+    /**
+     * Змінити текст кнопки на час дії («Версія...» -> «Завантажую...», «Встановити» -> «Встановлюю...») так, щоб її
+     * ширина не змінилась у бік зменшення і сусіди в ряду не з'їжджали: ширина тримається найбільшою з показаних.
+     */
+    public static void keepWidth(AbstractButton b, String text) {
+        Dimension was = b.getPreferredSize();
+        b.setPreferredSize(null);
+        b.setText(text);
+        Dimension now = b.getPreferredSize();
+        Object kept = b.getClientProperty("gc.keptWidth");
+        int w = Math.max(Math.max(was.width, now.width), kept instanceof Integer ? (Integer) kept : 0);
+        b.putClientProperty("gc.keptWidth", w);
+        b.setPreferredSize(new Dimension(w, Math.max(was.height, now.height)));
+        b.revalidate();
+    }
+
+    /** Кілька заглушок у список (до приходу першої сторінки результатів). */
+    public static void fill(JComponent list, int count, int height, int icon, Object constraints) {
+        for (int i = 0; i < count; i++) list.add(new Skeleton(height, icon), constraints);
+    }
+
+    /** Чи в списку зараз лише заглушки (або нічого). */
+    public static boolean onlySkeletons(Container list) {
+        for (Component c : list.getComponents()) if (!(c instanceof Skeleton)) return false;
+        return true;
+    }
+
+    static Color mix(Color a, Color b, float t) {
+        return new Color(Math.round(a.getRed() + (b.getRed() - a.getRed()) * t),
+                Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * t),
+                Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * t));
+    }
+}

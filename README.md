@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.43.15
+## What's new in 1.43.16
+
+**1.43.16 (hotfix):** Badges are there from the first frame: the launcher checks the mods of all packs under the splash screen. The interface no longer jumps when data arrives: labels, buttons and lists keep their place. While Modrinth or CurseForge searches, grey placeholder cards and running dots show instead of the old results. The first search pages and the "Manage build" window are prepared in advance and open without delay.
 
 **1.43.15 (hotfix):** RLCraft and other 1.12 packs with TickProfiler start again: the launcher places the libraries the mod can no longer download from the closed jcenter, checked by hash. The helper no longer loops on 1.12 packs over a mod description Forge 1.12 ignores, and says plainly when a fix is not possible. Faster start: mods of all packs are remembered between runs, so badges show at once.
 

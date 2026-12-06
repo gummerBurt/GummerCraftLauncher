@@ -404,6 +404,35 @@ public final class ModrinthBrowse {
         }
     }
 
+    /** 06.12.2026: у цьому потоці пошук бере лише сторінки з пам'яті ({@link #cachedOnly}). */
+    private static final ThreadLocal<Boolean> CACHE_ONLY = new ThreadLocal<Boolean>();
+
+    /** Сторінки в пам'яті немає (лише в {@link #cachedOnly}). */
+    public static final class NotCached extends IOException {
+        public NotCached() {
+            super("not cached");
+        }
+    }
+
+    /**
+     * 06.12.2026 (гаммер: «все підвантажуватись має або наперед»): виконати пошук лише з пам'яті, без мережі: сторінка,
+     * яку вже прогріто чи показано, віддається одразу (і з потоку інтерфейсу), інакше {@link NotCached}.
+     */
+    public static <T> T cachedOnly(java.util.concurrent.Callable<T> search) throws Exception {
+        Boolean was = CACHE_ONLY.get();
+        CACHE_ONLY.set(Boolean.TRUE);
+        try {
+            return search.call();
+        } finally {
+            CACHE_ONLY.set(was);
+        }
+    }
+
+    /** Чи зараз дозволено лише пам'ять (для CurseBrowse). */
+    public static void checkCacheOnly() throws NotCached {
+        if (Boolean.TRUE.equals(CACHE_ONLY.get())) throw new NotCached();
+    }
+
     /** Пошук; порожній запит - найпопулярніші. */
     public static Page search(Kind kind, String query, String gameVersion, String[] shaderLoaders, int offset)
             throws IOException, InterruptedException {
@@ -429,6 +458,7 @@ public final class ModrinthBrowse {
                 + (shaderLoaders == null ? "" : String.join(",", shaderLoaders)) + "|" + offset;
         Object[] hit = PAGES.get(key);
         if (hit != null && System.currentTimeMillis() - (Long) hit[0] < PAGE_TTL) return (Page) hit[1];
+        checkCacheOnly();
         long t0 = System.nanoTime();
         Page page = searchNow(kind, query, gameVersion, shaderLoaders, offset, filter, sort, category);
         PAGES.put(key, new Object[]{System.currentTimeMillis(), page});

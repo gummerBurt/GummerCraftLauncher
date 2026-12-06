@@ -4,6 +4,13 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.43.16
+
+- **Значки з першого кадру.** Лаунчер довше тримає заставку «З України, з любов'ю» (зазвичай частку секунди, не довше 8 секунд) і за цей час перевіряє моди всіх збірок. Синій значок «гра з другом», стрілки оновлень і «Проблем: N» видно одразу, як відкривається вікно, а не за мить після нього.
+- **Інтерфейс більше не стрибає.** У «Керуванні збіркою» підпис «Увімкнено: N з M» з'являється одразу і не зсуває пошук, «Гру з другом» і «Сортування». Вкладки і списки не зсуваються вбік, коли з'являється смуга прокрутки. Картка шейдерів, підказки і кнопки, що міняють текст («Встановлюю...»), не штовхають сусідів.
+- **Видно, що йде завантаження.** Поки Modrinth чи CurseForge шукає в «Додати +» і в «Знайти моди», на місці списку сірі заглушки карток, а над ним «Завантажую» з трьома крапками, що біжать. Новий пошук одразу прибирає старі результати, тож натиснути на старий мод уже не вийде. Enter шукає ще раз, навіть якщо текст не змінився.
+- **Швидше.** Перша сторінка Modrinth і CurseForge та вікно «Керування збіркою» готуються заздалегідь, поки лаунчер нічого не робить, тож відкриваються без затримки. CurseForge при цьому запитується лише один раз за запуск.
+
 ## 1.43.15
 
 - **RLCraft та інші збірки 1.12 з TickProfiler знову запускаються.** Деякі старі моди для 1.12 (TickProfiler у RLCraft 2.9.2d) під час запуску самі качають свої бібліотеки, але сервер jcenter, звідки вони їх брали, закрито, а на Maven Central двох із них немає. Гра падала ще до меню. Тепер лаунчер перед запуском сам кладе ці бібліотеки в збірку з дзеркал, де вони ще є, і перевіряє, що це ті самі файли, яких чекає мод. Якщо скачати не вдалось (наприклад, без інтернету), вікно вильоту так і каже: «Мод не зміг скачати свою бібліотеку».
@@ -555,6 +562,8 @@
 ---
 
 ## English changelog
+
+**1.43.16:** Badges from the first frame: the launcher keeps the "From Ukraine with love" splash a little longer (usually a fraction of a second, never more than 8 seconds) and checks the mods of all packs meanwhile, so the blue "play with a friend" badge, update arrows and "Problems: N" show as soon as the window opens. The interface no longer jumps: in "Manage build" the "Enabled: N of M" label shows at once and does not push search, "Play with a friend" and "Sort"; tabs and lists do not shift when a scrollbar appears; the shaders card, hints and buttons that change their text ("Installing...") do not push their neighbours. Loading is visible: while Modrinth or CurseForge searches in "Add +" and "Find mods", grey placeholder cards fill the list and "Loading" with three running dots shows above it; a new search clears the old results at once, so an old mod can no longer be clicked; Enter searches again even if the text has not changed. Faster: the first Modrinth and CurseForge page and the "Manage build" window are prepared in advance while the launcher is idle, so they open without delay; CurseForge is asked only once per run.
 
 **1.43.15:** RLCraft and other 1.12 packs with TickProfiler start again: some old 1.12 mods (TickProfiler in RLCraft 2.9.2d) download their libraries on start from jcenter, which has been shut down, and two of them are not on Maven Central, so the game crashed before the menu. The launcher now places these libraries itself before launch from mirrors that still have them and checks they are exactly the files the mod expects; if that fails, the crash window says "A mod could not download its library". The helper no longer loops on 1.12 packs: some 1.12.2 mods (EnhancedVisuals in RLCraft) accidentally carry the description of their newer-game port requiring CreativeCore 2.0.0. Forge 1.12.2 ignores it, but the helper read it and asked to update CreativeCore, which does not exist for 1.12.2, so "Fix the build" did nothing. Packs before 1.13 now ignore that description, and when the fix cannot get the required version, the helper says so and changes nothing. Faster start: the launcher remembers the mods of all packs between runs instead of re-reading every jar of every pack on each start, so the blue "play with a friend" badge and "Problems: N" show at once and the launcher does not stutter in the first seconds.
 

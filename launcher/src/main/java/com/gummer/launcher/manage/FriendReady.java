@@ -74,6 +74,28 @@ public final class FriendReady {
         return e.ready;
     }
 
+    /**
+     * 06.12.2026: перевірити зараз у цьому потоці (прогрів під заставкою, {@link StartupWarm}), щоб перший кадр списку вже
+     * мав значок. Повертає, чи збірка готова до гри з другом.
+     */
+    public static boolean warm(Instance instance) {
+        if (instance == null || !instance.isLocal() || !instance.isInstalled() || instance.peekDir() == null) return false;
+        String key = instance.peekDir().getAbsolutePath();
+        Entry e = cache.get(key);
+        if (e == null) {
+            Entry n = new Entry();
+            e = cache.putIfAbsent(key, n);
+            if (e == null) e = n;
+        }
+        synchronized (e) {
+            if (!e.pending) {
+                e.pending = true;
+                check(instance, e);
+            }
+        }
+        return e.ready;
+    }
+
     /** Перевірити одразу (після помічника чи «Видалити моди мультиплеєра»). */
     public static void recheck(Instance instance) {
         if (instance == null || instance.peekDir() == null) return;

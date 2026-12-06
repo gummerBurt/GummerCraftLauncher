@@ -183,7 +183,7 @@ public final class ModSets {
      */
     public static java.util.concurrent.Future<Plan> planAsync(final Instance instance, final String setId) {
         String key = instance.peekDir().getAbsolutePath() + "|" + setId;
-        long stamp = modsStamp(instance);
+        long stamp = recentStamp(instance);
         Object[] c = PLANS.get(key);
         if (c != null && (Long) c[0] == stamp && System.currentTimeMillis() - (Long) c[1] < PLAN_FRESH_MS) {
             @SuppressWarnings("unchecked")
@@ -194,6 +194,26 @@ public final class ModSets {
         java.util.concurrent.Future<Plan> f = PLANNER.submit(() -> plan(instance, setId));
         PLANS.put(key, new Object[]{stamp, System.currentTimeMillis(), f});
         return f;
+    }
+
+    /** Підпис тек модів за останні {@value #STAMP_REUSE_MS} мс: тека збірка -> {підпис, коли}. */
+    private static final Map<String, long[]> STAMPS = new java.util.concurrent.ConcurrentHashMap<String, long[]>();
+    private static final long STAMP_REUSE_MS = 300;
+
+    /**
+     * 06.12.2026 (проба вікна «Збірка»: ~20 мс у потоці інтерфейсу на кожен виклик для 207 модів): чотири набори і
+     * картка «Хочеш шейдери?» питають план одне за одним, і кожен раз перебирались файли тек. Підпис, знятий щойно (до
+     * 0,3 с, тобто в тій самій побудові вікна), береться той самий. Встановлення чи прибирання набору довше за 0,3 с,
+     * тож план після нього рахується з новим підписом.
+     */
+    private static long recentStamp(Instance instance) {
+        String dir = instance.peekDir().getAbsolutePath();
+        long now = System.currentTimeMillis();
+        long[] c = STAMPS.get(dir);
+        if (c != null && now - c[1] < STAMP_REUSE_MS) return c[0];
+        long s = modsStamp(instance);
+        STAMPS.put(dir, new long[]{s, now});
+        return s;
     }
 
     private static boolean failed(java.util.concurrent.Future<?> f) {
@@ -251,6 +271,7 @@ public final class ModSets {
     public static void forgetPlans(Instance instance) {
         String prefix = instance.peekDir().getAbsolutePath() + "|";
         PLANS.keySet().removeIf(k -> k.startsWith(prefix));
+        STAMPS.remove(instance.peekDir().getAbsolutePath());
     }
 
     /** Відбиток тек модів і шейдерпаків: змінився (поставили, видалили, вимкнули) - план перерахувати. */
