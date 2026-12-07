@@ -166,7 +166,7 @@ public final class LibLoaderLibs {
                     log.info("LibLoader library " + lib + " from " + m + ": wrong hash");
                     continue;
                 }
-                Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                com.skcraft.launcher.install.FileMover.move(part, target);
                 log.info("LibLoader library " + lib + " placed from " + m);
                 return true;
             } catch (IOException e) {

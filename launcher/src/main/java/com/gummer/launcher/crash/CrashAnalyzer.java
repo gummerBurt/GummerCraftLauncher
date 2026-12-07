@@ -285,7 +285,7 @@ public final class CrashAnalyzer {
         if (d != null && d.action == Action.RESET_CONFIG) return withConfig(instance, d);
         if (d != null && "modClassMissing".equals(d.key)) return withRecent(instance, withClassOwner(instance, d));
         if (d != null && "modBreaksMod".equals(d.key)) return withRecent(instance, withBreaks(instance, d));
-        if (d != null && ("packageClash".equals(d.key) || "modCrash".equals(d.key) && d.missingClass != null)) {
+        if (d != null && ("packageClash".equals(d.key) || "optionClash".equals(d.key) || "modCrash".equals(d.key) && d.missingClass != null)) {
             return withRecent(instance, withFriendOrPair(instance, d));
         }
         if (d != null) return withRecent(instance, withMod(instance, d));
@@ -934,6 +934,15 @@ public final class CrashAnalyzer {
             c.depId = clash.group(3);
             return c;
         }
+        // 07.12.2026 (тікет #290): два моди міняють те саме налаштування Sodium («Multiple overlays for option
+        // 'sodium:quality.filtering_mode'! Sources: iris and vitrail»), і Sodium зупиняє гру. У стеку лише сам Sodium, тож
+        // раніше винним називався він. Є звіт про збій: лише з нього
+        Matcher option = OPTION_CLASH.matcher(crashText != null ? crashText : t);
+        if (option.find()) {
+            Diagnosis c = new Diagnosis("optionClash", Action.NONE, option.group(1) + " / " + option.group(2), source, null, option.group(1));
+            c.depName = option.group(2);
+            return c;
+        }
         // 05.12.2026 (тікет #249): мод викликає метод класу гри, якого в цій версії гри немає (e4all 2.5.5+ на Fabric
         // 1.19: «AbstractMethodError: Receiver class link.e4all.E4allTranslations$FallbackLanguage does not define or
         // inherit an implementation of the resolved method ... of abstract class net.minecraft.class_2477»). Мод зроблено
@@ -1509,6 +1518,9 @@ public final class CrashAnalyzer {
     /** Див. тікет #250: група 1 і 2 модулі (моди), група 3 пакет. */
     private static final Pattern PACKAGE_CLASH = Pattern.compile(
             "Modules ([A-Za-z0-9_.\\-]+) and ([A-Za-z0-9_.\\-]+) export package ([A-Za-z0-9_.]+) to module");
+    /** Див. тікет #290: група 1 і 2 моди, що міняють те саме налаштування Sodium. */
+    private static final Pattern OPTION_CLASH = Pattern.compile(
+            "Multiple overlays for option '[^'\\n]+'! Sources: ([A-Za-z0-9_.\\-]+) and ([A-Za-z0-9_.\\-]+)");
     /** Див. тікет #249: група 1 клас мода, якому бракує методу класу самої гри. */
     private static final Pattern ABSTRACT_GAME = Pattern.compile(
             "AbstractMethodError: Receiver class ([A-Za-z0-9_.$]+) does not define or inherit an implementation of the resolved method"
@@ -1536,18 +1548,21 @@ public final class CrashAnalyzer {
     private static Diagnosis withFriendOrPair(Instance instance, Diagnosis d) {
         try {
             java.util.List<com.gummer.launcher.manage.InstanceMods.Mod> mods = com.gummer.launcher.manage.InstanceMods.list(instance);
-            if ("packageClash".equals(d.key)) {
+            if ("packageClash".equals(d.key) || "optionClash".equals(d.key)) {
                 String[] ab = d.detail.split(" / ");
                 com.gummer.launcher.manage.InstanceMods.Mod[] found = new com.gummer.launcher.manage.InstanceMods.Mod[2];
                 String[] names = new String[2];
                 for (int i = 0; i < 2; i++) {
                     String id = ab[i].toLowerCase(java.util.Locale.ROOT);
-                    for (com.gummer.launcher.manage.InstanceMods.Mod m : mods) {
+                    // 07.12.2026: спершу точний id, потім provides, і лише тоді початок назви файлу: інакше «iris» знаходив
+                    // iris-flw-compat, який стоїть у списку раніше за сам Iris
+                    for (int pass = 0; pass < 3 && found[i] == null; pass++) for (com.gummer.launcher.manage.InstanceMods.Mod m : mods) {
                         if (!m.enabled) continue;
                         com.gummer.launcher.manage.ModInfo info = com.gummer.launcher.manage.ModInfo.of(m.file);
-                        if (id.equals(info.id == null ? null : info.id.toLowerCase(java.util.Locale.ROOT)) || info.provides.contains(id)
-                                || m.file.getName().toLowerCase(java.util.Locale.ROOT).startsWith(id.replace('_', '-'))
-                                || m.file.getName().toLowerCase(java.util.Locale.ROOT).startsWith(id)) {
+                        String file = m.file.getName().toLowerCase(java.util.Locale.ROOT);
+                        if (pass == 0 ? info.id != null && id.equals(info.id.toLowerCase(java.util.Locale.ROOT))
+                                : pass == 1 ? info.provides.contains(id)
+                                : file.startsWith(id.replace('_', '-')) || file.startsWith(id)) {
                             found[i] = m;
                             names[i] = info.name != null ? info.name : ab[i];
                             break;
@@ -1557,11 +1572,15 @@ public final class CrashAnalyzer {
                 }
                 int friend = friendNetMod(ab[0]) ? 0 : friendNetMod(ab[1]) ? 1 : -1;
                 int off = friend >= 0 ? friend : found[1] != null && !found[1].locked ? 1 : found[0] != null && !found[0].locked ? 0 : -1;
-                Diagnosis out = new Diagnosis(friend >= 0 ? "friendModClash" : "packageClash",
+                Diagnosis out = new Diagnosis(friend >= 0 ? "friendModClash" : d.key,
                         off >= 0 && found[off] != null && !found[off].locked ? Action.DISABLE_MOD : Action.NONE,
                         names[0] + " / " + names[1], d.source, off >= 0 && found[off] != null ? found[off].file : null,
-                        off >= 0 ? names[off] : null);
+                        off >= 0 ? names[off] : "optionClash".equals(d.key) ? names[0] : null);
                 out.depName = off >= 0 ? names[1 - off] : names[1];
+                // другий мод пари: кнопка «Вимкнути» і для нього, бо який лишити, вирішує гравець
+                if ("optionClash".equals(d.key) && off >= 0 && found[1 - off] != null && !found[1 - off].locked) {
+                    out.depFile = found[1 - off].file;
+                }
                 out.depId = d.depId;
                 return out;
             }

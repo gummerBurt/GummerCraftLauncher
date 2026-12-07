@@ -193,10 +193,10 @@ public final class CompatFix {
                     if (!ModRollback.keep(old.file, fileName, oldVersion, pid)) Files.delete(old.file.toPath());
                 } else if (dest.equals(old.file)) {
                     ModRollback.keep(old.file, fileName, oldVersion, pid);
-                    Files.move(part.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    com.skcraft.launcher.install.FileMover.move(part, dest);
                     used = true;
                 } else {
-                    Files.move(part.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    com.skcraft.launcher.install.FileMover.move(part, dest);
                     used = true;
                     if (!ModRollback.keep(old.file, fileName, oldVersion, pid)) Files.deleteIfExists(old.file.toPath());
                 }
@@ -296,7 +296,7 @@ public final class CompatFix {
                     if (!ModRollback.keep(old.file, fileName, oldVersion, hid)) Files.delete(old.file.toPath());
                 } else {
                     if (dest.equals(old.file)) ModRollback.keep(old.file, fileName, oldVersion, hid);
-                    Files.move(part.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    com.skcraft.launcher.install.FileMover.move(part, dest);
                     used = true;
                     if (!dest.equals(old.file) && !ModRollback.keep(old.file, fileName, oldVersion, hid)) Files.deleteIfExists(old.file.toPath());
                 }

@@ -135,9 +135,9 @@ public final class CurseBrowse {
                 if (!com.gummer.launcher.manage.ModRollback.keep(old, target.getName(), currentNumber, hitId)) java.nio.file.Files.delete(old.toPath());
             } else if (target.equals(old)) {
                 com.gummer.launcher.manage.ModRollback.keep(old, target.getName(), currentNumber, hitId);
-                java.nio.file.Files.move(part.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                com.skcraft.launcher.install.FileMover.move(part, target);
             } else {
-                java.nio.file.Files.move(part.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                com.skcraft.launcher.install.FileMover.move(part, target);
                 if (!com.gummer.launcher.manage.ModRollback.keep(old, target.getName(), currentNumber, hitId)) java.nio.file.Files.deleteIfExists(old.toPath());
             }
         } finally {
@@ -542,7 +542,7 @@ public final class CurseBrowse {
                     return existing;
                 }
             }
-            java.nio.file.Files.move(part.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            com.skcraft.launcher.install.FileMover.move(part, target);
         } finally {
             part.delete();
         }

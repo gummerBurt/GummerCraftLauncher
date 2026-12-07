@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.44
+## What's new in 1.44.1
+
+**1.44.1 (hotfix):** If an antivirus holds a freshly downloaded mod for a moment, the launcher tries a few more times instead of showing an error. If two mods change the same Sodium setting and the game crashes, the crash window names both and lets you turn off either one.
 
 **1.44:** your GummerCraft skin is visible in singleplayer, in a friend's world and on servers without a license, on any version from 1.8; a server address with a comma, a Vulkan crash on 26.x and support requests without an old crash report.
 

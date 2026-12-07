@@ -517,9 +517,9 @@ public final class ModUpdates {
             } else if (target.equals(u.file)) {
                 // та сама назва файлу: стару спершу в сховище, інакше нова її перезапише
                 ModRollback.keep(u.file, target.getName(), u.currentNumber, u.projectId);
-                Files.move(p.part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                com.skcraft.launcher.install.FileMover.move(p.part, target);
             } else {
-                Files.move(p.part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                com.skcraft.launcher.install.FileMover.move(p.part, target);
                 if (!ModRollback.keep(u.file, target.getName(), u.currentNumber, u.projectId)) Files.deleteIfExists(u.file.toPath());
             }
         } finally {

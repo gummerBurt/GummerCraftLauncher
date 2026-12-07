@@ -4,6 +4,11 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.44.1
+
+- **Моди встановлюються з кількох спроб.** Антивірус іноді ненадовго тримає щойно завантажений мод, і встановлення закінчувалось помилкою «Немає доступу до файлу». Тепер лаунчер пробує ще кілька разів. Так само під час оновлення модів та в «Помічнику».
+- **Два моди на одне налаштування Sodium.** Якщо гра впала, бо два моди змінюють те саме налаштування Sodium (наприклад, Iris та Vitrail), вікно вильоту називає обидва і дає вимкнути будь-який. Раніше винним називався сам Sodium.
+
 ## 1.44
 
 - **Твій скін GummerCraft тепер видно і поза нашими серверами.** Скін, завантажений у лаунчері чи на сайті скінів, видно в одиночній грі, у світі друга та на серверах без ліцензії, у ванільній грі від 1.8 і в збірках з модами (Fabric, Forge та інші). Гравців нашого лаунчера ти теж бачиш з їхніми скінами. Якщо скіна GummerCraft немає, в одиночній грі видно скін StalDayZ. Скін від сервера, ліцензії Minecraft чи мода на скіни має перевагу: лаунчер його не чіпає. На GummerCraft і StalDayZ скіни, як і раніше, показують сервери. Після зміни скіна перезапусти гру.
@@ -594,6 +599,8 @@
 ---
 
 ## English changelog
+
+**1.44.1:** Mods are installed in several attempts: an antivirus sometimes holds a freshly downloaded mod for a moment, and the installation ended with "No access to a file"; now the launcher tries a few more times, also when updating mods and in the Helper. Two mods on one Sodium setting: if the game crashed because two mods change the same Sodium setting (for example, Iris and Vitrail), the crash window names both and lets you turn off either one; before, Sodium itself was blamed.
 
 **1.44:** Your GummerCraft skin is now visible outside our servers too: in singleplayer, in a friend's world and on servers without a license, in vanilla from 1.8 and in modded builds (Fabric, Forge and others). You also see other players of our launcher with their skins. Without a GummerCraft skin, singleplayer shows your StalDayZ skin. A skin from the server, a Minecraft license or a skin mod comes first: the launcher does not touch it. A server address with a comma instead of a dot ("Unknown host") is now explained, with the right address to copy. A crash in the Vulkan graphics API on Minecraft 26.x offers "Switch to OpenGL". A support request no longer carries a crash report from an earlier game.
 

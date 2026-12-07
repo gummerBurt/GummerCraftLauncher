@@ -825,7 +825,7 @@ public final class BuildDoctor {
         if (!target.isFile() && new File(content, path + InstanceMods.DISABLED).isFile()) target = new File(content, path + InstanceMods.DISABLED);
         File tmp = new File(target.getPath() + ".helper-tmp");
         Files.write(tmp.toPath(), data);
-        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        com.skcraft.launcher.install.FileMover.move(tmp, target);
     }
 
     static String sha1(byte[] data) {

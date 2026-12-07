@@ -710,7 +710,8 @@ public final class ModrinthBrowse {
                     return existing;
                 }
             }
-            Files.move(bestPart.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            // 07.12.2026 (тікет #292): з повторами, бо антивірус ненадовго тримає щойно скачаний jar (AccessDeniedException)
+            com.skcraft.launcher.install.FileMover.move(bestPart, target);
             record(dir, hit.id, fileName);
             log.info("Installed " + kind.projectType + " " + hit.slug + " -> " + target
                     + (best == 0 ? "" : " (" + chosen.path("version_number").asText("?") + ", the newest does not fit " + have + ")"));

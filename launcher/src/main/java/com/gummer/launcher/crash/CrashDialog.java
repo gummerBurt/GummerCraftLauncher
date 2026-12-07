@@ -391,7 +391,7 @@ public final class CrashDialog {
     /** Причини в модах: для них кнопка «Моди збірки». */
     private static final java.util.Set<String> MOD_KEYS = new java.util.HashSet<String>(java.util.Arrays.asList(
             "duplicateMod", "modConflict", "mixin", "missingDep", "depTooOld", "modCrash", "modClassMissing",
-            "modBreaksMod", "modSuspect", "modStack", "modLoaderApi", "packageClash", "friendModClash", "friendModVersion"));
+            "modBreaksMod", "modSuspect", "modStack", "modLoaderApi", "packageClash", "optionClash", "friendModClash", "friendModVersion"));
     /** Причини, де стара порада радить перевстановити пак: для збірок зі своїми модами є інша (adviceOwn). */
     private static final java.util.Set<String> OWN_ADVICE = new java.util.HashSet<String>(java.util.Arrays.asList(
             "duplicateMod", "modConflict", "mixin"));
@@ -531,6 +531,10 @@ public final class CrashDialog {
             case DISABLE_MOD:
                 if (d.modFile != null) {
                     primary = disableButton(dialog, owner, instance, java.util.Collections.singletonList(d.modFile), d.modName);
+                    // 07.12.2026 (тікет #290): моди пари рівноправні, гравець вибирає, який вимкнути
+                    if ("optionClash".equals(d.key) && d.depFile != null) {
+                        buttons.add(disableButton(dialog, owner, instance, java.util.Collections.singletonList(d.depFile), d.depName));
+                    }
                 }
                 break;
             case FIX_OTHER_MOD:
