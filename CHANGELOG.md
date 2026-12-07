@@ -4,6 +4,10 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.44.3
+
+- **Повернуто звичайне малювання вікна.** Зміна з 1.44.2 кислотні кольори не прибрала, тож лаунчер знову малює вікно як раніше. Якщо вікно лаунчера в блакитних, жовтих і рожевих плямах, а в тебе відеокарта NVIDIA, відкрий NVIDIA app → «Графіка» → «Глобальні налаштування», вимкни «RTX Dynamic Vibrance» і перезапусти лаунчер.
+
 ## 1.44.2
 
 - **Вікно лаунчера без кислотних кольорів.** На частині комп'ютерів з відеокартами NVIDIA вікно лаунчера було в блакитних, жовтих і рожевих плямах, ніби зламалась відеокарта, а інші програми поруч виглядали нормально. Винне малювання Java через Direct3D, тепер лаунчер малює вікно інакше. Відеокарта та драйвери тут ні до чого. Якщо лаунчер щойно оновився, а плями ще є, просто перезапусти його.
@@ -603,6 +607,8 @@
 ---
 
 ## English changelog
+
+**1.44.3:** The launcher window is drawn as before again: the 1.44.2 change did not remove the acid colors. If the launcher window shows cyan, yellow and pink blotches and you have NVIDIA graphics, open NVIDIA app → Graphics → Global Settings, turn off "RTX Dynamic Vibrance" and restart the launcher.
 
 **1.44.2:** The launcher window no longer shows acid colors: on some PCs with NVIDIA graphics it was covered in cyan, yellow and pink blotches, as if the graphics card had died, while other apps looked fine. The cause was Java drawing through Direct3D; the launcher now draws its window another way. Your graphics card and drivers are fine. If the launcher has just updated and the blotches are still there, restart it.
 

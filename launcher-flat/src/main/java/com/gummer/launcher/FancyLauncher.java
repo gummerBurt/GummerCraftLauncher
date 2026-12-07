@@ -32,11 +32,6 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
 public class FancyLauncher {
 
     public static void main(final String[] args) {
-        // 07.12.2026 (тікети #289, #296, #298, три гравці за день): на частині ПК з NVIDIA вікно лаунчера малювалось
-        // кислотними блакитно-жовто-рожевими плямами, а інші програми поруч нормальні. Це конвеєр Java2D через Direct3D
-        // (той самий глюк у Java Control Panel). Вимикаємо його: малювання йде через GDI. Діє, лише поки AWT ще не
-        // запущено, тому найпершим рядком; явне -Dsun.java2d.d3d=... з GummerCraft.l4j.ini має перевагу.
-        if (System.getProperty("sun.java2d.d3d") == null) System.setProperty("sun.java2d.d3d", "false");
         // ПЕРШИМ ділом, до будь-якого класу FlatLaf: на Windows FlatLaf вантажить свою DLL уже при першому зверненні до
         // com.formdev.flatlaf.util.SystemInfo, тож flatlaf.nativeLibraryPath має бути виставлений раніше (інакше DLL іде в %TEMP%).
         useNativesFromLauncherDir(args);

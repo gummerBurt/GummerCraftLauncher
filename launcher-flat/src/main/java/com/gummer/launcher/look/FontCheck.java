@@ -179,7 +179,8 @@ public final class FontCheck {
             java.awt.GraphicsConfiguration gc = GraphicsEnvironment.isHeadless() ? null : GraphicsEnvironment
                     .getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
             double scale = gc == null ? 1.0 : gc.getDefaultTransform().getScaleX();
-            // 07.12.2026 (#289, #296, #298): яким конвеєром малює Java (D3DGraphicsConfig = Direct3D, Win32GraphicsConfig = GDI)
+            // 07.12.2026 (#289, #296, #298): яким конвеєром малює Java (D3DGraphicsConfig = Direct3D, Win32GraphicsConfig = GDI).
+            // Вимкнення Direct3D у 1.44.2 кислотні кольори не вилікувало (1.44.3 відкотила): причина у фільтрі NVIDIA.
             String render = gc == null ? "-" : gc.getClass().getSimpleName() + ", d3d=" + System.getProperty("sun.java2d.d3d");
             log.info(String.format(Locale.ROOT, "UI font: %s (%s %.1f, sample %.1f px, caps %.1f px); Java %s, scale %.2f, dpi %d, system font %s, render %s",
                     choice, ui != null ? ui.getFontName(Locale.ROOT) : "?", ui != null ? ui.getSize2D() : 0f,
