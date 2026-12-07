@@ -274,7 +274,8 @@ public class FancyLauncher {
                 // прочитає вже саме вікно налаштувань
             }
             com.gummer.launcher.manage.FpsPresets.advise();
-            com.gummer.launcher.util.Gpu.adapters();
+            // 07.12.2026 (#289, #296, #298): на NVIDIA вікно лаунчера без Direct3D з наступного запуску
+            com.gummer.launcher.util.JavaSecurity.launcherD3dForGpus(com.gummer.launcher.util.Gpu.adapters());
         }, "GPU list");
         gpus.setDaemon(true);
         gpus.start();

@@ -120,6 +120,46 @@ public final class JavaSecurity {
      * Для кожного exe в теці лаунчера дописує рядок у {@code <exe>.l4j.ini} (Launch4j: додаткові параметри JVM). Java 8
      * (jre8 для Windows 7/8.1) не зачеплена, і прапорець їй невідомий: пропускаємо.
      */
+    /**
+     * 07.12.2026 (тікети #289, #296, #298): на ПК з NVIDIA (RTX 2060 SUPER, ноутбук Intel + RTX 3050) вікно лаунчера
+     * малювалось кислотними плямами: кожен канал кольору вибитий до 0 або 255, цілі лише частини, які постійно
+     * перемальовуються («Скіни», що пульсує, фраза під логотипом). Після запуску гри (Java втрачає і заново створює
+     * пристрій Direct3D) вікно ставало нормальним до перезапуску лаунчера. Так ламається конвеєр Java2D через Direct3D
+     * на цих драйверах. Причина (підтвердив гравець jabka 07.12): фільтр NVIDIA «RTX Dynamic Vibrance» накладається на
+     * кадри Direct3D, зокрема Java2D; вимкнув фільтр або Direct3D (рядок нижче в ini) і вікно нормальне. Вимикаємо його рядком {@code -Dsun.java2d.d3d=false} у {@code <exe>.l4j.ini}: так з наступного
+     * запуску без Direct3D і бутстрап (його вікно завантаження оновлення відкривається раніше за лаунчер, тому
+     * {@code System.setProperty} у самому лаунчері в 1.44.2 на першому запуску після оновлення не діяв). Лише NVIDIA: на
+     * інших відеокартах Direct3D лишається (з ним скляні панелі і перетікання вікна швидші). Рядок про Direct3D, який
+     * гравець уже вписав сам, не чіпаємо.
+     */
+    public static void launcherD3dForGpus(List<String> gpus) {
+        try {
+            if (Environment.getInstance().getPlatform() != Platform.WINDOWS || gpus == null) return;
+            boolean nvidia = false;
+            for (String g : gpus) nvidia |= g != null && g.toLowerCase(java.util.Locale.ROOT).contains("nvidia");
+            if (!nvidia) return;
+            File home = new File(System.getProperty("java.home", "")).getCanonicalFile();
+            if (!home.getName().equalsIgnoreCase("jre")) return;
+            File appDir = home.getParentFile();
+            File[] exes = appDir != null ? appDir.listFiles((d, n) -> n.toLowerCase().endsWith(".exe")) : null;
+            if (exes == null) return;
+            for (File exe : exes) {
+                String n = exe.getName();
+                File ini = new File(appDir, n.substring(0, n.length() - 4) + ".l4j.ini");
+                List<String> lines = ini.isFile()
+                        ? new ArrayList<>(Files.readAllLines(ini.toPath(), StandardCharsets.UTF_8)) : new ArrayList<>();
+                boolean has = false;
+                for (String l : lines) has |= l.contains("sun.java2d.d3d");
+                if (has) continue;
+                lines.add("-Dsun.java2d.d3d=false");
+                Files.write(ini.toPath(), lines, StandardCharsets.UTF_8);
+                log.info("Launcher JVM: -Dsun.java2d.d3d=false added to " + ini.getAbsolutePath() + " (NVIDIA, next start)");
+            }
+        } catch (Exception e) {
+            log.log(Level.FINE, "Can't set the launcher drawing for NVIDIA", e);
+        }
+    }
+
     public static void protectLauncherJvm() {
         try {
             if (Environment.getInstance().getPlatform() != Platform.WINDOWS) return;

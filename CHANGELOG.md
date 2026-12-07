@@ -4,6 +4,10 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.44.4
+
+- **Вікно лаунчера без кислотних кольорів на відеокартах NVIDIA.** На частині комп'ютерів з NVIDIA вікно було в блакитних, жовтих і рожевих плямах, нормальними лишались лише анімовані частини, а після запуску гри все ставало як треба до наступного перезапуску. Причина у фільтрі NVIDIA «RTX Dynamic Vibrance»: він накладається на все, що малюється через Direct3D, зокрема на вікно лаунчера. Тепер на комп'ютерах з NVIDIA лаунчер малює вікно без Direct3D, і фільтр його не чіпає, а в іграх працює як раніше. Діє з наступного запуску після оновлення; якщо плями ще є, просто перезапусти лаунчер. Вимикати фільтр, як радила 1.44.3, більше не треба.
+
 ## 1.44.3
 
 - **Повернуто звичайне малювання вікна.** Зміна з 1.44.2 кислотні кольори не прибрала, тож лаунчер знову малює вікно як раніше. Якщо вікно лаунчера в блакитних, жовтих і рожевих плямах, а в тебе відеокарта NVIDIA, відкрий NVIDIA app → «Графіка» → «Глобальні налаштування», вимкни «RTX Dynamic Vibrance» і перезапусти лаунчер.
@@ -607,6 +611,8 @@
 ---
 
 ## English changelog
+
+**1.44.4:** No more acid colors in the launcher window on NVIDIA graphics. On some PCs with NVIDIA the window was covered in cyan, yellow and pink blotches, only animated parts looked right, and after starting the game everything was fine until the next launcher start. The cause is the NVIDIA "RTX Dynamic Vibrance" filter: it applies to everything drawn through Direct3D, the launcher window included. On PCs with NVIDIA the launcher now draws its window without Direct3D, so the filter leaves it alone and still works in games. This takes effect from the next launch after the update; if the blotches are still there, just restart the launcher. You no longer need to turn the filter off, as 1.44.3 suggested.
 
 **1.44.3:** The launcher window is drawn as before again: the 1.44.2 change did not remove the acid colors. If the launcher window shows cyan, yellow and pink blotches and you have NVIDIA graphics, open NVIDIA app → Graphics → Global Settings, turn off "RTX Dynamic Vibrance" and restart the launcher.
 

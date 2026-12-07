@@ -81,9 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.44.3
+## What's new in 1.44.4
 
-**1.44.3 (hotfix):** The launcher window is drawn as before again: the 1.44.2 change did not remove the acid colors. If the window shows cyan, yellow and pink blotches and you have NVIDIA graphics, turn off "RTX Dynamic Vibrance" in NVIDIA app (Graphics → Global Settings).
+**1.44.4 (hotfix):** No more acid colors in the launcher window on NVIDIA graphics: the "RTX Dynamic Vibrance" filter no longer touches the launcher (the window is drawn without Direct3D) and still works in games. Takes effect from the next launch after the update.
 
 
 **1.44.1 (hotfix):** If an antivirus holds a freshly downloaded mod for a moment, the launcher tries a few more times instead of showing an error. If two mods change the same Sodium setting and the game crashes, the crash window names both and lets you turn off either one.
