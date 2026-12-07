@@ -4,6 +4,13 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.44
+
+- **Твій скін GummerCraft тепер видно і поза нашими серверами.** Скін, завантажений у лаунчері чи на сайті скінів, видно в одиночній грі, у світі друга та на серверах без ліцензії, у ванільній грі від 1.8 і в збірках з модами (Fabric, Forge та інші). Гравців нашого лаунчера ти теж бачиш з їхніми скінами. Якщо скіна GummerCraft немає, в одиночній грі видно скін StalDayZ. Скін від сервера, ліцензії Minecraft чи мода на скіни має перевагу: лаунчер його не чіпає. На GummerCraft і StalDayZ скіни, як і раніше, показують сервери. Після зміни скіна перезапусти гру.
+- **Адреса сервера з комою.** Якщо в адресі кома замість крапки (`mc,server.com`), гра пише лише «Невідомий вузол». Тепер лаунчер пояснює, що не так, і дає скопіювати правильну адресу. Раніше в такому разі звернення в підтримку помилково йшло про наш сервер.
+- **Виліт у Vulkan на Minecraft 26.x.** Якщо гра впала в графічному API Vulkan (у 26.x він ще експериментальний), вікно вильоту так і пише і дає кнопку «Перемкнути на OpenGL».
+- **Звернення без старого звіту про виліт.** До звернення в підтримку більше не додається звіт про виліт з попередньої гри, лише з останньої, тож ми не шукаємо причину не там.
+
 ## 1.43.20
 
 - **«Забув пароль?» без зайвих звернень.** Якщо акаунта з таким ніком ще немає, лаунчер так і каже і пропонує створити його, а не надсилає звернення. Вхід з ніком, якого немає, теж пише «Такого акаунта немає» замість «неправильний нік або пароль». Якщо лаунчер уже увійшов у цей акаунт, новий пароль задається одразу.
@@ -587,6 +594,8 @@
 ---
 
 ## English changelog
+
+**1.44:** Your GummerCraft skin is now visible outside our servers too: in singleplayer, in a friend's world and on servers without a license, in vanilla from 1.8 and in modded builds (Fabric, Forge and others). You also see other players of our launcher with their skins. Without a GummerCraft skin, singleplayer shows your StalDayZ skin. A skin from the server, a Minecraft license or a skin mod comes first: the launcher does not touch it. A server address with a comma instead of a dot ("Unknown host") is now explained, with the right address to copy. A crash in the Vulkan graphics API on Minecraft 26.x offers "Switch to OpenGL". A support request no longer carries a crash report from an earlier game.
 
 **1.43.20:** "Forgot password?" without needless tickets: if there is no account with this nick yet, the launcher says so and offers to create it instead of sending a ticket; signing in with a nick that does not exist also says "No such account" instead of "wrong nick or password"; if the launcher is already signed in to this account, a new password is set right away. An admin sees the account is yours: before the ticket the launcher asks our server whether you write from the same address the account was used from; the admin sees the answer and does not ask for your IP address, and the addresses themselves are shown to nobody. If the address is different, the form asks you to add what you know about the account. The launcher can be pinned to the taskbar (Windows): right-click the icon of the running launcher and choose "Pin to taskbar"; the pinned icon starts the launcher, and the open launcher sits on it instead of a second icon next to it.
 

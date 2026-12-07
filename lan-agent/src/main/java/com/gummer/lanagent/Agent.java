@@ -25,6 +25,8 @@ import java.util.List;
  * <li>{@code standby=1} (29.11.2026): світ закритий, поки лаунчер не попросить: файл {@code gummer-lan-control.txt} у
  *     теці гри з рядками {@code open} (відкрити світ для мережі зараз) і {@code admit=нік1,нік2} (кого пускати без
  *     підтвердження Mojang). Так «Пустити» у відповідь на «Попроситись у гру» працює посеред гри.</li>
+ * <li>{@code skins=1} (07.12.2026): гравець без скіна отримує скін GummerCraft ({@link Skins}); {@code dayz=1}: якщо
+ *     скіна GummerCraft немає, скін StalDayZ.</li>
  * </ul>
  *
  * <p>Де і що міняється, шукається не за іменами класів гри (вони зашифровані і різні в кожній версії), а за тим, що
@@ -90,7 +92,7 @@ public final class Agent {
             if (className == null || b == null) return null;
             try {
                 if (className.startsWith("com/mojang/authlib/")) {
-                    return (cfg.admit || cfg.join || cfg.standby) ? authlib(b) : null;
+                    return (cfg.admit || cfg.join || cfg.standby || cfg.skins) ? authlib(b) : null;
                 }
                 if (!(cfg.autolan || cfg.standby) || skip(className)) return null;
                 boolean hasMoved = any(b, moved), hasLan = any(b, lan);
@@ -121,8 +123,21 @@ public final class Agent {
             for (ClassEdit.Method m : new java.util.ArrayList<ClassEdit.Method>(c.methods)) {
                 String name = c.name(m), desc = c.desc(m);
                 if ((m.access & (ClassEdit.ACC_STATIC | ClassEdit.ACC_ABSTRACT | ClassEdit.ACC_NATIVE)) != 0) continue;
-                if (c.attr(m, "Code") == null || !refsOnly(desc)) continue;
+                if (c.attr(m, "Code") == null) continue;
                 String ret = ClassEdit.returns(desc);
+                // 07.12.2026: скіни (Skins): до 1.20.1 getTextures(GameProfile, boolean), з 1.20.2 getPackedTextures і unpackTextures
+                if (cfg.skins && c.className().endsWith("SessionService")) {
+                    String tag = null;
+                    if (name.equals("getTextures") && desc.startsWith("(Lcom/mojang/authlib/GameProfile;Z)") && ret.equals("Ljava/util/Map;")) tag = "tex";
+                    else if (name.equals("getPackedTextures") && desc.equals("(Lcom/mojang/authlib/GameProfile;)Lcom/mojang/authlib/properties/Property;")) tag = "packed";
+                    else if (name.equals("unpackTextures") && desc.startsWith("(Lcom/mojang/authlib/properties/Property;)L")) tag = "unpack";
+                    if (tag != null) {
+                        c.wrap(m, "gummerlan$" + name + "$" + n++, KEY, tag, false);
+                        what.append(' ').append(name).append(desc);
+                        continue;
+                    }
+                }
+                if (!refsOnly(desc)) continue;
                 if (name.equals("joinServer") && ret.equals("V") && cfg.join) {
                     c.wrap(m, "gummerlan$joinServer$" + n++, KEY, "join", false);
                     what.append(" joinServer").append(desc);

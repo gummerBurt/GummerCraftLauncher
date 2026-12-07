@@ -33,6 +33,8 @@ public final class Hook implements Function<Object, Object> {
 
     static final class Config {
         boolean autolan, admit, join, standby;
+        /** 07.12.2026: скіни GummerCraft гравцям без скіна ({@link Skins}); dayz: брати і скін StalDayZ, якщо іншого немає. */
+        boolean skins, dayz;
         String host;
 
         static Config parse(String args) {
@@ -47,6 +49,8 @@ public final class Hook implements Function<Object, Object> {
                 else if (k.equals("admit")) c.admit = on;
                 else if (k.equals("join")) c.join = on;
                 else if (k.equals("standby")) c.standby = on;
+                else if (k.equals("skins")) c.skins = on;
+                else if (k.equals("dayz")) c.dayz = on;
                 else if (k.equals("host")) c.host = v.isEmpty() ? null : v;
             }
             return c;
@@ -54,7 +58,7 @@ public final class Hook implements Function<Object, Object> {
 
         @Override
         public String toString() {
-            return "autolan=" + autolan + " admit=" + admit + " join=" + join + " standby=" + standby + " host=" + host;
+            return "autolan=" + autolan + " admit=" + admit + " join=" + join + " standby=" + standby + " skins=" + skins + " dayz=" + dayz + " host=" + host;
         }
     }
 
@@ -78,6 +82,8 @@ public final class Hook implements Function<Object, Object> {
         cfg.admit |= more.admit;
         cfg.join |= more.join;
         cfg.standby |= more.standby;
+        cfg.skins |= more.skins;
+        cfg.dayz |= more.dayz;
         if (cfg.host == null) cfg.host = more.host;
         log("second agent merged: " + cfg);
         if (cfg.standby && !wasStandby) startControl();
@@ -170,6 +176,9 @@ public final class Hook implements Function<Object, Object> {
         }
         Method orig = original(owner, renamed);
         if (tag.equals("join")) return join(orig, self, args);
+        if (tag.equals("tex")) return skins().textures(orig, self, args);
+        if (tag.equals("packed")) return skins().packed(orig, self, args);
+        if (tag.equals("unpack")) return skins().unpack(orig, self, args);
         if (tag.equals("has")) return hasJoined(orig, self, args);
         return call(orig, self, args);
     }
@@ -195,7 +204,32 @@ public final class Hook implements Function<Object, Object> {
         return m;
     }
 
-    private static Object call(Method m, Object self, Object[] args) {
+    private volatile Skins skins;
+
+    private Skins skins() {
+        Skins k = skins;
+        if (k == null) {
+            synchronized (this) {
+                if (skins == null) skins = new Skins(cfg);
+                k = skins;
+            }
+        }
+        return k;
+    }
+
+    /** Перший з методів-гетерів, що є в об'єкта (authlib до 6 getName, з 6 name). */
+    static Object accessor(Object o, String... names) throws Exception {
+        for (String n : names) {
+            try {
+                return o.getClass().getMethod(n).invoke(o);
+            } catch (NoSuchMethodException ignored) {
+                // інша версія authlib
+            }
+        }
+        return null;
+    }
+
+    static Object call(Method m, Object self, Object[] args) {
         try {
             return m.invoke(self, args);
         } catch (InvocationTargetException e) {

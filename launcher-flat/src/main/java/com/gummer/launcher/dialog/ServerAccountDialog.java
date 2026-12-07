@@ -983,6 +983,12 @@ public class ServerAccountDialog extends JDialog {
             name.setIcon(new FunIcon(target == Target.STALDAYZ ? FunIcon.Kind.SHIELD : FunIcon.Kind.GRASS, 24));
             name.setIconTextGap(UIScale.scale(8));
             add(name, "growx 0, alignx center");
+            // 07.12.2026 (власник): під назвою, для чого цей скін (скін GummerCraft тепер і скін лаунчера, див. GameSkins)
+            JLabel desc = new JLabel("<html><div style='text-align:center'>" + SwingHelper.htmlEscape(tr(target == Target.STALDAYZ
+                    ? "serverAccount.skinDesc.staldayz" : "serverAccount.skinDesc.gummercraft")) + "</div></html>", SwingConstants.CENTER);
+            desc.setFont(desc.getFont().deriveFont(12.5f));
+            desc.setForeground(LookTheme.palette().text3);
+            add(desc, "wmin 0, growx, gapbottom 2");
             preview.setPreferredSize(new Dimension(110, 200));
             // 29.11.2026 (власник, компроміс): скіна немає: стандартний Стів з сервера і підпис «Скін ще не завантажено»,
             // місце під фігурку завжди є, тож картки серверів однієї висоти
@@ -1030,7 +1036,7 @@ public class ServerAccountDialog extends JDialog {
             current = cur;
             fallback = fb;
             if (chosen == null) {
-                state.setText(s.has && current != null ? tr("serverAccount.skinCurrent") : tr("serverAccount.skinNone"));
+                state.setText(s.has && current != null ? tr(target == Target.STALDAYZ ? "serverAccount.skinCurrent.staldayz" : "serverAccount.skinCurrent.gummercraft") : tr("serverAccount.skinNone"));
                 redraw();
             }
         }
@@ -1067,7 +1073,7 @@ public class ServerAccountDialog extends JDialog {
             chosen = null;
             chosenBytes = null;
             upload.setEnabled(false);
-            state.setText(current != null ? tr("serverAccount.skinCurrent") : tr("serverAccount.skinNone"));
+            state.setText(current != null ? tr(target == Target.STALDAYZ ? "serverAccount.skinCurrent.staldayz" : "serverAccount.skinCurrent.gummercraft") : tr("serverAccount.skinNone"));
             redraw();
         }
 

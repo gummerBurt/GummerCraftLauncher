@@ -310,8 +310,22 @@ final class ClassEdit {
         c.op(0x59).op(0x04).op(0x13).u2(classRef(owner)).op(0x53);
         c.op(0x59).op(0x05).op(0x13).u2(string(newName)).op(0x53);
         c.op(0x59).op(0x06).op(0x2a).op(0x53);
-        for (int i = 0; i < passed; i++) {
-            c.op(0x59).op(0x11).u2(4 + i).op(0x19).u1(1 + i).op(0x53);
+        // 07.12.2026 (скіни): boolean і int пакуються в Boolean / Integer (getTextures(GameProfile, boolean)); слоти
+        // рахуються з урахуванням long і double, хоча такі параметри сюди поки не йдуть
+        for (int i = 0, slot = 1; i < passed; i++) {
+            String p = ps.get(i);
+            c.op(0x59).op(0x11).u2(4 + i);
+            if (p.equals("Z")) {
+                c.op(0xc4).op(0x15).u2(slot).op(0xb8).u2(methodRef("java/lang/Boolean", "valueOf", "(Z)Ljava/lang/Boolean;"));
+            } else if (p.equals("I")) {
+                c.op(0xc4).op(0x15).u2(slot).op(0xb8).u2(methodRef("java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;"));
+            } else if (p.startsWith("L") || p.startsWith("[")) {
+                c.op(0xc4).op(0x19).u2(slot);
+            } else {
+                throw new IllegalArgumentException("wrap: unsupported parameter " + p);
+            }
+            c.op(0x53);
+            slot += (p.equals("J") || p.equals("D")) ? 2 : 1;
         }
         c.op(0xb9).u2(ifaceMethodRef("java/util/function/Function", "apply", "(Ljava/lang/Object;)Ljava/lang/Object;")).u1(2).u1(0);
         int slots = 1;

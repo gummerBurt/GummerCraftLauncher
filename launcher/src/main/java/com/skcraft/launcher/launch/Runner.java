@@ -192,7 +192,7 @@ public class Runner implements Callable<Process>, ProgressObservable {
         callLaunchModifier();
         addOfflineAuthArgs();
         // 29.11.2026: java-агент «Гри з другом» (автовідкриття світу для мережі, LAN з локальним акаунтом), див. LanAgent
-        String lanAgent = trial ? null : com.gummer.launcher.lan.LanAgent.flagFor(launcher.getBaseDir(), instance, session);
+        String lanAgent = trial ? null : com.gummer.launcher.lan.LanAgent.flagFor(launcher.getBaseDir(), instance, session, launcher.getProperties());
         if (lanAgent != null) builder.getFlags().add(lanAgent);
 
         verifyJavaRuntime();

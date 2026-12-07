@@ -66,6 +66,11 @@ public final class CrashAnalyzer {
          * до {@link Diagnosis#mipMax}.
          */
         LOWER_MIPMAP,
+        /**
+         * 07.12.2026 (тікет #284): гра 26.x впала у Vulkan (експериментальний у 26.x): «Графічний API» на OpenGL
+         * ({@code preferredGraphicsBackend:"opengl"} у {@code options.txt}).
+         */
+        USE_OPENGL,
         /** Без особливої дії: лише підтримка. */
         NONE
     }
@@ -866,6 +871,14 @@ public final class CrashAnalyzer {
             m.mipMax = Integer.parseInt(mip.group(1)) - 1;
             m.serverPack = SERVER_PACK.matcher(t).find();
             return m;
+        }
+        // 07.12.2026 (тікет #284): Minecraft 26.x малює через Vulkan (у налаштуваннях «Графічний API», позначений
+        // експериментальним), і гра впала саме в ньому: «VK_ERROR_OUT_OF_DEVICE_MEMORY: Failed to create image» у
+        // com.mojang.renderpearl.backend.vulkan. Раніше «невідомо». На OpenGL така гра зазвичай іде. Стек Vulkan рахуємо
+        // лише в crash-звіті: у latest.log бувають незламні винятки Vulkan («swapchain out of date»), з якими гра працює.
+        // І те, і те без рядків INFO та WARN: «VK_ERROR_OUT_OF_DATE_KHR» у попередженні не причина чужого вильоту
+        if (VK_ERROR.matcher(strict).find() || (t.contains("---- Minecraft Crash Report ----") && VULKAN_FRAME.matcher(strict).find())) {
+            return new Diagnosis("vulkan", Action.USE_OPENGL, null, source);
         }
         if (t.contains("Pixel format not accelerated") || t.contains("WGL: The driver does not appear to support OpenGL")
                 || t.contains("GLFW error 65542") || t.contains("GLFW error 65543") || t.contains("No OpenGL context found")
@@ -1753,6 +1766,16 @@ public final class CrashAnalyzer {
         boolean optifine = cfg.getName().equals("optionsshaders.txt");
         setProp(cfg, optifine ? "shaderPack" : "enableShaders", optifine ? "OFF" : "false", "=");
     }
+
+    /** 07.12.2026 (тікет #284): «Графічний API» гри 26.x на OpenGL (рядок {@code preferredGraphicsBackend:"opengl"}). */
+    public static void useOpenGl(File options) throws IOException {
+        setProp(options, "preferredGraphicsBackend", "\"opengl\"", ":");
+    }
+
+    /** 07.12.2026 (тікет #284): помилка Vulkan («VK_ERROR_OUT_OF_DEVICE_MEMORY»). */
+    static final Pattern VK_ERROR = Pattern.compile("VK_ERROR_[A-Z_]{3,}");
+    /** 07.12.2026 (тікет #284): рядок стеку в рушії Vulkan гри 26.x. */
+    static final Pattern VULKAN_FRAME = Pattern.compile("(?m)^\\s*at \\S*com\\.mojang\\.renderpearl\\.backend\\.vulkan\\.");
 
     /** 06.12.2026 (тікет #270): «Рівні MIP-текстур» у {@code options.txt} не більше {@code max} (рядок {@code mipmapLevels:N}). */
     public static void lowerMipmap(File options, int max) throws IOException {

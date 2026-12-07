@@ -337,6 +337,15 @@ public final class ServerAccount {
         return post(Target.GUMMERCRAFT, "s/" + action, form(all), timeoutMs);
     }
 
+    /**
+     * 07.12.2026 (скін-система, тест): скіни гравців за ніками з бази SkinsRestorer GummerCraft, без токена:
+     * {@code {"skins": {"нік малими": {"value", "signature", "from": "gc" | "dayz"}}}}; ніка без скіна у відповіді немає.
+     * {@code from: dayz}: скіна GummerCraft немає, це скін StalDayZ. Див. {@code com.gummer.launcher.lan.GameSkins}.
+     */
+    public JsonNode textures(String... names) throws IOException {
+        return post(Target.GUMMERCRAFT, "textures", form("names", String.join(",", names)), 5000);
+    }
+
     public void uploadSkin(Target target, Login login, byte[] png, boolean slim) throws IOException {
         String boundary = "----GummerCraft" + UUID.randomUUID().toString().replace("-", "");
         ByteArrayOutputStream out = new ByteArrayOutputStream();

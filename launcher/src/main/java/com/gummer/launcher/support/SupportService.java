@@ -420,22 +420,45 @@ public class SupportService {
             }
             // 25.11.2026 (тікет #121): звіт JVM про нативний виліт (hs_err_pid*.log у теці гри). Головне в ньому на
             // початку (бібліотека і зсув, «Problematic frame», стек), тож початок файлу, а не кінець. Токени ховає redact
+            // 07.12.2026 (тікет #127): crash і hs_err лише з останнього запуску гри. Звіт старший за запуск це виліт з
+            // попередньої гри: його не докладаємо (аналізатор і техпідтримка брали його за причину), лише дата в system.txt
+            long started = com.skcraft.launcher.launch.LaunchProcessHandler.lastStarted(selected.getDir());
+            StringBuilder stale = new StringBuilder();
             File[] hsErrs = selected.getContentDir().listFiles((d, n) -> n.startsWith("hs_err_pid") && n.endsWith(".log"));
             if (hsErrs != null && hsErrs.length > 0) {
                 File newest = hsErrs[0];
                 for (File f : hsErrs) if (f.lastModified() > newest.lastModified()) newest = f;
-                if (System.currentTimeMillis() - newest.lastModified() < 3L * 24 * HOUR_MS) addHead(files, newest, newest.getName());
+                if (System.currentTimeMillis() - newest.lastModified() < 3L * 24 * HOUR_MS) {
+                    if (fromLastRun(newest, started)) addHead(files, newest, newest.getName());
+                    else stale.append(staleLine(newest));
+                }
             }
             File[] crashes = new File(selected.getContentDir(), "crash-reports").listFiles((d, n) -> n.endsWith(".txt"));
             if (crashes != null && crashes.length > 0) {
                 File newest = crashes[0];
                 for (File f : crashes) if (f.lastModified() > newest.lastModified()) newest = f;
                 if (System.currentTimeMillis() - newest.lastModified() < 3L * 24 * HOUR_MS) { // свіжий, за 3 дні
-                    addFile(files, newest, "crash-" + newest.getName());
+                    if (fromLastRun(newest, started)) addFile(files, newest, "crash-" + newest.getName());
+                    else stale.append(staleLine(newest));
                 }
+            }
+            if (stale.length() > 0) {
+                Map.Entry<String, byte[]> sys = files.get(0);
+                files.set(0, entry(sys.getKey(), (new String(sys.getValue(), StandardCharsets.UTF_8)
+                        + "Не докладено (з попередньої гри, старші за останній запуск " + new java.text.SimpleDateFormat("dd.MM HH:mm")
+                        .format(new java.util.Date(started)) + "):\n" + stale).getBytes(StandardCharsets.UTF_8)));
             }
         }
         return files;
+    }
+
+    /** Файл з останнього запуску гри (новіший за його старт з запасом 5 с); старт невідомий: як раніше, докладаємо. */
+    static boolean fromLastRun(File f, long started) {
+        return started <= 0 || f.lastModified() >= started - 5000L;
+    }
+
+    private static String staleLine(File f) {
+        return "- " + f.getName() + " (" + new java.text.SimpleDateFormat("dd.MM HH:mm").format(new java.util.Date(f.lastModified())) + ")\n";
     }
 
     private static void addFile(List<Map.Entry<String, byte[]>> files, File f, String name) {

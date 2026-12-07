@@ -97,7 +97,9 @@ public final class DisconnectReport {
         }
     }
 
-    private static final java.util.regex.Pattern CONNECTING = java.util.regex.Pattern.compile("Connecting to ([^,\\s]+), (\\d+)");
+    // 07.12.2026 (тікет #278): адреса з комою («Connecting to mc,rpmserver.com, 25565») обривалась на комі, лаунчер її не
+    // бачив і брав попередній сервер (наш). Тепер адреса без пробілів до останнього «, порт»
+    private static final java.util.regex.Pattern CONNECTING = java.util.regex.Pattern.compile("Connecting to (\\S+), (\\d+)");
     /** Скільки кінця {@code latest.log} читати: рядок підключення завжди недалеко від екрана відключення. */
     private static final int LOG_TAIL = 2 * 1024 * 1024;
 
@@ -235,6 +237,28 @@ public final class DisconnectReport {
         java.util.regex.Matcher m = CONNECTING.matcher(logChunk);
         String found = null;
         while (m.find()) found = PORT_ONLY.matcher(m.group(1)).matches() ? m.group(1) : null;
+        return found;
+    }
+
+    /**
+     * 07.12.2026 (тікет #278): адреса з комою замість крапки («mc,rpmserver.com»). Гра пише «Невідомий вузол», гравець думає,
+     * що зламано в нас. Повертає виправлену адресу (коми на крапки, без порту 25565) або null, якщо коми немає.
+     */
+    public static String commaFixed(String address) {
+        if (address == null) return null;
+        String a = address.trim();
+        if (a.endsWith(":25565")) a = a.substring(0, a.length() - 6);
+        if (a.indexOf(',') < 0 || a.indexOf(' ') >= 0) return null;
+        String fixed = a.replaceAll(",+", ".");
+        return fixed.replace(".", "").isEmpty() ? null : fixed;
+    }
+
+    /** Остання адреса з {@code Connecting to} у шматку логу, якщо в ній кома (тікет #278), інакше null. */
+    public static String commaConnect(String logChunk) {
+        if (logChunk == null) return null;
+        java.util.regex.Matcher m = CONNECTING.matcher(logChunk);
+        String found = null;
+        while (m.find()) found = m.group(1).indexOf(',') >= 0 ? m.group(1) : null;
         return found;
     }
 

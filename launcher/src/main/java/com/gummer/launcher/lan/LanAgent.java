@@ -90,6 +90,14 @@ public final class LanAgent {
      * підготувати: тоді гра стартує як завжди). Забирає разову позначку хоста.
      */
     public static String flagFor(File baseDir, Instance instance, Session session) {
+        return flagFor(baseDir, instance, session, null);
+    }
+
+    /**
+     * Те саме, плюс скіни ({@link GameSkins}, з 1.44, вимикач на CDN): для них
+     * потрібні налаштування лаунчера (адреса сервера скінів).
+     */
+    public static String flagFor(File baseDir, Instance instance, Session session, java.util.Properties launcherProperties) {
         StringBuilder args = new StringBuilder();
         Host h = instance == null ? null : PENDING.remove(instance.getName());
         if (h != null && h.until > System.currentTimeMillis()) {
@@ -107,6 +115,8 @@ public final class LanAgent {
             if (ctl != null && ctl.isFile() && !ctl.delete()) log.info("Could not remove an old LAN control file: " + ctl);
             APPROVED.remove(instance.getName());
         }
+        String skins = GameSkins.prepare(baseDir, instance, session, launcherProperties, gummerCraftPack(instance));
+        if (skins != null) args.append(args.length() == 0 ? "" : ",").append(skins);
         if (args.length() == 0) return null;
         String nick = session == null ? null : session.getName();
         if (nick != null && nick.matches("[A-Za-z0-9_]{1,32}")) args.append(",host=").append(nick);

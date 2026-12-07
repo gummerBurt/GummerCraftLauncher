@@ -672,6 +672,22 @@ public final class CrashDialog {
                     });
                 }
                 break;
+            case USE_OPENGL: {
+                // 07.12.2026 (тікет #284): «Графічний API» на OpenGL в options.txt збірки
+                final java.io.File options = new java.io.File(instance.getContentDir(), "options.txt");
+                primary = new JButton(tr("crash.action.useOpenGl"));
+                primary.addActionListener(e -> {
+                    try {
+                        CrashAnalyzer.useOpenGl(options);
+                        java.util.logging.Logger.getLogger(CrashDialog.class.getName()).info("preferredGraphicsBackend set to opengl in " + options);
+                        dialog.dispose();
+                        JOptionPane.showMessageDialog(owner, tr("crash.openGlSet"), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                    } catch (java.io.IOException ex) {
+                        SwingHelper.showErrorDialog(dialog, tr("crash.mipmapLowerFailed"), tr("errorTitle"), ex);
+                    }
+                });
+                break;
+            }
             case WINDOWS_PROTECTION:
                 // 25.11.2026 (тікети #111, #113): сторінка «Захист від програм-вимагачів» у «Безпеці Windows» (Windows 10+);
                 // не відкрилась: лише текст поради

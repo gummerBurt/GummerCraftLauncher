@@ -59,6 +59,34 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
 
     /** Файл з виводом гри (stdout і stderr) останнього запуску, у теці збірки поруч з instance.json, не в теці гри. */
     public static final String CONSOLE_FILE = "game-console.log";
+
+    /**
+     * 07.12.2026 (тікет #127): коли почався останній запуск гри цієї збірки (мілісекунди, у теці збірки). За ним
+     * {@code SupportService} докладає crash-звіт і hs_err лише з останнього запуску: до звіту про відключення 26.11 пішов
+     * crash від 23.11, і аналізатор порадив «перевстановити». Час створення latest.log не годиться: Windows переносить
+     * старий час створення на файл з тим самим ім'ям, створений протягом 15 с (тунелювання імен).
+     */
+    public static final String STARTED_FILE = "last-launch.txt";
+
+    /** Час старту останнього запуску гри збірки, 0 якщо невідомо (збірку з цим лаунчером ще не запускали). */
+    public static long lastStarted(java.io.File instanceDir) {
+        java.io.File f = new java.io.File(instanceDir, STARTED_FILE);
+        if (!f.isFile()) return 0;
+        try {
+            return Long.parseLong(new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.US_ASCII).trim());
+        } catch (java.io.IOException | NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private static void markStarted(java.io.File instanceDir, long at) {
+        try {
+            java.nio.file.Files.write(new java.io.File(instanceDir, STARTED_FILE).toPath(),
+                    String.valueOf(at).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        } catch (java.io.IOException | RuntimeException e) {
+            log.log(Level.FINE, "Cannot write " + STARTED_FILE, e);
+        }
+    }
     private static final int CONSOLE_FILE_MAX_CHARS = 512 * 1024;
 
     private void saveConsole(String console, int exitCode) {
@@ -84,6 +112,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
     public ProcessConsoleFrame apply(final Process process) {
         log.info("Watching process " + process);
         final long startedAt = System.currentTimeMillis();
+        if (instance != null && instance.getDir() != null) markStarted(instance.getDir(), startedAt);
         // 1.36.3: поки гра йде, кнопки видалення в налаштуваннях відмовляють
         com.gummer.launcher.util.Uninstall.RUNNING_GAMES.incrementAndGet();
         com.gummer.launcher.util.Uninstall.RUNNING_BUILDS.add(instance.getName());
@@ -289,7 +318,19 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         if (nl < 0) return false;
         portLogPos = from + nl + 1;
         final String port = com.gummer.launcher.support.DisconnectReport.portOnlyConnect(chunk.substring(0, nl + 1));
-        if (port == null) return false;
+        if (port == null) {
+            // 07.12.2026 (тікет #278): та сама підказка для адреси з комою замість крапки («mc,rpmserver.com»)
+            final String comma = com.gummer.launcher.support.DisconnectReport.commaConnect(chunk.substring(0, nl + 1));
+            if (comma == null) return false;
+            log.info("The game tried to connect to an address with a comma " + comma + ", showing the address hint");
+            SwingUtilities.invokeLater(new Runnable() {
+                @Override
+                public void run() {
+                    showCommaHint(comma);
+                }
+            });
+            return true;
+        }
         log.info("The game tried to connect to a bare port " + port + ", showing the address hint");
         SwingUtilities.invokeLater(new Runnable() {
             @Override
@@ -310,6 +351,27 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         } else {
             JOptionPane.showMessageDialog(owner, tr("disconnect.portOnly.text", port), tr("disconnect.portOnly.title"),
                     JOptionPane.INFORMATION_MESSAGE);
+        }
+    }
+
+    /**
+     * 07.12.2026 (тікет #278): адреса з комою замість крапки. Підказка з правильною адресою і кнопкою «Скопіювати»,
+     * без звернення в підтримку: сервер тут ні до чого, гравець помилився в адресі.
+     */
+    private void showCommaHint(String address) {
+        String a = address.endsWith(":25565") ? address.substring(0, address.length() - 6) : address;
+        final String fixed = com.gummer.launcher.support.DisconnectReport.commaFixed(a);
+        if (fixed == null) return;
+        Object[] options = {tr("disconnect.comma.copy", fixed), tr("disconnect.comma.ok")};
+        int choice = JOptionPane.showOptionDialog(owner, tr("disconnect.comma.text", a, fixed), tr("disconnect.comma.title"),
+                JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, options, options[0]);
+        if (choice == 0) {
+            try {
+                java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                        .setContents(new java.awt.datatransfer.StringSelection(fixed), null);
+            } catch (RuntimeException e) {
+                log.log(java.util.logging.Level.FINE, "Clipboard is not available", e);
+            }
         }
     }
 
@@ -390,6 +452,8 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                     showWrongCaseNick(report, nicks);
                 } else if (com.gummer.launcher.support.DisconnectReport.isPortOnly(report.server)) {
                     showPortOnlyHint(report.server.replace(":25565", ""));
+                } else if (com.gummer.launcher.support.DisconnectReport.commaFixed(report.server) != null) {
+                    showCommaHint(report.server);
                 } else if (!report.isOurServer()) {
                     // 28.11.2026 (тікети #148, #151): відмова чужого ліцензійного сервера, підтримка GummerCraft тут не допоможе.
                     // 04.12.2026 (тікет #215): так само з будь-якою іншою причиною (сервер вимкнений, «Connection refused»,
