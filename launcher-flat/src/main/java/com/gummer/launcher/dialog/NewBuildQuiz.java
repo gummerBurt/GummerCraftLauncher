@@ -342,7 +342,16 @@ final class NewBuildQuiz {
             if (launched[0]) return;
             launched[0] = true;
             d.dispose();
-            if (chosen.contains(FRIEND) && UiHooks.friendPlay != null) UiHooks.friendPlay.run(owner, instance);
+            if (chosen.contains(FRIEND) && UiHooks.friendPlay != null) {
+                // 07.12.2026 (тікет #300): гру запускає then, тож «Граємо!» лише позначає збірку (як у LaunchSupervisor),
+                // інакше гра стартувала двічі
+                com.gummer.launcher.lan.LanAgent.launchFollows = playAfter;
+                try {
+                    UiHooks.friendPlay.run(owner, instance);
+                } finally {
+                    com.gummer.launcher.lan.LanAgent.launchFollows = false;
+                }
+            }
             then.run();
         };
 

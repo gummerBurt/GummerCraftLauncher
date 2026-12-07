@@ -223,7 +223,8 @@ public final class ModInfo implements java.io.Serializable {
      * лише класи з {@link #ALLOWED}. Запис у фоні через 3 с після останньої зміни і при виході, атомарно.
      */
     static final class DiskCache {
-        private static final int FORMAT = 1;
+        // 2 (07.12.2026, тікет #300): змінився розбір вкладених модів, а будова класу ні, тож старий кеш треба скинути тут
+        private static final int FORMAT = 2;
         private static final java.util.Set<String> ALLOWED = new java.util.HashSet<String>(java.util.Arrays.asList(
                 ModInfo.class.getName(), String.class.getName(), java.util.TreeSet.class.getName(), java.util.TreeMap.class.getName(),
                 java.util.ArrayList.class.getName(), java.util.HashSet.class.getName(), java.util.HashMap.class.getName(),
@@ -616,7 +617,12 @@ public final class ModInfo implements java.io.Serializable {
                     m.provide(tail);
                     if (tail.indexOf('-') > 0) m.provide(tail.substring(0, tail.indexOf('-')));
                 }
-                return true; // як і раніше: опис Fabric знайдено, далі не читаємо
+                // 07.12.2026 (тікет #300): SkyOcean несе skyblock-api, а той hypixel-mod-api. Читання зупинялось на описі
+                // skyblock-api, і помічник казав «BtrBz, SkyHanni: бракує hypixel-mod-api», хоча гра його мала. Вкладений сам
+                // має вкладені: читаємо далі, інакше, як і раніше, опису досить
+                found = true;
+                JsonNode deeper = n.startsWith("fabric") ? j.path("jars") : j.path("quilt_loader").path("jars");
+                if (deeper.size() == 0) return true;
             } else if (depth < 2 && !x.isDirectory() && n.toLowerCase(Locale.ROOT).endsWith(".jar")) {
                 // вкладений у вкладеному (Fabric API всередині мода, бібліотеки бібліотек): без закриття зовнішнього потоку
                 java.util.zip.ZipInputStream inner = new java.util.zip.ZipInputStream(new java.io.FilterInputStream(in) {

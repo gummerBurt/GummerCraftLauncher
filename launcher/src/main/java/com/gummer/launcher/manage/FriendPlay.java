@@ -137,6 +137,12 @@ public final class FriendPlay {
                     r.notes.add(titleOf(slug) + ": " + SharedLocale.tr("friend.quicClash", quicOwner));
                     continue;
                 }
+                // 07.12.2026 (тікет #297): мод «Гри з другом» у цій збірці вимкнено (вікно вильоту «Вимкнути» після конфлікту
+                // з іншим модом, як e4all з PortalGunFixer на Forge 1.12.2, чи сам гравець): не ставити його знову
+                if (disabledHere(dir, slug)) {
+                    r.notes.add(titleOf(slug) + ": " + SharedLocale.tr("friend.disabledHere"));
+                    continue;
+                }
                 String title = installOne(slug, game, loaders, dir, r);
                 if (title != null) {
                     r.mod = title;
@@ -493,6 +499,19 @@ public final class FriendPlay {
                 r.notes.add(SharedLocale.tr("friend.badVersionReplaced", info.name != null ? info.name : info.id, info.version));
             }
         }
+    }
+
+    /** У теці модів є вимкнений jar цього мода («e4all_forge-2.6.0+1.12.x.jar.disabled» для slug e4all). */
+    static boolean disabledHere(File dir, String slug) {
+        File[] off = dir.listFiles((d, n) -> n.toLowerCase(Locale.ROOT).endsWith(InstanceMods.DISABLED));
+        if (off == null) return false;
+        String id = slug.toLowerCase(Locale.ROOT);
+        for (File f : off) {
+            // не через «обрізати від першої цифри»: у «e4all» цифра в самій назві
+            String name = f.getName().toLowerCase(Locale.ROOT);
+            if (name.startsWith(id + "_") || name.startsWith(id + "-") || name.startsWith(id + ".")) return true;
+        }
+        return false;
     }
 
     /** Пакет QUIC (netty), який несуть e4all і e4mc. */

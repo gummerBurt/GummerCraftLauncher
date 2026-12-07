@@ -51,10 +51,18 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         this(launcher, instance, null);
     }
 
+    /** 07.12.2026 (тікет #294): нік офлайн-акаунта, з яким запущено саме цю гру; null для акаунта Microsoft. */
+    private final String offlineNick;
+
     public LaunchProcessHandler(@NonNull Launcher launcher, com.skcraft.launcher.Instance instance, Window owner) {
+        this(launcher, instance, owner, null);
+    }
+
+    public LaunchProcessHandler(@NonNull Launcher launcher, com.skcraft.launcher.Instance instance, Window owner, String offlineNick) {
         this.launcher = launcher;
         this.instance = instance;
         this.owner = owner;
+        this.offlineNick = offlineNick;
     }
 
     /** Файл з виводом гри (stdout і stderr) останнього запуску, у теці збірки поруч з instance.json, не в теці гри. */
@@ -174,7 +182,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         }
         String console = "";
         try {
-            console = consoleFrame != null ? consoleFrame.getMessageLog().getPastableText() : "";
+            console = consoleFrame != null ? consoleFrame.getMessageLog().textAfterExit(2000L) : "";
         } catch (RuntimeException e) {
             log.log(Level.INFO, "Could not read the game console", e);
         }
@@ -185,7 +193,11 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
             exit = 1;
         }
         // 04.12.2026 (тікет #232): гра записала звіт про виліт (Not Enough Crashes показав свій екран), а вийшла з кодом 0
-        if (exit == 0 && instance != null && com.gummer.launcher.crash.CrashAnalyzer.reportedCrash(console)) {
+        // 07.12.2026 (тікет #300): крім звіту через хрестик вікна: гравець закрив гру сам, вона лише довго закривалась
+        final boolean closedByPlayer = exit == 0 && instance != null
+                && com.gummer.launcher.crash.CrashAnalyzer.closedByPlayer(instance, startedAt);
+        if (closedByPlayer) log.info("The player closed the game window, the game took more than 15 s to stop: not a crash");
+        if (exit == 0 && instance != null && !closedByPlayer && com.gummer.launcher.crash.CrashAnalyzer.reportedCrash(console)) {
             log.info("Game exited with code 0 after it saved a crash report: treated as a crash");
             exit = 1;
         }
@@ -195,8 +207,9 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         // збірки, SupportService додає його до звернення як game-console.log.
         saveConsole(console, exitCode);
         // 25.11.2026: збірка закрилась без помилки: моди, що з'являться після цього, вважатимуться новими (RecentMods)
-        if (exitCode == 0 && instance != null) com.gummer.launcher.crash.RecentMods.markOk(instance, startedAt);
-        com.gummer.launcher.crash.CrashAnalyzer.Diagnosis diagnosis = null;
+        com.gummer.launcher.crash.CrashAnalyzer.Diagnosis diagnosis = closedByPlayer
+                ? com.gummer.launcher.crash.CrashAnalyzer.closedWhileLoading(instance, startedAt) : null;
+        if (exitCode == 0 && instance != null && diagnosis == null) com.gummer.launcher.crash.RecentMods.markOk(instance, startedAt);
         if (exitCode != 0 && instance != null) {
             try {
                 diagnosis = com.gummer.launcher.crash.CrashAnalyzer.analyze(instance, startedAt, console, exitCode);
@@ -321,7 +334,20 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         if (port == null) {
             // 07.12.2026 (тікет #278): та сама підказка для адреси з комою замість крапки («mc,rpmserver.com»)
             final String comma = com.gummer.launcher.support.DisconnectReport.commaConnect(chunk.substring(0, nl + 1));
-            if (comma == null) return false;
+            if (comma == null) {
+                // 07.12.2026 (тікет #294): гра не пустила у світ чи на сервер через нік з кирилицею. Лише коли такий нік
+                // саме в цього запуску: той самий рядок буває в лозі хоста через друга з кирилицею чи в чаті
+                if (offlineNick == null || com.gummer.launcher.account.GameNick.gameSafe(offlineNick)
+                        || !chunk.substring(0, nl + 1).contains(com.gummer.launcher.account.GameNick.REJECTED)) return false;
+                log.info("The game rejected the nickname (invalid characters), offering to add an account with another one");
+                SwingUtilities.invokeLater(new Runnable() {
+                    @Override
+                    public void run() {
+                        showBadNick();
+                    }
+                });
+                return true;
+            }
             log.info("The game tried to connect to an address with a comma " + comma + ", showing the address hint");
             SwingUtilities.invokeLater(new Runnable() {
                 @Override
@@ -409,6 +435,32 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         } else if (support != null && picked == supportLabel) {
             support.open(null, report.topic(), report.text());
         }
+    }
+
+    /**
+     * 07.12.2026 (тікет #294): гра написала «Invalid characters in username». Пропонуємо нік латиницею і додаємо акаунт з
+     * ним поруч (нагорі списку). Старий акаунт не чіпаємо: StalDayZ і версії до 1.17.1 кирилицю пускають, а привати, речі,
+     * донат і пароль на сервері прив'язані до старого ніка. Там, де гра відмовила, даних зі старим ніком і не було.
+     */
+    private void showBadNick() {
+        String title = tr("disconnect.badNick.title");
+        String hint = com.gummer.launcher.account.GameNick.suggest(offlineNick);
+        String name = hint != null ? hint : "";
+        while (true) {
+            Object answer = JOptionPane.showInputDialog(owner, tr("disconnect.badNick.textLocal", offlineNick), title,
+                    JOptionPane.INFORMATION_MESSAGE, null, null, name);
+            if (answer == null) return;
+            name = answer.toString().trim();
+            if (com.gummer.launcher.account.GameNick.validNew(name)) break;
+            JOptionPane.showMessageDialog(owner, tr("loginOffline.badNick"), title, JOptionPane.ERROR_MESSAGE);
+        }
+        com.skcraft.launcher.auth.AccountList accounts = launcher.getAccounts();
+        com.skcraft.launcher.auth.SavedSession added = new com.skcraft.launcher.auth.OfflineSession(name).toSavedSession();
+        accounts.update(added); // такий уже є: лишається один
+        accounts.moveToTop(added);
+        com.skcraft.launcher.persistence.Persistence.commitAndForget(accounts);
+        log.info("Local account " + name + " added next to " + offlineNick);
+        JOptionPane.showMessageDialog(owner, tr("disconnect.badNick.added", name), title, JOptionPane.INFORMATION_MESSAGE);
     }
 
     /** Локальний акаунт з новим ніком на тому ж місці списку; якщо акаунт з таким ніком уже є, лише піднімаємо його вгору. */

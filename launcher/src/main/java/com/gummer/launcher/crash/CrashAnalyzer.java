@@ -141,6 +141,10 @@ public final class CrashAnalyzer {
         public boolean oldIntel;
         /** 05.12.2026 (тікет #256): зависання (loadHang, playHang), а тека даних в OneDrive: кнопка «Перенести гру». */
         public boolean oneDrive;
+        /** 07.12.2026 (тікет #300): loadHang: вікно гри закрив сам гравець, поки вона вантажилась. */
+        public boolean closed;
+        /** 07.12.2026 (тікет #294): accessDenied, а «Контрольований доступ до папок» вимкнено. */
+        public boolean cfaOff;
         /**
          * 06.12.2026 (тікети #260, #262, #263): driver, а в Java-кадрах hs_err код шейдерів (Iris, Oculus, OptiFine Shaders):
          * драйвер упав, коли шейдерпак збирав свої програми.
@@ -223,9 +227,20 @@ public final class CrashAnalyzer {
      */
     public static Diagnosis analyze(Instance instance, long startedAt, String console, int exitCode) {
         File dir = instance.getContentDir();
-        File crash = newest(new File(dir, "crash-reports"), "crash-", ".txt", startedAt);
+        File crash = newestCrash(dir, startedAt, false);
         File hsErr = newest(dir, "hs_err_pid", ".log", startedAt);
         File latest = new File(dir, "logs/latest.log");
+
+        // 07.12.2026 (тікет #300): єдиний звіт про збій цього запуску гра написала, бо гравець закрив вікно хрестиком, а вона
+        // за 15 с не закрилась. Стек там це чим гра була зайнята (шейдери Iris), а не винний мод
+        File closed = crash == null && hsErr == null ? newestCrash(dir, startedAt, true) : null;
+        if (closed != null) {
+            Diagnosis left = exitHang(null, console, latest.isFile() && latest.lastModified() >= startedAt - 5000 ? tail(latest) : null, exitCode, closed);
+            if (left != null) return left;
+            left = closedHang(instance, closed);
+            Diagnosis space = lowDisk(instance, left, closed);
+            return space != null ? space : left;
+        }
 
         StringBuilder text = new StringBuilder();
         if (crash != null) text.append(tail(crash)).append('\n');
@@ -282,6 +297,7 @@ public final class CrashAnalyzer {
             Diagnosis early = earlyWindow(instance, t, source);
             if (early != null) return early;
         }
+        if (d != null && "accessDenied".equals(d.key)) return withRecent(instance, withProtection(instance, d));
         if (d != null && d.action == Action.RESET_CONFIG) return withConfig(instance, d);
         if (d != null && "modClassMissing".equals(d.key)) return withRecent(instance, withClassOwner(instance, d));
         if (d != null && "modBreaksMod".equals(d.key)) return withRecent(instance, withBreaks(instance, d));
@@ -301,7 +317,36 @@ public final class CrashAnalyzer {
         // 27.11.2026 (тікет #136): звіт не назвав винного, але в стеку видно мод, зроблений для іншої версії гри
         Diagnosis suspect = suspect(instance, withoutQuietLines(t), source);
         if (suspect != null) return withRecent(instance, suspect);
+        Diagnosis noStart = noStart(instance, crash, hsErr, latest.isFile() && latest.lastModified() >= startedAt - 5000, console);
+        if (noStart != null) return noStart;
         return withRecent(instance, new Diagnosis("unknown", Action.NONE, null, source));
+    }
+
+    /** Рядок логера гри чи завантажувача («[21:15:23] [main/INFO]», «[main/INFO]», «2026-12-07 ... [INFO]») або кадр стеку. */
+    private static final Pattern GAME_OUTPUT = Pattern.compile("(?m)^\\[\\d\\d:\\d\\d|/(?:INFO|WARN|ERROR|FATAL)\\]|\\[(?:INFO|WARNING|SEVERE)\\]|^\\s+at [a-zA-Z]");
+    /** Чим Java пояснює, чому не стартувала. */
+    private static final Pattern JAVA_SAYS = Pattern.compile("(?m)^((?:Error|Exception in thread|java\\.lang\\.|Failed|Could not|Unable)[^\\r\\n]{3,})$");
+
+    /**
+     * 07.12.2026 (тікет #301): Java закрилась, навіть не почавши гру: ні звіту, ні hs_err, ні свіжого latest.log, а в консолі
+     * жодного рядка гри. Моди тут ні до чого. Відомі причини (пам'ять, параметр запуску) розпізнано раніше за текстом Java.
+     */
+    static Diagnosis noStart(Instance instance, File crash, File hsErr, boolean freshLog, String console) {
+        if (crash != null || hsErr != null || freshLog) return null;
+        String c = console == null ? "" : console;
+        if (c.length() > 8192 || GAME_OUTPUT.matcher(c).find()) return null;
+        Matcher m = JAVA_SAYS.matcher(c);
+        String says = null;
+        // «Error occurred during initialization of VM» і «Could not create the Java Virtual Machine» самі нічого не кажуть
+        while (m.find()) {
+            String s = m.group(1).trim();
+            if (says == null || says.contains("initialization of") || says.contains("Java Virtual Machine")) says = s;
+        }
+        if (says != null && says.length() > 160) says = says.substring(0, 160);
+        Diagnosis f = frozen(instance, "noStart", null);
+        Diagnosis d = new Diagnosis("noStart", f.action, says, null);
+        d.oneDrive = f.oneDrive;
+        return d;
     }
 
     /** Див. тікет #210: виробник, встановлена і потрібна версії драйвера. */
@@ -355,14 +400,75 @@ public final class CrashAnalyzer {
         if (exitCode != KILLED_HUNG || crash != null || hsErr != null) return null;
         String log = latest != null && !latest.isEmpty() ? latest : console;
         boolean inWorld = log != null && IN_WORLD.matcher(log).find();
+        return frozen(instance, inWorld ? "playHang" : "loadHang", source);
+    }
+
+    private static Diagnosis frozen(Instance instance, String key, File source) {
         boolean oneDrive = false;
         try {
             oneDrive = com.gummer.launcher.util.DataDirMove.inOneDrive(instance.getContentDir());
         } catch (RuntimeException ignored) {
             // без OneDrive
         }
-        Diagnosis d = new Diagnosis(inWorld ? "playHang" : "loadHang", oneDrive ? Action.MOVE_DATA_DIR : Action.NONE, null, source);
+        Diagnosis d = new Diagnosis(key, oneDrive ? Action.MOVE_DATA_DIR : Action.NONE, null, source);
         d.oneDrive = oneDrive;
+        return d;
+    }
+
+    /**
+     * 07.12.2026 (тікет #300): звіт Minecraft 26.x «Watchdog (Client shutdown from window close callback)». Його пише
+     * {@code ClientShutdownWatchdog}, коли гравець закрив вікно хрестиком, а потік гри за 15 с не дійшов до виходу. Гру цей
+     * звіт не закриває (на відміну від «post-main»): вона дороблює своє і виходить сама з кодом 0.
+     */
+    private static final Pattern WINDOW_CLOSE = Pattern.compile("(?m)^Description: Client shutdown from window close callback\\s*$");
+    private static final Pattern CLIENT_TICKS = Pattern.compile("Client ticks: (\\d+) ticks");
+    /** Менше 30 с роботи після старту: гра ще вантажиться (у #300 було 11 тіків за 143 с). */
+    private static final int LOADING_TICKS = 600;
+
+    /** Найновіший звіт про збій цього запуску: лише «закрито хрестиком» (windowClose) або лише справжній. */
+    private static File newestCrash(File dir, long since, boolean windowClose) {
+        File[] files = new File(dir, "crash-reports").listFiles();
+        if (files == null) return null;
+        File best = null;
+        for (File f : files) {
+            String n = f.getName();
+            if (!f.isFile() || !n.startsWith("crash-") || !n.endsWith(".txt") || f.lastModified() < since - 5000) continue;
+            if (best != null && f.lastModified() <= best.lastModified()) continue;
+            if (WINDOW_CLOSE.matcher(head(f, 8192)).find() == windowClose) best = f;
+        }
+        return best;
+    }
+
+    /**
+     * 07.12.2026 (тікет #300): усі звіти про збій цього запуску лише через хрестик вікна ({@link #WINDOW_CLOSE}). Якщо при
+     * цьому гра вийшла з кодом 0, це звичайний вихід, а не виліт.
+     */
+    public static boolean closedByPlayer(Instance instance, long startedAt) {
+        File dir = instance.getContentDir();
+        return dir != null && newestCrash(dir, startedAt, true) != null && newestCrash(dir, startedAt, false) == null
+                && newest(dir, "hs_err_pid", ".log", startedAt) == null;
+    }
+
+    /** Гравець закрив гру, поки вона ще вантажилась: підказка зачекати (loadHang). null: закрив пізніше, казати нічого. */
+    public static Diagnosis closedWhileLoading(Instance instance, long startedAt) {
+        File f = newestCrash(instance.getContentDir(), startedAt, true);
+        if (f == null) return null;
+        Diagnosis d = closedHang(instance, f);
+        return "loadHang".equals(d.key) ? d : null;
+    }
+
+    private static Diagnosis closedHang(Instance instance, File report) {
+        String t = tail(report);
+        Matcher ticks = CLIENT_TICKS.matcher(t);
+        boolean young = false;
+        if (ticks.find()) {
+            String n = ticks.group(1);
+            young = n.length() < 9 && Integer.parseInt(n) < LOADING_TICKS;
+        }
+        boolean first = t.contains("Reload number: 1") && t.contains("Reload reason: initial");
+        boolean loading = first && (young || t.contains("\tFinished: No"));
+        Diagnosis d = frozen(instance, loading ? "loadHang" : "playHang", report);
+        d.closed = true;
         return d;
     }
 
@@ -932,6 +1038,17 @@ public final class CrashAnalyzer {
         if (clash.find()) {
             Diagnosis c = new Diagnosis("packageClash", Action.NONE, clash.group(1) + " / " + clash.group(2), source);
             c.depId = clash.group(3);
+            return c;
+        }
+        // 07.12.2026 (тікет #297): на Forge 1.12.2 e4all несе свою бібліотеку Mixin (MixinTweaker у маніфесті), а інший мод
+        // збірки (PortalGunFixer) свою: «IMixinServiceBootstrap: Provider ...ModLauncherBootstrap not a subtype», гра падає
+        // до меню. Як packageClash: withFriendOrPair дасть friendModClash з кнопкою «Вимкнути» для e4all
+        Matcher mixinFriend = MIXIN_FRIEND.matcher(t);
+        Matcher mixinOther = MIXIN_OTHER.matcher(t);
+        if (t.contains("IMixinServiceBootstrap") && t.contains("not a subtype") && mixinFriend.find() && mixinOther.find()
+                && !friendNetMod(mixinOther.group(1))) {
+            Diagnosis c = new Diagnosis("packageClash", Action.NONE, mixinFriend.group(1) + " / " + mixinOther.group(1), source);
+            c.depId = "org.spongepowered.asm";
             return c;
         }
         // 07.12.2026 (тікет #290): два моди міняють те саме налаштування Sodium («Multiple overlays for option
@@ -1518,6 +1635,11 @@ public final class CrashAnalyzer {
     /** Див. тікет #250: група 1 і 2 модулі (моди), група 3 пакет. */
     private static final Pattern PACKAGE_CLASH = Pattern.compile(
             "Modules ([A-Za-z0-9_.\\-]+) and ([A-Za-z0-9_.\\-]+) export package ([A-Za-z0-9_.]+) to module");
+    /** Див. тікет #297: мод «Гри з другом», що завантажив свій Mixin; група 1 його id. */
+    private static final Pattern MIXIN_FRIEND = Pattern.compile("Loading tweaker org\\.spongepowered\\.asm\\.launch\\.MixinTweaker from (e4all|e4mc)");
+    /** Див. тікет #297: jar іншого мода з Mixin у стеку; група 1 назва файлу без версії. */
+    private static final Pattern MIXIN_OTHER = Pattern.compile(
+            "at org\\.spongepowered\\.asm\\.service\\.MixinService\\.\\w+\\(MixinService\\.java:\\d+\\) ~\\[([A-Za-z][A-Za-z0-9_.]*?)(?:[-_ +][0-9][^\\]:]*)?\\.jar");
     /** Див. тікет #290: група 1 і 2 моди, що міняють те саме налаштування Sodium. */
     private static final Pattern OPTION_CLASH = Pattern.compile(
             "Multiple overlays for option '[^'\\n]+'! Sources: ([A-Za-z0-9_.\\-]+) and ([A-Za-z0-9_.\\-]+)");
@@ -1636,6 +1758,31 @@ public final class CrashAnalyzer {
      * 17.11.2026: якщо причина в конкретному моді (mixin, «звалив мод»), знайти його увімкнений jar у цій збірці: тоді
      * у вікні буде кнопка «Вимкнути». Назва мода замість id. Мод StalDayZ (заблокований) не пропонуємо.
      */
+    /**
+     * 07.12.2026 (тікет #294): «Контрольований доступ до папок» вимкнено (знає {@link com.gummer.launcher.util.WindowsSecurityInfo},
+     * тут фоновий потік), тож кнопка «Відкрити захист Windows» і порада вимкнути його гравцю нічим не допоможуть. Файл тримав
+     * антивірус чи, з текою в OneDrive, синхронізація OneDrive: тоді кнопка «Перенести гру». Стан невідомий: як раніше.
+     */
+    private static Diagnosis withProtection(Instance instance, Diagnosis d) {
+        String sec;
+        try {
+            sec = com.gummer.launcher.util.WindowsSecurityInfo.lines();
+        } catch (RuntimeException e) {
+            return d;
+        }
+        if (sec == null || !sec.contains("Контрольований доступ до папок: вимкнено")) return d;
+        boolean oneDrive = false;
+        try {
+            oneDrive = com.gummer.launcher.util.DataDirMove.inOneDrive(instance.getContentDir());
+        } catch (RuntimeException ignored) {
+            // без OneDrive
+        }
+        Diagnosis out = new Diagnosis(d.key, oneDrive ? Action.MOVE_DATA_DIR : Action.NONE, d.detail, d.source);
+        out.cfaOff = true;
+        out.oneDrive = oneDrive;
+        return out;
+    }
+
     private static Diagnosis withMod(Instance instance, Diagnosis d) {
         if (d.detail != null && ("missingDep".equals(d.key) || "depTooOld".equals(d.key))) return withDependent(instance, d);
         if (d.detail == null || !("mixin".equals(d.key) || "modCrash".equals(d.key) || "modSuspect".equals(d.key)

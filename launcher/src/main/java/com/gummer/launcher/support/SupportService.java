@@ -411,7 +411,20 @@ public class SupportService {
         if (previous != null) addFile(files, previous, "launcher-previous.log");
         if (selected != null) {
             File logs = new File(selected.getContentDir(), "logs");
-            addFile(files, new File(logs, "latest.log"), "game-latest.log");
+            // 07.12.2026 (тікет #301): останній запуск не дійшов до свого лога, і latest.log тут від старої гри. Докладаємо (у
+            // ньому список модів і версії), але прямо пишемо це на початку і в кінці: за ним шукали причину не того запуску
+            File latest = new File(logs, "latest.log");
+            long launched = com.skcraft.launcher.launch.LaunchProcessHandler.lastStarted(selected.getDir());
+            int before = files.size();
+            addFile(files, latest, "game-latest.log");
+            if (files.size() > before && !fromLastRun(latest, launched)) {
+                java.text.SimpleDateFormat at = new java.text.SimpleDateFormat("dd.MM HH:mm");
+                String mark = "# УВАГА: цей лог від попередньої гри (" + at.format(new java.util.Date(latest.lastModified()))
+                        + "). Останній запуск (" + at.format(new java.util.Date(launched)) + ") свого лога не створив: Java закрилась до"
+                        + " старту гри, причина в game-console.log\n";
+                files.set(before, entry("game-latest.log", (mark + new String(files.get(before).getValue(), StandardCharsets.UTF_8)
+                        + "\n" + mark).getBytes(StandardCharsets.UTF_8)));
+            }
             // 25.11.2026 (тікет #111): вивід гри останнього запуску (LaunchProcessHandler.saveConsole). Єдиний текст
             // помилки, коли гра падає до старту свого логу. Свіжий, за 3 дні, як і crash-report.
             File console = new File(selected.getDir(), com.skcraft.launcher.launch.LaunchProcessHandler.CONSOLE_FILE);

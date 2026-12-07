@@ -103,7 +103,47 @@ public class MessageLog extends JPanel {
     }
 
     public String getPastableText() {
-        String text = textComponent.getText().replaceAll("[\r\n]+", "\n");
+        return pastable(textComponent.getText());
+    }
+
+    /** Потоки, які читають вивід гри, і сам вивід без вікна (його очищає закриття консолі), до {@link #CAPTURE_MAX}. */
+    private final java.util.List<Thread> consumers = new java.util.concurrent.CopyOnWriteArrayList<Thread>();
+    private final StringBuilder captured = new StringBuilder();
+    private static final int CAPTURE_MAX = 512 * 1024;
+
+    /**
+     * 07.12.2026 (тікет #301): повний вивід гри після її закриття. Вивід читають окремі потоки, а у вікно він потрапляє ще
+     * пізніше, через EDT. Коли Java не стартує і закривається за частки секунди, {@link #getPastableText} одразу після
+     * {@code waitFor} повертав порожній текст (проба: 15 разів з 15), і причина, яку Java написала, губилась: у лаунчері
+     * «Причину визначити не вдалося», у зверненні порожній game-console.log. Чекає кінця читання, не довше {@code ms}.
+     * Не з EDT.
+     */
+    public String textAfterExit(long ms) {
+        long until = System.currentTimeMillis() + ms;
+        try {
+            for (Thread t : consumers) {
+                long left = until - System.currentTimeMillis();
+                if (left <= 0) break;
+                t.join(left);
+            }
+            final java.util.concurrent.CountDownLatch drawn = new java.util.concurrent.CountDownLatch(1);
+            SwingUtilities.invokeLater(drawn::countDown);
+            drawn.await(Math.max(200L, until - System.currentTimeMillis()), java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+        String shown = getPastableText();
+        String raw;
+        synchronized (captured) {
+            raw = captured.toString();
+        }
+        raw = pastable(raw);
+        // у вікні є ще рядки лаунчера, тож воно довше; коротше означає, що його очистили чи не встигли намалювати
+        return shown.length() >= raw.length() ? shown : raw;
+    }
+
+    private static String pastable(String source) {
+        String text = source.replaceAll("[\r\n]+", "\n");
         text = text.replaceAll("Session ID is [A-Fa-f0-9]+", "Session ID is [redacted]");
         text = text.replaceAll("--uuid, [A-Fa-f0-9_.-]+", "--uuid, [redacted]");
         text = text.replaceAll("(--accessToken,\\s*)[^,]+", "$1[redacted]");
@@ -236,6 +276,10 @@ public class MessageLog extends JPanel {
                         }
 
                         System.out.print(s);
+                        synchronized (captured) {
+                            captured.append(s);
+                            if (captured.length() > CAPTURE_MAX * 2) captured.delete(0, captured.length() - CAPTURE_MAX);
+                        }
                         out.append(s);
                         out.flush();
                     }
@@ -247,6 +291,7 @@ public class MessageLog extends JPanel {
             }
         });
         thread.setDaemon(true);
+        consumers.add(thread);
         thread.start();
     }
 

@@ -97,14 +97,22 @@ public class OfflineLoginDialog extends JDialog {
             if (!usernameText.getText().isEmpty()) {
                 // ensure 3 to 16 characters with no whitespace
                 String username = usernameText.getText().trim();
-                if (!username.matches("^[^\\s]{3,16}$")) {
-                    JOptionPane.showMessageDialog(
-                        this,
-                        "Nickname must be between 3 and 16 characters long and cannot contain spaces.",
-                        "Invalid Nickname",
-                        JOptionPane.ERROR_MESSAGE
-                    );
-                    return;
+                // 07.12.2026 (тікет #294): нові версії гри не пускають з кирилицею в ніку навіть у свій світ
+                if (!com.gummer.launcher.account.GameNick.validNew(username)) {
+                    String hint = com.gummer.launcher.account.GameNick.suggest(username);
+                    String text = hint != null && !hint.equals(username) ? SharedLocale.tr("loginOffline.badNickHint", hint)
+                            : SharedLocale.tr("loginOffline.badNick");
+                    // нік з кирилицею, з яким гравець уже грає на StalDayZ (там такі дозволені), додати можна: інакше на
+                    // новому ПК він не зайшов би у свій акаунт. Пробіли та довжина не проходять ніде.
+                    if (!username.matches("\\S{3,16}")) {
+                        JOptionPane.showMessageDialog(this, text, SharedLocale.tr("loginOffline.badNickTitle"),
+                                JOptionPane.ERROR_MESSAGE);
+                        return;
+                    }
+                    Object[] opts = {SharedLocale.tr("loginOffline.badNickChange"), SharedLocale.tr("loginOffline.badNickAdd")};
+                    if (JOptionPane.showOptionDialog(this, text + "\n\n" + SharedLocale.tr("loginOffline.badNickKeep"),
+                            SharedLocale.tr("loginOffline.badNickTitle"), JOptionPane.DEFAULT_OPTION,
+                            JOptionPane.WARNING_MESSAGE, null, opts, opts[0]) != 1) return;
                 }
                 session = new OfflineSession(username); // 1.41.6 (тікет #145): обрізаний нік, той самий, що перевірено
                 dispose();

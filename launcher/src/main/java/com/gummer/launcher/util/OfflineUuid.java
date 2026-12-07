@@ -27,6 +27,8 @@ import java.util.UUID;
  * <li>є лише файли зі старим UUID: старий (світи, награні в нашому лаунчері до 1.36.12);</li>
  * <li>інакше (світів немає або в них лише чужі гравці): стандартний.</li>
  * </ol>
+ * З Minecraft 26.1 файли гравця лежать у {@code players/data} (07.12.2026: лаунчер дивився лише в {@code playerdata},
+ * тож у світі, оновленому до 26.x, правило 2 не спрацьовувало і гравець ставав новим).
  * Сервери це не зачіпає: в офлайн-режимі UUID рахує сам сервер. Акаунти Microsoft мають справжній UUID і сюди не йдуть.
  */
 @Log
@@ -53,9 +55,11 @@ public final class OfflineUuid {
         boolean hasStd = false, hasOld = false;
         if (worlds != null) {
             for (File w : worlds) {
-                File pd = new File(w, "playerdata");
-                if (new File(pd, std + ".dat").isFile()) hasStd = true;
-                if (new File(pd, old + ".dat").isFile()) hasOld = true;
+                for (String dir : new String[]{"playerdata", "players/data"}) {
+                    File pd = new File(w, dir);
+                    if (new File(pd, std + ".dat").isFile()) hasStd = true;
+                    if (new File(pd, old + ".dat").isFile()) hasOld = true;
+                }
             }
         }
         String pick = hasStd || !hasOld ? std : old;

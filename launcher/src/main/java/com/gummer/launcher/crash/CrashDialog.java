@@ -450,6 +450,8 @@ public final class CrashDialog {
                 ? com.gummer.launcher.manage.AutoFixLog.pending(instance) : java.util.Collections.<com.gummer.launcher.manage.AutoFixLog.Fix>emptyList();
         final String adviceKey = "loaderTooOld".equals(d.key) && !loaderButton ? "crash.loaderTooOld.adviceManual"
                 : ownMods && OWN_ADVICE.contains(d.key) ? "crash." + d.key + ".adviceOwn"
+                // 07.12.2026 (тікет #294): «Контрольований доступ до папок» вимкнено: не радити вимикати його
+                : "accessDenied".equals(d.key) && d.cfaOff ? (d.oneDrive ? "crash.accessDenied.adviceNoCfaOneDrive" : "crash.accessDenied.adviceNoCfa")
                 // 29.11.2026: на повному диску мод лишив порожній конфіг: сказати, що лаунчер відновить його сам
                 : "disk".equals(d.key) && d.freeBytes < 0 ? "crash.disk.adviceUnknown"
                 // місце закінчилось під час гри, а зараз його вже досить: не писати «вільно лише»
@@ -461,7 +463,9 @@ public final class CrashDialog {
                         + (d.freeBytes >= 0 && d.freeBytes < CrashAnalyzer.PAGE_FILE_DISK ? "Disk" : "")
                 // 30.11.2026 (тікет #171): виліт у коді OpenGL під час гри: ширша порада про драйвер
                 // 05.12.2026 (тікети #234, #241): стара Intel HD на останньому драйвері: оновлювати нема куди
-                : frozen && d.oneDrive ? "crash." + d.key + ".adviceOneDrive"
+                : (frozen || "noStart".equals(d.key)) && d.oneDrive ? "crash." + d.key + ".adviceOneDrive"
+                // 07.12.2026 (тікет #300): гравець сам закрив вікно, поки гра вантажилась
+                : "loadHang".equals(d.key) && d.closed ? "crash.loadHang.adviceClosed"
                 // 06.12.2026 (тікети #260, #262, #263): драйвер упав, коли шейдерпак збирав свої програми; #270 ресурс-пак сервера
                 : "driver".equals(d.key) && d.shaderCrash && d.action == CrashAnalyzer.Action.DISABLE_SHADERS ? (d.oldIntel ? "crash.driver.adviceShadersOldIntel" : "crash.driver.adviceShaders")
                 : "mipLevels".equals(d.key) && d.serverPack ? "crash.mipLevels.adviceServer"
@@ -597,7 +601,9 @@ public final class CrashDialog {
                 // 20.11.2026 (тікет #88): лише після справжнього вильоту, щоб не чіпати тих, у кого гра з Документів іде
                 // 06.12.2026: «;» чи «!» у шляху (badChar): гравець сам вибрав цю теку (часто на іншому диску, бо на C:
                 // мало місця), тож вибирає нову сам, а не автоматично %LOCALAPPDATA% на C:
-                if (launcher != null && (frozen || "badChar".equals(d.key))) {
+                // 07.12.2026 (тікет #294): accessDenied з текою в OneDrive так само: перенести гру повністю
+                // 07.12.2026 (тікет #301): Java не стартувала, тека гри в OneDrive: так само
+                if (launcher != null && (frozen || "badChar".equals(d.key) || "accessDenied".equals(d.key) || "noStart".equals(d.key))) {
                     // 05.12.2026 (тікет #256): тека в OneDrive: перенести гру повністю (DataDirMoveUi), а не нову порожню теку
                     primary = new JButton(tr("datadir.moveGameButton"));
                     primary.addActionListener(e -> {

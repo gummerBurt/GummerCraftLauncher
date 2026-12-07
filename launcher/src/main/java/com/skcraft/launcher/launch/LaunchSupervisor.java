@@ -66,6 +66,9 @@ public class LaunchSupervisor {
                     com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
                     return;
                 }
+                secondCopyAllowed = instance.getName();
+            } else if (options.getSession() == null) {
+                secondCopyAllowed = null;
             }
             boolean update = options.getUpdatePolicy().isUpdateEnabled() && instance.isUpdatePending();
 
@@ -277,7 +280,27 @@ public class LaunchSupervisor {
         }
     }
 
+    /** 07.12.2026 (тікет #300): гравець уже погодився на другу копію цієї збірки на початку цього запуску. Лише EDT. */
+    private String secondCopyAllowed;
+
     private void launch(Window window, Instance instance, Session session, final LaunchListener listener) {
+        // 07.12.2026 (тікет #300): перевірка «вже запущено» на початку launch(options) не бачить запуску, який почався вже
+        // після неї (поки відкриті вибір акаунта, опитувальник чи «Гра з другом»), і гра стартувала двічі з різницею в
+        // 11 с. Тому ще раз тут, просто перед стартом, і збірка рахується запущеною одразу, а не зі стартом процесу
+        final boolean allowed = instance.getName().equals(secondCopyAllowed);
+        secondCopyAllowed = null;
+        final boolean claimed = com.gummer.launcher.util.Uninstall.RUNNING_BUILDS.add(instance.getName());
+        if (!claimed && !allowed) {
+            log.info("Launch of " + instance.getName() + ": another launch of this build has started meanwhile, asking first");
+            if (!SwingHelper.confirmDialog(window, tr("launcher.alreadyRunning", instance.getTitle()),
+                    tr("launcher.alreadyRunningTitle"))) {
+                // вікно хоста «Гра з другом» може належати грі, що вже йде: закриваємо, лише якщо його чекав саме цей запуск
+                if (com.gummer.launcher.lan.LanAgent.hostPending(instance.getName())) {
+                    com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
+                }
+                return;
+            }
+        }
         final File extractDir = launcher.createExtractDir();
 
         // Get the process
@@ -300,6 +323,7 @@ public class LaunchSupervisor {
 
             @Override
             public void onFailure(Throwable t) {
+                if (claimed) com.gummer.launcher.util.Uninstall.RUNNING_BUILDS.remove(instance.getName());
                 // 01.12.2026: процес гри не запустився (скасовано перевірку модів чи Java, помилка): LaunchAbort
                 com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
             }
@@ -307,7 +331,9 @@ public class LaunchSupervisor {
 
         // Watch the created process
         ListenableFuture<ProcessConsoleFrame> future = Futures.transform(
-                processFuture, new LaunchProcessHandler(launcher, instance, window), launcher.getExecutor());
+                processFuture, new LaunchProcessHandler(launcher, instance, window,
+                        session instanceof com.skcraft.launcher.auth.OfflineSession ? session.getName() : null),
+                launcher.getExecutor());
         SwingHelper.addErrorDialogCallback(null, future);
 
         // Clean up at the very end

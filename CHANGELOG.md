@@ -4,6 +4,17 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.44.5
+
+- **Закрив гру під час завантаження - це не виліт.** Якщо закрити вікно гри хрестиком, поки вона ще завантажується, лаунчер більше не звинувачує випадковий мод. Натомість він пояснює, що велика збірка на першому запуску може завантажуватись кілька хвилин.
+- **Гра більше не запускається двічі.** Так бувало, якщо в «Що додамо в гру?» вибрати «Гру з другом». Тепер лаунчер ще раз перевіряє просто перед запуском, чи збірку вже не запущено.
+- **Видно, чому Java не запустила гру.** Якщо Java закривалась одразу після запуску, її повідомлення губилось, і лаунчер не міг назвати причину. Тепер він показує, що саме написала Java, та додає це до звернення в підтримку. Якщо тека гри в OneDrive, лаунчер запропонує перенести її.
+- **Менше хибних «бракує мода».** «Помічник» бачить моди, вкладені всередину інших вкладених модів (наприклад, hypixel-mod-api).
+- **Нік з кирилицею.** Нові версії Minecraft не пускають з таким ніком навіть у свій світ. Тепер лаунчер попереджає про це під час створення акаунта, а якщо гра вже не пустила, пропонує додати акаунт з ніком латиницею. Старий акаунт залишається - на StalDayZ з ним можна грати, як і раніше.
+- **Свій персонаж у світах Minecraft 26.x.** У світах, які награно без ліцензії в старих версіях лаунчера та оновлено до 26.x, гравець міг стати новим. Виправлено.
+- **«Гра з другом» поруч з іншими модами на 1.12.2.** Якщо гра впала через e4all та інший мод з тією самою бібліотекою, вікно вильоту дає вимкнути e4all, і лаунчер більше не встановлює його в цю збірку знову.
+- **Точніша порада, коли немає доступу до файлу.** Якщо «Контрольований доступ до папок» у Windows вимкнено, лаунчер більше не радить його налаштовувати, а підказує про антивірус чи OneDrive.
+
 ## 1.44.4
 
 - **Вікно лаунчера без кислотних кольорів на відеокартах NVIDIA.** На частині комп'ютерів з NVIDIA вікно було в блакитних, жовтих і рожевих плямах, нормальними лишались лише анімовані частини, а після запуску гри все ставало як треба до наступного перезапуску. Причина у фільтрі NVIDIA «RTX Dynamic Vibrance»: він накладається на все, що малюється через Direct3D, зокрема на вікно лаунчера. Тепер на комп'ютерах з NVIDIA лаунчер малює вікно без Direct3D, і фільтр його не чіпає, а в іграх працює як раніше. Діє з наступного запуску після оновлення; якщо плями ще є, просто перезапусти лаунчер. Вимикати фільтр, як радила 1.44.3, більше не треба.
@@ -611,6 +622,8 @@
 ---
 
 ## English changelog
+
+**1.44.5:** Closing the game window while the game is still loading is no longer called a crash caused by a random mod. The game no longer starts twice after choosing "Play with a friend" in the new build questions. When Java closes right after the start, the launcher shows what Java wrote and adds it to the support request; if the game folder is in OneDrive, it offers to move it. Fewer false "missing mod" warnings: mods nested inside other nested mods are found. New versions of Minecraft reject nicks with Cyrillic even in your own world, so the launcher warns about it when you create an account, and if the game has already rejected the nick, it offers to add an account with a Latin one (the old account stays and still works on StalDayZ). In worlds played without a license in old launcher versions and upgraded to Minecraft 26.x you could become a new player; fixed. If the game crashes because of e4all and another mod with the same library, the crash window lets you disable e4all and the launcher does not install it into that build again. More accurate advice when the game cannot write a file.
 
 **1.44.4:** No more acid colors in the launcher window on NVIDIA graphics. On some PCs with NVIDIA the window was covered in cyan, yellow and pink blotches, only animated parts looked right, and after starting the game everything was fine until the next launcher start. The cause is the NVIDIA "RTX Dynamic Vibrance" filter: it applies to everything drawn through Direct3D, the launcher window included. On PCs with NVIDIA the launcher now draws its window without Direct3D, so the filter leaves it alone and still works in games. This takes effect from the next launch after the update; if the blotches are still there, just restart the launcher. You no longer need to turn the filter off, as 1.44.3 suggested.
 
