@@ -4,6 +4,10 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.44.2
+
+- **Вікно лаунчера без кислотних кольорів.** На частині комп'ютерів з відеокартами NVIDIA вікно лаунчера було в блакитних, жовтих і рожевих плямах, ніби зламалась відеокарта, а інші програми поруч виглядали нормально. Винне малювання Java через Direct3D, тепер лаунчер малює вікно інакше. Відеокарта та драйвери тут ні до чого. Якщо лаунчер щойно оновився, а плями ще є, просто перезапусти його.
+
 ## 1.44.1
 
 - **Моди встановлюються з кількох спроб.** Антивірус іноді ненадовго тримає щойно завантажений мод, і встановлення закінчувалось помилкою «Немає доступу до файлу». Тепер лаунчер пробує ще кілька разів. Так само під час оновлення модів та в «Помічнику».
@@ -599,6 +603,8 @@
 ---
 
 ## English changelog
+
+**1.44.2:** The launcher window no longer shows acid colors: on some PCs with NVIDIA graphics it was covered in cyan, yellow and pink blotches, as if the graphics card had died, while other apps looked fine. The cause was Java drawing through Direct3D; the launcher now draws its window another way. Your graphics card and drivers are fine. If the launcher has just updated and the blotches are still there, restart it.
 
 **1.44.1:** Mods are installed in several attempts: an antivirus sometimes holds a freshly downloaded mod for a moment, and the installation ended with "No access to a file"; now the launcher tries a few more times, also when updating mods and in the Helper. Two mods on one Sodium setting: if the game crashed because two mods change the same Sodium setting (for example, Iris and Vitrail), the crash window names both and lets you turn off either one; before, Sodium itself was blamed.
 

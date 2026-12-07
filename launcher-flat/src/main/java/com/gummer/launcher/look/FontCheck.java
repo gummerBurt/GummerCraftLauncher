@@ -176,13 +176,16 @@ public final class FontCheck {
         try {
             Font ui = uiFont();
             Object msg = Toolkit.getDefaultToolkit().getDesktopProperty("win.messagebox.font");
-            double scale = GraphicsEnvironment.isHeadless() ? 1.0 : GraphicsEnvironment.getLocalGraphicsEnvironment()
-                    .getDefaultScreenDevice().getDefaultConfiguration().getDefaultTransform().getScaleX();
-            log.info(String.format(Locale.ROOT, "UI font: %s (%s %.1f, sample %.1f px, caps %.1f px); Java %s, scale %.2f, dpi %d, system font %s",
+            java.awt.GraphicsConfiguration gc = GraphicsEnvironment.isHeadless() ? null : GraphicsEnvironment
+                    .getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
+            double scale = gc == null ? 1.0 : gc.getDefaultTransform().getScaleX();
+            // 07.12.2026 (#289, #296, #298): яким конвеєром малює Java (D3DGraphicsConfig = Direct3D, Win32GraphicsConfig = GDI)
+            String render = gc == null ? "-" : gc.getClass().getSimpleName() + ", d3d=" + System.getProperty("sun.java2d.d3d");
+            log.info(String.format(Locale.ROOT, "UI font: %s (%s %.1f, sample %.1f px, caps %.1f px); Java %s, scale %.2f, dpi %d, system font %s, render %s",
                     choice, ui != null ? ui.getFontName(Locale.ROOT) : "?", ui != null ? ui.getSize2D() : 0f,
                     ui != null ? width(ui) : 0, ui != null ? capHeight(ui) : 0,
                     System.getProperty("java.version"), scale, GraphicsEnvironment.isHeadless() ? 0 : Toolkit.getDefaultToolkit().getScreenResolution(),
-                    msg instanceof Font ? ((Font) msg).getFamily(Locale.ROOT) + " " + ((Font) msg).getSize() : "-"));
+                    msg instanceof Font ? ((Font) msg).getFamily(Locale.ROOT) + " " + ((Font) msg).getSize() : "-", render));
         } catch (RuntimeException e) {
             log.info("UI font: " + choice);
         }

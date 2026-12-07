@@ -81,7 +81,10 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.44.1
+## What's new in 1.44.2
+
+**1.44.2 (hotfix):** No more acid colors in the launcher window. On some PCs with NVIDIA graphics it was covered in cyan, yellow and pink blotches because Java drew through Direct3D; the launcher now draws its window another way.
+
 
 **1.44.1 (hotfix):** If an antivirus holds a freshly downloaded mod for a moment, the launcher tries a few more times instead of showing an error. If two mods change the same Sodium setting and the game crashes, the crash window names both and lets you turn off either one.
 
