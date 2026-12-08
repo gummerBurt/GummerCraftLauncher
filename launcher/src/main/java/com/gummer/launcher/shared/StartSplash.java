@@ -31,6 +31,9 @@ import java.util.logging.Logger;
  * методи jar лаунчера кличе лише через try/catch.
  * <p>
  * Вимкнути: {@code -Dgummer.splash=off}.
+ * <p>08.12.2026, реліз 1.44.6 (лише jar): клас тимчасово в модулі {@code launcher}, а не {@code launcher-shared}, бо все з
+ * {@code launcher-shared} іде і в завантажувач, а хотфікс без нового exe не має його міняти. З новим exe (патч
+ * {@code Лаунчер - робоча/Проби/exe-заставка-Bootstrap-08.12.patch}) перенести назад у {@code launcher-shared}, пакет той самий.</p>
  */
 public final class StartSplash {
 
