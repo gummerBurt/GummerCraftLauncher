@@ -358,15 +358,16 @@ public class LauncherFrameFlat extends JFrame {
             SkinChip skinChip = new SkinChip(() -> ServerAccountDialog.showFor(this, launcher, supportService,
                     this::getSelectedInstance, () -> accountChip.refresh(), true));
             skinChipRef = skinChip;
-            accountBox = new JPanel(new MigLayout("insets 8 0 0 10, gap 0, wrap 1", "push[112!]", "[36!]6[36!]"));
+            // 08.12.2026: ширина і висота плашок ростуть з системним шрифтом (Zoom.chipScale, Linux зі шрифтом 16)
+            accountBox = new JPanel(new MigLayout("insets 8 0 0 10, gap 0, wrap 1", "push[" + cpx(112) + "!]", "[" + cpx(36) + "!]6[" + cpx(36) + "!]"));
             accountBox.setOpaque(false);
-            accountBox.add(accountChip, "growx, h 36!");
-            accountBox.add(skinChip, "growx, h 36!");
+            accountBox.add(accountChip, "growx, h " + cpx(36) + "!");
+            accountBox.add(skinChip, "growx, h " + cpx(36) + "!");
         } else {
-            accountBox = new JPanel(new MigLayout("insets 8 0 0 10, gap 0, wrap 1", "push[112!]", ""));
+            accountBox = new JPanel(new MigLayout("insets 8 0 0 10, gap 0, wrap 1", "push[" + cpx(112) + "!]", ""));
             accountBox.setOpaque(false);
         }
-        ((MigLayout) accountBox.getLayout()).setRowConstraints(accountChip != null ? "[36!]6[36!]6[32!]6[]" : "[32!]6[]");
+        ((MigLayout) accountBox.getLayout()).setRowConstraints(accountChip != null ? "[" + cpx(36) + "!]6[" + cpx(36) + "!]6[32!]6[]" : "[32!]6[]");
         accountBox.add(langFlagsRef, "growx, h 32!");
         // 06.12.2026 (гаммер, ідея Боді #4): «Користувачів: N» плашкою UsersChip в стилі акаунта і скінів, під прапорцями
         // і над наклейкою «Грати з другом» (гаммер: «між прапорами та над "грати з другом"»; до того була картка над
@@ -428,7 +429,7 @@ public class LauncherFrameFlat extends JFrame {
         accountBoxRef = accountBox;
         // 06.12.2026: плашка «Користувачів: N» під прапорцями (рядок без сталої висоти: без числа плашки немає і
         // рядок нульовий, верхня зона лишається 150 px; з нею зона на 42 px вища, див. topArea.getPreferredSize)
-        if (accountBox != null) accountBox.add(usersChipRef, "growx, h 36!, hidemode 3");
+        if (accountBox != null) accountBox.add(usersChipRef, "growx, h " + cpx(36) + "!, hidemode 3");
         if (accountBox != null) topArea.add(accountBox, BorderLayout.EAST);
 
         // create bottom buttons panel with padding
@@ -492,7 +493,7 @@ public class LauncherFrameFlat extends JFrame {
         friendSticker = new FriendPromo.Sticker(() -> openFriend(getSelectedInstance()));
         friendSticker.setVisible(false);
         // по центру колонки акаунта (112 px, праворуч 10 px), разом з нею масштабується (setZoom нижче)
-        JPanel stickerRow = new JPanel(new MigLayout("insets 0 0 0 10, gap 0, hidemode 3", "push[112!]", "[]"));
+        JPanel stickerRow = new JPanel(new MigLayout("insets 0 0 0 10, gap 0, hidemode 3", "push[" + cpx(112) + "!]", "[]"));
         stickerRow.setOpaque(false);
         stickerRow.add(friendSticker, "al center, w 112!, h 140!, hidemode 3");
         friendStickerRow = stickerRow;
@@ -2018,6 +2019,11 @@ public class LauncherFrameFlat extends JFrame {
         return com.gummer.launcher.look.Zoom.px(sideZoom, v);
     }
 
+    /** 08.12.2026: розмір плашок з текстом справа вгорі, з множником системного шрифту (Zoom.chipScale). */
+    private int cpx(double v) {
+        return com.gummer.launcher.look.Zoom.px(sideZoom * com.gummer.launcher.look.Zoom.chipScale(), v);
+    }
+
     /**
      * 17.11.2026 (власник: «ліва панель надто велика. Зроби її шириною як ліва панель в варіанті "класика"»): не
      * ширша за рейку Класики (264 px), тобто множник не більше 264 / 220 = 1.2.
@@ -2068,7 +2074,7 @@ public class LauncherFrameFlat extends JFrame {
         if (usersChipRef != null) usersChipRef.setZoom(z);
         ((CardInstanceTable) instancesTable).setZoom(z);
         if (friendStickerRow != null) {
-            friendStickerRow.setLayout(new MigLayout("insets 0 0 0 " + zpx(10) + ", gap 0, hidemode 3", "push[" + zpx(112) + "!]", "[]"));
+            friendStickerRow.setLayout(new MigLayout("insets 0 0 0 " + zpx(10) + ", gap 0, hidemode 3", "push[" + cpx(112) + "!]", "[]"));
             friendStickerRow.removeAll();
             friendStickerRow.add(friendSticker, "al center, w " + zpx(112) + "!, h " + zpx(140) + "!, hidemode 3");
         }
@@ -2076,17 +2082,17 @@ public class LauncherFrameFlat extends JFrame {
             accountBoxRef.putClientProperty(com.gummer.launcher.look.Zoom.KEY, z);
             MigLayout lay = (MigLayout) accountBoxRef.getLayout();
             lay.setLayoutConstraints("insets " + zpx(8) + " 0 0 " + zpx(10) + ", gap 0, wrap 1");
-            lay.setColumnConstraints("push[" + zpx(112) + "!]");
+            lay.setColumnConstraints("push[" + cpx(112) + "!]");
             if (accountChip != null) {
-                lay.setRowConstraints("[" + zpx(36) + "!]" + zpx(6) + "[" + zpx(36) + "!]" + zpx(6) + "[" + zpx(32) + "!]" + zpx(6) + "[]");
-                lay.setComponentConstraints(accountChip, "growx, h " + zpx(36) + "!");
-                lay.setComponentConstraints(skinChipRef, "growx, h " + zpx(36) + "!");
+                lay.setRowConstraints("[" + cpx(36) + "!]" + zpx(6) + "[" + cpx(36) + "!]" + zpx(6) + "[" + zpx(32) + "!]" + zpx(6) + "[]");
+                lay.setComponentConstraints(accountChip, "growx, h " + cpx(36) + "!");
+                lay.setComponentConstraints(skinChipRef, "growx, h " + cpx(36) + "!");
                 accountChip.setZoom(z);
                 skinChipRef.setZoom(z);
             } else {
                 lay.setRowConstraints("[" + zpx(32) + "!]" + zpx(6) + "[]");
             }
-            if (usersChipRef != null) lay.setComponentConstraints(usersChipRef, "growx, h " + zpx(36) + "!, hidemode 3");
+            if (usersChipRef != null) lay.setComponentConstraints(usersChipRef, "growx, h " + cpx(36) + "!, hidemode 3");
             if (langFlagsRef != null) {
                 lay.setComponentConstraints(langFlagsRef, "growx, h " + zpx(32) + "!");
                 langFlagsRef.setZoom(z);

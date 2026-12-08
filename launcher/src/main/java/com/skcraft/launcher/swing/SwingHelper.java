@@ -280,7 +280,7 @@ public final class SwingHelper {
 
         // 27.11.2026 (тікети #134, #138, власник: «Зрозуміле вікно з кнопками»): Windows не дає доступу до файлів:
         // кнопки, що відкривають потрібне самі, а не лише текст поради
-        final JPanel fixes = com.gummer.launcher.crash.ErrorExplainer.isAccess(why) ? accessButtons(parent) : null;
+        final JPanel fixes = com.gummer.launcher.crash.ErrorExplainer.isAccess(why) ? accessButtons(parent, why) : null;
 
         final String fullDetails = details != null ? environmentInfo() + details : null;
         if (fullDetails != null) {
@@ -351,10 +351,11 @@ public final class SwingHelper {
      * 27.11.2026: «Відкрити захист Windows» (сторінка «Захист від програм-вимагачів», там «Дозволити програму через
      * контрольований доступ до папок») і «Перевстановити до нової теки» (перенести дані лаунчера з «Документів»).
      */
-    private static JPanel accessButtons(final Component parent) {
+    private static JPanel accessButtons(final Component parent, String why) {
         JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         row.setOpaque(false);
-        if (com.skcraft.launcher.util.Environment.detectPlatform() == com.skcraft.launcher.util.Platform.WINDOWS) {
+        // 08.12.2026 (тікет #307): OneDrive не дав файл: захист від програм-вимагачів тут ні до чого, лише перенесення
+        if (com.skcraft.launcher.util.Environment.detectPlatform() == com.skcraft.launcher.util.Platform.WINDOWS && !"cloud".equals(why)) {
             JButton protect = new JButton(tr("crash.action.windowsProtection"));
             protect.setToolTipText(tr("errors.access.protectTip"));
             protect.addActionListener(e -> {

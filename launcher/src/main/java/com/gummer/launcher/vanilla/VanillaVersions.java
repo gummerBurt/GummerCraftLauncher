@@ -167,7 +167,8 @@ public final class VanillaVersions {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
-            log.log(Level.WARNING, "Could not download the vanilla version list, trying the cached copy", e);
+            if (com.skcraft.launcher.util.HttpRequest.isCacheOnly(e)) log.info("Cache-only pass, using the cached vanilla version list");
+            else log.log(Level.WARNING, "Could not download the vanilla version list, trying the cached copy", e);
         }
         if ((root == null || !root.path("versions").isArray()) && cache.isFile()) {
             try {

@@ -89,6 +89,30 @@ public final class Uninstall {
                 || new File(base, "instances").isDirectory());
     }
 
+    /** Наше в теці даних за списками (збірки, решта, кеші версій, старі логи) і сама тека, якщо стане порожньою. */
+    private static void addOurs(Plan p, File dir) {
+        for (String n : BUILD_ENTRIES) p.add(new File(dir, n));
+        for (String n : OTHER_ENTRIES) p.add(new File(dir, n));
+        File[] top = dir.listFiles();
+        if (top != null) {
+            for (File f : top) {
+                String n = f.getName().toLowerCase(Locale.ROOT);
+                if (f.isFile() && (VERSION_CACHE.matcher(n).matches() || LAUNCHER_LOG.matcher(n).matches())) p.add(f);
+            }
+        }
+        if (!p.removeIfEmpty.contains(dir.getAbsoluteFile())) p.removeIfEmpty.add(dir.getAbsoluteFile());
+    }
+
+    /** Одна тека всередині іншої (чи та сама). */
+    static boolean nested(File a, File b) {
+        try {
+            java.nio.file.Path x = a.getCanonicalFile().toPath(), y = b.getCanonicalFile().toPath();
+            return x.startsWith(y) || y.startsWith(x);
+        } catch (IOException e) {
+            return true; // не знаємо: як раніше, лише bootstrap.yml
+        }
+    }
+
     /** 27.11.2026: запасна тека Java ({@code %LOCALAPPDATA%\GummerCraft\runtime}, JavaPlace) і її порожня тека GummerCraft. */
     private static void addJavaFallback(Plan p) {
         File fb = JavaPlace.fallbackRoot();
@@ -114,21 +138,17 @@ public final class Uninstall {
     public static Plan everything(File base, File bootstrapDir, File appDir) {
         Plan p = new Plan();
         if (looksLikeOurs(base)) {
-            for (String n : BUILD_ENTRIES) p.add(new File(base, n));
+            addOurs(p, base);
             addJavaFallback(p);
-            for (String n : OTHER_ENTRIES) p.add(new File(base, n));
-            File[] top = base.listFiles();
-            if (top != null) {
-                for (File f : top) {
-                    String n = f.getName().toLowerCase(Locale.ROOT);
-                    if (f.isFile() && (VERSION_CACHE.matcher(n).matches() || LAUNCHER_LOG.matcher(n).matches())) p.add(f);
-                }
-            }
-            p.removeIfEmpty.add(base.getAbsoluteFile());
         }
         if (bootstrapDir != null && !bootstrapDir.getAbsoluteFile().equals(base.getAbsoluteFile())) {
+            // 08.12.2026 (гравець 06.12, тека «3;29» на D:): після «Перейти» на наявну теку стара тека даних у
+            // Документах лишалась з `launcher/`, `logs/` і налаштуваннями (16,7 МБ), бо звідси брався лише bootstrap.yml.
+            // Якщо вона сама схожа на теку даних, прибираємо з неї те саме наше за списками; чуже не чіпаємо. Вкладені
+            // одна в одну теки (так перенесення не дозволяє, але про всяк випадок) лишаються як раніше: лише bootstrap.yml
+            if (looksLikeOurs(bootstrapDir) && !nested(base, bootstrapDir)) addOurs(p, bootstrapDir);
             p.add(new File(bootstrapDir, "bootstrap.yml"));
-            p.removeIfEmpty.add(bootstrapDir.getAbsoluteFile());
+            if (!p.removeIfEmpty.contains(bootstrapDir.getAbsoluteFile())) p.removeIfEmpty.add(bootstrapDir.getAbsoluteFile());
         }
         if (isApp(appDir)) {
             p.add(appDir);

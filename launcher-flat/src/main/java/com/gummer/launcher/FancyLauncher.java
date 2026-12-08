@@ -45,6 +45,11 @@ public class FancyLauncher {
         // на мить усі ядра (вікно підвисало, шумів вентилятор). З пам'яті 46 мс
         javax.imageio.ImageIO.setUseCache(false);
         UiScaleFit.fitOrRelaunch(baseDirFromArgs(args)); // вікно не влазить у екран: інший масштаб і перезапуск
+        // 08.12.2026 (гаммер: «ці 2-3 секунди виглядають як глюк»): заставка з рядком стану стає на місце картинки launch4j
+        // (з новим exe вона вже показана завантажувачем, тоді це лише наступний етап)
+        com.gummer.launcher.shared.StartSplash.show();
+        com.gummer.launcher.shared.StartSplash.status(com.gummer.launcher.shared.StartSplash.bootText(baseDirFromArgs(args),
+                "start", "Starting the launcher..."), 0.18);
         // 18.11.2026: сторож затупів потоку інтерфейсу, лише в тестовому лаунчері (тека даних «...-test»)
         com.gummer.launcher.perf.EdtWatch.installIfTest(baseDirFromArgs(args));
         // 18.11.2026: фони і логотипи збірок розпаковуються у фоні паралельно зі створенням вікна (раніше перше
@@ -76,6 +81,7 @@ public class FancyLauncher {
                     UIManager.getLookAndFeelDefaults().put("ClassLoader", FancyLauncher.class.getClassLoader());
 
                     Launcher launcher = Launcher.createFromArguments(args);
+                    startSplash(launcher);
                     // 29.11.2026: налаштування (там і збережений вхід на ГаммерКрафт) до служб акаунта; раніше їх читав
                     // лише конструктор вікна, і кеш акаунта та друзів на старті часто не бачив входу: профіль і друзі з
                     // диска не читались, вікно «Акаунт ГК» чекало мережу (власник: «на секунду немає ніякої інформації»)
@@ -156,6 +162,7 @@ public class FancyLauncher {
                     UIManager.put("OptionPane.yesButtonText", tr("dialogYes"));
                     UIManager.put("OptionPane.noButtonText", tr("dialogNo"));
 
+                    com.gummer.launcher.shared.StartSplash.status(tr("startSplash.builds"), 0.38);
                     launcher.setMainWindowSupplier(new CustomWindowSupplier(launcher));
                     // 17.11.2026 (власник: «відкриваєш лаунчер в повноекранному - і він не відкривається повністю ...
                     // контент наче трохи "зсувається"»): вікно добудовується невидимим (розкладка, події розміру, лого
@@ -169,6 +176,7 @@ public class FancyLauncher {
                     com.gummer.launcher.manage.StartupWarm.start(launcher);
                     Thread show = new Thread(() -> {
                         com.gummer.launcher.manage.StartupWarm.await();
+                        com.gummer.launcher.shared.StartSplash.status(tr("startSplash.open"), 1.0);
                         SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> first.setVisible(true)));
                     }, "GummerCraft show window");
                     show.setDaemon(true);
@@ -191,10 +199,29 @@ public class FancyLauncher {
                     }
                 } catch (Throwable t) {
                     log.log(Level.WARNING, "Load failure", t);
+                    com.gummer.launcher.shared.StartSplash.close();
                     SwingHelper.showStartupError(t);
                 }
             }
         });
+    }
+
+    /** Заставка старту: версія, етап «Читаю налаштування» і тексти етапів завантажувача мовою гравця на наступний старт. */
+    private static void startSplash(Launcher launcher) {
+        try {
+            com.gummer.launcher.shared.StartSplash.version(launcher.getVersion());
+            com.gummer.launcher.shared.StartSplash.status(tr("startSplash.settings"), 0.26);
+            java.util.Map<String, String> texts = new java.util.LinkedHashMap<String, String>();
+            texts.put("check", tr("startSplash.check"));
+            texts.put("start", tr("startSplash.start"));
+            File base = launcher.getBaseDir();
+            Thread t = new Thread(() -> com.gummer.launcher.shared.StartSplash.saveBootTexts(base, texts), "GummerCraft splash texts");
+            t.setDaemon(true);
+            t.start();
+        } catch (Throwable e) {
+            // заставка лише для краси: без неї старт той самий
+            log.fine("Start splash stage failed: " + e);
+        }
     }
 
     private static class CustomWindowSupplier implements Supplier<Window> {

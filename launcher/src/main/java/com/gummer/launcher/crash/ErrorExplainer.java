@@ -55,7 +55,12 @@ public final class ErrorExplainer {
             if (m.contains("not enough space") || m.contains("no space left") || m.contains("disk full")) {
                 return "disk";
             }
-            if (c instanceof UnknownHostException || c instanceof NoRouteToHostException) {
+            // 08.12.2026 (тікети #182, #305): адресу не знайшов DNS. Браузер при цьому часто працює (Chrome і Edge мають свій
+            // захищений DNS), тож «Немає інтернету» гравець не сприймає: окремий текст з назвою хоста і порадами про DNS
+            if (c instanceof UnknownHostException) {
+                return "dns";
+            }
+            if (c instanceof NoRouteToHostException) {
                 return "offline";
             }
             if (c instanceof ConnectException || c instanceof SocketTimeoutException
@@ -64,6 +69,12 @@ public final class ErrorExplainer {
             }
             if (c instanceof SSLException || m.contains("pkix path") || m.contains("unable to find valid certification path")) {
                 return "ssl";
+            }
+            // 08.12.2026 (тікет #307): тека даних в OneDrive, і OneDrive не дав записати файл («Доступ к облачному файлу
+            // запрещен», ERROR_CLOUD_FILE_ACCESS_DENIED; «The cloud file provider is not running»). Допомагає перенесення
+            // теки даних поза OneDrive, а не винятки антивірусу
+            if (m.contains("cloud file") || m.contains("облачн") || m.contains("хмарн")) {
+                return "cloud";
             }
             if (c instanceof AccessDeniedException || m.contains("access is denied") || m.contains("відмовлено в доступі")) {
                 return "access";
@@ -112,6 +123,14 @@ public final class ErrorExplainer {
                 }
             }
         }
+        if ("dns".equals(why)) {
+            for (Throwable c = t; c != null; c = c.getCause() == c ? null : c.getCause()) {
+                if (c instanceof UnknownHostException && c.getMessage() != null) {
+                    return com.skcraft.launcher.util.SharedLocale.tr("errors.why.dns", c.getMessage().trim());
+                }
+            }
+            return com.skcraft.launcher.util.SharedLocale.tr("errors.why.dns", "?");
+        }
         return com.skcraft.launcher.util.SharedLocale.tr("errors.why." + why);
     }
 
@@ -126,7 +145,7 @@ public final class ErrorExplainer {
 
     /** 27.11.2026: причини, де Windows чи антивірус не дає доступу до файлів: у вікні кнопки захисту Windows і перенесення. */
     public static boolean isAccess(String why) {
-        return "access".equals(why) || "javaMoved".equals(why) || "javaBlocked".equals(why);
+        return "access".equals(why) || "javaMoved".equals(why) || "javaBlocked".equals(why) || "cloud".equals(why);
     }
 
     /** Чи є в повідомленні вже людський текст від лаунчера (LauncherException), тоді пояснення не потрібне. */

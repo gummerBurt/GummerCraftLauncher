@@ -4,6 +4,17 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.44.6
+
+- **Живий рядок стану на заставці.** Поки лаунчер запускається, на заставці видно, що він зараз робить («Читаю налаштування...», «Перевіряю збірки: 3 з 12...»), смужку прогресу та версію. Раніше ці 2-3 секунди картинка просто висіла.
+- **Помічник при вильоті точніше називає винного.** Якщо мод вбудовується в інший мод і не знаходить у ньому потрібного (наприклад, Let It Walk Propulsion Fix з Let it Walk!), вікно вильоту називає обидва моди та дає кнопки. Якщо гра впала в коді самого мода, лаунчер більше не звинувачує інший мод лише через те, що з ним не підключилась необов'язкова сумісність (так Sodium помилково міняли на іншу версію). Виліт «Failed to wait for frame completion» на Minecraft 26.x тепер визначається як проблема драйвера відеокарти з порадами.
+- **Зрозуміло, коли не знаходиться адреса сервера.** Замість «Немає інтернет-з'єднання» лаунчер пише, яку адресу не знайшов DNS, пояснює, чому браузер при цьому працює, і що допомагає (роутер, VPN, DNS 1.1.1.1 та 8.8.8.8, Cloudflare WARP).
+- **OneDrive.** Якщо тека з іграми в OneDrive і він не дав записати файл, лаунчер так і пише та пропонує перенести ігри в теку поза OneDrive. Гра запускається, навіть якщо не вдалось записати службовий файл завантажувача.
+- **«Гра з другом» знає, чи ви в одній мережі.** Якщо друг проситься з іншої мережі, а збірка налаштована лише для гри поруч, ти побачиш це ще до «Пустити» та кнопку «Як пустити». Друг одразу бачить причину, а не чекає дві хвилини, а якщо ви в одній мережі, гра запускається сама, і світ знаходиться в «Мережева гра». Для цього наш сервер на добу запам'ятовує відбиток (хеш) публічної IP-адреси, не саму адресу, і другу видно лише «одна мережа: так чи ні».
+- **Плашки на Linux.** Плашки акаунта, «Скіни» та «Користувачів» ростуть разом із системним шрифтом, і нік більше не обрізається.
+- **«Видалити лаунчер та всі збірки» прибирає і стару теку** з іграми в «Документах», якщо вона залишилась від попередніх версій лаунчера.
+- **Підказка в полі «Параметри JVM»:** якщо залишити його порожнім, лаунчер підбере параметри автоматично.
+
 ## 1.44.5
 
 - **Закрив гру під час завантаження - це не виліт.** Якщо закрити вікно гри хрестиком, поки вона ще завантажується, лаунчер більше не звинувачує випадковий мод. Натомість він пояснює, що велика збірка на першому запуску може завантажуватись кілька хвилин.
@@ -622,6 +633,8 @@
 ---
 
 ## English changelog
+
+**1.44.6:** A live status line, progress bar and version on the start splash instead of a still picture. The crash helper names both mods when one mod injects into another and does not find what it needs (for example, Let It Walk Propulsion Fix with Let it Walk!), no longer blames another mod just because an optional compatibility mixin failed (Sodium was swapped for nothing), and treats "Failed to wait for frame completion" on Minecraft 26.x as a graphics driver problem. When DNS cannot find a server, the error names the address and explains why the browser still works and what helps. If the games folder is in OneDrive and OneDrive refuses a write, the launcher says so and offers to move the games; the game also starts when the loader pin file cannot be written. "Play with a friend" knows whether you are on the same network: if a friend asks from another network and the build is set up to play nearby, the host sees it before letting them in, the friend sees the reason right away instead of waiting two minutes, and on the same network the game starts by itself and the world is in Multiplayer (our server keeps a hash of the public IP, not the IP itself, for one day). Account, Skins and Users cards grow with the system font on Linux, "Delete the launcher and all builds" also removes an old games folder in Documents, and a hint in the JVM arguments field.
 
 **1.44.5:** Closing the game window while the game is still loading is no longer called a crash caused by a random mod. The game no longer starts twice after choosing "Play with a friend" in the new build questions. When Java closes right after the start, the launcher shows what Java wrote and adds it to the support request; if the game folder is in OneDrive, it offers to move it. Fewer false "missing mod" warnings: mods nested inside other nested mods are found. New versions of Minecraft reject nicks with Cyrillic even in your own world, so the launcher warns about it when you create an account, and if the game has already rejected the nick, it offers to add an account with a Latin one (the old account stays and still works on StalDayZ). In worlds played without a license in old launcher versions and upgraded to Minecraft 26.x you could become a new player; fixed. If the game crashes because of e4all and another mod with the same library, the crash window lets you disable e4all and the launcher does not install it into that build again. More accurate advice when the game cannot write a file.
 

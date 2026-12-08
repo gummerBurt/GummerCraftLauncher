@@ -132,10 +132,28 @@ public class HttpRequest implements Closeable, ProgressObservable {
      * @return this object
      * @throws java.io.IOException on I/O error
      */
+    /**
+     * 08.12.2026: мережу пропущено навмисно (швидкий прохід з кешу), це не збій. Хто ловить помилку, пише в журнал один
+     * рядок без стека ({@link #isCacheOnly}); раніше на кожному старті було 8 повних стеків «Cache-only pass».
+     */
+    public static final class CacheOnlySkipped extends IOException {
+        CacheOnlySkipped(Object url) {
+            super("Cache-only pass, network skipped: " + url);
+        }
+    }
+
+    /** Помилка лише через навмисний прохід з кешу (у тому числі загорнута в іншу). */
+    public static boolean isCacheOnly(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof CacheOnlySkipped) return true;
+        }
+        return false;
+    }
+
     public HttpRequest execute() throws IOException {
         if (Boolean.TRUE.equals(CACHE_ONLY.get())) {
             // 16.11.2026: швидкий прохід списку збірок лише з кешів на диску (InstanceList.createEnumerator(true))
-            throw new IOException("Cache-only pass, network skipped: " + url);
+            throw new CacheOnlySkipped(url);
         }
         boolean successful = false;
 

@@ -42,6 +42,18 @@ public final class Zoom {
         return 1.0;
     }
 
+    /**
+     * 08.12.2026 (Linux, Vemchik, тікет #186: шрифт інтерфейсу Inter 16 при масштабі 1.00, «Акаунт ...», «Vemc...»):
+     * множник розміру плашок з текстом, заданих у пікселях (акаунт, «Скіни», «Користувачів» справа вгорі, 112x36).
+     * FlatLaf на Linux бере кегль із системи, а `UIScale` при 16 px на GNOME округлюється до 1, тож пікселі не росли разом
+     * з текстом. Як у 1.42.3 для кабінету: місце росте під текст, а не текст стискається. Кегль / 13, не менше 1:
+     * Windows (12) і macOS (13) без змін, Linux 16 дає 1,23.
+     */
+    public static double chipScale() {
+        Font f = UIManager.getFont("Label.font");
+        return f == null ? 1.0 : Math.max(1.0, f.getSize2D() / 13.0);
+    }
+
     public static int px(double zoom, double v) {
         return (int) Math.round(v * zoom);
     }

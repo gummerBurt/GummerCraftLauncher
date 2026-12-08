@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.44.5
+## What's new in 1.44.6
+
+**1.44.6 (hotfix):** A live status line and progress bar on the start splash. The crash helper names both mods when one breaks another, no longer blames Sodium by mistake, and recognizes a graphics driver hang on 26.x. Clear errors when DNS cannot find a server and when OneDrive refuses a write. "Play with a friend" knows whether you are on the same network and tells both sides right away if the build is set up only to play nearby.
 
 **1.44.5 (hotfix):** Closing the game while it is still loading is no longer called a crash, the game no longer starts twice, and when Java closes right after the start the launcher shows why. Fewer false "missing mod" warnings, a warning about nicks with Cyrillic that new versions of Minecraft reject, and your character stays yours in worlds upgraded to 26.x.
 

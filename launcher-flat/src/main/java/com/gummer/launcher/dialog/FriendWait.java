@@ -186,15 +186,29 @@ final class FriendWait {
             if (mine == null) return;
             ask[0] = mine.id;
             if ("pending".equals(mine.state)) return;
-            if ("no".equals(mine.state) || "expired".equals(mine.state) || "cancel".equals(mine.state)) {
+            if ("no".equals(mine.state) || "expired".equals(mine.state) || "cancel".equals(mine.state) || "setup".equals(mine.state)) {
                 done[0] = true;
-                answer.set(FAIL, tr("no".equals(mine.state) ? "wait.ask.no" : "wait.ask.late", nick));
+                // 08.12.2026: «setup»: друг пішов переводити збірку на гру через інтернет, можна попроситись знову
+                answer.set(FAIL, tr("no".equals(mine.state) ? "wait.ask.no" : "setup".equals(mine.state) ? "wait.ask.setup" : "wait.ask.late", nick));
                 next.hide(true);
                 w.buttons(close);
                 return;
             }
             // «ok»: друг пустив
             answer.set(DONE, tr("wait.ask.ok", nick));
+            // 08.12.2026 (тікети #308, #309): збірка друга лише для гри поруч. Інша мережа (чи невідомо): адреси в
+            // інтернеті не буде, причина одразу. Та сама мережа: FriendNotices запускає гру, вхід через «Мережева гра»
+            // Збірки ще немає, а мережа та сама: збірка їде як завжди, далі вхід так само через «Мережева гра»
+            if (Boolean.TRUE.equals(mine.hostLan) && !(Boolean.TRUE.equals(mine.sameNet) && !have)) {
+                done[0] = true;
+                if (Boolean.TRUE.equals(mine.sameNet)) {
+                    next.set(DONE, tr("wait.ask.lanGo", nick));
+                } else {
+                    next.set(FAIL, tr(Boolean.FALSE.equals(mine.sameNet) ? "wait.ask.farLan" : "wait.ask.noWorld", nick));
+                }
+                w.buttons(close);
+                return;
+            }
             Friend fr = friend(s, nick);
             if (have) {
                 if (fr != null && fr.world != null) {

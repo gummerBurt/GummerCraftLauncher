@@ -995,7 +995,10 @@ public final class CrashAnalyzer {
                 || DRIVER_DLL.matcher(t).find() || noGlContext(t)) {
             return new Diagnosis("driver", Action.DRIVERS, null, source);
         }
-        if (glFrame(t)) {
+        // 08.12.2026 (тікет #310, AMD Radeon HD 6450, Minecraft 26.2): «IllegalStateException: Failed to wait for frame
+        // completion» у GlCommandEncoder.submit: гра пів години працювала, і відеокарта перестала відповідати (драйвер не
+        // закінчив кадр). Модів у стеку немає, а було «причину визначити не вдалося»
+        if (glFrame(t) || t.contains("---- Minecraft Crash Report ----") && strict.contains("Failed to wait for frame completion")) {
             Diagnosis gl = new Diagnosis("driver", Action.DRIVERS, null, source);
             gl.glCrash = true;
             return gl;
@@ -1121,10 +1124,14 @@ public final class CrashAnalyzer {
         }
         // 27.11.2026 (тікет #139): міксин мода A не вставився в клас іншого мода B («... in veil.neoforge.mixins.json:
         // compat.sodium.DefaultFluidRendererMixin from mod veil failed injection check»): винна пара, а не лише A
-        Diagnosis breaks = modBreaksMod(strict, source);
+        // 08.12.2026 (тікет #306): необов'язковий міксин сумісності («sable ... compat.sodium») не вставився, гра це пережила
+        // і впала пізніше на зовсім іншому (NPE у коді самого Sable). Звіт про збій є, а збою міксина в ньому немає: ці
+        // рядки лога причиною не брати, інакше «Sable не сумісний з Sodium» і зайва заміна Sodium
+        final boolean mixinFatal = crashText == null || MIXIN_FATAL.matcher(crashText).find();
+        Diagnosis breaks = mixinFatal ? modBreaksMod(strict, source) : null;
         if (breaks != null) return breaks;
         Matcher mixin = Pattern.compile("Mixin apply(?: for mod ([A-Za-z0-9_\\-]+))? failed").matcher(strict);
-        if (mixin.find()) {
+        if (mixinFatal && mixin.find()) {
             return new Diagnosis("mixin", Action.REINSTALL, mixin.group(1), source);
         }
         // 04.12.2026 (тікети #231, #226): міксин мода не вставився в код самої гри, а рядка «Mixin apply for mod X failed»
@@ -1132,7 +1139,7 @@ public final class CrashAnalyzer {
         // OptiFine), «MixinApplyError: Mixin [mixins.superbwarfare.json:GeoModelAccessor] ... FAILED during APPLY». Мод
         // береться з назви конфігу міксинів, кнопку «Вимкнути» дасть withMod, якщо такий мод у збірці є
         Matcher inj = MIXIN_CONFIG_FAIL.matcher(strict);
-        if (inj.find()) {
+        if (mixinFatal && inj.find()) {
             String id = inj.group(1) != null ? inj.group(1) : inj.group(2);
             return new Diagnosis("mixin", Action.REINSTALL, mixinModId(id), source);
         }
@@ -1194,6 +1201,12 @@ public final class CrashAnalyzer {
             if (direct.isFile()) c.configFile = direct;
             return c;
         }
+        // 08.12.2026 (тікет #312): міксин мода A, вбудований у клас мода B, звертається до поля чи методу, якого в цій версії B
+        // немає (Let It Walk Propulsion Fix і Let It Walk 1.0.0: NoSuchFieldError ... 'boolean swimming'). Примітки до кадрів
+        // («... from mod letitwalkpropulsionfix») у фігурних дужках, тож правила нижче їх не бачать, і було «Гра падає на
+        // істоті чи блоці у світі». Але назва методу-обробника міксина несе id мода A: «wrapOperation$ccb000$<A>$...»
+        Diagnosis handler = mixinHandlerBreak(t, source);
+        if (handler != null) return handler;
         // 17.11.2026: хто звалив гру. Forge і NeoForge пишуть у звіті «Suspected Mod(s): Назва (modid)», у Fabric
         // помилка в коді мода видна як «... from mod modid» у стеку
         Matcher suspected = Pattern.compile("Suspected Mods?:\\s*([^\\n(]+?)\\s*\\(([a-z0-9_\\-]+)\\)").matcher(t);
@@ -1320,6 +1333,28 @@ public final class CrashAnalyzer {
             if (frame.find()) b = frame.group(1);
         }
         if (b == null || b.equals(a) || BUILTIN.contains(b)) return null;
+        Diagnosis d = new Diagnosis("modBreaksMod", Action.NONE, a + " → " + b, source);
+        d.depId = b;
+        return d;
+    }
+
+    /** Перший кадр стеку звіту: метод-обробник міксина ({@code <тип>$<6 знаків>$<мод>$<назва>}) і, якщо є, мод класу. */
+    private static final Pattern MIXIN_HANDLER_FRAME = Pattern.compile(
+            "\\n(?:java\\.lang\\.)?(?:NoSuchFieldError|NoSuchMethodError|AbstractMethodError|IncompatibleClassChangeError)[^\\n]*"
+                    + "\\n\\s*at (?:[A-Za-z]+/)?(?:([a-z0-9_\\-]+)@[^/\\s]+/)?(?:[a-z]+//)?[A-Za-z0-9_.$/]*?\\.[A-Za-z0-9_]+\\$[a-z0-9]{6}\\$([a-z0-9_]+)\\$");
+
+    /**
+     * 08.12.2026 (тікет #312): помилка «бракує поля чи методу» прямо в коді, який мод A вбудував міксином у клас мода B.
+     * Є B (кадри NeoForge і Forge з {@code <id>@<версія>/}): {@code modBreaksMod} A → B (кнопки іншої версії B чи
+     * вимкнути A); немає (Fabric): {@code modCrash} A.
+     */
+    static Diagnosis mixinHandlerBreak(String t, File source) {
+        int report = Math.max(0, t.lastIndexOf("---- Minecraft Crash Report ----"));
+        Matcher m = MIXIN_HANDLER_FRAME.matcher(t);
+        if (!m.find(report)) return null;
+        String a = m.group(2), b = m.group(1);
+        if (BUILTIN.contains(a)) return null;
+        if (b == null || b.equals(a) || BUILTIN.contains(b)) return new Diagnosis("modCrash", Action.NONE, a, source);
         Diagnosis d = new Diagnosis("modBreaksMod", Action.NONE, a + " → " + b, source);
         d.depId = b;
         return d;
@@ -1736,6 +1771,11 @@ public final class CrashAnalyzer {
     }
 
     /** Конфіг міксинів, що не вставився (див. виклик): група 1 «Critical injection failure», група 2 «MixinApplyError». */
+    /** 08.12.2026 (тікет #306): ознаки того, що гру зупинив саме збій міксина (у тексті звіту про збій). */
+    private static final Pattern MIXIN_FATAL = Pattern.compile(
+            "MixinApplyError|MixinTransformerError|MixinException|InjectionError|InvalidInjection|InvalidMixin"
+            + "|Critical injection failure|FAILED during APPLY|Mixin apply");
+
     private static final Pattern MIXIN_CONFIG_FAIL = Pattern.compile(
             "Critical injection failure:[^\\n]*? in ([A-Za-z0-9_.\\-]+?)\\.json:"
             + "|MixinApplyError: Mixin \\[([A-Za-z0-9_.\\-]+?)\\.json:[^\\]]*\\][^\\n]*FAILED during APPLY");

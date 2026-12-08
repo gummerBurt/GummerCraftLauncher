@@ -182,7 +182,13 @@ public final class FabricVersions {
         manifest.setLibrariesLocation("https://libraries.minecraft.net");
         manifest.setVersionManifest(version);
 
-        pinLoader(instance, loader);
+        try {
+            pinLoader(instance, loader);
+        } catch (IOException e) {
+            // 08.12.2026 (тікет #307): OneDrive не дав переписати файл закріплення; без нього гра однаково стартує з цим
+            // лоадером, а наступного разу лаунчер спробує ще раз
+            log.log(Level.WARNING, "Could not pin the loader " + loader + " for " + instance.getName() + ": " + e);
+        }
         instance.setJavaRuntime(manifest.getJavaRuntime());
         instance.setTitle(manifest.getTitle());
         try {
@@ -215,7 +221,8 @@ public final class FabricVersions {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
-            log.log(Level.WARNING, "Could not download " + address + ", trying the cached copy", e);
+            if (com.skcraft.launcher.util.HttpRequest.isCacheOnly(e)) log.info("Cache-only pass, using the cached copy of " + address);
+            else log.log(Level.WARNING, "Could not download " + address + ", trying the cached copy", e);
         }
         if ((root == null || !root.isArray()) && cache.isFile()) {
             try {

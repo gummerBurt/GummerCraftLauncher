@@ -161,8 +161,15 @@ public final class Friends {
         /** У того, хто проситься, вже є ця збірка (з минулого запрошення). */
         public final boolean have;
         public final long created, expires, answered;
-        /** pending, ok, no, cancel, expired */
+        /** pending, ok, no, cancel, expired, setup (хост пішов налаштовувати гру через інтернет) */
         public final String state;
+        /**
+         * 08.12.2026 (тікети #308, #309): з однієї публічної адреси хост і гість (одна мережа), null: сервер не знає
+         * (старий сервер, IPv4 проти IPv6). Хосту: зараз; гостю: на момент відповіді.
+         */
+        public Boolean sameNet;
+        /** 08.12.2026: гостю: збірка хоста лише для гри поруч (LAN), null: старий лаунчер хоста. */
+        public Boolean hostLan;
 
         JoinAsk(String id, String nick, String pack, boolean have, long created, long expires, String state, long answered) {
             this.id = id;
@@ -469,11 +476,18 @@ public final class Friends {
         return s;
     }
 
+    private static Boolean tri(JsonNode n) {
+        return n.isBoolean() ? Boolean.valueOf(n.asBoolean()) : null;
+    }
+
     private static List<JoinAsk> joins(JsonNode arr, String nickField) {
         List<JoinAsk> out = new ArrayList<JoinAsk>();
         for (JsonNode j : arr) {
             out.add(new JoinAsk(j.path("id").asText(""), j.path(nickField).asText(""), j.path("pack").asText(""), j.path("have").asBoolean(false),
                     j.path("created").asLong(0), j.path("expires").asLong(0), j.path("state").asText("pending"), j.path("answered").asLong(0)));
+            JoinAsk last = out.get(out.size() - 1);
+            last.sameNet = tri(j.path("same_net"));
+            last.hostLan = tri(j.path("host_lan"));
         }
         return Collections.unmodifiableList(out);
     }

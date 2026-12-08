@@ -52,6 +52,16 @@ public final class UiScaleFit {
     static void applySaved(File baseDir) {
         if (!supported() || baseDir == null) return;
         if (System.getProperty(PROPERTY) != null) {
+            // 08.12.2026: новий завантажувач (exe) виставляє збережений масштаб сам, до своєї заставки старту
+            // (StartSplash.applySavedScale), і ставить мітку: це наш масштаб, а не заданий гравцем
+            if ("1".equals(System.getProperty("gummer.uiScale.saved"))) {
+                try {
+                    applied = Double.parseDouble(System.getProperty(PROPERTY));
+                    return;
+                } catch (NumberFormatException ignored) {
+                    // як заданий гравцем
+                }
+            }
             userDefined = true;
             return;
         }

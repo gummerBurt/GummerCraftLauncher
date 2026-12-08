@@ -42,6 +42,8 @@ public final class FriendNotices {
     private static State prev;
     /** Запити до мене, для яких картку вже показано (id -> картка). */
     private static final Map<String, JWindow> joinCards = new HashMap<String, JWindow>();
+    /** 08.12.2026: прохання, для яких зараз у фоні читаємо режим збірки (картки ще немає). */
+    private static final Set<String> joinChecking = new HashSet<String>();
     /** Мої запити, відповідь на які вже оброблено. */
     private static final Set<String> joinHandled = new HashSet<String>();
     /** Друг пустив, чекаємо адресу його світу: нік -> [збірка, до коли]. */
@@ -192,10 +194,33 @@ public final class FriendNotices {
             // 30.11.2026: вимкнено у вкладці «Сповіщення»: прохання минає саме (5 хв); увімкнув знову, і живе з'явиться
             if (!NotifyPrefs.on(NotifyPrefs.JOIN_ASK)) continue;
             final JoinAsk ask = a;
-            int ms = (int) Math.max(5_000L, Math.min(300_000L, (a.expires - s.now) * 1000L));
-            JWindow w = Toasts.show(FunIcon.Kind.HAND, tr("notify.joinTitle", a.nick), tr("notify.join", a.pack),
-                    ms, null, new String[]{tr("notify.joinYes"), tr("notify.joinNo")}, k -> answer(ask, k == 0));
-            joinCards.put(a.id, w);
+            final int ms = (int) Math.max(5_000L, Math.min(300_000L, (a.expires - s.now) * 1000L));
+            // 08.12.2026 (тікети #308, #309): друг з іншої мережі, а збірка хоста, можливо, лише для гри поруч. Режим
+            // збірки читається з диска, тож у фоні; картку показуємо після (поки перевіряємо, удруге не почнемо)
+            if (Boolean.FALSE.equals(a.sameNet)) {
+                if (!joinChecking.add(a.id)) continue;
+                final Instance in = PlayingNow.current();
+                final boolean[] lan = new boolean[1];
+                background(() -> {
+                    lan[0] = lanOnly(in);
+                    return null;
+                }, () -> {
+                    joinChecking.remove(ask.id);
+                    if (joinCards.containsKey(ask.id) || !NotifyPrefs.on(NotifyPrefs.JOIN_ASK)) return;
+                    if (lan[0]) {
+                        joinCards.put(ask.id, Toasts.show(FunIcon.Kind.HAND, tr("notify.joinTitle", ask.nick),
+                                tr("notify.joinFarLan", ask.nick, ask.pack), ms, null,
+                                new String[]{tr("notify.joinFarHow"), tr("notify.joinYes")}, k -> {
+                                    if (k == 0) setup(ask, in);
+                                    else answer(ask, true);
+                                }));
+                    } else {
+                        joinCards.put(ask.id, joinCard(ask, ms));
+                    }
+                });
+                continue;
+            }
+            joinCards.put(a.id, joinCard(ask, ms));
         }
         // запит прострочено чи скасовано: картку прибрати
         for (String id : new HashSet<String>(joinCards.keySet())) {
@@ -203,6 +228,29 @@ public final class FriendNotices {
                 Toasts.close(joinCards.remove(id));
             }
         }
+    }
+
+    private static JWindow joinCard(JoinAsk ask, int ms) {
+        return Toasts.show(FunIcon.Kind.HAND, tr("notify.joinTitle", ask.nick), tr("notify.join", ask.pack),
+                ms, null, new String[]{tr("notify.joinYes"), tr("notify.joinNo")}, k -> answer(ask, k == 0));
+    }
+
+    /** Збірка, у якій зараз граю, налаштована лише для гри поруч (LAN World Plug-n-Play без e4all). Читає диск. */
+    private static boolean lanOnly(Instance in) {
+        if (in == null) return false;
+        com.gummer.launcher.manage.FriendPlay.Result r = com.gummer.launcher.manage.FriendPlay.existing(in);
+        return r != null && r.mode == com.gummer.launcher.manage.FriendPlay.Mode.LAN;
+    }
+
+    /**
+     * 08.12.2026: «Як пустити»: друг далеко, а збірка для гри поруч. Відповідь «setup» (друг одразу бачить причину і може
+     * попроситись знову без паузи) і картка з кроками.
+     */
+    private static void setup(JoinAsk ask, Instance in) {
+        joinCards.remove(ask.id);
+        background(() -> Friends.act("join_answer", "id", ask.id, "ok", "setup", "lan", "1"),
+                () -> Toasts.show(FunIcon.Kind.FRIENDS, tr("notify.joinSetupTitle", ask.nick),
+                        tr("notify.joinSetup", in != null ? in.getTitle() : ask.pack), null));
     }
 
     private static void answer(JoinAsk ask, boolean yes) {
@@ -217,18 +265,18 @@ public final class FriendNotices {
         // бачив «вже йде до тебе». Тепер хост одразу знає, що треба вибрати «Далеко» в «Грі з другом»
         final boolean[] lanOnly = new boolean[1];
         background(() -> {
-            Friends.act("join_answer", "id", ask.id, "ok", yes ? "1" : "0");
-            if (yes && in != null) {
-                com.gummer.launcher.manage.FriendPlay.Result r = com.gummer.launcher.manage.FriendPlay.existing(in);
-                lanOnly[0] = r != null && r.mode == com.gummer.launcher.manage.FriendPlay.Mode.LAN;
-            }
+            // 08.12.2026: режим збірки йде з відповіддю, і гість одразу знає, чи чекати світ в інтернеті
+            if (yes && in != null) lanOnly[0] = lanOnly(in);
+            if (yes && in != null) Friends.act("join_answer", "id", ask.id, "ok", "1", "lan", lanOnly[0] ? "1" : "0");
+            else Friends.act("join_answer", "id", ask.id, "ok", yes ? "1" : "0");
             return null;
         }, () -> {
             if (yes && in != null && !ask.have && launcher != null) {
                 // у друга немає цієї збірки: вона їде тим самим шляхом, що і «Запросити в гру»
                 FriendInvite.sendForJoin(null, launcher, in, ask.nick);
             }
-            if (yes && lanOnly[0]) {
+            // 08.12.2026: друг з тієї самої мережі зайде і в світ лише для мережі: тоді попередження зайве
+            if (yes && lanOnly[0] && !Boolean.TRUE.equals(ask.sameNet)) {
                 Toasts.show(FunIcon.Kind.CONFUSED, tr("notify.joinLanOnlyTitle"), tr("notify.joinLanOnly", ask.nick), null);
             } else if (yes && (in == null || ask.have || launcher == null)) {
                 Toasts.show(FunIcon.Kind.CHECK, tr("notify.joinLetTitle", ask.nick), tr("notify.joinLet"), null);
@@ -245,6 +293,7 @@ public final class FriendNotices {
             if (first) continue; // відповіді до старту лаунчера не сповіщаємо
             if ("ok".equals(a.state)) approved(a, s);
             else if (!NotifyPrefs.on(NotifyPrefs.JOIN_MINE) || FriendWait.watching(a.nick)) continue;
+            else if ("setup".equals(a.state)) Toasts.show(FunIcon.Kind.SUN, tr("notify.joinSetupGuestTitle", a.nick), tr("wait.ask.setup", a.nick), null);
             else if ("no".equals(a.state)) Toasts.show(FunIcon.Kind.SUN, tr("notify.joinNoTitle", a.nick), tr("notify.joinNoText"), null);
             else if ("expired".equals(a.state)) Toasts.show(FunIcon.Kind.SUN, tr("notify.joinLateTitle", a.nick), tr("notify.joinLateText"), null);
         }
@@ -253,6 +302,22 @@ public final class FriendNotices {
     private static void approved(JoinAsk a, State s) {
         // 30.11.2026: вікно очікування (FriendWait) уже показує відповідь: картка лише без нього
         final boolean say = NotifyPrefs.on(NotifyPrefs.JOIN_MINE) && !FriendWait.watching(a.nick);
+        // 08.12.2026 (тікети #308, #309): збірка друга лише для гри поруч. З іншої мережі адреси в інтернеті не буде,
+        // і чекати 2 хв марно: одразу причина. З тієї самої мережі світ видно в «Мережевій грі»: гра запускається без адреси
+        if (Boolean.TRUE.equals(a.hostLan)) {
+            if (Boolean.TRUE.equals(a.sameNet) && a.have) {
+                Instance in = mine(a.nick, a.pack);
+                if (in != null) {
+                    goLan(in, a.nick);
+                    return;
+                }
+            }
+            if (!Boolean.TRUE.equals(a.sameNet)) {
+                if (say) Toasts.show(FunIcon.Kind.CONFUSED, tr("notify.joinOkTitle", a.nick),
+                        tr(Boolean.FALSE.equals(a.sameNet) ? "wait.ask.farLan" : "wait.ask.noWorld", a.nick), null);
+                return;
+            }
+        }
         if (!a.have) {
             if (say) Toasts.show(FunIcon.Kind.SEND, tr("notify.joinOkTitle", a.nick), tr("notify.joinOkPack"), FriendNotices::openAccount);
             return;
@@ -285,6 +350,20 @@ public final class FriendNotices {
                 if (NotifyPrefs.on(NotifyPrefs.JOIN_MINE)) Toasts.show(FunIcon.Kind.CONFUSED, tr("notify.joinNoWorldTitle", (String) w[2]), tr("notify.joinNoWorld"), null);
             }
         }
+    }
+
+    /** 08.12.2026: друг поруч, а світ відкрито лише для мережі: гра без адреси, вхід через «Мережева гра». */
+    private static void goLan(Instance in, String nick) {
+        if (com.gummer.launcher.util.Uninstall.RUNNING_GAMES.get() > 0) {
+            if (NotifyPrefs.on(NotifyPrefs.JOIN_MINE)) Toasts.show(FunIcon.Kind.ESC, tr("notify.joinCloseGameTitle"), tr("notify.joinCloseGame", nick), null);
+            return;
+        }
+        java.util.function.Consumer<Instance> launch = UiHooks.launchInstance;
+        if (launch == null) return;
+        if (NotifyPrefs.on(NotifyPrefs.JOIN_MINE) && !FriendWait.watching(nick)) {
+            Toasts.show(FunIcon.Kind.PLAY, tr("notify.joinGoTitle", nick), tr("wait.ask.lanGo", nick), null);
+        }
+        launch.accept(in);
     }
 
     private static void go(Instance in, String address, String nick) {
