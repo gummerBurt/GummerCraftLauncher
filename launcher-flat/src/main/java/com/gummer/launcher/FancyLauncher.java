@@ -177,7 +177,14 @@ public class FancyLauncher {
                     Thread show = new Thread(() -> {
                         com.gummer.launcher.manage.StartupWarm.await();
                         com.gummer.launcher.shared.StartSplash.status(tr("startSplash.open"), 1.0);
-                        SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> first.setVisible(true)));
+                        SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> {
+                            // 08.12.2026 (гаммер: «вікно загрузки закрилось --> лаунчер відкрився»): заставка закривається до показу вікна.
+                            // Раніше її закривала подія WINDOW_OPENED, тобто вже після появи лаунчера, і мить вона стояла поверх нього.
+                            // У потоці інтерфейсу close() прибирає вікно заставки одразу; подія лишилась запасною для інших вікон
+                            prepaint(first);
+                            com.gummer.launcher.shared.StartSplash.close();
+                            first.setVisible(true);
+                        }));
                     }, "GummerCraft show window");
                     show.setDaemon(true);
                     show.start();
@@ -204,6 +211,33 @@ public class FancyLauncher {
                 }
             }
         });
+    }
+
+    /**
+     * 08.12.2026: вікно один раз малюється в пам'ять ще під заставкою. Перше малювання довге (фон і логотип під розмір
+     * вікна, розмите скло, шрифти), і без цього лаунчер після заставки ~0,3 с стояв порожнім темним вікном.
+     */
+    private static void prepaint(Window w) {
+        if (!(w instanceof RootPaneContainer)) return;
+        try {
+            long t0 = System.nanoTime();
+            JRootPane root = ((RootPaneContainer) w).getRootPane();
+            if (root.getWidth() <= 0 || root.getHeight() <= 0) return;
+            java.awt.geom.AffineTransform at = w.getGraphicsConfiguration().getDefaultTransform();
+            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage((int) Math.ceil(root.getWidth() * at.getScaleX()),
+                    (int) Math.ceil(root.getHeight() * at.getScaleY()), java.awt.image.BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = img.createGraphics();
+            try {
+                g.scale(at.getScaleX(), at.getScaleY());
+                root.paint(g);
+            } finally {
+                g.dispose();
+            }
+            img.flush();
+            log.info("Main window prepainted in " + (System.nanoTime() - t0) / 1000000 + " ms");
+        } catch (Throwable e) {
+            log.fine("Main window not prepainted: " + e); // лише прискорення: вікно намалюється саме, як раніше
+        }
     }
 
     /** Заставка старту: версія, етап «Читаю налаштування» і тексти етапів завантажувача мовою гравця на наступний старт. */

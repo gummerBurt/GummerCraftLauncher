@@ -19,7 +19,6 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.Map;
-import java.util.logging.Level;
 
 import static com.skcraft.launcher.util.SharedLocale.tr;
 
@@ -102,14 +101,15 @@ public class AssetsRoot {
             AssetsRoot.log.info("Building asset virtual tree at '" + destDir.getAbsolutePath() + "'...");
 
             boolean supportsLinks = true;
+            int added = 0;
             for (Map.Entry<String, Asset> entry : index.getObjects().entrySet()) {
                 File objectPath = getObjectPath(entry.getValue());
                 File virtualPath = new File(destDir, entry.getKey());
                 virtualPath.getParentFile().mkdirs();
                 if (!virtualPath.exists()) {
-                    log.log(Level.INFO, "Copying {0} to {1}...", new Object[] {
-                            objectPath.getAbsolutePath(), virtualPath.getAbsolutePath()});
-
+                    // 08.12.2026 (тікет #313): без рядка в лог на кожен файл (їх ~4000), лише підсумок унизу: перший запуск
+                    // нової версії гри витісняв цим із лога звернення весь старт лаунчера
+                    added++;
                     if (!objectPath.exists()) {
                         String message = tr("assets.missingObject", objectPath.getAbsolutePath());
                         throw new LauncherException("Missing object " + objectPath.getAbsolutePath(), message);
@@ -129,6 +129,7 @@ public class AssetsRoot {
                 }
                 processed++;
             }
+            if (added > 0) AssetsRoot.log.info("Asset virtual tree: " + added + " of " + count + " file(s) added");
 
             return destDir;
         }

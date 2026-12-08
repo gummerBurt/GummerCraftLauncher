@@ -260,7 +260,7 @@ public final class SwingHelper {
         final JPanel panel = new JPanel(new BorderLayout(0, 12));
         StringBuilder html = new StringBuilder("<html><div style=\"width: 440px\">");
         if (why != null) {
-            html.append("<b>").append(htmlEscape(tr("errors.why." + why + ".title"))).append("</b><br>")
+            html.append("<b>").append(htmlEscape(com.gummer.launcher.crash.ErrorExplainer.title(why))).append("</b><br>")
                     .append(htmlEscape(whyText)).append("<br><br>")
                     .append("<span style=\"color:#8a8f98\">").append(htmlEscape(tr("errors.technical"))).append(" ")
                     .append(htmlEscape(message)).append("</span>");
@@ -280,7 +280,10 @@ public final class SwingHelper {
 
         // 27.11.2026 (тікети #134, #138, власник: «Зрозуміле вікно з кнопками»): Windows не дає доступу до файлів:
         // кнопки, що відкривають потрібне самі, а не лише текст поради
-        final JPanel fixes = com.gummer.launcher.crash.ErrorExplainer.isAccess(why) ? accessButtons(parent, why) : null;
+        final JPanel fixes = com.gummer.launcher.crash.ErrorExplainer.isAccess(why) ? accessButtons(parent, why)
+                : "runBlocked".equals(why) ? runBlockedPanel() : null;
+        // 08.12.2026: що саме лаунчер пояснив гравцю (видно в лозі звернення)
+        if (why != null) log.info("Error explained to the player: " + why);
 
         final String fullDetails = details != null ? environmentInfo() + details : null;
         if (fullDetails != null) {
@@ -345,6 +348,46 @@ public final class SwingHelper {
         }
 
         JOptionPane.showMessageDialog(parent, panel, title, JOptionPane.ERROR_MESSAGE);
+    }
+
+    /**
+     * 08.12.2026 (тікети #245, #293, #313): антивірус не дає запускати програми. Теки, які треба додати в його винятки,
+     * «Скопіювати теки» і «Відкрити «Безпеку Windows»» (сторінка захисту від вірусів, з неї відкривається і сторонній антивірус).
+     * Лаунчер нічого в антивірусі не змінює і блокування не обходить.
+     */
+    private static JPanel runBlockedPanel() {
+        if (com.skcraft.launcher.util.Environment.detectPlatform() != com.skcraft.launcher.util.Platform.WINDOWS) return null;
+        final String paths = String.join("\n", com.gummer.launcher.util.WindowsSecurityInfo.folders(com.gummer.launcher.crash.CrashDialog.launcher));
+        JPanel box = new JPanel(new BorderLayout(0, 8));
+        box.setOpaque(false);
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        row.setOpaque(false);
+        if (!paths.isEmpty()) {
+            JTextArea area = new JTextArea(paths);
+            area.setFont(new JLabel().getFont());
+            area.setEditable(false);
+            area.setComponentPopupMenu(TextFieldPopupMenu.INSTANCE);
+            area.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
+            box.add(area, BorderLayout.NORTH);
+            final JButton copy = new JButton(tr("errors.runBlocked.copy"));
+            copy.addActionListener(e -> {
+                setClipboard(paths);
+                copy.setText(tr("friends.copied"));
+            });
+            row.add(copy);
+            row.add(Box.createHorizontalStrut(8));
+        }
+        final JButton security = new JButton(tr("errors.runBlocked.security"));
+        security.addActionListener(e -> {
+            try {
+                java.awt.Desktop.getDesktop().browse(new java.net.URI("windowsdefender://threat"));
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(security, tr("errors.runBlocked.manual"), tr("errorTitle"), JOptionPane.INFORMATION_MESSAGE);
+            }
+        });
+        row.add(security);
+        box.add(row, BorderLayout.SOUTH);
+        return box;
     }
 
     /**

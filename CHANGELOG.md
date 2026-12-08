@@ -4,6 +4,12 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.44.7
+
+- **Заставка закривається до появи лаунчера.** Раніше вона ще мить стояла поверх відкритого вікна, а саме вікно спершу було порожнім.
+- **Зрозуміло, коли гру блокує антивірус.** Якщо антивірус не дає запустити Java, лаунчер називає його, показує теки, які потрібно додати у винятки, та дає кнопки «Скопіювати теки» і «Відкрити «Безпеку Windows»».
+- **Повніший лог для підтримки.** Перше встановлення версії більше не витісняє з лога початок роботи лаунчера, а назва антивіруса потрапляє у звернення, навіть якщо він заблокував і PowerShell.
+
 ## 1.44.6
 
 - **Живий рядок стану на заставці.** Поки лаунчер запускається, на заставці видно, що він зараз робить («Читаю налаштування...», «Перевіряю збірки: 3 з 12...»), смужку прогресу та версію. Раніше ці 2-3 секунди картинка просто висіла.
@@ -633,6 +639,8 @@
 ---
 
 ## English changelog
+
+**1.44.7:** The start splash closes before the launcher window opens; it used to stay on top of it for a moment. When an antivirus does not let Java start, the launcher names it, shows the folders to add to its exclusions and has buttons to copy them and to open Windows Security. Support logs keep the launcher start after the first install of a version, and the antivirus name gets into the ticket even when it blocks PowerShell too.
 
 **1.44.6:** A live status line, progress bar and version on the start splash instead of a still picture. The crash helper names both mods when one mod injects into another and does not find what it needs (for example, Let It Walk Propulsion Fix with Let it Walk!), no longer blames another mod just because an optional compatibility mixin failed (Sodium was swapped for nothing), and treats "Failed to wait for frame completion" on Minecraft 26.x as a graphics driver problem. When DNS cannot find a server, the error names the address and explains why the browser still works and what helps. If the games folder is in OneDrive and OneDrive refuses a write, the launcher says so and offers to move the games; the game also starts when the loader pin file cannot be written. "Play with a friend" knows whether you are on the same network: if a friend asks from another network and the build is set up to play nearby, the host sees it before letting them in, the friend sees the reason right away instead of waiting two minutes, and on the same network the game starts by itself and the world is in Multiplayer (our server keeps a hash of the public IP, not the IP itself, for one day). Account, Skins and Users cards grow with the system font on Linux, "Delete the launcher and all builds" also removes an old games folder in Documents, and a hint in the JVM arguments field.
 

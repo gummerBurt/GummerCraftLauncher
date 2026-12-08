@@ -24,6 +24,8 @@ import java.util.Locale;
  */
 public final class ErrorExplainer {
 
+    private static final java.util.regex.Pattern RUN_DENIED = java.util.regex.Pattern.compile("error=5(?![0-9])");
+
     private ErrorExplainer() {
     }
 
@@ -49,7 +51,9 @@ public final class ErrorExplainer {
             // 05.12.2026 (тікет #245): «Cannot run program ...\java: CreateProcess error=5, Access is denied». У того гравця
             // так само не запускались C:\WINDOWS\System32\reg.exe і powershell: антивірус (360 Total Security) не дає
             // лаунчеру запускати жодних програм. Це не запис файлу і не тека: перенесення даних не допоможе
-            if (m.contains("cannot run program") && m.contains("error=5")) {
+            // 08.12.2026: саме код 5, а не 50-59 чи 577 (інші причини). Заборона самої Windows (захист від експлойтів) дає
+            // 367, Захисник 225, групова політика 1260, тож 5 це майже завжди сторонній антивірус
+            if (m.contains("cannot run program") && RUN_DENIED.matcher(m).find()) {
                 return "runBlocked";
             }
             if (m.contains("not enough space") || m.contains("no space left") || m.contains("disk full")) {
@@ -100,6 +104,13 @@ public final class ErrorExplainer {
         return null;
     }
 
+    /** Заголовок пояснення. 08.12.2026 (тікет #313): «runBlocked» з назвою антивіруса, якщо вона відома. */
+    public static String title(String why) {
+        String av = "runBlocked".equals(why) ? com.gummer.launcher.util.WindowsSecurityInfo.otherAntivirus() : null;
+        return av != null ? com.skcraft.launcher.util.SharedLocale.tr("errors.why.runBlocked.titleNamed", av)
+                : com.skcraft.launcher.util.SharedLocale.tr("errors.why." + why + ".title");
+    }
+
     /** Текст пояснення: для «diskNeed» з числами (скільки треба, скільки вільно, диск), решта як є. */
     public static String text(String why, Throwable t) {
         if ("diskNeed".equals(why)) {
@@ -122,6 +133,10 @@ public final class ErrorExplainer {
                             j.to != null ? String.valueOf(j.to) : "");
                 }
             }
+        }
+        if ("runBlocked".equals(why)) {
+            String av = com.gummer.launcher.util.WindowsSecurityInfo.otherAntivirus();
+            if (av != null) return com.skcraft.launcher.util.SharedLocale.tr("errors.why.runBlocked.named", av);
         }
         if ("dns".equals(why)) {
             for (Throwable c = t; c != null; c = c.getCause() == c ? null : c.getCause()) {
