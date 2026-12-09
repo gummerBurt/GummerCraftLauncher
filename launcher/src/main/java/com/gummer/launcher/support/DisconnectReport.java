@@ -168,6 +168,58 @@ public final class DisconnectReport {
                 || r.contains("verify username") || r.contains("not authenticated with minecraft");
     }
 
+    /**
+     * 09.12.2026 (тікет #127): дані від сервера дійшли зіпсованими (DecoderException, «Badly compressed packet»,
+     * DataFormatException «incorrect header check»). Сервер тут ні до чого: пакети псує мережа гравця (провайдер, роутер,
+     * VPN, антивірус з перевіркою трафіку). Допомагає інший шлях до сервера: Cloudflare WARP чи інша мережа.
+     */
+    /**
+     * 09.12.2026 (тікет #314): «EncoderException: unable to fit 2342813 into 3». Один пакет понад 2 МБ (межа довжини
+     * пакета в Minecraft, 3 байти VarInt): найчастіше набитий шалкер, рюкзак чи скриня поруч або велика збірка, найчастіше
+     * у світі друга. Лікує мод Packet Fixer в обох гравців (і на сервері, якщо це сервер).
+     */
+    public boolean isPacketTooBig() {
+        String r = reason.toLowerCase(java.util.Locale.ROOT);
+        return r.contains("unable to fit") && r.contains("into 3") || r.contains("packet too big") || r.contains("packet was too big");
+    }
+
+    public boolean isCorruptStream() {
+        if (isPassword()) return false;
+        String r = reason.toLowerCase(java.util.Locale.ROOT);
+        return r.contains("decoderexception") || r.contains("dataformatexception") || r.contains("badly compressed")
+                || r.contains("incorrect header check") || r.contains("invalid stored block") || r.contains("invalid distance")
+                || r.contains("invalid block type") || r.contains("invalid code lengths");
+    }
+
+    private static final java.util.regex.Pattern HOST_LEFT = java.util.regex.Pattern.compile(
+            "\\[(\\d\\d:\\d\\d:\\d\\d)\\] \\[[^\\]\\n]*\\]: \\[System\\] \\[CHAT\\] ([A-Za-z0-9_]{1,16}) ([^\\n]*)\\r?\\n"
+                    + "\\[\\1\\] \\[[^\\]\\n]*\\]: Client disconnected with reason");
+    private static final java.util.regex.Pattern LAN_CONNECT = java.util.regex.Pattern.compile(
+            "Connecting to ((?:10|127)\\.\\d+\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|172\\.(?:1[6-9]|2\\d|3[01])\\.\\d+\\.\\d+), \\d+");
+
+    /**
+     * 09.12.2026 (тікет #315): гравець у світі друга по локальній мережі (адреса 10.x, 192.168.x, 172.16-31.x), і в ту саму
+     * секунду, коли друг «покинув гру», гру відключило: світ закрив сам хост. {@code lanSeen}: у цьому запуску було
+     * підключення до адреси локальної мережі (рядок «Connecting to» міг бути в попередньому шматку лога). Шматок лога
+     * прочитано як ISO-8859-1. Повертає нік хоста або null.
+     */
+    public static String lanHostLeft(String isoChunk, boolean lanSeen) {
+        if (!lanSeen && !LAN_CONNECT.matcher(isoChunk).find()) return null;
+        java.util.regex.Matcher m = HOST_LEFT.matcher(isoChunk);
+        String who = null;
+        while (m.find()) {
+            String rest = new String(m.group(3).getBytes(java.nio.charset.StandardCharsets.ISO_8859_1), java.nio.charset.StandardCharsets.UTF_8)
+                    .toLowerCase(java.util.Locale.ROOT);
+            if (rest.contains("покинув гру") || rest.contains("left the game") || rest.contains("покинул игру")) who = m.group(2);
+        }
+        return who;
+    }
+
+    /** 09.12.2026: чи є в шматку лога підключення до адреси локальної мережі. */
+    public static boolean lanConnect(String isoChunk) {
+        return LAN_CONNECT.matcher(isoChunk).find();
+    }
+
     /** Тема форми підтримки (ті самі, що в {@link SupportService#TOPICS}). */
     public String topic() {
         return "staldayz".equalsIgnoreCase(game) ? "StalDayZ" : "Main (GummerCraft)";

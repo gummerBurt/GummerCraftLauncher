@@ -219,6 +219,26 @@ public final class CrashDialog {
      * «Sable»». Список рахується одразу ({@link com.gummer.launcher.manage.ModDependents}), щоб назва кнопки казала
      * правду про те, що буде вимкнено.
      */
+    /** 09.12.2026 (тікети #321, #322): увімкнути вимкнений мод, без якого інший мод не працює. */
+    private static JButton enableButton(final JDialog dialog, final Window owner, final Instance instance, final java.io.File file, String name) {
+        final String title = name != null ? name : file.getName();
+        JButton b = new JButton(tr("crash.action.enableMod", title));
+        b.addActionListener(e -> {
+            for (com.gummer.launcher.manage.InstanceMods.Mod m : com.gummer.launcher.manage.InstanceMods.list(instance)) {
+                if (!m.file.equals(file) || m.enabled) continue;
+                try {
+                    com.gummer.launcher.manage.InstanceMods.setEnabled(instance, m, true);
+                } catch (java.io.IOException ex) {
+                    SwingHelper.showErrorDialog(dialog, tr("crash.modEnableFailed", title), tr("errorTitle"), ex);
+                    return;
+                }
+            }
+            dialog.dispose();
+            JOptionPane.showMessageDialog(owner, tr("crash.modEnabled", title), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+        });
+        return b;
+    }
+
     private static JButton disableButton(final JDialog dialog, final Window owner, final Instance instance,
                                          java.util.List<java.io.File> roots, String firstName) {
         final java.util.List<com.gummer.launcher.manage.InstanceMods.Mod> chain = com.gummer.launcher.manage.ModDependents.withDependents(instance, roots);
@@ -390,7 +410,7 @@ public final class CrashDialog {
 
     /** Причини в модах: для них кнопка «Моди збірки». */
     private static final java.util.Set<String> MOD_KEYS = new java.util.HashSet<String>(java.util.Arrays.asList(
-            "duplicateMod", "modConflict", "mixin", "missingDep", "depTooOld", "modCrash", "modClassMissing",
+            "duplicateMod", "modConflict", "mixin", "missingDep", "depTooOld", "modCrash", "modClassMissing", "depDisabled",
             "modBreaksMod", "modSuspect", "modStack", "modLoaderApi", "packageClash", "optionClash", "friendModClash", "friendModVersion"));
     /** Причини, де стара порада радить перевстановити пак: для збірок зі своїми модами є інша (adviceOwn). */
     private static final java.util.Set<String> OWN_ADVICE = new java.util.HashSet<String>(java.util.Arrays.asList(
@@ -539,6 +559,16 @@ public final class CrashDialog {
                     if ("optionClash".equals(d.key) && d.depFile != null) {
                         buttons.add(disableButton(dialog, owner, instance, java.util.Collections.singletonList(d.depFile), d.depName));
                     }
+                }
+                break;
+            case ENABLE_MOD:
+                // 09.12.2026 (тікети #321, #322): Iris без Sodium, який гравець вимкнув: головна дія увімкнути Sodium,
+                // поруч «Вимкнути Iris» (якщо шейдери не потрібні)
+                if (d.depFile != null) primary = enableButton(dialog, owner, instance, d.depFile, d.depName);
+                if (d.modFile != null) {
+                    JButton off = disableButton(dialog, owner, instance, java.util.Collections.singletonList(d.modFile), d.modName);
+                    if (primary == null) primary = off;
+                    else buttons.add(off);
                 }
                 break;
             case FIX_OTHER_MOD:

@@ -1318,7 +1318,19 @@ public final class ModrinthBrowse {
         String t = plainName(a.title);
         if (t.length() < 3) return null;
         for (Hit h : found) if (t.equals(plainName(h.title))) return h;
+        // 09.12.2026 (тікет #324): id «twilightforest», а на CurseForge «The Twilight Forest» (the-twilight-forest): без
+        // «the» попереду, і за slug без дефісів. Лише для id від 6 знаків, щоб не збігались короткі
+        if (t.length() >= 6) {
+            String bare = noThe(t);
+            for (Hit h : found) {
+                if (bare.equals(noThe(plainName(h.title))) || h.slug != null && bare.equals(noThe(plainName(h.slug)))) return h;
+            }
+        }
         return null;
+    }
+
+    private static String noThe(String plain) {
+        return plain.startsWith("the") && plain.length() > 6 ? plain.substring(3) : plain;
     }
 
     /** Назва без регістру, пробілів і розділових знаків, без хвоста в дужках: «Cloth Config API (Fabric/Forge)» -> «clothconfigapi». */

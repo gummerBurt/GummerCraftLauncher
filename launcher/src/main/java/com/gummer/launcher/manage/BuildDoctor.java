@@ -428,7 +428,9 @@ public final class BuildDoctor {
                 : is.kind == PreLaunchCheck.Kind.WRONG_LOADER ? "prelaunch.wrongLoader"
                 : is.kind == PreLaunchCheck.Kind.WRONG_GAME ? "prelaunch.wrongGame"
                 : is.kind == PreLaunchCheck.Kind.INCOMPATIBLE ? "helper.find.incompatible"
-                : is.kind == PreLaunchCheck.Kind.WRONG_DEP ? "helper.find.wrongDep" : "prelaunch.missing";
+                : is.kind == PreLaunchCheck.Kind.WRONG_DEP ? "helper.find.wrongDep"
+                // 09.12.2026 (тікети #321, #322): потрібний мод є, але вимкнений
+                : !is.enable.isEmpty() ? "prelaunch.missingDisabled" : "prelaunch.missing";
         return tr(key, is.mod, is.detail, is.extra);
     }
 
@@ -721,6 +723,19 @@ public final class BuildDoctor {
         for (PreLaunchCheck.Issue is : issues) {
             if (is.kind != PreLaunchCheck.Kind.MISSING || is.disable.isEmpty()) continue;
             if (!is.disable.get(0).file.isFile()) continue; // мод щойно замінено
+            // 09.12.2026 (тікети #321, #322): потрібне лежить у збірці вимкненим: увімкнути, а не качати ще раз
+            boolean enabledAll = !is.enable.isEmpty();
+            for (InstanceMods.Mod m : is.enable) {
+                try {
+                    InstanceMods.setEnabled(instance, m, true);
+                    res.done.add(tr("helper.done.enabled", m.file.getName().replaceAll("\\.disabled$", ""), is.mod));
+                    changed = true;
+                } catch (IOException e) {
+                    enabledAll = false;
+                    res.failed.add(tr("helper.fail.enable", m.file.getName(), e.getLocalizedMessage()));
+                }
+            }
+            if (enabledAll && PreLaunchCheck.find(instance).stream().noneMatch(x -> x.kind == PreLaunchCheck.Kind.MISSING && is.mod.equals(x.mod))) continue;
             say.accept(tr("helper.step.deps", is.mod));
             List<String> got = DepFetch.fetch(instance, is.disable.get(0).file, java.util.Arrays.asList(is.detail.split(",\\s*")), missing);
             for (String s : got) res.done.add(tr("helper.done.dep", s, is.mod));

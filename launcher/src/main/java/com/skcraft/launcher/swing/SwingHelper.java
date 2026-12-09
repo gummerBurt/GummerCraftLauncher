@@ -191,6 +191,18 @@ public final class SwingHelper {
                 SharedLocale.trOr("errors.startupTitle", "Лаунчер не запустився"), t);
     }
 
+    /**
+     * 09.12.2026: вікно «Windows не дає писати в теку даних» з точною причиною ({@code DataDirCheck.warnIfNotWritable}):
+     * жирний заголовок причини, під ним {@code text}, кнопки доступу (захист Windows, перенесення), «Написати в підтримку».
+     *
+     * @param why «access» чи «cloud» (як у {@code ErrorExplainer})
+     */
+    public static void showAccessProblem(Component parent, String why, String text, String technical) {
+        Runnable r = () -> showFriendlyError(parent, technical, tr("errorTitle"), technical, why, text);
+        if (SwingUtilities.isEventDispatchThread()) r.run();
+        else SwingUtilities.invokeLater(r);
+    }
+
     public static void showErrorDialog(Component parentComponent, @NonNull String message,
                                        @NonNull String title) {
         showErrorDialog(parentComponent, message, title, null);
@@ -398,7 +410,9 @@ public final class SwingHelper {
         JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         row.setOpaque(false);
         // 08.12.2026 (тікет #307): OneDrive не дав файл: захист від програм-вимагачів тут ні до чого, лише перенесення
-        if (com.skcraft.launcher.util.Environment.detectPlatform() == com.skcraft.launcher.util.Platform.WINDOWS && !"cloud".equals(why)) {
+        // 09.12.2026: і без неї, коли реєстр каже, що «Контрольований доступ до папок» вимкнено (кнопка нічого б не дала)
+        if (com.skcraft.launcher.util.Environment.detectPlatform() == com.skcraft.launcher.util.Platform.WINDOWS && !"cloud".equals(why)
+                && !Boolean.FALSE.equals(com.gummer.launcher.util.WindowsSecurityInfo.cfaEnabled())) {
             JButton protect = new JButton(tr("crash.action.windowsProtection"));
             protect.setToolTipText(tr("errors.access.protectTip"));
             protect.addActionListener(e -> {
@@ -411,7 +425,8 @@ public final class SwingHelper {
             row.add(protect);
         }
         final com.skcraft.launcher.Launcher launcher = com.gummer.launcher.crash.CrashDialog.launcher;
-        if (launcher != null) {
+        // 09.12.2026: перенесення лише туди, куди писати справді можна і де лаунчер зможе перемкнутись (DataDirCheck.safeTarget)
+        if (launcher != null && com.gummer.launcher.util.DataDirCheck.safeTarget(launcher) != null) {
             JButton move = new JButton(tr("datadir.moveButton"));
             move.setToolTipText(tr("errors.access.moveTip"));
             move.addActionListener(e -> {

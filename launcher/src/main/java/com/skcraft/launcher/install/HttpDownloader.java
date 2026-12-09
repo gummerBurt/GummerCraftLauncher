@@ -236,13 +236,26 @@ public class HttpDownloader implements Downloader {
                 }
                 if (failed.size() > 0) {
                     //throw new IOException(failed.size() + " file(s) could not be downloaded");
-                    throw new IOException(failed.size() + " file(s) could not be downloaded. Please retry the failed downloads by relaunching the modpack and make sure that your internet connection is stable by disabling downloads, videos, streams.. In case it is still failing after a few trys please contact support");
+                    // 09.12.2026 (тікет #323): причина першого файлу (краще та, що про запис на диск) йде як cause, інакше
+                    // «Контрольований доступ до папок» (FileNotFoundException .tmp, Access is denied) губився, і вікно
+                    // радило перевірити інтернет замість кнопок захисту Windows
+                    IOException why = null;
+                    for (HttpDownloadJob job : failed) {
+                        if (job.error == null) continue;
+                        if (why == null || !diskError(why) && diskError(job.error)) why = job.error;
+                    }
+                    throw new IOException(failed.size() + " file(s) could not be downloaded. Please retry the failed downloads by relaunching the modpack and make sure that your internet connection is stable by disabling downloads, videos, streams.. In case it is still failing after a few trys please contact support", why);
                 }
             }
         } finally {
             executor.shutdownNow();
             if (retryExecutor != null) retryExecutor.shutdownNow();
         }
+    }
+
+    /** 09.12.2026: помилка запису на диск (антивірус, «Контрольований доступ»), а не мережі. */
+    static boolean diskError(IOException e) {
+        return e instanceof java.io.FileNotFoundException || e instanceof java.nio.file.FileSystemException;
     }
 
     @Override
@@ -342,6 +355,8 @@ public class HttpDownloader implements Downloader {
         private final String sha1;
         /** 14.11.2026: після розбіжності sha1 файл качається лише з нуля, без докачки через Range. */
         private boolean noResume = false;
+        /** 09.12.2026 (тікет #323): остання помилка цього файлу (для причини в загальній помилці). */
+        private IOException error;
 
         private HttpDownloadJob(File destFile, List<URL> urls, long size, String name, String sha1) {
             this.destFile = destFile;
@@ -371,6 +386,7 @@ public class HttpDownloader implements Downloader {
                 }
             } catch (IOException e) {
                 synchronized (HttpDownloader.this) {
+                    error = e;
                     failed.add(this);
                 }
             } catch (InterruptedException e) {

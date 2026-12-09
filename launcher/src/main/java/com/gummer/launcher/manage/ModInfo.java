@@ -672,6 +672,39 @@ public final class ModInfo implements java.io.Serializable {
         return m;
     }
 
+    /**
+     * 09.12.2026 (тікет #323): обов'язкові залежності мода Forge до 1.13. Там вони не в описі, а в анотації {@code @Mod}
+     * ({@code dependencies = "required-after:creativecore@[1.10,)"}), і Modrinth для таких версій часто не знає залежностей
+     * (набір «Атмосфера» ставив AmbientSounds 3.1.5 без CreativeCore). Читаємо рядок з класу з анотацією. Навмисно окремо
+     * від {@link #depends}: лише для того, що лаунчер сам щойно встановив, щоб не дати хибних тривог у старих збірках.
+     */
+    public static java.util.Set<String> legacyRequired(File jar) {
+        java.util.Set<String> out = new java.util.TreeSet<String>();
+        java.util.regex.Pattern dep = java.util.regex.Pattern.compile("required(?:-after|-before)?:([A-Za-z0-9_\\-]+)");
+        try (ZipFile zip = new ZipFile(jar)) {
+            int scanned = 0;
+            for (java.util.Enumeration<? extends java.util.zip.ZipEntry> en = zip.entries(); en.hasMoreElements() && scanned < 3000; ) {
+                java.util.zip.ZipEntry e = en.nextElement();
+                if (e.isDirectory() || !e.getName().endsWith(".class") || e.getSize() > 512 * 1024) continue;
+                scanned++;
+                byte[] b;
+                try (java.io.InputStream in = zip.getInputStream(e)) {
+                    b = com.google.common.io.ByteStreams.toByteArray(in);
+                }
+                String s = new String(b, java.nio.charset.StandardCharsets.ISO_8859_1);
+                if (!s.contains("Lnet/minecraftforge/fml/common/Mod;") && !s.contains("Lcpw/mods/fml/common/Mod;")) continue;
+                java.util.regex.Matcher m = dep.matcher(s);
+                while (m.find()) {
+                    String id = m.group(1).toLowerCase(Locale.ROOT);
+                    if (!SYSTEM.contains(id)) out.add(id);
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // не jar: без залежностей
+        }
+        return out;
+    }
+
     private static ModInfo mcmod(JsonNode n, File jar) {
         JsonNode list = n.isArray() ? n : n.path("modList");
         JsonNode m = list.isArray() && list.size() > 0 ? list.get(0) : n;

@@ -35,6 +35,11 @@ public final class PreLaunchCheck {
         public String extra = "";
         public final List<InstanceMods.Mod> disable = new ArrayList<InstanceMods.Mod>();
         /**
+         * 09.12.2026 (тікети #321, #322): MISSING: потрібний мод у збірці є, але вимкнений (гравець вимкнув Sodium, а Iris
+         * без нього не працює). «Помічник» вмикає їх замість того, щоб качати ще раз.
+         */
+        public final List<InstanceMods.Mod> enable = new ArrayList<InstanceMods.Mod>();
+        /**
          * 26.11.2026: INCOMPATIBLE: мод, який оголосив несумісність саме з версіями (не «з усіма»), або null. Тоді
          * {@link CompatFix} може поставити іншу версію одного з двох замість вимкнення.
          */
@@ -246,11 +251,47 @@ public final class PreLaunchCheck {
             // Collective у Forge-збірці «вимагав» fabric: хибна тривога гірша за пропуск
             if (!checkDepends(loader, e.getValue(), connector)) continue;
             for (String d : e.getValue().dependsFor(loader, game)) if (!have.contains(d)) miss.add(d);
+            // 09.12.2026 (тікети #321, #322): Iris на NeoForge не оголошує Sodium обов'язковим, а без нього падає ще на старті
+            for (String d : impliedDeps(e.getValue(), loader)) if (!have.contains(d) && !miss.contains(d)) miss.add(d);
             if (miss.isEmpty()) continue;
             Issue is = new Issue(Kind.MISSING, e.getValue().name, String.join(", ", miss));
             is.disable.add(e.getKey());
+            // 09.12.2026: те, чого бракує, лежить у збірці вимкненим: увімкнути, а не качати
+            for (InstanceMods.Mod m : all) {
+                if (m.enabled) continue;
+                java.util.Set<String> p = ModInfo.of(m.file).provides;
+                for (String d : miss) {
+                    if (p.contains(d)) {
+                        is.enable.add(m);
+                        break;
+                    }
+                }
+            }
             out.add(is);
         }
+        return out;
+    }
+
+    /**
+     * 09.12.2026 (тікети #321, #322): залежності, яких мод не оголошує, але без яких не працює. Iris на NeoForge завжди
+     * працює поверх Sodium. На Fabric Iris оголошує Sodium сам (а давні версії працювали і без нього), на Forge шейдери
+     * дає Oculus з Embeddium: їх не чіпаємо.
+     */
+    public static List<String> impliedDeps(ModInfo mi, String loader) {
+        List<String> out = new ArrayList<String>();
+        if (mi.provides.contains("iris") && "neoforge".equals(loader)) {
+            out.add("sodium");
+        }
+        return out;
+    }
+
+    /**
+     * 09.12.2026 (тікети #321, #322): обов'язкові залежності мода для цієї збірки разом з неявними ({@link #impliedDeps}):
+     * для вікна «Моди» (попередити перед вимкненням Sodium під Iris) і ланцюжка «Вимкнути разом з ...».
+     */
+    public static java.util.Set<String> depends(ModInfo mi, String loader, String game) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<String>(mi.dependsFor(loader, game));
+        out.addAll(impliedDeps(mi, loader));
         return out;
     }
 

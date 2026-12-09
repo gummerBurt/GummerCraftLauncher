@@ -306,6 +306,8 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
 
     /** Скільки байтів {@code latest.log} уже переглянуто на адресу з самих цифр (лише потік стеження). */
     private long portLogPos = -1;
+    /** 09.12.2026 (тікет #315): у цьому запуску було підключення до світу в локальній мережі. */
+    private boolean lanSeen;
 
     /**
      * 30.11.2026 (тікет #174): гравець ввів у «Пряме підключення» лише порт з чату (54778) без адреси, гра пише «Невідомий
@@ -330,6 +332,20 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         int nl = chunk.lastIndexOf('\n');
         if (nl < 0) return false;
         portLogPos = from + nl + 1;
+        // 09.12.2026 (тікет #315): друг закрив свій світ (LAN), і гостя відключило: пояснити, що це не помилка
+        final String text = chunk.substring(0, nl + 1);
+        final String host = com.gummer.launcher.support.DisconnectReport.lanHostLeft(text, lanSeen);
+        lanSeen |= com.gummer.launcher.support.DisconnectReport.lanConnect(text);
+        if (host != null) {
+            log.info("Disconnected from a LAN world right after its host " + host + " left, showing the hint");
+            SwingUtilities.invokeLater(new Runnable() {
+                @Override
+                public void run() {
+                    JOptionPane.showMessageDialog(owner, tr("disconnect.lanHostLeft.text", host), tr("disconnect.lanHostLeft.title"),
+                            JOptionPane.INFORMATION_MESSAGE);
+                }
+            });
+        }
         final String port = com.gummer.launcher.support.DisconnectReport.portOnlyConnect(chunk.substring(0, nl + 1));
         if (port == null) {
             // 07.12.2026 (тікет #278): та сама підказка для адреси з комою замість крапки («mc,rpmserver.com»)
@@ -506,6 +522,29 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                     showPortOnlyHint(report.server.replace(":25565", ""));
                 } else if (com.gummer.launcher.support.DisconnectReport.commaFixed(report.server) != null) {
                     showCommaHint(report.server);
+                } else if (report.isPacketTooBig()) {
+                    // 09.12.2026 (тікет #314): пакет понад 2 МБ, порада Packet Fixer обом; звернення до нас лише на кнопку
+                    String text = tr("disconnect.packetBig.text", report.server.isEmpty() ? "?" : report.server);
+                    if (support == null) {
+                        JOptionPane.showMessageDialog(owner, text, tr("disconnect.packetBig.title"), JOptionPane.INFORMATION_MESSAGE);
+                    } else {
+                        Object[] options = {tr("disconnect.authTimeout.support"), tr("disconnect.foreign.ok")};
+                        int choice = JOptionPane.showOptionDialog(owner, text, tr("disconnect.packetBig.title"),
+                                JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, options, options[1]);
+                        if (choice == 0) support.open(null, report.topic(), report.text());
+                    }
+                } else if (report.isCorruptStream()) {
+                    // 09.12.2026 (тікет #127): пакети від сервера дійшли зіпсованими: пояснення і порада змінити шлях до
+                    // сервера (WARP), звернення до нас лише на окрему кнопку
+                    String text = tr("disconnect.corrupt.text", report.server.isEmpty() ? "?" : report.server);
+                    if (support == null) {
+                        JOptionPane.showMessageDialog(owner, text, tr("disconnect.corrupt.title"), JOptionPane.INFORMATION_MESSAGE);
+                    } else {
+                        Object[] options = {tr("disconnect.authTimeout.support"), tr("disconnect.foreign.ok")};
+                        int choice = JOptionPane.showOptionDialog(owner, text, tr("disconnect.corrupt.title"),
+                                JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, options, options[1]);
+                        if (choice == 0) support.open(null, report.topic(), report.text());
+                    }
                 } else if (!report.isOurServer()) {
                     // 28.11.2026 (тікети #148, #151): відмова чужого ліцензійного сервера, підтримка GummerCraft тут не допоможе.
                     // 04.12.2026 (тікет #215): так само з будь-якою іншою причиною (сервер вимкнений, «Connection refused»,

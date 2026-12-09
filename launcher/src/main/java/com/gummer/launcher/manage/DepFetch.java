@@ -76,7 +76,7 @@ public final class DepFetch {
             if (missing != null) missing.addAll(depIds);
             return installed;
         }
-        boolean viaMod = false;
+        boolean viaMod = false, cfDepsTried = false;
         if (modFile != null && modFile.isFile()) {
             try {
                 JsonNode v = ModrinthBrowse.getJson(API + "version_file/" + ModrinthBrowse.sha(modFile, "SHA-1") + "?algorithm=sha1");
@@ -90,6 +90,7 @@ public final class DepFetch {
                 int before = installed.size();
                 com.gummer.launcher.curseforge.CurseBrowse.dependenciesOf(modFile, game, loaders, dir, installed, miss);
                 viaMod = installed.size() > before;
+                cfDepsTried = true;
             }
         }
         // за id: якщо мода нема на Modrinth або його версія не назвала саме цієї залежності
@@ -121,6 +122,18 @@ public final class DepFetch {
                 // 25.11.2026 (власник: «чого немає на модрінті, потрібно спробувати знайти на курс форджі»): немає на
                 // Modrinth чи немає там під цю гру: той самий мод на CurseForge, лише точний збіг slug чи назви
                 String got = com.gummer.launcher.curseforge.CurseBrowse.installSameAs(h, game, loaders, dir, installed, miss, null, seen, 0);
+                // 09.12.2026 (тікет #324): за id не знайшлось (CurseForge не шукає «twilightforest» злитно), а мод, якому
+                // бракує, є на Modrinth: його залежності за даними CurseForge (там вони з точними id проєктів). Один раз
+                if (got == null && !cfDepsTried && modFile != null && modFile.isFile()) {
+                    cfDepsTried = true;
+                    int before = installed.size();
+                    List<String> cfMiss = new ArrayList<String>();
+                    com.gummer.launcher.curseforge.CurseBrowse.dependenciesOf(modFile, game, loaders, dir, installed, cfMiss);
+                    if (installed.size() > before) {
+                        got = String.join(", ", installed.subList(before, installed.size()));
+                        log.info("Dependency " + id + ": fetched dependencies of " + modFile.getName() + " from CurseForge: " + got);
+                    }
+                }
                 if (got == null) miss.add(id);
                 else log.info("Dependency " + id + " fetched from CurseForge: " + got);
             }

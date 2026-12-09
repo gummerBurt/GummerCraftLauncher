@@ -128,6 +128,31 @@ public final class WindowsSecurityInfo {
         return found;
     }
 
+    private static final String CFA_POLICY_KEY = "SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Windows Defender Exploit Guard\\Controlled Folder Access";
+
+    /**
+     * 09.12.2026: чи «Контрольований доступ до папок» справді блокує (значення 1; 2 і 4 лише аудит, 3 лише диски). З
+     * реєстру, миттєво, без PowerShell; групова політика має перевагу. null: невідомо (немає значення, не Windows, інший
+     * антивірус замість Захисника, реєстр не прочитався).
+     */
+    public static Boolean cfaEnabled() {
+        if (!System.getProperty("os.name", "").startsWith("Windows")) return null;
+        String test = System.getProperty("gummer.test.cfa"); // проби: 1 / 0
+        if (test != null && !test.isEmpty()) return "1".equals(test.trim());
+        try {
+            int wow = com.sun.jna.platform.win32.WinNT.KEY_WOW64_64KEY;
+            com.sun.jna.platform.win32.WinReg.HKEY root = com.sun.jna.platform.win32.WinReg.HKEY_LOCAL_MACHINE;
+            for (String key : new String[]{CFA_POLICY_KEY, CFA_KEY}) {
+                if (!com.sun.jna.platform.win32.Advapi32Util.registryKeyExists(root, key, wow)) continue;
+                if (!com.sun.jna.platform.win32.Advapi32Util.registryValueExists(root, key, "EnableControlledFolderAccess", wow)) continue;
+                return com.sun.jna.platform.win32.Advapi32Util.registryGetIntValue(root, key, "EnableControlledFolderAccess", wow) == 1;
+            }
+        } catch (Throwable t) {
+            log.info("Controlled folder access state unavailable: " + t);
+        }
+        return null;
+    }
+
     private static String cfaFromRegistry() {
         try {
             int wow = com.sun.jna.platform.win32.WinNT.KEY_WOW64_64KEY;

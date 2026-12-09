@@ -58,6 +58,8 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
 public final class Launcher {
 
     public static final int PROTOCOL_VERSION = 3;
+    /** Версія exe-завантажувача ({@code --bootstrap-version}), 0: без нього. 2 і новіше читає bootstrap.yml з AppData. */
+    public static volatile int bootstrapVersion;
     public static String HASTE_URL;
 
     @Getter
@@ -477,8 +479,14 @@ public final class Launcher {
 
         Integer bsVersion = options.getBootstrapVersion();
         log.info(bsVersion != null ? "Bootstrap version " + bsVersion + " detected" : "Not bootstrapped");
+        bootstrapVersion = bsVersion != null ? bsVersion : 0;
 
         File dir = options.getDir();
+        // 09.12.2026: тестовий лаунчер без exe з -Dgummer.bootstrap.local: тека з тестового bootstrap.yml, як у exe
+        String testBoot = System.getProperty("gummer.bootstrap.local");
+        if (dir == null && testBoot != null && !testBoot.trim().isEmpty()) {
+            dir = com.gummer.launcher.util.BootCfg.get().getWorkingDirectory();
+        }
         if (dir != null) {
             dir = dir.getAbsoluteFile();
             log.info("Using given base directory " + dir.getAbsolutePath());

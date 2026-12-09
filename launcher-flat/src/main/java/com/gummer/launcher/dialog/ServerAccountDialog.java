@@ -726,7 +726,8 @@ public class ServerAccountDialog extends JDialog {
         facts.add(AccountUi.factTile(FunIcon.Kind.STAR, "...", tr("serverAccount.cabinetTotal")), "span 2");
         body.add(facts);
         JPanel sc = sectionCard(FunIcon.Kind.MAP, tr("serverAccount.cabinetServers"));
-        sc.add(muted(tr("serverAccount.cabinetLoading")), "span, h 96!");
+        // 09.12.2026 (гаммер: «вікно аккаунту після логіну» з загрузочною смужкою)
+        sc.add(com.gummer.launcher.look.Loading.busy(tr("serverAccount.cabinetLoading")), "span, growx, h 96!");
         body.add(sc, "gaptop 2");
         JPanel pc = sectionCard(FunIcon.Kind.SHIELD, tr("serverAccount.cabinetPerks"));
         pc.add(muted(" "), "span, h 60!");
@@ -993,6 +994,8 @@ public class ServerAccountDialog extends JDialog {
             // 29.11.2026 (власник, компроміс): скіна немає: стандартний Стів з сервера і підпис «Скін ще не завантажено»,
             // місце під фігурку завжди є, тож картки серверів однієї висоти
             add(preview, "h 200!");
+            // 09.12.2026 (гаммер: смужка завантаження там, де підгрузка на очах): поки скін вантажиться чи відправляється
+            add(com.gummer.launcher.look.Loading.stripWhile(state, tr("serverAccount.skinLoading"), tr("serverAccount.uploading")), "h 6!, gapx 30 30");
             state.setFont(state.getFont().deriveFont(12.5f));
             state.setForeground(LookTheme.palette().text3);
             add(state, "wmin 0");

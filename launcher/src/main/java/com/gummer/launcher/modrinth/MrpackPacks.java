@@ -733,7 +733,8 @@ public final class MrpackPacks implements ProgressObservable {
      * качав («Завантаження»), потім вікно з браузером. Повертає, скільки взято з Modrinth. 25.11.2026: винесено з
      * {@link #importCurseForge}.
      */
-    private int cfBlocked(String title, java.util.List<com.gummer.launcher.curseforge.CurseForge.Blocked> blocked) throws InterruptedException {
+    /** 09.12.2026: і для оновлення збірки CurseForge ({@link MrpackUpdate}). */
+    int cfBlocked(String title, java.util.List<com.gummer.launcher.curseforge.CurseForge.Blocked> blocked) throws InterruptedException {
         int fromModrinth = 0;
         if (!blocked.isEmpty()) {
             // 1.40.0: спершу точні копії на Modrinth за sha1 (той самий файл, без браузера)

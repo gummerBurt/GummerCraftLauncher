@@ -4,6 +4,21 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.44.8
+
+- **Смужка завантаження.** У вікні акаунта після входу (дані кабінету, поточний скін, відправка скіна), у списку друзів, у «Наборах модів», у картці оновлення збірки і у вікні видалення тепер видно смужку завантаження, а не лише напис.
+- **Лаунчер відкривається поверх інших вікон.** Якщо під час запуску відкрите інше вікно (наприклад, Telegram), лаунчер більше не з'являється під ним.
+- **Iris без Sodium.** Якщо вимкнути Sodium, а Iris залишити, гра падає ще на запуску. Раніше лаунчер радив перевстановити збірку, тепер пише, що Iris не працює без Sodium, і дає кнопку «Увімкнути «Sodium»». «Помічник» теж це бачить і вмикає Sodium сам, вікно «Моди» попереджає ще до вимкнення, а пресет FPS пише, що рендерер вимкнено.
+- **Набори модів на старих версіях.** Набір «Атмосфера» на Minecraft 1.12.2 ставив AmbientSounds без потрібного йому CreativeCore. Тепер лаунчер читає залежності старих модів з самого мода та докачує їх.
+- **The Twilight Forest та схожі назви.** Коли мод потребує The Twilight Forest, лаунчер знаходить його на CurseForge, навіть якщо id мода («twilightforest») не збігається з назвою.
+- **«Контрольований доступ до папок» під час оновлення лаунчера.** Якщо Windows не дав записати файли оновлення, вікно помилки показує кнопки захисту Windows, а не пораду перевірити інтернет.
+- **Дані від сервера дійшли зіпсованими.** Якщо гру відключило через пошкоджені дані («DecoderException», «invalid distance too far back»), лаунчер пояснює, що їх псує мережа, і радить Cloudflare WARP або іншу мережу.
+- **Друг закрив свій світ.** Якщо ти грав у світі друга по локальній мережі, а друг вийшов з гри, лаунчер пояснює, чому тебе відключило.
+- **Оновлення збірок з CurseForge.** Збірки, встановлені з CurseForge (наприклад, All the Mods 10), тепер оновлюються так само, як збірки з Modrinth: у «Керуванні збіркою» видно нову версію, перед оновленням лаунчер показує, що зміниться, твої зміни лишаються, а попередню версію можна повернути. Моди, які автори дозволяють качати лише з сайту CurseForge, лаунчер попросить завантажити, як і при встановленні.
+- **Завеликий пакет даних.** Якщо гру відключило з «unable to fit ... into 3» (найчастіше у світі друга), лаунчер пояснює причину і радить мод Packet Fixer обом гравцям.
+- **Коли Windows не дає писати в теку гри.** Якщо «Контрольований доступ до папок», OneDrive чи антивірус не дають лаунчеру записувати файли, він одразу після запуску пише, що саме заважає і що з цим зробити. Кнопка «Відкрити захист Windows» з'являється, лише коли цей захист справді увімкнено, а «Перенести» лише тоді, коли перенесення справді вдасться.
+- **Гра переїжджає в C:\GummerCraft.** Коли лаунчер сам пропонує перенести гру, він переносить її в `C:\GummerCraft`: це видима тека поза «Документами» та OneDrive, і моди там легко знайти без лаунчера. Якщо в корінь диска C писати не можна, гра переїжджає в `%LOCALAPPDATA%\GummerCraft\data`. Спершу все копіюється, потім лаунчер перемикається на нову теку, а стара залишається, доки лаунчер не запуститься з нової. З OneDrive гра більше не переноситься перейменуванням, тож файли не зникають з хмари.
+
 ## 1.44.7
 
 - **Заставка закривається до появи лаунчера.** Раніше вона ще мить стояла поверх відкритого вікна, а саме вікно спершу було порожнім.
@@ -639,6 +654,8 @@
 ---
 
 ## English changelog
+
+**1.44.8:** CurseForge builds update like Modrinth builds: the new version is shown in build management, the launcher shows what will change, your changes stay and the previous version can be restored. When Windows (Controlled folder access, OneDrive or an antivirus) does not let the launcher write to the game folder, it says right after start what is blocking it and what to do; the Windows Security button shows only when that protection is on, and the move button only when the move will work. The game moves to C:\GummerCraft (or %LOCALAPPDATA%\GummerCraft\data if the root of drive C is not writable): everything is copied first and the old folder stays until the launcher starts from the new one; from OneDrive it is no longer moved by renaming. When Iris is left without Sodium, the launcher says so and has a button to turn Sodium back on; the helper, the Mods window and the FPS preset know about it too. Mod sets on old versions download the dependencies of old mods (AmbientSounds and CreativeCore on 1.12.2), and The Twilight Forest is found on CurseForge by its id. Clear explanations when data from the server arrives corrupted, when a friend closes their world and when a data packet is too large (Packet Fixer). Windows Security buttons when Controlled folder access blocks a launcher update. Loading bars in the account window, friends list, mod sets, build update card and uninstall window, and the launcher no longer opens under other windows such as Telegram.
 
 **1.44.7:** The start splash closes before the launcher window opens; it used to stay on top of it for a moment. When an antivirus does not let Java start, the launcher names it, shows the folders to add to its exclusions and has buttons to copy them and to open Windows Security. Support logs keep the launcher start after the first install of a version, and the antivirus name gets into the ticket even when it blocks PowerShell too.
 

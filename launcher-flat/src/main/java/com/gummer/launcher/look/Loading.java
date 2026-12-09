@@ -250,6 +250,61 @@ public final class Loading {
         b.revalidate();
     }
 
+    /**
+     * 09.12.2026 (гаммер: «місця, в яких є підгрузка, теж зробити з загрузочною полоскою: вікно акаунта після логіну і
+     * всі місця, де є підгрузка на очах гравця»): та сама смужка, що у «Помічнику» та імпорті (JProgressBar без кінця,
+     * 8 px), і напис під нею. Ставиться замість напису «Завантажую...» там, де дані йдуть з мережі чи диска.
+     */
+    public static JPanel busy(String text) {
+        JPanel p = new JPanel(new net.miginfocom.swing.MigLayout("insets 6 0 6 0, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
+        p.setOpaque(false);
+        p.add(strip(), "h 8!");
+        if (text != null && !text.isEmpty()) {
+            JLabel l = new JLabel(text);
+            l.setForeground(LookTheme.palette().text2);
+            p.add(l, "wmin 0");
+        }
+        return p;
+    }
+
+    /** Смужка завантаження без кінця (крутиться, поки видима). */
+    public static JProgressBar strip() {
+        JProgressBar bar = new JProgressBar();
+        bar.setIndeterminate(true);
+        return bar;
+    }
+
+    /**
+     * 09.12.2026: смужка над написом стану, видима лише поки в написі текст завантаження ({@code busy}: точний текст чи
+     * його частина) і сам напис видимий. Напис міняє код як і раніше, смужка ховається і з'являється сама. Місце під неї
+     * лишається (додавати без hidemode 3), тож нічого не стрибає, коли вона зникає.
+     */
+    public static JProgressBar stripWhile(final JComponent label, final String... busy) {
+        final JProgressBar bar = strip();
+        final Runnable sync = () -> {
+            String t = label instanceof JLabel ? ((JLabel) label).getText()
+                    : label instanceof javax.swing.text.JTextComponent ? ((javax.swing.text.JTextComponent) label).getText() : null;
+            boolean on = false;
+            if (t != null && label.isVisible()) for (String b : busy) on |= b != null && !b.isEmpty() && t.contains(b);
+            if (bar.isVisible() != on) bar.setVisible(on);
+            bar.setIndeterminate(on); // прихована не крутиться даремно
+        };
+        label.addPropertyChangeListener("text", e -> sync.run());
+        if (label instanceof javax.swing.text.JTextComponent) {
+            ((javax.swing.text.JTextComponent) label).getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+                public void insertUpdate(javax.swing.event.DocumentEvent e) { SwingUtilities.invokeLater(sync); }
+                public void removeUpdate(javax.swing.event.DocumentEvent e) { SwingUtilities.invokeLater(sync); }
+                public void changedUpdate(javax.swing.event.DocumentEvent e) { }
+            });
+        }
+        label.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentShown(java.awt.event.ComponentEvent e) { sync.run(); }
+            @Override public void componentHidden(java.awt.event.ComponentEvent e) { sync.run(); }
+        });
+        sync.run();
+        return bar;
+    }
+
     /** Кілька заглушок у список (до приходу першої сторінки результатів). */
     public static void fill(JComponent list, int count, int height, int icon, Object constraints) {
         for (int i = 0; i < count; i++) list.add(new Skeleton(height, icon), constraints);

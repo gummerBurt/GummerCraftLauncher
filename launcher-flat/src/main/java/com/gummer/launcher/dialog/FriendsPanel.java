@@ -176,7 +176,9 @@ final class FriendsPanel extends JPanel {
         list.removeAll();
         if (s == null) {
             boolean net = Friends.lastError() != null;
-            list.add(AccountUi.empty(net ? FunIcon.Kind.CONFUSED : FunIcon.Kind.FRIENDS, net ? tr("friends.noNet") : tr("friends.loading")));
+            // 09.12.2026: поки список іде з сервера, смужка завантаження, а не лише напис
+            if (net) list.add(AccountUi.empty(FunIcon.Kind.CONFUSED, tr("friends.noNet")));
+            else list.add(com.gummer.launcher.look.Loading.busy(tr("friends.loading")), "growx, wmin 0");
         } else if (mode == Mode.REQUESTS) {
             buildRequests(s);
         } else if (mode == Mode.INVITES) {

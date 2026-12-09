@@ -273,6 +273,8 @@ final class ModSetsPage extends JPanel {
             c.add(rows, "wmin 0");
             status = LookUi.body(tr("sets.checking"), true);
             status.setFont(status.getFont().deriveFont(12f));
+            // 09.12.2026: смужка завантаження, поки набір перевіряється
+            c.add(com.gummer.launcher.look.Loading.stripWhile(status, tr("sets.checking")), "h 6!, gaptop 4, hidemode 3");
             c.add(status, "wmin 0, gaptop 2, hidemode 3");
             JPanel actions = new JPanel(new MigLayout("insets 0, gap 8, hidemode 3", "[][]push", "[32!]"));
             actions.setOpaque(false);

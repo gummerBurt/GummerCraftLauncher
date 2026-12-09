@@ -448,6 +448,23 @@ public final class ModSets {
                     break;
                 }
             }
+            // 09.12.2026 (тікет #323): мод Forge до 1.13, якому Modrinth не знає залежностей (AmbientSounds 3.1.5 без
+            // CreativeCore): залежності з анотації @Mod, бракує: довантажити
+            if (failed == null && loaders != null && java.util.Arrays.asList(loaders).contains("forge")) {
+                Set<String> have = new HashSet<String>();
+                for (InstanceMods.Mod m : InstanceMods.list(instance)) if (m.enabled) have.addAll(ModInfo.of(m.file).provides);
+                for (String f : names(dir)) {
+                    if (before.contains(f) || !f.endsWith(".jar")) continue;
+                    File jar = new File(dir, f);
+                    if (!ModInfo.of(jar).loaders.contains("mcmod")) continue;
+                    List<String> need = new ArrayList<String>();
+                    for (String d : ModInfo.legacyRequired(jar)) if (!have.contains(d)) need.add(d);
+                    if (need.isEmpty()) continue;
+                    log.info("Mod set " + plan.id + ": " + f + " needs " + need + " (from @Mod), fetching");
+                    for (String n : DepFetch.fetch(instance, jar, need, missing)) titles.add(n);
+                    have.addAll(need);
+                }
+            }
             List<String> got = new ArrayList<String>();
             for (String f : names(dir)) if (!before.contains(f)) got.add(f);
             if (failed == null && (!conflicts.isEmpty() || !missing.isEmpty())) {

@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.44.7
+## What's new in 1.44.8
+
+**1.44.8 (hotfix):** CurseForge builds update like Modrinth builds. When Windows (Controlled folder access, OneDrive or an antivirus) does not let the launcher write, it says why right after start and can move the game to C:\GummerCraft. Clear help for Iris without Sodium, corrupted data from the server, a friend closing their world and too large data packets. Loading bars wherever the launcher loads something, and the launcher no longer opens under other windows.
 
 **1.44.7 (hotfix):** The start splash closes before the launcher window opens. When an antivirus does not let Java start, the launcher names it, shows the folders to add to its exclusions and gives buttons for that. A more complete log for support.
 

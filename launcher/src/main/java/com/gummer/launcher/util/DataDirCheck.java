@@ -33,8 +33,8 @@ import java.util.logging.Level;
  * Гравці, у яких гра з Документів іде, цього ніколи не побачать.</p>
  *
  * <p><b>Перехід</b> ({@link #offerMove}): з 05.12.2026 повне перенесення ({@link DataDirMoveUi#moveTo}) на безпечну
- * ({@code %LOCALAPPDATA%\GummerCraft\data} поруч з установкою лаунчера, якщо шлях підходить, інакше
- * {@code C:\GummerCraft}): усі збірки, світи, Java, акаунт, налаштування, з розміром, поступом, «Скасувати», відкатом і
+ * (з 09.12.2026 {@code C:\GummerCraft}, якщо там можна створити теку, інакше {@code %LOCALAPPDATA%\GummerCraft\data};
+ * див. {@link #safeDir}): усі збірки, світи, Java, акаунт, налаштування, з розміром, поступом, «Скасувати», відкатом і
  * перезапуском. До того лише дрібні файли гравця і нова тека, а модпаки і свої збірки лишались у старій теці (лаунчер
  * відкривався без них). Портативний лаунчер (тека не з {@code bootstrap.yml}) не чіпається: лише порада.</p>
  */
@@ -87,18 +87,55 @@ public final class DataDirCheck {
         return false;
     }
 
-    /** Безпечна тека для даних або null, якщо такої не знайшлось. Нічого не створює. */
+    /**
+     * Безпечна тека для даних або null, якщо такої не знайшлось. Нічого не лишає на диску.
+     *
+     * <p>09.12.2026 (гаммер: «3 + запасний 1»): спершу {@code C:\GummerCraft}: видима (гравець знайде моди і сам, без
+     * лаунчера; {@code AppData} Windows ховає), без «Контрольованого доступу», OneDrive і кирилиці з імені користувача в
+     * шляху. Якщо в корінь диска писати не можна (шкільні, робочі ПК) чи там чужа тека: {@code %LOCALAPPDATA%\GummerCraft\data}.
+     * До того було навпаки. Проби: {@code -Dgummer.bootstrap.root} замість {@code C:\GummerCraft},
+     * {@code -Dgummer.bootstrap.local} замість {@code %LOCALAPPDATA%\GummerCraft}.</p>
+     */
     static File safeDir() {
-        String local = System.getenv("LOCALAPPDATA");
+        File root = rootDir();
+        if (root != null && usable(root) && canCreate(root)) return root;
+        String test = System.getProperty("gummer.bootstrap.local");
+        String local = test != null && !test.trim().isEmpty() ? test.trim() : System.getenv("LOCALAPPDATA");
         if (local != null && !local.trim().isEmpty()) {
-            File data = new File(local.trim(), "GummerCraft" + File.separator + "data");
-            if (usable(data)) return data;
+            File data = test != null && !test.trim().isEmpty() ? new File(local, "data")
+                    : new File(local.trim(), "GummerCraft" + File.separator + "data");
+            if (usable(data) && canCreate(data)) return data;
         }
+        return null;
+    }
+
+    /** {@code C:\GummerCraft} на системному диску (чи тека з {@code -Dgummer.bootstrap.root}); не Windows: null. */
+    static File rootDir() {
+        String test = System.getProperty("gummer.bootstrap.root");
+        if (test != null && !test.trim().isEmpty()) return new File(test.trim());
+        if (!System.getProperty("os.name", "").startsWith("Windows")) return null;
         String drive = System.getenv("SystemDrive");
         if (drive == null || !drive.matches("[A-Za-z]:")) drive = "C:";
-        File root = new File(drive + File.separator + "GummerCraft");
-        if (usable(root)) return root;
-        return null;
+        return new File(drive + File.separator + "GummerCraft");
+    }
+
+    /**
+     * Чи можна створити теку і писати в неї. Тека є: пробний файл. Немає: створити, пробний файл, прибрати створене.
+     * Окремо від {@link #probeWrite}, бо в корінь {@code C:} звичайний користувач може створити теку, але не файл.
+     */
+    static boolean canCreate(File dir) {
+        File d = dir.getAbsoluteFile();
+        if (d.isDirectory()) return probeWrite(d);
+        java.util.List<File> made = new java.util.ArrayList<>();
+        for (File f = d; f != null && !f.exists(); f = f.getParentFile()) made.add(f);
+        try {
+            if (!d.mkdirs()) return false;
+            return probeWrite(d);
+        } catch (SecurityException e) {
+            return false;
+        } finally {
+            for (File f : made) f.delete(); // від найглибшої: лише порожні, свої
+        }
     }
 
     /** Без запису на диск: чи підходить шлях і чи тека (або найближча наявна батьківська) наша і доступна. */
@@ -128,10 +165,92 @@ public final class DataDirCheck {
     public static void warnIfNotWritable(Window owner, Launcher launcher) {
         File base = launcher.getBaseDir();
         if (writable(base)) return;
-        log.warning("Data dir is not writable: " + base);
+        Block why = diagnose(base);
+        File target = safeTarget(launcher);
+        log.warning("Data dir is not writable: " + base + ", cause " + why + ", safe folder " + target
+                + ", bootstrap " + Launcher.bootstrapVersion);
         com.gummer.launcher.crash.CrashDialog.launcher = launcher;
-        com.skcraft.launcher.swing.SwingHelper.showErrorDialog(owner, SharedLocale.tr("datadir.notWritable", base.getAbsolutePath()),
-                SharedLocale.tr("errorTitle"), new java.nio.file.AccessDeniedException(base.getAbsolutePath()));
+        String text = SharedLocale.tr("datadir.notWritable." + why.key, base.getAbsolutePath());
+        if (target != null) {
+            text += "\n\n" + SharedLocale.tr("datadir.notWritable.offer", target.getAbsolutePath());
+        } else if (why == Block.CFA || why == Block.UNKNOWN) {
+            // перенести не можна (найчастіше старий exe: інше місце для bootstrap.yml він не читає, а в «Документах» його
+            // не переписати): лишається дозвіл у захисті Windows. Не обіцяємо «новий лаунчер з сайту», поки його немає
+            text += "\n\n" + SharedLocale.tr("datadir.notWritable.noMove");
+        }
+        // OneDrive: «cloud», без кнопки захисту Windows (як для помилок OneDrive під час встановлення, тікет #307)
+        com.skcraft.launcher.swing.SwingHelper.showAccessProblem(owner, why == Block.ONEDRIVE ? "cloud" : "access", text,
+                "Data folder is not writable: " + base.getAbsolutePath() + " (" + why + ")");
+    }
+
+    /**
+     * 09.12.2026: чому Windows не дає писати в теку даних. Від причини залежать текст і кнопки: «Відкрити захист Windows»
+     * лише коли «Контрольований доступ» не вимкнено точно, перенесення лише туди, куди писати справді можна.
+     */
+    public enum Block {
+        /** «Контрольований доступ до папок» увімкнено (реєстр). */
+        CFA("cfa"),
+        /** Тека в OneDrive. */
+        ONEDRIVE("oneDrive"),
+        /** Захист вимкнено, не OneDrive: антивірус чи права на теку. */
+        OTHER("other"),
+        /** Стан захисту невідомий (інший антивірус замість Захисника, реєстр не прочитався). */
+        UNKNOWN("unknown");
+
+        public final String key;
+
+        Block(String key) {
+            this.key = key;
+        }
+    }
+
+    /** Причина для теки, куди не пишеться (саму можливість запису не перевіряє). Швидко, можна з потоку інтерфейсу. */
+    public static Block diagnose(File dir) {
+        Boolean cfa = WindowsSecurityInfo.cfaEnabled();
+        if (Boolean.TRUE.equals(cfa)) return Block.CFA;
+        if (inOneDrive(dir.getAbsolutePath())) return Block.ONEDRIVE;
+        return Boolean.FALSE.equals(cfa) ? Block.OTHER : Block.UNKNOWN;
+    }
+
+    /**
+     * 09.12.2026: куди перенесення справді допоможе, або null. Безпечна тека ({@link #safeDir}), у яку пишеться, лаунчер
+     * встановлено через exe (не портативний) і перемкнути теку вдасться ({@link DataDirMove#canSwitch}).
+     */
+    public static File safeTarget(Launcher launcher) {
+        File base = launcher.getBaseDir().getAbsoluteFile();
+        File configured = DataDirMoveUi.configuredDir();
+        if (configured == null || !DataDirMove.same(configured.getAbsoluteFile(), base)) return null;
+        File target = safeDir();
+        if (target == null || DataDirMove.same(target, base)) return null; // safeDir уже перевірив запис
+        return DataDirMove.canSwitch() ? target : null;
+    }
+
+    /** Чи пишеться в теку (або в найближчу наявну батьківську, якщо її ще немає). Нічого не лишає на диску. */
+    static boolean probeWrite(File dir) {
+        if (dir == null) return false;
+        File d = dir.getAbsoluteFile();
+        while (d != null && !d.isDirectory()) d = d.getParentFile();
+        if (d == null) return false;
+        try {
+            File probe = File.createTempFile(".write-check", ".tmp", d);
+            if (!probe.delete()) probe.deleteOnExit();
+            return true;
+        } catch (IOException | SecurityException e) {
+            return false;
+        }
+    }
+
+    /**
+     * {@code %LOCALAPPDATA%\GummerCraft\bootstrap.yml} (exe із завантажувачем 2 читає його першим) або null. Шлях тут, а
+     * не з {@code BootstrapConfig}: під старим exe працює його старий клас без цього методу.
+     */
+    static File localBootstrapFile() {
+        String t = System.getProperty("gummer.bootstrap.local");
+        if (t != null && !t.trim().isEmpty()) return new File(t.trim(), "bootstrap.yml");
+        if (!System.getProperty("os.name", "").startsWith("Windows")) return null;
+        String lad = System.getenv("LOCALAPPDATA");
+        if (lad == null || lad.trim().isEmpty()) return null;
+        return new File(new File(lad.trim(), "GummerCraft"), "bootstrap.yml");
     }
 
     /** Тека є (чи створилась) і в неї записується тимчасовий файл. */
@@ -161,9 +280,9 @@ public final class DataDirCheck {
      */
     public static void offerMove(Window owner, Launcher launcher, boolean badLetters) {
         final File base = launcher.getBaseDir();
-        File configured = DataDirMoveUi.configuredDir();
-        boolean viaBootstrap = configured != null && configured.getAbsoluteFile().equals(base.getAbsoluteFile());
-        File target = viaBootstrap ? safeDir() : null;
+        // 09.12.2026: лише туди, куди справді пишеться і де лаунчер зможе перемкнутись (safeTarget); раніше під
+        // «Контрольованим доступом» гігабайти копіювались, а запис нової теки в Документах не вдавався, і все відкочувалось
+        File target = safeTarget(launcher);
         String why = badLetters ? SharedLocale.tr("datadir.badLetters", base.getAbsolutePath()) : null;
         if (target != null) {
             DataDirMoveUi.moveTo(owner, launcher, target, why);

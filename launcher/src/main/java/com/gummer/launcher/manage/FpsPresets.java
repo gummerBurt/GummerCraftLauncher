@@ -369,18 +369,25 @@ public final class FpsPresets {
         dir.mkdirs();
         int minor = minorOf(game);
         boolean renderer = false, optifine = false;
+        // 09.12.2026 (тікети #321, #322): вимкнений гравцем рендерер (Sodium) не «свій рендерер у збірці»: пресет його не
+        // вмикає сам (гравець вимкнув свідомо), але й не пише неправду, а каже, що його вимкнено
+        String rendererOff = null;
         java.util.Set<String> have = new java.util.HashSet<String>();
         for (InstanceMods.Mod m : InstanceMods.list(instance)) {
             String n = m.file.getName().toLowerCase(Locale.ROOT);
             ModInfo mi = ModInfo.of(m.file);
             have.addAll(mi.provides);
             for (String id : new String[]{"sodium", "embeddium", "rubidium", "magnesium", "xenon", "optifine", "optifabric", "nvidium", "celeritas"}) {
-                if (mi.provides.contains(id) || n.startsWith(id)) renderer = true;
+                if (!mi.provides.contains(id) && !n.startsWith(id)) continue;
+                if (m.enabled) renderer = true;
+                else if (rendererOff == null) rendererOff = mi.name != null ? mi.name : m.file.getName();
             }
             if (mi.provides.contains("optifine") || mi.provides.contains("optifabric") || n.startsWith("optifine") || n.startsWith("optifabric")) optifine = true;
         }
         List<String> slugs = new ArrayList<String>();
-        if (!renderer) {
+        if (!renderer && rendererOff != null) {
+            r.skipped.add(rendererOff + ": " + com.skcraft.launcher.util.SharedLocale.tr("fps.mods.rendererOff"));
+        } else if (!renderer) {
             if ("forge".equals(loader)) slugs.add("embeddium");
             else {
                 slugs.add("sodium");

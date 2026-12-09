@@ -127,7 +127,11 @@ public final class MrpackUpdateFlow {
             } catch (Exception e) {
                 Throwable t = e.getCause() != null ? e.getCause() : e;
                 log.log(Level.WARNING, "Modpack update failed: " + instance.getName(), t);
-                SwingHelper.showErrorDialog(owner, tr("mrpack.update.failedApplied", String.valueOf(t.getMessage())), tr("mrpack.update.title"));
+                String m = String.valueOf(t.getMessage());
+                // 09.12.2026: збірка CurseForge, гравець не скачав заборонені автором файли: нічого не змінено
+                SwingHelper.showErrorDialog(owner, m.startsWith(MrpackUpdate.CF_MISSING)
+                        ? tr("mrpack.update.cfMissing", m.substring(MrpackUpdate.CF_MISSING.length()))
+                        : tr("mrpack.update.failedApplied", m), tr("mrpack.update.title"));
             }
         }, SwingExecutor.INSTANCE);
     }

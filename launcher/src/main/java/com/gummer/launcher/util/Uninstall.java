@@ -150,6 +150,14 @@ public final class Uninstall {
             p.add(new File(bootstrapDir, "bootstrap.yml"));
             if (!p.removeIfEmpty.contains(bootstrapDir.getAbsoluteFile())) p.removeIfEmpty.add(bootstrapDir.getAbsoluteFile());
         }
+        // 09.12.2026: bootstrap.yml в AppData (exe із завантажувачем 2: нові установки і перенесення з-під «Контрольованого
+        // доступу»), інакше тека %LOCALAPPDATA%\GummerCraft не стала б порожньою
+        File localBoot = DataDirCheck.localBootstrapFile();
+        if (localBoot != null && localBoot.isFile()) {
+            p.add(localBoot);
+            File parent = localBoot.getAbsoluteFile().getParentFile();
+            if (parent != null && !p.removeIfEmpty.contains(parent)) p.removeIfEmpty.add(parent);
+        }
         if (isApp(appDir)) {
             p.add(appDir);
             File parent = appDir.getAbsoluteFile().getParentFile();

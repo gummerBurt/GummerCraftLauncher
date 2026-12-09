@@ -234,7 +234,11 @@ public final class DataDirMove {
         Result r = new Result();
         r.bytes = total;
         Files.createDirectories(to.toPath());
-        boolean rename = sameVolume(from, to);
+        // 09.12.2026: з OneDrive лише копія. Перейменування виносить файли з теки OneDrive, і той прибирає їх і з хмари, а
+        // файл «лише в хмарі» без запущеного OneDrive не переїде цілим. Копія читає кожен файл (OneDrive докачує), і стара
+        // тека лишається, поки лаунчер не запуститься з нової. Під «Контрольованим доступом» перейменування і так не
+        // вдається (Windows не дає міняти «Документи»), там теж копія
+        boolean rename = sameVolume(from, to) && !inOneDrive(from) && DataDirCheck.probeWrite(from);
         r.renamed = rename;
         List<File> moved = new ArrayList<>(); // перейменовані (для відкату)
         List<File> copied = new ArrayList<>(); // скопійовані в нову теку (для відкату)
@@ -290,11 +294,16 @@ public final class DataDirMove {
             throw e;
         }
         log.info("Data dir moved: " + from + " -> " + to + " (" + total + " bytes, " + (rename ? "renamed" : "copied") + ")");
-        // перемкнуто: старе прибираємо, що не вийшло (зайняте лаунчером) прибере новий лаунчер
+        // 09.12.2026 (вирішено: «спершу копія, потім перемикання, а стара тека лишається, поки нове місце не запрацює»):
+        // скопійоване старе тепер не видаляється одразу, а лише новим лаунчером, коли він запуститься з нової теки
+        // (finishPending). Раніше видалялось тут, ще до перезапуску. Тимчасове (temp) прибирається одразу
         List<File> left = new ArrayList<>();
         for (File f : later) {
-            progress.update(total, total, f.getName(), Stage.CLEAN);
-            if (BUSY.contains(f.getName()) || !deleteTree(f)) left.add(f);
+            if (DROP.contains(f.getName())) {
+                progress.update(total, total, f.getName(), Stage.CLEAN);
+                if (deleteTree(f)) continue;
+            }
+            left.add(f);
         }
         writeMarker(to, from, left);
         r.leftForLater = left.size();
@@ -303,6 +312,26 @@ public final class DataDirMove {
 
     public interface IOAction<T> {
         void run(T t) throws IOException;
+    }
+
+    /**
+     * 09.12.2026: чи вдасться записати нову теку в {@code bootstrap.yml}. Перевіряється до копії гігабайтів: під
+     * «Контрольованим доступом» Windows не дає переписати {@code Документи\GummerCraft\bootstrap.yml}. Exe з
+     * завантажувачем 2 (і jar без exe) тоді пише {@code %LOCALAPPDATA%\GummerCraft\bootstrap.yml}; старий exe його не
+     * читає, тож зі старим exe це глухий кут: лише дозвіл у захисті Windows чи новий лаунчер з сайту.
+     */
+    public static boolean canSwitch() {
+        try {
+            BootstrapConfig cfg = com.gummer.launcher.util.BootCfg.get();
+            File f = cfg.getFile();
+            if (f != null && DataDirCheck.probeWrite(f.getAbsoluteFile().getParentFile())) return true;
+        } catch (RuntimeException e) {
+            log.log(Level.INFO, "Data dir: bootstrap.yml check failed", e);
+        }
+        int bs = com.skcraft.launcher.Launcher.bootstrapVersion;
+        if (bs != 0 && bs < 2) return false;
+        File local = DataDirCheck.localBootstrapFile();
+        return local != null && DataDirCheck.probeWrite(local.getParentFile());
     }
 
     /** Нова тека в {@code bootstrap.yml}. */

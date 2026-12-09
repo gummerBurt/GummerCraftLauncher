@@ -32,6 +32,11 @@ public final class CrashAnalyzer {
         DRIVERS,
         /** 17.11.2026: вимкнути мод, який звалив гру ({@link Diagnosis#modFile}). */
         DISABLE_MOD,
+        /**
+         * 09.12.2026 (тікети #321, #322): мод потребує іншого мода, а гравець його вимкнув (Iris без Sodium): увімкнути
+         * {@link Diagnosis#depFile} назад.
+         */
+        ENABLE_MOD,
         /** 19.11.2026: скинути пошкоджений конфіг мода ({@link Diagnosis#configFile}). */
         RESET_CONFIG,
         /** 19.11.2026: прибрати параметр Java, якого Java не знає ({@link Diagnosis#detail}). */
@@ -738,21 +743,42 @@ public final class CrashAnalyzer {
         int arrow = d.detail.indexOf(" → ");
         if (arrow <= 0) return corrupt;
         String frame = d.detail.substring(0, arrow), missing = d.detail.substring(arrow + 3);
-        String entry = classEntry(frame), missingEntry = classEntry(missing);
+        // 09.12.2026 (тікети #321, #322): звертається міксин мода (id), а не клас з jar
+        final String mixinId = frame.startsWith(MIXIN_FRAME) ? frame.substring(MIXIN_FRAME.length()) : null;
+        String entry = mixinId != null ? "" : classEntry(frame), missingEntry = classEntry(missing);
         String[] parts = missingEntry.split("/");
         int keep = Math.min(3, parts.length - 1); // пакет мода: dev/tr7zw/entityculling/
         StringBuilder pkg = new StringBuilder();
         for (int i = 0; i < keep; i++) pkg.append(parts[i]).append('/');
         String depGuess = keep > 0 ? parts[keep - 1] : missing;
+        // net/caffeinemc/mods/sodium: «mods» це не мод, мод на рівень глибше
+        if (keep > 0 && keep < parts.length - 1 && java.util.Arrays.asList("mods", "mod", "common", "api", "client", "core").contains(depGuess)) {
+            depGuess = parts[keep];
+        }
         com.gummer.launcher.manage.InstanceMods.Mod culprit = null;
         File depJar = null;
         boolean depLocked = false;
+        // 09.12.2026 (тікети #321, #322): потрібний клас є у ВИМКНЕНОМУ моді: гравець вимкнув залежність (Sodium під Iris)
+        com.gummer.launcher.manage.InstanceMods.Mod disabledDep = null;
         try {
             for (com.gummer.launcher.manage.InstanceMods.Mod m : com.gummer.launcher.manage.InstanceMods.list(instance)) {
-                if (!m.enabled) continue;
+                if (!m.enabled) {
+                    if (disabledDep == null) {
+                        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(m.file)) {
+                            if (z.getEntry(missingEntry) != null) disabledDep = m;
+                        } catch (IOException | RuntimeException ignored) {
+                            // не jar: далі
+                        }
+                    }
+                    continue;
+                }
+                if (mixinId != null && culprit == null && com.gummer.launcher.manage.ModInfo.of(m.file).provides.contains(mixinId)) {
+                    culprit = m;
+                    continue;
+                }
                 try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(m.file)) {
                     final String prefix = pkg.toString();
-                    if (culprit == null && z.getEntry(entry) != null) {
+                    if (mixinId == null && culprit == null && z.getEntry(entry) != null) {
                         culprit = m;
                         // 25.11.2026, тікет #120: AmbientSounds 3.0.3 не знайшов свій же клас AmbientEnviroment$BiomeArea,
                         // хоча він у тому ж jar. Це не «моди не підходять один одному»: другого мода немає, а «Докачати»
@@ -775,6 +801,17 @@ public final class CrashAnalyzer {
         if (culprit == null) return corrupt;
         com.gummer.launcher.manage.ModInfo info = com.gummer.launcher.manage.ModInfo.of(culprit.file);
         String name = info.name != null ? info.name : culprit.name;
+        if (depJar == null && disabledDep != null) {
+            com.gummer.launcher.manage.ModInfo di = com.gummer.launcher.manage.ModInfo.of(disabledDep.file);
+            String depName = di.name != null ? di.name : disabledDep.name;
+            Diagnosis off = new Diagnosis("depDisabled", Action.ENABLE_MOD, name + " → " + depName, d.source,
+                    culprit.locked ? null : culprit.file, name);
+            off.depFile = disabledDep.file;
+            off.depName = depName;
+            off.depId = depName;
+            off.missingClass = missingEntry;
+            return off;
+        }
         String dep = depJar != null && com.gummer.launcher.manage.ModInfo.of(depJar).name != null ? com.gummer.launcher.manage.ModInfo.of(depJar).name : depGuess;
         Diagnosis out = new Diagnosis("modClassMissing", culprit.locked ? Action.NONE : Action.DISABLE_MOD, name + " → " + dep, d.source,
                 culprit.locked ? null : culprit.file, name);
@@ -793,6 +830,14 @@ public final class CrashAnalyzer {
         if (nested > 0) c = c.substring(0, nested);
         return c + ".class";
     }
+
+    /**
+     * 09.12.2026 (тікети #321, #322): ім'я методу-обробника міксину: Mixin 0.8 додає до нього id мода
+     * ({@code handler$blg000$iris$fillSystemDetails}, {@code wrapOperation$zza000$sodium$...}).
+     */
+    static final Pattern MIXIN_HANDLER = Pattern.compile("^[A-Za-z]+\\$[a-z0-9]{3,8}\\$([a-z][a-z0-9_]{1,63})\\$");
+    /** Позначка в {@link Diagnosis#detail} modClassMissing: замість класу звертається міксин мода з цим id. */
+    static final String MIXIN_FRAME = "mixin:";
 
     /** Код гри, Java і завантажувачів: не «мод, який звертається». */
     private static boolean platformClass(String cls) {
@@ -1145,9 +1190,16 @@ public final class CrashAnalyzer {
         }
         // 25.11.2026: мод звертається до класу іншого мода, якого немає (див. withClassOwner): перший рядок стеку після
         // NoClassDefFoundError у коді мода, а не гри чи завантажувача, і бракує не класу самої гри
-        Matcher ncd = Pattern.compile("NoClassDefFoundError: ([A-Za-z0-9_$./]+)[^\\n]*\\n\\s*at (?:[A-Za-z0-9_.\\-]+/{1,2})?([A-Za-z0-9_$.]+)\\.[A-Za-z0-9_$<>]+\\(").matcher(strict);
+        // 09.12.2026 (тікети #321, #322): кадр NeoForge буває з кількома префіксами («TRANSFORMER/minecraft@1.21.1/»), а
+        // метод може бути обробником міксину іншого мода в класі гри («SystemReport.handler$blg000$iris$fillSystemDetails»):
+        // тоді клас гри не винен, звертається мод iris. Раніше такий кадр не розпізнавався, і було «файли пошкоджені»
+        Matcher ncd = Pattern.compile("NoClassDefFoundError: ([A-Za-z0-9_$./]+)[^\\n]*\\n\\s*at (?:[A-Za-z0-9_.@+\\-]+/{1,2})*([A-Za-z0-9_$.]+)\\.([A-Za-z0-9_$<>]+)\\(").matcher(strict);
         while (classErrorFatal && ncd.find()) {
             String missing = ncd.group(1).replace('/', '.');
+            Matcher mixinHandler = MIXIN_HANDLER.matcher(ncd.group(3));
+            if (mixinHandler.find() && !missing.startsWith("net.minecraft.") && !missing.startsWith("com.mojang.")) {
+                return new Diagnosis("modClassMissing", Action.NONE, MIXIN_FRAME + mixinHandler.group(1) + " → " + missing, source);
+            }
             // 29.11.2026 (тікет #162): бракує класу самого завантажувача: не «мод не підходить іншому моду», а мод під іншу
             // версію Forge чи NeoForge (правило modLoaderApi нижче)
             if (missing.startsWith("net.minecraft.") || missing.startsWith("com.mojang.") || missing.startsWith("net.minecraftforge.")

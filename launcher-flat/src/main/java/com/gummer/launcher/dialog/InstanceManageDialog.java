@@ -1029,6 +1029,8 @@ public class InstanceManageDialog extends JDialog {
         String number = info == null ? "?" : info.path("versionNumber").asText(info.path("versionId").asText("?"));
         final JTextArea state = LookUi.body(tr("mrpack.card.version", number) + " " + tr("mrpack.card.checking"), true);
         c.add(state, "wmin 0");
+        // 09.12.2026: смужка, поки шукаємо нову версію збірки (місце лишається, нічого не стрибає)
+        c.add(com.gummer.launcher.look.Loading.stripWhile(state, tr("mrpack.card.checking")), "h 6!, gaptop 4");
         final JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[][]push", "[32!]"));
         row.setOpaque(false);
         c.add(row, "gaptop 6, hidemode 3");
@@ -2081,7 +2083,7 @@ public class InstanceManageDialog extends JDialog {
             java.util.Set<String> left = enabledProvides(off);
             for (ModRow r : modRows) {
                 if (!r.mod.enabled || off.contains(r) || r.mod.locked) continue;
-                for (String d : r.info.dependsFor(loader, game)) {
+                for (String d : com.gummer.launcher.manage.PreLaunchCheck.depends(r.info, loader, game)) {
                     if (!left.contains(d) && providedByAny(off, d)) {
                         off.add(r);
                         grew = true;
@@ -2109,7 +2111,7 @@ public class InstanceManageDialog extends JDialog {
         String game = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
         while (!todo.isEmpty()) {
             ModRow r = todo.poll();
-            for (String d : r.info.dependsFor(loader, game)) {
+            for (String d : com.gummer.launcher.manage.PreLaunchCheck.depends(r.info, loader, game)) {
                 if (have.contains(d)) continue;
                 ModRow c = providerOf(d, row, on);
                 if (c != null) {
@@ -2147,7 +2149,7 @@ public class InstanceManageDialog extends JDialog {
             // без повторів: LambDynamicLights просить п'ять модулів, і всі вони з одного Fabric API
             java.util.Set<String> labels = new java.util.LinkedHashSet<String>();
             if (r.mod.enabled && com.gummer.launcher.manage.PreLaunchCheck.checkDepends(loader, r.info, connector)) {
-                for (String d : r.info.dependsFor(loader, game)) {
+                for (String d : com.gummer.launcher.manage.PreLaunchCheck.depends(r.info, loader, game)) {
                     if (have.contains(d)) continue;
                     ModRow c = providerOf(d, r, java.util.Collections.<ModRow>emptySet());
                     labels.add(c != null ? c.info.name + " (" + tr("manage.mods.depOff") + ")" : d);

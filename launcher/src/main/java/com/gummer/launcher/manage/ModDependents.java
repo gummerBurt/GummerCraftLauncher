@@ -43,7 +43,7 @@ public final class ModDependents {
             for (InstanceMods.Mod m : all) if (!off.contains(m)) left.addAll(ModInfo.of(m.file).provides);
             for (InstanceMods.Mod m : all) {
                 if (off.contains(m) || m.locked) continue;
-                for (String d : ModInfo.of(m.file).dependsFor(loader, game)) {
+                for (String d : PreLaunchCheck.depends(ModInfo.of(m.file), loader, game)) {
                     if (!left.contains(d) && providedByAny(off, d)) {
                         off.add(m);
                         grew = true;

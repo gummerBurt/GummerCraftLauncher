@@ -73,6 +73,8 @@ final class DeleteDialog {
         sizeLabel.setFont(sizeLabel.getFont().deriveFont(Font.BOLD, 15f));
         sizeLabel.setForeground(pal.text);
         root.add(sizeLabel, "gaptop 6");
+        // 09.12.2026: смужка, поки рахується розмір
+        root.add(com.gummer.launcher.look.Loading.stripWhile(sizeLabel, tr("settings.danger.kid.counting")), "h 6!, growx");
 
         final JCheckBox withBackups = new JCheckBox((String) null);
         final JPanel backupsRow = KidUi.toggleRow(FunIcon.Kind.SHIELD, tr("settings.danger.kid.backups"), " ", null, withBackups);

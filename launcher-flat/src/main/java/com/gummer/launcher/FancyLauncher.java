@@ -184,6 +184,15 @@ public class FancyLauncher {
                             prepaint(first);
                             com.gummer.launcher.shared.StartSplash.close();
                             first.setVisible(true);
+                            // 09.12.2026 (гаммер: «якщо відкрите вікно, скажімо телеграм, і запустити лаунчер, він лишається під
+                            // телеграмом»): Windows не дає вікну, що з'явилось через кілька секунд після запуску, стати поверх
+                            // активної програми (захист від крадіжки фокусу), а заставка до того вже закрилась. На мить робимо
+                            // вікно «завжди поверх» (це Windows дозволяє), піднімаємо і знімаємо прапорець: далі звичайне вікно
+                            bringToFront(first);
+                            // 09.12.2026: тека даних без запису («Контрольований доступ до папок», OneDrive, антивірус): одразу
+                            // вікно з причиною і перенесенням за згодою. Виклик з 04.12 (#214) стояв лише в Launcher.main, а
+                            // лаунчер стартує тут, тож на старті він не спрацьовував ніколи
+                            com.gummer.launcher.util.DataDirCheck.warnIfNotWritable(first, launcher);
                         }));
                     }, "GummerCraft show window");
                     show.setDaemon(true);
@@ -211,6 +220,24 @@ public class FancyLauncher {
                 }
             }
         });
+    }
+
+    /** Підняти щойно показане вікно над іншими програмами (див. виклик). */
+    static void bringToFront(final Window w) {
+        try {
+            if (w instanceof Frame && (((Frame) w).getExtendedState() & Frame.ICONIFIED) != 0) ((Frame) w).setExtendedState(Frame.NORMAL);
+            w.toFront();
+            if (!w.isAlwaysOnTop()) {
+                w.setAlwaysOnTop(true);
+                w.toFront();
+                w.requestFocus();
+                javax.swing.Timer off = new javax.swing.Timer(400, e -> w.setAlwaysOnTop(false));
+                off.setRepeats(false);
+                off.start();
+            }
+        } catch (Throwable t) {
+            log.log(Level.FINE, "bringToFront", t);
+        }
     }
 
     /**
