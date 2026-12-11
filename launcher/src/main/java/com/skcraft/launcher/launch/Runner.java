@@ -372,7 +372,8 @@ public class Runner implements Callable<Process>, ProgressObservable {
 
     static int memoryCeiling(long ramMb) {
         if (ramMb <= 0) return 0;
-        long ceiling = ramMb <= 6144 ? ramMb * 6 / 10 : ramMb - 2048;
+        // 11.12.2026 (тікет #325): на ПК до 6 ГБ 70%, як і найбільше значення повзунка пам'яті (було 60%)
+        long ceiling = ramMb <= 6144 ? com.gummer.launcher.swing.SwingExtras.smallPcCeiling(ramMb) : ramMb - 2048;
         return (int) Math.max(1024, ceiling);
     }
 
@@ -409,6 +410,12 @@ public class Runner implements Callable<Process>, ProgressObservable {
             maxMemory = ceiling;
         }
         if (minMemory > maxMemory) minMemory = maxMemory;
+        // 11.12.2026 (тікет #325, ПК з 4 ГБ): гра стартувала з -Xms2048M -Xmx2048M, Java забирала всю пам'ять одразу, і
+        // Windows лишалось замало, поки гра вантажилась. На ПК до 6 ГБ початкова пам'ять менша за найбільшу
+        long ram = com.gummer.launcher.manage.MemoryAdvice.totalMb();
+        if (ram > 0 && ram <= 6144 && minMemory >= maxMemory && maxMemory > 0) {
+            minMemory = com.gummer.launcher.swing.SwingExtras.smallPcStart(maxMemory);
+        }
 
         int permGen = config.getPermGen();
 

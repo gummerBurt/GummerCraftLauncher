@@ -411,10 +411,34 @@ public final class CrashDialog {
     /** Причини в модах: для них кнопка «Моди збірки». */
     private static final java.util.Set<String> MOD_KEYS = new java.util.HashSet<String>(java.util.Arrays.asList(
             "duplicateMod", "modConflict", "mixin", "missingDep", "depTooOld", "modCrash", "modClassMissing", "depDisabled",
-            "modBreaksMod", "modSuspect", "modStack", "modLoaderApi", "packageClash", "optionClash", "friendModClash", "friendModVersion"));
+            "modBreaksMod", "modSuspect", "modStack", "modLoaderApi", "packageClash", "optionClash", "friendModClash", "friendModVersion",
+            "modWrongGame", "appControl", "modConflictSet", "modConflictInside"));
     /** Причини, де стара порада радить перевстановити пак: для збірок зі своїми модами є інша (adviceOwn). */
     private static final java.util.Set<String> OWN_ADVICE = new java.util.HashSet<String>(java.util.Arrays.asList(
             "duplicateMod", "modConflict", "mixin"));
+
+    /**
+     * 11.12.2026: прибрати кеш Fabric. Кошик Windows (Java 9+): повертає «»; системи без кошика (чи Java 8): тека
+     * переноситься в {@code .gummer/fabric-cache-<час>} поруч, повертає цей шлях; не вдалося: null.
+     */
+    static String clearFabricCache(java.io.File cache) {
+        try {
+            Object ok = java.awt.Desktop.class.getMethod("moveToTrash", java.io.File.class).invoke(java.awt.Desktop.getDesktop(), cache);
+            if (Boolean.TRUE.equals(ok) && !cache.exists()) {
+                java.util.logging.Logger.getLogger(CrashDialog.class.getName()).info("Fabric cache moved to trash: " + cache);
+                return "";
+            }
+        } catch (Exception | LinkageError ignored) {
+            // Java 8 або система без кошика: нижче
+        }
+        java.io.File to = new java.io.File(new java.io.File(cache.getParentFile(), ".gummer"), "fabric-cache-" + System.currentTimeMillis());
+        to.getParentFile().mkdirs();
+        if (cache.renameTo(to)) {
+            java.util.logging.Logger.getLogger(CrashDialog.class.getName()).info("Fabric cache moved to " + to);
+            return to.getPath();
+        }
+        return null;
+    }
 
     /** Назва мода для гравця: з jar (кешовано), інакше файл. */
     private static String modTitle(com.gummer.launcher.manage.InstanceMods.Mod m) {
@@ -490,6 +514,13 @@ public final class CrashDialog {
                 : "driver".equals(d.key) && d.shaderCrash && d.action == CrashAnalyzer.Action.DISABLE_SHADERS ? (d.oldIntel ? "crash.driver.adviceShadersOldIntel" : "crash.driver.adviceShaders")
                 : "mipLevels".equals(d.key) && d.serverPack ? "crash.mipLevels.adviceServer"
                 : "driver".equals(d.key) && d.oldIntel ? "crash.driver.adviceOldIntel"
+                // 11.12.2026 (тікет #330): Intel HD 2000 чи 3000, драйвер останній; до 1.17 допомагає стара Java 8
+                : "driver".equals(d.key) && d.sandyBridge ? (CrashAnalyzer.preGl32(d.gameVersion) ? "crash.driver.adviceSandyOld" : "crash.driver.adviceSandyNew")
+                // 11.12.2026 (тікет #338): мод з модпака чи не знайдений: без кнопки
+                : "appControl".equals(d.key) && d.modFile == null ? "crash.appControl.adviceNoMod"
+                : "modWrongGame".equals(d.key) && d.modFor == null ? "crash.modWrongGame.adviceNoTag"
+                // 11.12.2026 (тікети #347, #348, #352): кеш Fabric, і на диску мало місця
+                : "fabricCache".equals(d.key) && d.freeBytes >= 0 && d.freeBytes < DiskCheck.TIGHT * 2 ? "crash.fabricCache.adviceDisk"
                 : "driver".equals(d.key) && d.glCrash ? "crash.driver.adviceGl"
                 // 30.11.2026 (тікет #142): мод, на який посилаються дані світу, є, але не тієї версії; чи без назви даних
                 : "worldDataMissing".equals(d.key) && d.modPresent ? "crash.worldDataMissing.adviceHave"
@@ -554,7 +585,9 @@ public final class CrashDialog {
                 break;
             case DISABLE_MOD:
                 if (d.modFile != null) {
-                    primary = disableButton(dialog, owner, instance, java.util.Collections.singletonList(d.modFile), d.modName);
+                    // 11.12.2026 (тікет #329): мод з набору разом з модами, що без нього не працюють (Sodium та Iris)
+                    primary = disableButton(dialog, owner, instance,
+                            d.modFiles.isEmpty() ? java.util.Collections.singletonList(d.modFile) : d.modFiles, d.modName);
                     // 07.12.2026 (тікет #290): моди пари рівноправні, гравець вибирає, який вимкнути
                     if ("optionClash".equals(d.key) && d.depFile != null) {
                         buttons.add(disableButton(dialog, owner, instance, java.util.Collections.singletonList(d.depFile), d.depName));
@@ -712,6 +745,40 @@ public final class CrashDialog {
                     });
                 }
                 break;
+            case CLEAR_FABRIC_CACHE: {
+                // 11.12.2026 (тікети #347, #348, #352): тека .fabric збірки в кошик (Java 9+), інакше в .gummer/
+                final java.io.File cache = new java.io.File(instance.getContentDir(), ".fabric");
+                if (cache.isDirectory()) {
+                    primary = new JButton(tr("crash.action.clearFabricCache"));
+                    primary.addActionListener(e -> {
+                        String where = clearFabricCache(cache);
+                        if (where == null) {
+                            JOptionPane.showMessageDialog(dialog, tr("crash.fabricCacheFailed"), tr("crash.windowTitle"), JOptionPane.WARNING_MESSAGE);
+                            return;
+                        }
+                        dialog.dispose();
+                        JOptionPane.showMessageDialog(owner, tr(where.isEmpty() ? "crash.fabricCacheTrash" : "crash.fabricCacheMoved", where),
+                                tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                    });
+                }
+                break;
+            }
+            case USE_VBO: {
+                // 11.12.2026 (тікет #327): «Використовувати VBO» в options.txt збірки, копія файлу в .gummer/
+                final java.io.File options = new java.io.File(instance.getContentDir(), "options.txt");
+                primary = new JButton(tr("crash.action.useVbo"));
+                primary.addActionListener(e -> {
+                    try {
+                        java.io.File backup = CrashAnalyzer.useVbo(options);
+                        java.util.logging.Logger.getLogger(CrashDialog.class.getName()).info("useVbo set to true in " + options + ", backup " + backup);
+                        dialog.dispose();
+                        JOptionPane.showMessageDialog(owner, tr("crash.vboSet"), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                    } catch (java.io.IOException ex) {
+                        SwingHelper.showErrorDialog(dialog, tr("crash.mipmapLowerFailed"), tr("errorTitle"), ex);
+                    }
+                });
+                break;
+            }
             case USE_OPENGL: {
                 // 07.12.2026 (тікет #284): «Графічний API» на OpenGL в options.txt збірки
                 final java.io.File options = new java.io.File(instance.getContentDir(), "options.txt");
@@ -988,7 +1055,7 @@ public final class CrashDialog {
             write.addActionListener(e -> {
                 dialog.dispose();
                 String text = tr("crash.supportText", instance.getTitle(), title(d, detail));
-                support.open(owner, com.gummer.launcher.support.SupportService.defaultTopic(instance), text);
+                support.open(owner, com.gummer.launcher.support.SupportService.defaultTopic(instance), text, instance);
             });
             buttons.add(write);
         }

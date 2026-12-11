@@ -4,6 +4,25 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.44.9
+
+- Помічник більше не скаржиться на «бракує мода», коли мод на місці: якщо jar колись був пошкоджений (збій диска, невдале відновлення), а потім його замінили цілим файлом з тим самим розміром і датою, лаунчер перечитує його, а не бере старий запис з кешу.
+- **Пошкоджений кеш Fabric.** Якщо гра падає через недописану копію мода в теці `.fabric` (часто після того, як закінчилось місце на диску), вікно вильоту пояснює це і дає кнопку «Очистити кеш Fabric»: тека йде в кошик, а Fabric збирає її наново. Перевстановлювати збірку не треба. Якщо місця на диску мало, лаунчер пише, скільки лишилось.
+- **Smart App Control у Windows 11.** Якщо Windows не дав запустити бібліотеку, яку розпаковує мод (наприклад, Distant Horizons), лаунчер називає мод і дає кнопку його вимкнути, а не радить вимикати захист Windows.
+- **Мод не для цієї версії гри.** Якщо мод для іншої версії Minecraft звертається до того, чого в грі немає, вікно вильоту називає мод, версію, для якої він зроблений, і дає кнопку його вимкнути. Перевірка перед запуском теж це бачить.
+- **Стара відеокарта Intel.** Для Intel HD Graphics 2000 і 3000 лаунчер більше не радить оновити драйвер, бо нового не буде, а пояснює, на яких версіях гри вона працює. Якщо гра на старій Intel HD впала з вимкненим VBO, є кнопка «Увімкнути VBO». Виліт драйвера на ранньому екрані Forge розпізнається і тоді, коли гра ще шукає відеокарту.
+- **Збіг у часі під час завантаження моделей Forge.** Такий виліт тепер називається випадковим: досить запустити гру ще раз.
+- **Несумісний мод усередині іншого мода.** Якщо мод не працює зі старою версією мода, який лежить усередині іншого мода (Sodium і Veil усередині Sable), лаунчер називає обидва. Набори модів більше не встановлюють мод, несумісний з тим, що вже є в збірці.
+- **Пам'ять на слабких ПК.** На ПК до 6 ГБ оперативної пам'яті повзунок починається з 1 ГБ і рухається кроком 256 МБ, а найбільше значення не перевищує 70% оперативної. Гра стартує з меншою початковою пам'яттю, тож Windows лишається більше, поки гра завантажується.
+- **Оновлення лаунчера через запасну адресу.** Якщо основна адреса перевірки оновлень недоступна, лаунчер пробує запасну.
+- **Імпорт збірки з теки.** Лаунчер точніше визначає версію Forge збірки, яку переносиш з іншого лаунчера чи теки.
+- **Звернення з вікна вильоту** тепер несе саме ту збірку, яка впала, а не вибрану в лаунчері.
+- **Залежність не тієї версії.** Якщо мод потребує іншої версії мода, який уже є в збірці, пошук модів пропонує версію, яка з ним працює, а «Помічник» пише, у чому справа і що зробити.
+- **Немає інтернету до серверів Mojang на мить.** Опис версії гри лаунчер пробує завантажити ще двічі, а якщо не вийшло, бере збережену копію.
+- **Повторне «Забув пароль?»** дописує в попереднє звернення, а не відкриває нове.
+- **«Помічник» докачує зниклі файли модпака** (моди, ресурспаки і шейдери з Modrinth), крім тих, що ти сам прибрав у «Моди збірки» або оновив. «Повернути як було» з'являється, лише коли збережена копія ціла.
+- **Мод без потрібного доповнення.** Якщо для мода не знайшлось обов'язкового мода під цю версію гри, «Помічник» радить вимкнути саме цей мод, якщо він не обов'язковий.
+
 ## 1.44.8
 
 - **Смужка завантаження.** У вікні акаунта після входу (дані кабінету, поточний скін, відправка скіна), у списку друзів, у «Наборах модів», у картці оновлення збірки і у вікні видалення тепер видно смужку завантаження, а не лише напис.
@@ -654,6 +673,8 @@
 ---
 
 ## English changelog
+
+**1.44.9:** Crash help with buttons: a damaged Fabric cache (.fabric, often after the disk ran out of space) gets a "Clear Fabric cache" button that moves it to the Recycle Bin; a mod blocked by Smart App Control in Windows 11 is named and can be turned off; a mod made for another version of Minecraft is named with its version (the pre-launch check sees it too); Intel HD Graphics 2000 and 3000 get an honest explanation instead of "update your driver", and an old Intel HD crashing with VBO off gets a "Turn on VBO" button; an early Forge driver crash is recognized while the game is still looking for the graphics card; a Forge model loading race is called random. When a mod does not work with an old version of a mod nested inside another mod (Veil inside Sable), both are named, and mod sets no longer install a mod that clashes with the build, nested mods included. On PCs with up to 6 GB of RAM the memory slider starts at 1 GB in 256 MB steps, up to 70% of RAM, and the game starts with less initial memory. A fallback address for launcher update checks. Folder import finds the build's Forge version, a support request from the crash window carries the build that crashed, mod search no longer offers a version that does not work with a dependency already in the build, the Mojang version file is retried twice and a saved copy is used, and pressing "Forgot password?" again adds to the previous request. The helper downloads missing Modrinth modpack files again (except the ones you removed or updated), shows "Restore" only when the saved copy is whole, and suggests turning off an add-on whose main mod does not exist for this version.
 
 **1.44.8:** CurseForge builds update like Modrinth builds: the new version is shown in build management, the launcher shows what will change, your changes stay and the previous version can be restored. When Windows (Controlled folder access, OneDrive or an antivirus) does not let the launcher write to the game folder, it says right after start what is blocking it and what to do; the Windows Security button shows only when that protection is on, and the move button only when the move will work. The game moves to C:\GummerCraft (or %LOCALAPPDATA%\GummerCraft\data if the root of drive C is not writable): everything is copied first and the old folder stays until the launcher starts from the new one; from OneDrive it is no longer moved by renaming. When Iris is left without Sodium, the launcher says so and has a button to turn Sodium back on; the helper, the Mods window and the FPS preset know about it too. Mod sets on old versions download the dependencies of old mods (AmbientSounds and CreativeCore on 1.12.2), and The Twilight Forest is found on CurseForge by its id. Clear explanations when data from the server arrives corrupted, when a friend closes their world and when a data packet is too large (Packet Fixer). Windows Security buttons when Controlled folder access blocks a launcher update. Loading bars in the account window, friends list, mod sets, build update card and uninstall window, and the launcher no longer opens under other windows such as Telegram.
 

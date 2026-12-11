@@ -120,6 +120,7 @@ public final class SwingExtras {
         final int defaultMemoryGB = 4;  // default value if not set
 
         int maxMemoryGB;
+        boolean small = false;
         // Try to get the current spinner value (in GB); if not set, use the default.
         int currentMemoryGB;
         try {
@@ -142,11 +143,14 @@ public final class SwingExtras {
                 maxMemorySpinner.setValue(defaultMemoryGB * 1024);
             }
         } else {
-            // For systems with 6 GB or less, use 1 GB intervals.
-            maxMemoryGB = 6;
-            memorySlider.setMinimum(minMemoryGB * 1024);
-            memorySlider.setMaximum(maxMemoryGB * 1024);
-            memorySlider.setMajorTickSpacing(1 * 1024);
+            // 11.12.2026 (тікет #325: «а в мене менше 2 гб ОЗУ не виділяється», ПК з 4 ГБ): на ПК до 6 ГБ від 1 ГБ
+            // кроком 256 МБ і не більше 70% оперативної (стеля запуску, Runner.memoryCeiling), а не 2-6 ГБ кроком 1 ГБ
+            small = true;
+            int maxMb = Math.max(2048, smallPcCeiling(totalMemoryMB) / 256 * 256);
+            maxMemoryGB = maxMb / 1024;
+            memorySlider.setMinimum(1024);
+            memorySlider.setMaximum(maxMb);
+            memorySlider.setMajorTickSpacing(1024);
         }
 
         // Set the slider's current value (assumed to be the value already in the spinners).
@@ -155,14 +159,17 @@ public final class SwingExtras {
         // Configure slider appearance.
         memorySlider.setPaintTicks(true);
         memorySlider.setPaintLabels(true);
-        // 22.11.2026 (тікет #97: «вибір пам'яті не лише 4/6/8»): прилипає до кожних 0,5 ГБ, підписи як були
-        memorySlider.setMinorTickSpacing(512);
+        // 22.11.2026 (тікет #97: «вибір пам'яті не лише 4/6/8»): прилипає до кожних 0,5 ГБ, підписи як були;
+        // 11.12.2026: на ПК до 6 ГБ до кожних 256 МБ
+        memorySlider.setMinorTickSpacing(small ? 256 : 512);
         memorySlider.setSnapToTicks(true);
 
         // Create a label table that displays the tick marks in GB.
         Hashtable<Integer, JLabel> labelTable = new Hashtable<>();
         int tickStep = totalMemoryGB > 6 ? 2 : 1;
-        if (maxMemoryGB > 16) {
+        if (small) {
+            for (int i = 1; i <= maxMemoryGB; i++) labelTable.put(i * 1024, new JLabel(i + " GB"));
+        } else if (maxMemoryGB > 16) {
             // до 32 ГБ підписи через 4 ГБ (2, 8, 12 ... 32), інакше 16 підписів злипаються; 4 не підписуємо, бо
             // у вузькій картці «2 GB» і «4 GB» налазять одне на одне
             labelTable.put(minMemoryGB * 1024, new JLabel(minMemoryGB + " GB"));
@@ -175,11 +182,24 @@ public final class SwingExtras {
         memorySlider.setLabelTable(labelTable);
 
         // Add a change listener that updates both spinners when the slider value changes.
+        final boolean smallPc = small;
         memorySlider.addChangeListener(e -> {
             int valueInMB = memorySlider.getValue();
-            minMemorySpinner.setValue(valueInMB);
+            // 11.12.2026 (тікет #325): на ПК до 6 ГБ початкова пам'ять (-Xms) менша за найбільшу (-Xmx): Java не
+            // забирає всю пам'ять одразу на старті, і Windows лишається більше, поки гра вантажиться
+            minMemorySpinner.setValue(smallPc ? smallPcStart(valueInMB) : valueInMB);
             maxMemorySpinner.setValue(valueInMB);
         });
+    }
+
+    /** 11.12.2026: найбільше, що можна дати грі на ПК до 6 ГБ: 70% оперативної (МБ). */
+    public static int smallPcCeiling(long totalMb) {
+        return (int) (totalMb * 7 / 10);
+    }
+
+    /** 11.12.2026: початкова пам'ять (-Xms) на ПК до 6 ГБ: половина найбільшої, від 512 МБ до 1 ГБ. */
+    public static int smallPcStart(int maxMb) {
+        return Math.max(512, Math.min(1024, maxMb / 2));
     }
 
     public static BufferedImage readIconImage(Class<?> clazz, String path) {

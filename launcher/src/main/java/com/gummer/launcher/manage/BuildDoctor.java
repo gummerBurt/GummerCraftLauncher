@@ -471,7 +471,55 @@ public final class BuildDoctor {
         }
     }
 
-    /** Файли модпака Modrinth (з {@code mrpack-files.json}), що є в теці, але з іншим sha1. */
+    /** 11.12.2026: файли, які гравець сам видалив у «Моди збірки» ({@code .gummer/removed-mods.txt}, шлях від теки гри). */
+    public static final String REMOVED = ".gummer/removed-mods.txt";
+
+    static java.util.Set<String> removedByPlayer(Instance instance) {
+        java.util.Set<String> out = new java.util.HashSet<String>();
+        File f = new File(instance.getContentDir(), REMOVED);
+        if (!f.isFile()) return out;
+        try {
+            for (String l : Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) if (!l.trim().isEmpty()) out.add(l.trim().toLowerCase(Locale.ROOT));
+        } catch (IOException e) {
+            log.info("Helper: " + REMOVED + " unreadable: " + e);
+        }
+        return out;
+    }
+
+    /** Записати, що гравець сам видалив файл ({@code path} від теки гри, «mods/x.jar»). */
+    public static void rememberRemoved(Instance instance, String path) {
+        File f = new File(instance.getContentDir(), REMOVED);
+        try {
+            f.getParentFile().mkdirs();
+            Files.write(f.toPath(), (path + "\n").getBytes(StandardCharsets.UTF_8),
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        } catch (IOException e) {
+            log.info("Helper: could not note a removed file: " + e);
+        }
+    }
+
+    /**
+     * 11.12.2026: у теці {@code want} уже є файл того самого мода іншої версії (назва до першого «-1», «_1», «+1»
+     * збігається, без регістру і «.disabled»): «primal-1.1.5+1.20.1.jar» і «primal-1.1.6+1.20.1.jar.disabled».
+     */
+    static boolean sameModThere(File want) {
+        File dir = want.getParentFile();
+        String stem = stem(want.getName());
+        File[] list = dir != null ? dir.listFiles() : null;
+        if (list == null || stem.isEmpty()) return false;
+        for (File f : list) if (f.isFile() && stem.equals(stem(f.getName()))) return true;
+        return false;
+    }
+
+    static String stem(String name) {
+        String n = name.toLowerCase(Locale.ROOT);
+        if (n.endsWith(InstanceMods.DISABLED)) n = n.substring(0, n.length() - InstanceMods.DISABLED.length());
+        n = n.replaceAll("\\.(jar|zip)$", "");
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("[-_+ ]v?[0-9]").matcher(n);
+        return m.find() ? n.substring(0, m.start()) : n;
+    }
+
+    /** Файли модпака Modrinth (з {@code mrpack-files.json}), що є в теці з іншим sha1, або зникли (11.12.2026). */
     static List<String> badPackFiles(Instance instance) {
         List<String> out = new ArrayList<String>();
         if (!instance.isMrpack()) return out;
@@ -480,13 +528,28 @@ public final class BuildDoctor {
         try {
             JsonNode files = MAPPER.readTree(list).path("files");
             File content = instance.getContentDir();
+            java.util.Set<String> removed = removedByPlayer(instance);
             for (Iterator<Map.Entry<String, JsonNode>> it = files.fields(); it.hasNext(); ) {
                 Map.Entry<String, JsonNode> e = it.next();
                 String path = e.getKey(), sha1 = e.getValue().path("sha1").asText("");
-                if (!path.startsWith("mods/") || !sha1.matches("[0-9a-fA-F]{40}")) continue;
+                boolean mod = path.startsWith("mods/");
+                if (!mod && !path.startsWith("resourcepacks/") && !path.startsWith("shaderpacks/") || !sha1.matches("[0-9a-fA-F]{40}")) continue;
                 File f = new File(content, path);
                 if (!f.isFile()) f = new File(content, path + InstanceMods.DISABLED);
-                if (!f.isFile()) continue; // прибраний гравцем мод не рахуємо пошкодженим
+                // 11.12.2026: модпак поставив мод вимкненим («x.jar.disabled»), а гравець його увімкнув
+                if (!f.isFile() && path.endsWith(InstanceMods.DISABLED)) f = new File(content, path.substring(0, path.length() - InstanceMods.DISABLED.length()));
+                if (!f.isFile()) {
+                    // 11.12.2026 (знайдено 09.12 під час відновлення даних гаммера: Помічник не бачив зниклих модів):
+                    // файлу немає, а гравець його не прибирав (вимкнений мод це .disabled, видалений у «Моди збірки»
+                    // записано в .gummer/removed-mods.txt): докачати. Лише файли з Modrinth (з проєктом), бо
+                    // redownloadPackFile качає лише звідти; не розпаковані з архіву збірки і не з CurseForge.
+                    // Мод оновлено (у create-cosmos гаммера BloodMagic 3.3.5 став 3.3.8, а список модпака пам'ятає
+                    // стару назву): той самий мод іншої версії вже лежить у теці, старий не докачувати, інакше дубль
+                    if (!removed.contains(path.toLowerCase(Locale.ROOT)) && e.getValue().has("project") && !sameModThere(new File(content, path))) {
+                        out.add(path);
+                    }
+                    continue;
+                }
                 if (!sha1.equalsIgnoreCase(ModSides.sha1Cached(f))) out.add(path);
             }
         } catch (IOException | RuntimeException e) {
@@ -703,6 +766,7 @@ public final class BuildDoctor {
     static boolean fixMods(Instance instance, List<PreLaunchCheck.Issue> issues, Result res, Consumer<String> say) throws InterruptedException {
         boolean changed = false;
         List<String> missing = new ArrayList<String>();
+        java.util.Map<String, String> missingFor = new java.util.HashMap<String, String>();
         for (PreLaunchCheck.Issue is : issues) {
             if ((is.kind != PreLaunchCheck.Kind.WRONG_LOADER && is.kind != PreLaunchCheck.Kind.WRONG_GAME) || is.disable.isEmpty()) continue;
             File f = is.disable.get(0).file;
@@ -737,7 +801,11 @@ public final class BuildDoctor {
             }
             if (enabledAll && PreLaunchCheck.find(instance).stream().noneMatch(x -> x.kind == PreLaunchCheck.Kind.MISSING && is.mod.equals(x.mod))) continue;
             say.accept(tr("helper.step.deps", is.mod));
+            int was = missing.size();
             List<String> got = DepFetch.fetch(instance, is.disable.get(0).file, java.util.Arrays.asList(is.detail.split(",\\s*")), missing);
+            // 11.12.2026 (тікет #222): Alex Mobs: Tweaks без Alex Mobs, якого для цієї гри ніде немає: порадити прибрати
+            // саме доповнення, а не лише «не знайдено»
+            for (int i = was; i < missing.size(); i++) missingFor.put(missing.get(i), is.mod);
             for (String s : got) res.done.add(tr("helper.done.dep", s, is.mod));
             changed |= !got.isEmpty();
         }
@@ -754,7 +822,17 @@ public final class BuildDoctor {
                 }
             }
         }
-        for (String m : missing) if (!res.failed.contains(tr("helper.fail.notFound", m))) res.failed.add(tr("helper.fail.notFound", m));
+        for (String m : missing) {
+            String why = missingFor.containsKey(m) ? tr("helper.fail.notFoundFor", m, missingFor.get(m)) : tr("helper.fail.notFound", m);
+            if (!res.failed.contains(why)) res.failed.add(why);
+        }
+        // 11.12.2026 (тікет #334): «Iris: не працює з Sodium 0.8.9, потрібна версія 0.9.x». Сам помічник версій тут не
+        // міняє, а раніше «Виправити» мовчки нічого не робив: тепер пише, чому і що зробити
+        for (PreLaunchCheck.Issue is : issues) {
+            if (is.kind != PreLaunchCheck.Kind.WRONG_DEP) continue;
+            String why = tr("helper.fail.wrongDep", is.mod, is.detail, is.extra);
+            if (!res.failed.contains(why)) res.failed.add(why);
+        }
         return changed;
     }
 
@@ -838,6 +916,7 @@ public final class BuildDoctor {
         File content = instance.getContentDir();
         File target = new File(content, path);
         if (!target.isFile() && new File(content, path + InstanceMods.DISABLED).isFile()) target = new File(content, path + InstanceMods.DISABLED);
+        if (target.getParentFile() != null) target.getParentFile().mkdirs(); // 11.12.2026: зникла і тека (resourcepacks)
         File tmp = new File(target.getPath() + ".helper-tmp");
         Files.write(tmp.toPath(), data);
         com.skcraft.launcher.install.FileMover.move(tmp, target);
@@ -878,6 +957,45 @@ public final class BuildDoctor {
         /** Чи є що повертати (знімок останнього «Лагодити збірку»). */
         public static boolean exists(Instance instance) {
             return instance != null && instance.getContentDir() != null && new File(dir(instance), "snapshot.json").isFile();
+        }
+
+        /**
+         * 11.12.2026 (знайдено 09.12 під час відновлення даних гаммера: неповний знімок rlcraft підклав би битий набір):
+         * знімок є і моди в ньому цілі. Кожен jar не порожній, починається не з нулів і відкривається як zip. Ні: кнопку
+         * «Повернути як було» не показуємо, {@link #restore} відмовляє.
+         */
+        public static boolean usable(Instance instance) {
+            if (!exists(instance)) return false;
+            File[] jars = new File(dir(instance), "mods").listFiles((x, n) -> {
+                String l = n.toLowerCase(Locale.ROOT);
+                return l.endsWith(".jar") || l.endsWith(".jar" + InstanceMods.DISABLED);
+            });
+            if (jars == null) return true;
+            for (File j : jars) {
+                if (!intactJar(j)) {
+                    log.info("Helper snapshot of " + instance.getName() + " has a broken file: " + j.getName());
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        static boolean intactJar(File j) {
+            if (!j.isFile() || j.length() < 22) return false;
+            try (java.io.InputStream in = new java.io.FileInputStream(j)) {
+                byte[] head = new byte[(int) Math.min(4096, j.length())];
+                int n = in.read(head);
+                boolean zeros = true;
+                for (int i = 0; i < n && zeros; i++) zeros = head[i] == 0;
+                if (zeros) return false;
+            } catch (IOException e) {
+                return false;
+            }
+            try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(j)) {
+                return z.size() > 0;
+            } catch (IOException | RuntimeException e) {
+                return false;
+            }
         }
 
         /** Коли зроблено знімок (мс) і що тоді зроблено, або null. */
@@ -945,6 +1063,7 @@ public final class BuildDoctor {
             File d = dir(instance);
             JsonNode info = info(instance);
             if (info == null) throw new IOException("No helper snapshot for " + instance.getName());
+            if (!usable(instance)) throw new IOException("The helper snapshot of " + instance.getName() + " has broken mod files");
             File content = instance.getContentDir();
             File after = new File(content, AFTER);
             clearOld(after);

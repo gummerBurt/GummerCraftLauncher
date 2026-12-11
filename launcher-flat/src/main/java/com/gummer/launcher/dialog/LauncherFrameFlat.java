@@ -1467,8 +1467,8 @@ public class LauncherFrameFlat extends JFrame {
 
     private void registerUiHooks() {
         com.gummer.launcher.ui.UiHooks.support = supportService == null ? null
-                : (owner, topic, text) -> com.gummer.launcher.dialog.SupportDialog.showPrefilled(
-                        owner != null ? owner : LauncherFrameFlat.this, supportService, this::getSelectedInstance, topic, text);
+                : (owner, topic, text, crashed) -> com.gummer.launcher.dialog.SupportDialog.showPrefilled(
+                        owner != null ? owner : LauncherFrameFlat.this, supportService, this::getSelectedInstance, topic, text, crashed);
         com.gummer.launcher.ui.UiHooks.instanceSettings = (owner, instance) -> InstanceSettingsDialogFlat.open(LauncherFrameFlat.this, instance);
         com.gummer.launcher.ui.UiHooks.reinstall = (owner, instance) -> confirmHardUpdate(instance);
         com.gummer.launcher.ui.UiHooks.openMods = (owner, instance) -> openManage(instance, InstanceManageDialog.MODS);

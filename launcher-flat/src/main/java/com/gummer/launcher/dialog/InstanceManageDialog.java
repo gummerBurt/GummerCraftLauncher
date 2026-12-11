@@ -2369,6 +2369,8 @@ public class InstanceManageDialog extends JDialog {
                     java.nio.file.Files.move(mod.file.toPath(), new java.io.File(dir, System.currentTimeMillis() + "-" + mod.file.getName()).toPath());
                 }
                 changed = true;
+                // 11.12.2026: Помічник не вважатиме цей мод зниклим і не докачуватиме його (BuildDoctor.badPackFiles)
+                com.gummer.launcher.manage.BuildDoctor.rememberRemoved(instance, "mods/" + mod.name);
                 toast(tr(trash ? "manage.mods.deletedTrash" : "manage.mods.deletedFolder", info.name));
                 modsShown = null;
                 fillMods();

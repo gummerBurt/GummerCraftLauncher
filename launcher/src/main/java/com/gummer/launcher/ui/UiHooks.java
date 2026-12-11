@@ -17,7 +17,15 @@ public final class UiHooks {
 
     /** Відкрити звернення в підтримку з готовою темою і текстом. */
     public interface Support {
-        void open(Window owner, String topic, String text);
+        /**
+         * 11.12.2026 (тікет #333): {@code instance} збірка, про яку звернення (виліт саме її запуску): у формі її назва і
+         * логи, а не збірки, вибраної в списку. null: вибрана в списку, як раніше.
+         */
+        void open(Window owner, String topic, String text, com.skcraft.launcher.Instance instance);
+
+        default void open(Window owner, String topic, String text) {
+            open(owner, topic, text, null);
+        }
     }
 
     /** Дія над паком. */

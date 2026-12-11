@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.44.8
+## What's new in 1.44.9
+
+**1.44.9 (hotfix):** Clear crash help with a button for a damaged Fabric cache, a mod blocked by Smart App Control in Windows 11, a mod made for another version of the game, an old Intel HD graphics card and an incompatible mod hidden inside another mod. On PCs with up to 6 GB of RAM the memory slider starts at 1 GB. Mod sets no longer install a mod that clashes with the build, the helper downloads missing modpack files again, and a support request from the crash window carries the build that crashed.
 
 **1.44.8 (hotfix):** CurseForge builds update like Modrinth builds. When Windows (Controlled folder access, OneDrive or an antivirus) does not let the launcher write, it says why right after start and can move the game to C:\GummerCraft. Clear help for Iris without Sodium, corrupted data from the server, a friend closing their world and too large data packets. Loading bars wherever the launcher loads something, and the launcher no longer opens under other windows.
 

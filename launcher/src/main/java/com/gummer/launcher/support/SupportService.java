@@ -90,6 +90,9 @@ public class SupportService {
         return "";
     }
 
+    /** 11.12.2026: скільки повторне «Забув пароль?» дописується в попереднє звернення, а не створює нове (7 днів). */
+    static final long PASSWORD_REUSE_MS = 7L * 24 * 60 * 60 * 1000;
+
     /** Тема за замовчуванням за вибраним модпаком. */
     public static String defaultTopic(Instance selected) {
         String n = selected != null && selected.getName() != null ? selected.getName().toLowerCase(Locale.ROOT) : "";
@@ -178,6 +181,32 @@ public class SupportService {
         selected = real(selected);
         nick = nick.trim();
         contact = contact == null ? "" : contact.trim();
+        // 11.12.2026 (тікети #202, #207: той самий гравець двічі натиснув «Забув пароль?» і створив два звернення): повтор
+        // для того самого ніка дописується в попереднє звернення про пароль (Chatwoot відкриває розмову знову)
+        String forgot = isPasswordText(text) ? passwordNick(text) : null;
+        if (forgot != null) {
+            String s;
+            int c;
+            synchronized (this) {
+                s = state.sourceId;
+                c = forgot.equalsIgnoreCase(state.passwordNick) && System.currentTimeMillis() - state.passwordAt < PASSWORD_REUSE_MS
+                        ? state.passwordConversation : 0;
+            }
+            if (s != null && c > 0) {
+                try {
+                    client.sendMessage(s, c, text.trim());
+                    synchronized (this) {
+                        state.conversationId = c;
+                        state.topic = topic;
+                        save();
+                    }
+                    log.info("Support: repeated password request for " + forgot + " added to conversation " + c);
+                    return c;
+                } catch (IOException e) {
+                    log.log(Level.INFO, "Support: could not add to the previous password conversation, creating a new one", e);
+                }
+            }
+        }
         Map<String, Object> contactBody = contactBody(nick, contact);
 
         String sourceId;
@@ -221,6 +250,11 @@ public class SupportService {
             // 20.11.2026: не скидаємо «прочитано»: чат спільний для всіх звернень, а id повідомлень наскрізні. Раніше
             // скидання тут разом з чатом лише останньої розмови губило непрочитані відповіді (тікет #88)
             state.createdAt.add(System.currentTimeMillis());
+            if (forgot != null) {
+                state.passwordNick = forgot;
+                state.passwordConversation = conv;
+                state.passwordAt = System.currentTimeMillis();
+            }
             save();
         }
 

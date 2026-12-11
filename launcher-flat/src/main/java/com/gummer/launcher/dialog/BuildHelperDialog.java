@@ -331,7 +331,7 @@ public final class BuildHelperDialog {
                 String text = BuildDoctor.reportText(instance, lastFound, lastFixed);
                 acts.add("share");
                 d.dispose();
-                support.open(owner, com.gummer.launcher.support.SupportService.defaultTopic(instance), text);
+                support.open(owner, com.gummer.launcher.support.SupportService.defaultTopic(instance), text, instance);
             });
             p.add(share, "h 34!");
         }
@@ -342,7 +342,7 @@ public final class BuildHelperDialog {
     private JButton restoreButton() {
         JButton b = LookUi.secondary(new JButton(tr("helper.restore")));
         b.setToolTipText(tr("helper.restoreTip"));
-        b.setVisible(BuildDoctor.Snapshot.exists(instance));
+        b.setVisible(BuildDoctor.Snapshot.usable(instance)); // 11.12.2026: лише коли моди знімка цілі
         b.addActionListener(e -> {
             if (!SwingHelper.confirmDialog(d, tr("helper.restoreConfirm", instance.getTitle()), tr("helper.restore"))) return;
             acts.add("restore");

@@ -189,14 +189,20 @@ public final class ModInfo implements java.io.Serializable {
         DiskCache.load();
         String key = key(jar);
         ModInfo cached = CACHE.get(key);
-        if (cached != null) return cached;
+        // 09.12.2026: порожній запис (без id, provides і loaders) не вірити наосліп. Битий jar (нулі після збою диска чи
+        // невдалого відновлення) раніше потрапляв у кеш як «мод без нічого», а відновлений файл з тим самим розміром і датою
+        // брав цей запис: Помічник писав «бракує gummervibe_art», хоча jar цілий. Такий запис читаємо заново.
+        if (cached != null && (cached.id != null || !cached.provides.isEmpty() || !cached.loaders.isEmpty())) return cached;
         ModInfo info;
         try {
             info = read(jar);
         } catch (IOException | RuntimeException e) {
             info = null;
         }
-        if (info == null) info = new ModInfo(null, baseName(jar), null, null, null, null);
+        if (info == null) {
+            // jar не читається: у кеш не класти, щоб після заміни файлу (той самий розмір і дата) прочитати знову
+            return cached != null ? cached : new ModInfo(null, baseName(jar), null, null, null, null);
+        }
         CACHE.put(key, info);
         DiskCache.changed();
         return info;

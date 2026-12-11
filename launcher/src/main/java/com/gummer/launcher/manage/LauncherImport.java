@@ -376,9 +376,103 @@ public final class LauncherImport implements ProgressObservable {
         }
         f.mc = game;
         f.loader = loader;
+        f.loaderVersion = looseLoader(dir, root, loader, game, infos);
         log.info("Import: " + root + ": " + jars.length + " mods, loader votes " + votes + ", Minecraft " + game
-                + " (" + bestAccepts + " mods accept, " + bestRejects + " reject)" + (f.serverFiles ? ", server files" : ""));
+                + " (" + bestAccepts + " mods accept, " + bestRejects + " reject)" + (f.serverFiles ? ", server files" : "")
+                + (f.loaderVersion != null ? ", loader version " + f.loaderVersion : ""));
         return finish(f);
+    }
+
+    /** Версія Forge в шляху бібліотек сервера: «libraries/net/minecraftforge/forge/1.20.1-47.4.10/». */
+    private static final Pattern SERVER_FORGE = Pattern.compile("net[\\\\/]minecraftforge[\\\\/]forge[\\\\/]([0-9][0-9.]*)-([0-9][0-9A-Za-z.\\-]*?)[\\\\/]");
+    private static final Pattern SERVER_NEO = Pattern.compile("net[\\\\/]neoforged[\\\\/]neoforge[\\\\/]([0-9][0-9A-Za-z.\\-]*?)[\\\\/]");
+    /** Інсталятор поруч: «forge-1.20.1-47.4.10-installer.jar», «neoforge-21.1.77-installer.jar». */
+    private static final Pattern INSTALLER_FORGE = Pattern.compile("(?i)^forge-([0-9][0-9.]*)-([0-9][0-9.]*)-installer\\.jar$");
+    private static final Pattern INSTALLER_NEO = Pattern.compile("(?i)^neoforge-([0-9][0-9A-Za-z.\\-]*?)-installer\\.jar$");
+    /** variables.txt (ServerPackCreator): «MODLOADER_VERSION=47.4.10». */
+    private static final Pattern VARIABLES_LOADER = Pattern.compile("(?m)^\\s*(?:MODLOADER_VERSION|LOADER_VERSION|FORGE_VERSION|NEOFORGE_VERSION|FABRIC_LOADER_VERSION)\\s*=\\s*\"?([0-9][0-9A-Za-z.+\\-]*)\"?\\s*$");
+    private static final Pattern THREE_PART = Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+");
+
+    /**
+     * 11.12.2026 (тікет #333, Vortex 1.1.3b з архіву: моди потребують Forge 47.4.10, а лаунчер ставив найновіший
+     * 47.4.28). Версія завантажувача теки без опису збірки, по черзі: файли сервера ({@code run.bat}, {@code run.sh},
+     * {@code user_jvm_args.txt}, тека {@code libraries}), інсталятор Forge чи NeoForge поруч, {@code manifest.json}
+     * CurseForge ({@code minecraft.modLoaders[].id}), {@code variables.txt}. Нічого немає: найбільша з найменших версій,
+     * яких вимагають самі моди (лише повна, з трьох чисел). І цього немає: null, лаунчер поставить рекомендовану.
+     */
+    static String looseLoader(File dir, File root, String loader, String game, List<ModInfo> infos) {
+        boolean forge = "forge".equals(loader), neo = "neoforge".equals(loader);
+        List<File> places = new ArrayList<File>();
+        for (File p = root; p != null && places.size() < 4; p = p.getParentFile()) {
+            places.add(p);
+            if (same(p, dir)) break;
+        }
+        try {
+            for (File p : places) {
+                for (String n : new String[]{"run.bat", "run.sh", "user_jvm_args.txt", "startserver.bat", "startserver.sh"}) {
+                    String v = fromServerText(new File(p, n), forge, neo, game);
+                    if (v != null) return v;
+                }
+                if (forge) {
+                    String[] got = new File(p, "libraries/net/minecraftforge/forge").list();
+                    if (got != null) for (String g : got) if (g.startsWith(game + "-")) return g.substring(game.length() + 1);
+                } else if (neo) {
+                    String[] got = new File(p, "libraries/net/neoforged/neoforge").list();
+                    if (got != null && got.length == 1) return got[0];
+                }
+                File[] top = p.listFiles();
+                if (top != null) {
+                    for (File x : top) {
+                        Matcher m = (forge ? INSTALLER_FORGE : INSTALLER_NEO).matcher(x.getName());
+                        if (forge && m.matches() && game.equals(m.group(1))) return m.group(2);
+                        if (neo && m.matches()) return m.group(1);
+                    }
+                }
+                File manifest = new File(p, "manifest.json");
+                if (manifest.isFile()) {
+                    JsonNode j = MAPPER.readTree(manifest);
+                    for (JsonNode l : j.path("minecraft").path("modLoaders")) {
+                        String id = l.path("id").asText("");
+                        if (id.startsWith(loader + "-")) {
+                            String v = id.substring(loader.length() + 1);
+                            // Fabric у CurseForge: «fabric-0.15.7-1.20.1»
+                            if (!forge && !neo && v.endsWith("-" + game)) v = v.substring(0, v.length() - game.length() - 1);
+                            if (VERSION.matcher(v).matches()) return v;
+                        }
+                    }
+                }
+                File vars = new File(p, "variables.txt");
+                if (vars.isFile()) {
+                    Matcher m = VARIABLES_LOADER.matcher(new String(java.nio.file.Files.readAllBytes(vars.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+                    if (m.find()) return m.group(1);
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            log.info("Import: loader version files unreadable: " + e);
+        }
+        String need = null;
+        for (ModInfo mi : infos) {
+            ModInfo view = forge || neo ? mi.forLoader(loader, game) : mi;
+            String min = view.loaderMin.get(loader);
+            if (min == null || !THREE_PART.matcher(min).matches()) continue;
+            if (need == null || ModVersionFix.compare(min, need) > 0) need = min;
+        }
+        if (need != null) log.info("Import: no loader version in files, the lowest that all mods accept: " + need);
+        return need;
+    }
+
+    /** Версія завантажувача з тексту скрипта сервера: шлях до його бібліотек. */
+    private static String fromServerText(File f, boolean forge, boolean neo, String game) throws IOException {
+        if (!f.isFile() || f.length() > 256 * 1024) return null;
+        String t = new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        if (forge) {
+            Matcher m = SERVER_FORGE.matcher(t);
+            while (m.find()) if (game.equals(m.group(1))) return m.group(2);
+        } else if (neo) {
+            Matcher m = SERVER_NEO.matcher(t);
+            if (m.find()) return m.group(1);
+        }
+        return null;
     }
 
     /** Чи приймає мод цю версію гри під цим завантажувачем; null, якщо умови немає. */

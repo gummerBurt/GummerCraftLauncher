@@ -80,6 +80,10 @@ public final class MemoryAdvice {
         else mb = 4096;
         int half = halfOfPc();
         if (half > 0) mb = Math.min(mb, Math.max(2048, half));
+        // 11.12.2026 (тікет #325): на ПК до 6 ГБ запобіжник не вище половини пам'яті мінус 512 МБ (від 1,5 ГБ): на ПК з
+        // 4 ГБ гравець вибрав менше 2 ГБ, а лаунчер піднімав назад до 2 ГБ, і Windows не лишалось пам'яті
+        long total = totalMb();
+        if (total > 0 && total <= 6144 && mods > 0) mb = Math.min(mb, Math.max(1536, half - 512));
         return mb;
     }
 

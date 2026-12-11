@@ -467,6 +467,24 @@ public final class ModSets {
             }
             List<String> got = new ArrayList<String>();
             for (String f : names(dir)) if (!before.contains(f)) got.add(f);
+            // 11.12.2026 (тікет #329): Sodium з набору в збірці з Sable, що несе всередині Veil 4.3.2, а Sodium з ним
+            // несумісний: гра не запускалась. Нові моди проти модів збірки, з вкладеними; несумісне не ставимо
+            if (failed == null && !got.isEmpty()) {
+                try {
+                    ModClash.Clash c = ModClash.find(instance, new HashSet<String>(got));
+                    if (c != null) {
+                        String inside = c.holder != null && !ModInfo.of(c.holder).provides.isEmpty()
+                                && !c.other.equalsIgnoreCase(ModInfo.of(c.holder).id) ? c.holder.getName() : null;
+                        log.info("Mod set " + plan.id + ": " + c.mod + " is incompatible with " + c.other + " " + c.version
+                                + (inside != null ? " (inside " + inside + ")" : "") + ", group " + g.id + " not installed");
+                        failed = String.join(", ", titles) + ": " + (inside != null
+                                ? SharedLocale.tr("sets.incompatibleInside", c.mod, c.other, c.version, inside)
+                                : SharedLocale.tr("sets.incompatible", c.mod, c.other, c.version));
+                    }
+                } catch (RuntimeException e) {
+                    log.info("Mod set " + plan.id + ": incompatibility check failed: " + e);
+                }
+            }
             if (failed == null && (!conflicts.isEmpty() || !missing.isEmpty())) {
                 failed = String.join(", ", titles) + ": " + (conflicts.isEmpty() ? SharedLocale.tr("fps.mods.noDeps")
                         : SharedLocale.tr("fps.mods.conflict", String.join(", ", conflicts)));
@@ -549,6 +567,26 @@ public final class ModSets {
     }
 
     /** Файли, які поставив набір і які ще лежать на місці (увімкнені чи вимкнені). */
+    /** 11.12.2026 (тікет #329): файли, які поставив будь-який набір модів у цю збірку (і досі є, увімкнені чи ні). */
+    public static Set<File> addedAny(Instance instance) {
+        Set<File> out = new HashSet<File>();
+        File f = new File(instance.getDir(), ADDED);
+        if (!f.isFile()) return out;
+        try {
+            File content = instance.getContentDir();
+            java.util.Iterator<String> sets = MAPPER.readTree(f).fieldNames();
+            while (sets.hasNext()) {
+                for (String rel : added(instance, sets.next())) {
+                    File x = resolve(instance, content, rel);
+                    if (x != null) out.add(x);
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // зіпсований файл: як порожній
+        }
+        return out;
+    }
+
     public static List<String> added(Instance instance, String setId) {
         List<String> out = new ArrayList<String>();
         File content = instance.getContentDir();

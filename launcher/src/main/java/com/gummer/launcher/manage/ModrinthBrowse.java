@@ -802,11 +802,43 @@ public final class ModrinthBrowse {
                 if (need[0] == null || ModVersionFix.compare(n, need[0]) < 0) need[0] = n;
                 return null;
             }
+            // 11.12.2026 (тікет #334, Fabric 26.1.1): Iris 1.11.4 вимагає Sodium 0.9, а в збірці Sodium 0.8.9, і новішого
+            // для цієї гри немає. Раніше ставився найновіший Iris, і гра не запускалась. Версія, якій не підходить
+            // залежність, що вже стоїть у збірці, відкидається: береться старіша версія самого мода
+            if (kind == Kind.MOD && have != null) {
+                DepRanges.Cond no = installedDepClash(part, dir, have.loader, have.game);
+                if (no != null) {
+                    log.info("Modrinth " + hit.slug + " " + c[0].path("version_number").asText("?") + ": " + no + ", the build has another version");
+                    return null;
+                }
+            }
             keep = true;
             return part;
         } finally {
             if (!keep) part.delete();
         }
+    }
+
+    /**
+     * 11.12.2026 (тікет #334): перша умова мода {@code jar} на залежність, яка вже є в теці {@code dir} (увімкнена) і
+     * точно їй не підходить, або null. Залежності, якої в теці немає, тут не дивимось: її поставить {@link #dependencies}.
+     */
+    static DepRanges.Cond installedDepClash(File jar, File dir, String loader, String game) {
+        List<DepRanges.Cond> conds = DepRanges.of(ModInfo.of(jar), jar, loader, game);
+        if (conds.isEmpty()) return null;
+        File[] files = dir.listFiles();
+        if (files == null) return null;
+        for (File f : files) {
+            String n = f.getName().toLowerCase(Locale.ROOT);
+            if (!f.isFile() || !n.endsWith(".jar") || n.startsWith(".")) continue;
+            ModInfo mi = ModInfo.of(f);
+            ModInfo view = loader != null && ModVersionFix.maven(loader) ? mi.forLoader(loader, game) : mi;
+            if (view.id == null) continue;
+            for (DepRanges.Cond c : conds) {
+                if (c.id.equalsIgnoreCase(view.id) && Boolean.FALSE.equals(c.accepts(view.version))) return c;
+            }
+        }
+        return null;
     }
 
     /**

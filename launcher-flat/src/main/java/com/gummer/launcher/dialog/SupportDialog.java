@@ -56,6 +56,8 @@ public class SupportDialog extends JDialog {
     private final JTextArea chatBanner = wrapText("", false);
     /** 20.11.2026: текст і тема звіту з вікна вильоту, поки гравець читає відповідь (форма їх не губить). */
     private String pendingText;
+    /** 11.12.2026: збірка звернення з вікна вильоту (null: вибрана в списку). */
+    private Instance pendingInstance;
     private String pendingTopic;
     private final JEditorPane chatPane = new JEditorPane("text/html", "");
     private final JTextArea replyArea = new JTextArea(3, 40);
@@ -95,9 +97,19 @@ public class SupportDialog extends JDialog {
      * воно перемикається на форму з цим текстом. Лог і звіт про збій додаються галочкою, як завжди.
      */
     public static void showPrefilled(Window owner, SupportService service, Supplier<Instance> selectedInstance, String topic, String text) {
+        showPrefilled(owner, service, selectedInstance, topic, text, null);
+    }
+
+    /**
+     * 11.12.2026 (тікет #333: у зверненні з вікна вильоту стояла «збірка «»» і логи не тієї збірки): {@code instance}
+     * збірка, про яку звернення; її назва і логи йдуть у звернення замість вибраної в списку.
+     */
+    public static void showPrefilled(Window owner, SupportService service, Supplier<Instance> selectedInstance, String topic, String text,
+                                     Instance instance) {
         if (open == null || !open.isDisplayable()) {
             open = new SupportDialog(owner, service, selectedInstance);
         }
+        open.pendingInstance = instance;
         open.pendingTopic = topic;
         open.pendingText = text;
         open.showForm();
@@ -238,7 +250,7 @@ public class SupportDialog extends JDialog {
         poll.stop();
         SupportState s = service.getState();
         nickField.setText(service.defaultNick());
-        topicBox.setSelectedItem(SupportService.defaultTopic(selectedInstance.get()));
+        topicBox.setSelectedItem(SupportService.defaultTopic(pendingInstance != null ? pendingInstance : selectedInstance.get()));
         contactField.setText(s.contact != null ? s.contact : "");
         if (pendingTopic != null && SupportService.TOPICS.contains(pendingTopic)) topicBox.setSelectedItem(pendingTopic);
         textArea.setText(pendingText != null ? pendingText : "");
@@ -265,7 +277,7 @@ public class SupportDialog extends JDialog {
             return;
         }
         final boolean logs = logsCheck.isSelected();
-        final Instance selected = selectedInstance.get();
+        final Instance selected = pendingInstance != null ? pendingInstance : selectedInstance.get();
         final boolean password = SupportService.isPasswordText(text);
         // нік акаунта, від якого забуто пароль, з тексту звернення (поле «Нік» може бути іншим акаунтом лаунчера)
         final String forgotNick = password ? SupportService.passwordNick(text) : null;
@@ -310,6 +322,7 @@ public class SupportDialog extends JDialog {
                     }
                     pendingText = null;
                     pendingTopic = null;
+                    pendingInstance = null;
                     shownMaxId = -1;
                     showChat();
                 } catch (InterruptedException | ExecutionException e) {

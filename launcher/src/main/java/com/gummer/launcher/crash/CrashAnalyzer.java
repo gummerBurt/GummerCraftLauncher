@@ -76,6 +76,13 @@ public final class CrashAnalyzer {
          * ({@code preferredGraphicsBackend:"opengl"} у {@code options.txt}).
          */
         USE_OPENGL,
+        /**
+         * 11.12.2026 (тікети #347, #348, #352): Fabric не прочитав свій кеш модів ({@code .fabric/processedMods}, файл
+         * недописаний, часто на майже повному диску): прибрати теку {@code .fabric} збірки, Fabric збере її наново.
+         */
+        CLEAR_FABRIC_CACHE,
+        /** 11.12.2026 (тікет #327): стара Intel HD падає без VBO: {@code useVbo:true} в {@code options.txt} (з копією файлу). */
+        USE_VBO,
         /** Без особливої дії: лише підтримка. */
         NONE
     }
@@ -176,6 +183,10 @@ public final class CrashAnalyzer {
         /** 04.12.2026 (тікети #209, #226): пара без «from mod» (Forge): конфіг міксинів мода A і клас мода B, куди він не вставився. */
         public String mixinConfig;
         public String mixinTarget;
+        /** 11.12.2026 (тікет #330): Intel HD Graphics 2000 чи 3000 (Sandy Bridge): нові версії гри на ній не підуть. */
+        public boolean sandyBridge;
+        /** 11.12.2026 (тікет #329): моди, які вимкнути разом ({@link Action#DISABLE_MOD}): мод з набору і його залежні. */
+        public java.util.List<File> modFiles = java.util.Collections.emptyList();
 
         Diagnosis(String key, Action action, String detail, File source) {
             this(key, action, detail, source, null);
@@ -277,7 +288,20 @@ public final class CrashAnalyzer {
         if (path != null) return path;
         // 30.11.2026 (тікет #142): текст самого звіту про збій окремо: помилки, яких у ньому немає, гра пережила
         String crashText = crash != null ? tail(crash) : null;
+        // 11.12.2026 (тікет #338): Windows («Інтелектуальне керування застосунками») не дала моду завантажити його dll
+        Diagnosis blocked = appControl(instance, t, crashText, source);
+        if (blocked != null) return blocked;
+        // 11.12.2026 (тікет #328): мод звернувся до гри, якої в цій версії немає (AppleSkin для 1.21.3 у грі 1.21.1)
+        Diagnosis wrongGame = gameMemberMissing(instance, crashText, source);
+        if (wrongGame != null) return withRecent(instance, wrongGame);
         Diagnosis d = match(t, source, crashText);
+        // 11.12.2026 (тікети #347, #348, #352): кеш Fabric; скільки вільно на диску, щоб порадити і місце (кеш
+        // недописаний, коли місце закінчилось), але головна кнопка прибирає кеш
+        if (d != null && "fabricCache".equals(d.key)) {
+            d.freeBytes = DiskCheck.free(dir);
+            d.drive = DiskCheck.drive(dir);
+            return d;
+        }
         // 05.12.2026 (тікети #235, #236): звіт про збій є, але винного не назвав. Мод, чий код першим стоїть у стеку звіту
         // (Chunky у Fabric, SmoothGUI у NeoForge), певніший за порожні конфіги і за «причину визначити не вдалося»
         if (d == null && crashText != null) d = topFrameMod(instance, crashText, source);
@@ -288,6 +312,25 @@ public final class CrashAnalyzer {
             Diagnosis o = new Diagnosis("driver", Action.NONE, null, d.source);
             o.oldIntel = true;
             d = o;
+            // 11.12.2026 (тікет #327, Forge 1.12.2): стара Intel HD впала, коли гра малювала без VBO
+            // (WorldVertexBufferUploader), а в options.txt «useVbo:false»: увімкнути VBO
+            if (tail(hsErr).contains("WorldVertexBufferUploader") && vboOff(instance)) {
+                Diagnosis v = new Diagnosis("vboOff", Action.USE_VBO, null, d.source);
+                v.oldIntel = true;
+                return v;
+            }
+        }
+        // 11.12.2026 (тікет #330, Intel HD Graphics 3000, Forge 1.16.5): «WGL: The driver does not appear to support
+        // OpenGL». Драйвер цієї відеокарти останній, оновлювати нема куди: пояснення замість «онови драйвер»
+        if (d != null && "driver".equals(d.key) && t.contains("WGL: The driver does not appear to support OpenGL") && sandyBridge(t)) {
+            Diagnosis s = new Diagnosis("driver", Action.NONE, null, d.source);
+            s.sandyBridge = true;
+            try {
+                s.gameVersion = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
+            } catch (RuntimeException ignored) {
+                // без версії гри: порада для нових версій
+            }
+            return s;
         }
         if (d != null && "driver".equals(d.key) && hsErr != null) d = withShaders(instance, d, tail(hsErr));
         // 29.11.2026 (тікети #164-#166): лаунчер сам міряє вільне місце і шукає порожні конфіги модів. На повному диску
@@ -308,6 +351,10 @@ public final class CrashAnalyzer {
         if (d != null && "modBreaksMod".equals(d.key)) return withRecent(instance, withBreaks(instance, d));
         if (d != null && ("packageClash".equals(d.key) || "optionClash".equals(d.key) || "modCrash".equals(d.key) && d.missingClass != null)) {
             return withRecent(instance, withFriendOrPair(instance, d));
+        }
+        if (d != null && "modConflict".equals(d.key)) {
+            Diagnosis inside = conflictInside(instance, d);
+            if (inside != null) return inside;
         }
         if (d != null) return withRecent(instance, withMod(instance, d));
         // 20.11.2026 (тікет #88): шлях з літерами, яких немає в кодовій сторінці Windows для програм: Java бачить «?»
@@ -628,7 +675,10 @@ public final class CrashAnalyzer {
      * порада про драйвер.
      */
     private static Diagnosis earlyWindow(Instance instance, String t, File source) {
-        if (!t.contains("Trying GL version") || t.contains("Backend library")) return null;
+        // 11.12.2026 (тікет #219, NeoForge 1.21.1, GTX 1650 і Vega 8): лог закінчився на «Searching for graphics cards...»
+        // і код 0xC0000005. Це той самий ранній екран: він перебирає відеокарти через OpenGL ще до «Trying GL version»
+        boolean early = t.contains("Trying GL version") || t.contains("Searching for graphics cards");
+        if (!early || t.contains("Backend library")) return null;
         File fml = new File(new File(instance.getContentDir(), "config"), "fml.toml");
         if (fml.isFile()) {
             try {
@@ -1225,6 +1275,22 @@ public final class CrashAnalyzer {
                 return m;
             }
         }
+        // 11.12.2026 (тікет #86, Forge 1.16.5): «ConcurrentModificationException» у HashBiMap під час
+        // ModelBakery.processLoading. Forge вантажить моделі в кількох потоках, і два моди одночасно записали свої. Це
+        // випадковий збіг у часі: наступний запуск зазвичай проходить. Раніше «причину визначити не вдалося»
+        if (t.contains("---- Minecraft Crash Report ----") && strict.contains("java.util.ConcurrentModificationException")
+                && strict.contains("ModelBakery")) {
+            return new Diagnosis("modelRace", Action.NONE, null, source);
+        }
+        // 11.12.2026 (тікети #347, #348, #352, Fabric 26.4): «Error accessing file:///.../.fabric/processedMods/pride-...jar:
+        // ZipException: zip END header not found». Це не файл збірки, а кеш, який Fabric сам робить з модів при запуску
+        // (недописаний, на диску лишалось близько 1 ГБ). Перевстановлення паку його не чіпає, а прибрана тека
+        // збирається наново. Тому раніше за «пошкоджені файли»
+        Matcher fabricCache = FABRIC_CACHE.matcher(t);
+        if (fabricCache.find() && (t.contains("ZipException") || t.contains("zip END header") || t.contains("zip file is empty")
+                || t.contains("invalid LOC header") || t.contains("invalid CEN header"))) {
+            return new Diagnosis("fabricCache", Action.CLEAR_FABRIC_CACHE, fabricCache.group(1), source);
+        }
         if (t.contains("java.util.zip.ZipException") || t.contains("zip END header not found") || t.contains("Invalid or corrupt jarfile")
                 || classErrorFatal && strict.contains("java.lang.NoClassDefFoundError") || strict.contains("java.lang.ClassNotFoundException: net.minecraft")) {
             // 03.12.2026 (тікет #196): strict, а не t: Mixin пише «Error loading class: net/minecraft/... (ClassNotFoundException:
@@ -1502,7 +1568,7 @@ public final class CrashAnalyzer {
     /** Версія гри, для якої зроблено мод, з його версії: «3.1.5+mc26.2», «1.4.0+26.2», «0.7.0+beta.3+26.3-fabric». */
     private static final Pattern MC_TAG = Pattern.compile("\\+(?:mc)?([0-9]+\\.[0-9]+(?:\\.[0-9]+)?)(?![0-9.])");
 
-    static String mcTag(String version) {
+    public static String mcTag(String version) {
         if (version == null) return null;
         Matcher m = MC_TAG.matcher(version);
         String last = null;
@@ -1650,6 +1716,126 @@ public final class CrashAnalyzer {
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    /** «sodium / veil 4.3.2» з правила несумісності FML. */
+    private static final Pattern CONFLICT_DETAIL = Pattern.compile("^([A-Za-z0-9_\\-]+) / ([A-Za-z0-9_\\-]+) (\\S+)$");
+
+    /**
+     * 11.12.2026 (тікет #329, NeoForge 1.21.1): «Mod sodium is incompatible with veil below 4.5.3, Currently, veil is
+     * 4.3.2». Veil окремо в збірці немає: його несе всередині себе Sable, і гравцю нема що оновлювати чи вимикати під
+     * назвою veil. Називаємо мод, що несе veil, і пропонуємо вимкнути sodium (з модами, що без нього не працюють, як
+     * Iris), якщо він не з модпака. Поставив його набір модів: порада про набір. Інакше null, як раніше.
+     */
+    static Diagnosis conflictInside(Instance instance, Diagnosis d) {
+        try {
+            Matcher m = CONFLICT_DETAIL.matcher(d.detail == null ? "" : d.detail);
+            if (!m.matches()) return null;
+            File holder = com.gummer.launcher.manage.ModClash.holder(instance, m.group(2));
+            if (holder == null) return null;
+            com.gummer.launcher.manage.InstanceMods.Mod mod = null;
+            for (com.gummer.launcher.manage.InstanceMods.Mod x : com.gummer.launcher.manage.InstanceMods.list(instance)) {
+                if (x.enabled && com.gummer.launcher.manage.ModInfo.of(x.file).provides.contains(m.group(1).toLowerCase(java.util.Locale.ROOT))) {
+                    mod = x;
+                    break;
+                }
+            }
+            if (mod == null || mod.locked) return null;
+            boolean fromSet = com.gummer.launcher.manage.ModSets.addedAny(instance).contains(mod.file);
+            com.gummer.launcher.manage.ModInfo info = com.gummer.launcher.manage.ModInfo.of(mod.file);
+            com.gummer.launcher.manage.ModInfo hi = com.gummer.launcher.manage.ModInfo.of(holder);
+            Diagnosis out = new Diagnosis(fromSet ? "modConflictSet" : "modConflictInside", Action.DISABLE_MOD,
+                    hi.name != null ? hi.name : holder.getName(), d.source, mod.file, info.name != null ? info.name : mod.name);
+            out.depName = m.group(2);
+            out.depVersion = m.group(3);
+            return out;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * 11.12.2026 (тікет #338, Distant Horizons 3.4.1, NeoForge 1.21.11): «libzstd-jni_dh-...dll: An Application Control
+     * policy has blocked this file». Smart App Control («Інтелектуальне керування застосунками») Windows 11 не дав моду
+     * завантажити його бібліотеку з Temp. Мод беремо з перших кадрів після помилки; кнопка вимикає його. Мод з модпака
+     * чи не знайдений: лише порада (Action NONE).
+     */
+    static Diagnosis appControl(Instance instance, String t, String crashText, File source) {
+        Matcher m = APP_CONTROL.matcher(t);
+        if (!m.find()) return null;
+        String from = crashText != null && crashText.contains("Application Control policy") ? crashText : t;
+        int at = from.indexOf("Application Control policy");
+        Diagnosis mod = topFrameMod(instance, "---- Minecraft Crash Report ----\n" + from.substring(at), source);
+        if (mod == null) return new Diagnosis("appControl", Action.NONE, m.group(1), source, null, null);
+        return new Diagnosis("appControl", Action.DISABLE_MOD, m.group(1), source, mod.modFile, mod.modName);
+    }
+
+    /**
+     * 11.12.2026 (тікет #328, AppleSkin {@code appleskin-fabric-mc1.21.3-3.0.6.jar} у грі 1.21.1): «NoSuchMethodError:
+     * 'net.minecraft.class_1928 net.minecraft.class_3218.method_64395()'» у коді мода. Мод зроблено під іншу версію гри,
+     * хоча за своєю умовою він її приймає. Лише в головній частині звіту про збій (у лозі такі помилки бувають
+     * незламними) і лише коли мод знайдено в перших кадрах після помилки; раніше було «виліт у світі».
+     */
+    static Diagnosis gameMemberMissing(Instance instance, String crashText, File source) {
+        if (crashText == null) return null;
+        String head = crashHead(crashText);
+        Matcher m = GAME_MEMBER_MISSING.matcher(head);
+        if (!m.find()) return null;
+        Diagnosis mod = topFrameMod(instance, "---- Minecraft Crash Report ----\n" + head.substring(m.start()), source);
+        if (mod == null) return null;
+        Diagnosis d = new Diagnosis("modWrongGame", Action.DISABLE_MOD, mod.modName, source, mod.modFile);
+        Matcher gv = Pattern.compile("Minecraft Version: ([0-9][^\\s]*)").matcher(crashText);
+        try {
+            d.gameVersion = gv.find() ? gv.group(1) : com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
+        } catch (RuntimeException ignored) {
+            // без версії гри
+        }
+        String tag = mcTag(com.gummer.launcher.manage.ModInfo.of(mod.modFile).version);
+        d.modFor = tag != null ? tag : fileGameTag(mod.modFile.getName());
+        return d;
+    }
+
+    /** Версія гри в назві файлу мода: «mc1.21.3», «-1.21.1-», «_1.20.1», «+26.4». Кілька різних чи жодної: null. */
+    private static final Pattern FILE_GAME_TAG = Pattern.compile(
+            "(?i)(?:mc|(?<=[-_+]))(1\\.[0-9]{1,2}(?:\\.[0-9]{1,2})?|2[6-9]\\.[0-9]{1,2}(?:\\.[0-9]{1,2})?)(?=[-_+]|\\.jar|\\.disabled|$)");
+
+    public static String fileGameTag(String fileName) {
+        if (fileName == null) return null;
+        Matcher m = FILE_GAME_TAG.matcher(fileName);
+        String found = null;
+        while (m.find()) {
+            if (found != null && !found.equals(m.group(1))) return null;
+            found = m.group(1);
+        }
+        return found;
+    }
+
+    /** Версія гри до 1.17 (OpenGL 2): «1.16.5», «1.12.2». */
+    public static boolean preGl32(String game) {
+        if (game == null) return false;
+        Matcher m = Pattern.compile("^1\\.([0-9]+)").matcher(game);
+        return m.find() && Integer.parseInt(m.group(1)) <= 16;
+    }
+
+    /** У {@code options.txt} збірки «useVbo:false». */
+    static boolean vboOff(Instance instance) {
+        File options = new File(instance.getContentDir(), "options.txt");
+        if (!options.isFile()) return false;
+        try {
+            String cfg = new String(java.nio.file.Files.readAllBytes(options.toPath()), StandardCharsets.UTF_8);
+            return Pattern.compile("(?m)^useVbo:false\\s*$").matcher(cfg).find();
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** 11.12.2026 (тікет #327): копія {@code options.txt} у {@code .gummer/}, потім «useVbo:true». Повертає копію. */
+    public static File useVbo(File options) throws IOException {
+        File backup = new File(new File(options.getParentFile(), ".gummer"), "options-before-vbo-" + System.currentTimeMillis() + ".txt");
+        backup.getParentFile().mkdirs();
+        java.nio.file.Files.copy(options.toPath(), backup.toPath());
+        setProp(options, "useVbo", "true", ":");
+        return backup;
     }
 
     /**
@@ -2053,6 +2239,32 @@ public final class CrashAnalyzer {
         }
         if (f.getParentFile() != null) f.getParentFile().mkdirs();
         java.nio.file.Files.write(f.toPath(), cfg.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** 11.12.2026 (тікети #347, #348, #352): файл кешу Fabric, група 1 ім'я jar. */
+    static final Pattern FABRIC_CACHE = Pattern.compile(
+            "[\\\\/]\\.fabric[\\\\/](?:processedMods|remappedJars)[\\\\/](?:[^\\\\/\\s:]+[\\\\/])*([^\\\\/\\s:]+?\\.jar)");
+    /** 11.12.2026 (тікет #338): Smart App Control чи інша політика Windows не дала завантажити dll, група 1 ім'я dll. */
+    static final Pattern APP_CONTROL = Pattern.compile("([^\\\\/\\s:\\[]+\\.dll): An Application Control policy has blocked this file");
+    /**
+     * 11.12.2026 (тікет #328): мод викликав метод чи поле гри, якого в цій версії немає («NoSuchMethodError:
+     * 'net.minecraft.class_1928 net.minecraft.class_3218.method_64395()'»): мод зроблено під іншу версію гри.
+     */
+    static final Pattern GAME_MEMBER_MISSING = Pattern.compile("java\\.lang\\.NoSuch(?:Method|Field)Error: [^\\r\\n]*net[./]minecraft[./]");
+    /** 11.12.2026 (тікет #330): Intel HD Graphics 2000 чи 3000 (Sandy Bridge, 2011): OpenGL 3.1 і не вище. */
+    static final Pattern SANDY_BRIDGE = Pattern.compile("Intel(?:\\(R\\))? HD Graphics [23]000\\b", Pattern.CASE_INSENSITIVE);
+
+    /** Відеокарта ПК (список Windows) чи текст логів називає Intel HD Graphics 2000 чи 3000. */
+    static boolean sandyBridge(String t) {
+        if (SANDY_BRIDGE.matcher(t).find()) return true;
+        try {
+            if (com.gummer.launcher.util.Gpu.adaptersReady()) {
+                for (String a : com.gummer.launcher.util.Gpu.adapters()) if (SANDY_BRIDGE.matcher(a).find()) return true;
+            }
+        } catch (RuntimeException | LinkageError ignored) {
+            // без списку відеокарт
+        }
+        return false;
     }
 
     /** hs_err: «Problematic frame: # C  [ig7icd64.dll+0x22ee7]», драйвер Intel HD 2000-4000 (Sandy і Ivy Bridge). */

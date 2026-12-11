@@ -141,7 +141,7 @@ public final class QuiltVersions {
             loader = all.get(0);
         }
 
-        byte[] body = HttpRequest.get(url).execute().expectResponseCode(200).returnContent().asBytes();
+        byte[] body = com.gummer.launcher.vanilla.VanillaVersions.versionJson(instance, url); // 11.12.2026 (тікет #182): з повтором
         VersionManifest version = MAPPER.readValue(body, VersionManifest.class);
         int java = 8;
         JsonNode jv = MAPPER.readTree(body).path("javaVersion").path("majorVersion");

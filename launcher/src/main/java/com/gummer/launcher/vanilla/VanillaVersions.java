@@ -209,6 +209,54 @@ public final class VanillaVersions {
         return out;
     }
 
+    /** Паузи перед повторами запиту JSON версії Mojang, мс. */
+    private static final long[] VERSION_JSON_RETRY = {2000, 5000};
+
+    /**
+     * 11.12.2026 (тікет #182: «UnknownHostException: piston-meta.mojang.com» на мить, а наш CDN у тій самій мережі
+     * відповідав): JSON версії від Mojang для збірки. Ще 2 спроби з паузою 2 і 5 с. Не вийшло, а ця збірка вже
+     * отримувала JSON з тієї самої адреси (адреса Mojang містить sha1 файлу, тобто та сама версія): збережена копія з
+     * теки збірки. Кожна вдала відповідь зберігається туди ж ({@code mojang-version.json} і {@code .url}).
+     */
+    public static byte[] versionJson(Instance instance, URL url) throws IOException, InterruptedException {
+        File dir = instance.getDir();
+        File saved = new File(dir, "mojang-version.json"), savedUrl = new File(dir, "mojang-version.url");
+        IOException last = null;
+        for (int i = 0; i <= VERSION_JSON_RETRY.length; i++) {
+            if (i > 0) {
+                log.info("Mojang version JSON failed (" + last + "), retry " + i + " in " + VERSION_JSON_RETRY[i - 1] / 1000 + " s");
+                Thread.sleep(VERSION_JSON_RETRY[i - 1]);
+            }
+            try {
+                byte[] body = HttpRequest.get(url).execute().expectResponseCode(200).returnContent().asBytes();
+                MAPPER.readTree(body); // зіпсована відповідь: як збій
+                try {
+                    dir.mkdirs();
+                    java.nio.file.Files.write(saved.toPath(), body);
+                    java.nio.file.Files.write(savedUrl.toPath(), url.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                } catch (IOException e) {
+                    log.log(Level.FINE, "Could not keep a copy of the Mojang version JSON", e);
+                }
+                return body;
+            } catch (IOException e) {
+                last = e;
+                if (com.skcraft.launcher.util.HttpRequest.isCacheOnly(e)) break;
+            }
+        }
+        try {
+            if (saved.isFile() && savedUrl.isFile()
+                    && url.toString().equals(new String(java.nio.file.Files.readAllBytes(savedUrl.toPath()), java.nio.charset.StandardCharsets.UTF_8).trim())) {
+                byte[] body = java.nio.file.Files.readAllBytes(saved.toPath());
+                MAPPER.readTree(body);
+                log.warning("Mojang version JSON unavailable (" + last + "), using the saved copy of " + url);
+                return body;
+            }
+        } catch (IOException e) {
+            log.log(Level.FINE, "The saved Mojang version JSON is unreadable", e);
+        }
+        throw last;
+    }
+
     /**
      * Маніфест «паку» для ванільної версії: JSON версії від Mojang, Java з його поля javaVersion
      * (8, 16, 17, 21, 25: ті самі ключі, що в нашому маніфесті Java), без модів, файлів і завантажувачів.
@@ -219,7 +267,7 @@ public final class VanillaVersions {
         if (url == null) {
             throw new IOException("No Mojang version URL for " + instance.getName());
         }
-        byte[] body = HttpRequest.get(url).execute().expectResponseCode(200).returnContent().asBytes();
+        byte[] body = VanillaVersions.versionJson(instance, url); // 11.12.2026 (тікет #182): з повтором
         VersionManifest version = MAPPER.readValue(body, VersionManifest.class);
         String id = versionIdOf(instance);
 

@@ -186,6 +186,18 @@ public final class PreLaunchCheck {
                         }
                     }
                 }
+                // 11.12.2026 (тікет #328: appleskin-fabric-mc1.21.3-3.0.6.jar у грі 1.21.1, умова мода широка і 1.21.1
+                // приймає, а гра падала з NoSuchMethodError): умова «так», але версія гри в назві файлу чи у версії мода
+                // новіша за гру тієї ж лінійки (1.21.3 у 1.21.1). Лише з однозначним тегом, лише новіша: старіші моди
+                // на новішій грі часто працюють, а новіший мод звертається до того, чого в старій грі ще немає
+                if (Boolean.TRUE.equals(ok)) {
+                    String tag = com.gummer.launcher.crash.CrashAnalyzer.mcTag(mi.version);
+                    if (tag == null) tag = com.gummer.launcher.crash.CrashAnalyzer.fileGameTag(e.getKey().name);
+                    if (newerSameLine(tag, game)) {
+                        ok = Boolean.FALSE;
+                        want = tag;
+                    }
+                }
                 if (ok == null || ok) continue;
                 Issue is = new Issue(Kind.WRONG_GAME, mi.name, want);
                 is.extra = game;
@@ -326,6 +338,14 @@ public final class PreLaunchCheck {
 
     private static final java.util.regex.Pattern COPY_NAME =
             java.util.regex.Pattern.compile("(?iu).*(copy|копія|\\(\\d+\\)).*");
+
+    /** 11.12.2026: {@code tag} новіша за {@code game} у тій самій лінійці («1.21.3» і «1.21.1», «26.4.1» і «26.4»). */
+    static boolean newerSameLine(String tag, String game) {
+        int[] t = McRange.parse(tag), g = McRange.parse(game);
+        if (t == null || g == null || t.length < 2 || g.length < 2 || t[0] != g[0] || t[1] != g[1]) return false;
+        if (tag.startsWith(game + ".")) return false; // гра 1.21, мод для 1.21.1: так позначають і моди для всієї 1.21
+        return McRange.cmp(t, g) > 0;
+    }
 
     /** Назва файлу схожа на копію, зроблену провідником чи браузером. */
     static boolean looksCopy(File f) {

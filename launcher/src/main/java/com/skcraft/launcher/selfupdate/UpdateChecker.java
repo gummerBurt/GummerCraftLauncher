@@ -36,11 +36,25 @@ public class UpdateChecker implements Callable<LatestVersionInfo> {
 
             URL url = HttpRequest.url(launcher.getProperties().getProperty("selfUpdateUrl"));
 
-            LatestVersionInfo versionInfo = HttpRequest.get(url)
-                    .execute()
-                    .expectResponseCode(200)
-                    .returnContent()
-                    .asJson(LatestVersionInfo.class);
+            LatestVersionInfo versionInfo;
+            try {
+                versionInfo = HttpRequest.get(url)
+                        .execute()
+                        .expectResponseCode(200)
+                        .returnContent()
+                        .asJson(LatestVersionInfo.class);
+            } catch (java.io.IOException e) {
+                // 11.12.2026 (тікет #325: «UnknownHostException: cdn.gummercraft.fun», а cdn.gummer.cc у гравця працює):
+                // той самий release.json із запасної адреси; сам jar і так качається з cdn.gummer.cc
+                String fallback = launcher.getProperties().getProperty("selfUpdateUrlFallback");
+                if (fallback == null || fallback.trim().isEmpty() || HttpRequest.isCacheOnly(e)) throw e;
+                UpdateChecker.log.info("Update check failed at " + url + " (" + e + "), trying " + fallback);
+                versionInfo = HttpRequest.get(HttpRequest.url(fallback.trim()))
+                        .execute()
+                        .expectResponseCode(200)
+                        .returnContent()
+                        .asJson(LatestVersionInfo.class);
+            }
 
             ComparableVersion current = new ComparableVersion(launcher.getVersion());
             ComparableVersion latest = new ComparableVersion(versionInfo.getVersion());

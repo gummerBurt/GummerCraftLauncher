@@ -26,6 +26,13 @@ public class SupportState {
      * наскрізні). false: старий support.json, де лічильник скидався з кожним новим зверненням (див. SupportService).
      */
     public boolean unifiedChat;
+    /**
+     * 11.12.2026 (тікети #202, #207): останнє звернення «забув пароль»: нік акаунта, номер розмови і коли (мс). Повтор
+     * для того самого ніка протягом {@code SupportService.PASSWORD_REUSE_MS} дописується в цю розмову, а не створює нову.
+     */
+    public String passwordNick;
+    public int passwordConversation;
+    public long passwordAt;
     /** Коли створювались розмови (мс): обмеження частоти. */
     public List<Long> createdAt = new ArrayList<Long>();
 }
