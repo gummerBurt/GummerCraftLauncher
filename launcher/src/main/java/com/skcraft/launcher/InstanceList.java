@@ -447,7 +447,13 @@ public class InstanceList {
                 // Без маніфесту Java список модпаків однаково показуємо: грати можна з уже встановленою Java,
                 // а помилку про Java гравець побачить лише при встановленні модпаку (Updater). До 1.32 тут кидалась
                 // помилка, і недоступний маніфест Java ховав увесь список модпаків.
-                log.log(java.util.logging.Level.WARNING, "The Java versions could not be downloaded, continuing with the modpack list", e);
+                // 12.12.2026 (тікети #355, #356): у швидкому проході лише з кешу мережу свідомо пропущено, це не збій.
+                // Раніше тут був WARNING зі стеком у кожному лозі, і розбір звернень брав його за причину вильоту
+                if (e instanceof HttpRequest.CacheOnlySkipped) {
+                    log.info("Cache-only pass: Java versions will be read on the full pass");
+                } else {
+                    log.log(java.util.logging.Level.WARNING, "The Java versions could not be downloaded, continuing with the modpack list", e);
+                }
             }
 
             try {
@@ -467,7 +473,11 @@ public class InstanceList {
                     } catch (InterruptedException e) {
                         throw e;
                     } catch (Exception e) {
-                        log.log(java.util.logging.Level.WARNING, "The modpack list v2 could not be used, falling back to v1", e);
+                        if (e instanceof HttpRequest.CacheOnlySkipped) {
+                            log.info("Cache-only pass: the modpack list v2 is not cached, trying v1");
+                        } else {
+                            log.log(java.util.logging.Level.WARNING, "The modpack list v2 could not be used, falling back to v1", e);
+                        }
                         packages = null;
                     }
                 }

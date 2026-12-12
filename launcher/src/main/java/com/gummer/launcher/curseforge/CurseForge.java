@@ -134,6 +134,28 @@ public final class CurseForge {
         return handler;
     }
 
+    /**
+     * 12.12.2026 (тікет #359): POST на наш проксі CurseForge з повтором, коли він відповідає 429 (забагато запитів).
+     * Заміна модів під інший завантажувач питає проксі по кілька разів на кожен мод поспіль, і на великих збірках
+     * проксі відмовляв десяткам модів підряд («got 429 for https://cdn.gummercraft.fun/cf.php»): моди лишались
+     * незаміненими. Тепер до трьох повторів з паузою 1,5, 4 і 8 с; інші помилки як раніше одразу.
+     */
+    static String proxyPost(Launcher launcher, Map<String, Object> body) throws IOException, InterruptedException {
+        String proxy = launcher.getProperties().getProperty("curseforgeProxyUrl", "").trim();
+        if (proxy.isEmpty()) throw new IOException("curseforgeProxyUrl is not set");
+        long[] waits = {1500L, 4000L, 8000L};
+        for (int i = 0; ; i++) {
+            try {
+                return HttpRequest.post(new URL(proxy)).bodyJson(body).execute().expectResponseCode(200).returnContent().asString("UTF-8");
+            } catch (IOException e) {
+                String m = e.getMessage();
+                if (i >= waits.length || m == null || !m.contains("got 429")) throw e;
+                java.util.logging.Logger.getLogger(CurseForge.class.getName()).info("CurseForge proxy is busy (429), retrying in " + waits[i] + " ms");
+                Thread.sleep(waits[i]);
+            }
+        }
+    }
+
     /** Дані файлів за ID (через наш проксі, ключ CurseForge лише там). Порядок як у {@code ids}. */
     public static List<FileInfo> lookup(Launcher launcher, List<Integer> ids) throws IOException, InterruptedException {
         String proxy = launcher.getProperties().getProperty("curseforgeProxyUrl", "").trim();
@@ -143,8 +165,7 @@ public final class CurseForge {
         for (int from = 0; from < ids.size(); from += 1000) {
             List<Integer> chunk = ids.subList(from, Math.min(ids.size(), from + 1000));
             Map<String, Object> body = Collections.<String, Object>singletonMap("files", chunk);
-            JsonNode answer = MAPPER.readTree(HttpRequest.post(new URL(proxy)).bodyJson(body).execute()
-                    .expectResponseCode(200).returnContent().asString("UTF-8"));
+            JsonNode answer = MAPPER.readTree(proxyPost(launcher, body));
             for (JsonNode m : answer.path("mods")) mods.put(m.path("id").asInt(), m);
             for (JsonNode f : answer.path("files")) {
                 FileInfo i = new FileInfo();
@@ -250,8 +271,7 @@ public final class CurseForge {
         List<Long> all = new ArrayList<Long>(fingerprints);
         for (int from = 0; from < all.size(); from += 1000) {
             Map<String, Object> body = Collections.<String, Object>singletonMap("fingerprints", all.subList(from, Math.min(all.size(), from + 1000)));
-            JsonNode answer = MAPPER.readTree(HttpRequest.post(new URL(proxy)).bodyJson(body).execute()
-                    .expectResponseCode(200).returnContent().asString("UTF-8"));
+            JsonNode answer = MAPPER.readTree(proxyPost(launcher, body));
             if (!answer.has("matches")) throw new IOException("The CurseForge proxy does not know fingerprints yet");
             for (JsonNode m : answer.path("matches")) {
                 long fp = m.path("fingerprint").asLong(-1);

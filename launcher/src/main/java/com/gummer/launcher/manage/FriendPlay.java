@@ -207,6 +207,19 @@ public final class FriendPlay {
             for (String f : got) new File(dir, f).delete();
             return null;
         }
+        // 12.12.2026 (тікети #362, #363): Modrinth рахує залежність за проєктом (Fabric API «є»), а модлоадер за id з jar:
+        // Fabric API для 1.19 і 1.19.1 має id «fabric», а мод вимагає «fabric-api». Тоді гра не запуститься, а Помічник
+        // по колу пише «бракує fabric-api» і нічого не докачує. Обов'язкову залежність мода, якої немає в збірці навіть
+        // після встановлення, рахуємо як «не під цю збірку»: прибрати і пробувати наступний мод
+        if (conflicts.isEmpty() && missing.isEmpty()) {
+            String unmet = unmetDependency(dir, got, game, loaders[0]);
+            if (unmet != null) {
+                for (String f : got) new File(dir, f).delete();
+                log.info("Friend play: " + slug + " needs " + unmet + ", which this build does not provide; trying the next mod");
+                r.notes.add(h.title() + ": " + SharedLocale.tr("friend.depMissing", unmet));
+                return null;
+            }
+        }
         if (!conflicts.isEmpty() || !missing.isEmpty()) {
             for (String f : got) new File(dir, f).delete();
             r.notes.add(h.title() + ": " + (conflicts.isEmpty() ? SharedLocale.tr("fps.mods.noDeps")
@@ -215,6 +228,38 @@ public final class FriendPlay {
         }
         r.installedFiles.addAll(got);
         return h.title();
+    }
+
+    /** Ідентифікатори, які дає сам модлоадер і гра, а не моди з теки mods. */
+    private static final Set<String> BUILTIN_DEPS = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "minecraft", "java", "fabricloader", "fabric-loader", "quilt_loader", "quilted_fabric_loader", "forge", "neoforge", "fml"));
+
+    /**
+     * 12.12.2026 (тікети #362, #363): перша обов'язкова залежність щойно встановлених jar ({@code got}), якої не надає жоден
+     * jar збірки (id чи provides, разом з вкладеними). null: усе є (чи прочитати не вдалось: тоді не заважаємо).
+     */
+    static String unmetDependency(File dir, List<String> got, String game, String loader) {
+        try {
+            Set<String> have = new java.util.HashSet<String>(BUILTIN_DEPS);
+            File[] jars = dir.listFiles((d, n) -> n.toLowerCase(Locale.ROOT).endsWith(".jar"));
+            if (jars == null) return null;
+            for (File j : jars) {
+                ModInfo i = ModInfo.of(j);
+                if (i.id != null) have.add(i.id.toLowerCase(Locale.ROOT));
+                for (String p : i.provides) have.add(p.toLowerCase(Locale.ROOT));
+            }
+            for (String f : got) {
+                File j = new File(dir, f);
+                if (!f.toLowerCase(Locale.ROOT).endsWith(".jar") || !j.isFile()) continue;
+                for (String dep : ModInfo.of(j).dependsFor(loader, game)) {
+                    String d = dep.toLowerCase(Locale.ROOT);
+                    if (!have.contains(d)) return dep;
+                }
+            }
+        } catch (RuntimeException e) {
+            return null;
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------ автоконфіг

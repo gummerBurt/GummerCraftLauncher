@@ -217,10 +217,8 @@ public final class CurseBrowse {
     }
 
     private static JsonNode call(Launcher launcher, Map<String, Object> body) throws IOException, InterruptedException {
-        String proxy = launcher.getProperties().getProperty("curseforgeProxyUrl", "").trim();
-        if (proxy.isEmpty()) throw new IOException("curseforgeProxyUrl is not set");
-        return MAPPER.readTree(HttpRequest.post(new URL(proxy)).bodyJson(body).execute()
-                .expectResponseCode(200).returnContent().asString("UTF-8"));
+        // 12.12.2026 (тікет #359): з повтором на 429 (CurseForge.proxyPost)
+        return MAPPER.readTree(CurseForge.proxyPost(launcher, body));
     }
 
     private static final Map<String, Object[]> PAGES = new java.util.concurrent.ConcurrentHashMap<String, Object[]>();
@@ -465,6 +463,20 @@ public final class CurseBrowse {
         throw new IOException(ModrinthBrowse.NO_VERSION);
     }
 
+    /** Номер версії з назви файлу CurseForge («kotlinforforge-6.0.0-all.jar» → 6.0.0). */
+    private static final java.util.regex.Pattern FILE_VERSION = java.util.regex.Pattern.compile("(\\d+\\.\\d+(?:\\.\\d+)*)");
+
+    /** 12.12.2026: {@link com.gummer.launcher.manage.KnownBadVersions} для файлу CurseForge (за slug і за назвою мода). */
+    private static boolean knownBad(ModrinthBrowse.Hit hit, String fileName, String game, String loader) {
+        java.util.regex.Matcher m = FILE_VERSION.matcher(fileName);
+        if (!m.find()) return false;
+        String v = m.group(1);
+        String slug = hit.slug != null ? hit.slug : "";
+        String byName = fileName.replaceAll("[-_ ].*$", "");
+        return com.gummer.launcher.manage.KnownBadVersions.bad(slug, v, game, loader)
+                || com.gummer.launcher.manage.KnownBadVersions.bad(byName, v, game, loader);
+    }
+
     private static String installFile(Launcher launcher, ModrinthBrowse.Kind kind, ModrinthBrowse.Hit hit, String game,
                                       String[] loaders, File dir, List<String> installed, List<String> missing,
                                       List<String> conflicts, java.util.Set<String> seen, int depth)
@@ -490,6 +502,13 @@ public final class CurseBrowse {
                 // зовсім, а під фільтр Forge віддає їх сам; тоді інших завантажувачів ще не було, тож лише для Forge
                 boolean untaggedForge = "forge".equals(l) && f.path("loaders").size() == 0;
                 if (l != null && !untaggedForge && !contains(f.path("loaders"), l)) continue;
+                // 12.12.2026 (тікети #350, #366): версія, яка на цій грі точно не запускається (KnownBadVersions), і з
+                // CurseForge. Раніше Modrinth її відкидав, а запасний шлях через CurseForge ставив той самий файл
+                if (fileId == null && kind == ModrinthBrowse.Kind.MOD && l != null && knownBad(hit, f.path("fileName").asText(""), game, l)) {
+                    java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("CurseForge " + f.path("fileName").asText("")
+                            + ": known not to work on " + game + ", skipped");
+                    continue;
+                }
                 if (fileId != null) {
                     // вибір гравця: лише цей файл
                     if (fileId.equals(String.valueOf(f.path("id").asInt()))) {

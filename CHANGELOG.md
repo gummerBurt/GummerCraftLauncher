@@ -4,6 +4,16 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.44.10
+
+- **«Файли гри пошкоджені» там, де вони в порядку.** На Forge 1.12.2, коли моду бракує класу іншого мода (наприклад, адон до ICBM-classic іншої версії), вікно вильоту тепер називає цей мод, а не радить перевстановити збірку.
+- **Мод встановлено двічі.** Якщо мод є окремо і ще всередині іншого мода, і гра зупиняється на «Packet type ... is already registered», вікно вильоту пояснює це і пропонує вимкнути зайву копію.
+- **Гра ще працює у фоні.** Якщо попередня гра не закрилась до кінця, лаунчер попереджає перед новим запуском. Виліт через файл, зайнятий іншою програмою, тепер має своє пояснення, і мод, чий файл названо, не звинувачується.
+- **Тека з кирилицею.** Якщо шлях до гри має літери, яких Windows не передає Java, лаунчер одразу пропонує перенести теку ще до запуску, а не після вильоту. З пояснення прибрано зайвий абзац про OneDrive.
+- **«Гра з другом» на 1.19 і 1.19.1.** Мод e4all там не працює жодною версією, тож лаунчер встановлює e4mc. Мод, якому бракує потрібного мода, лаунчер більше не залишає в збірці.
+- **Kotlin For Forge 6.0.0 на Forge 1.21.11.** Ця версія там не завантажується і зупиняє всі моди, тож набори модів та пошук CurseForge її більше не встановлюють.
+- **CurseForge перевантажений.** Коли CurseForge просить зачекати, лаунчер сам повторює запит через кілька секунд.
+
 ## 1.44.9
 
 - Помічник більше не скаржиться на «бракує мода», коли мод на місці: якщо jar колись був пошкоджений (збій диска, невдале відновлення), а потім його замінили цілим файлом з тим самим розміром і датою, лаунчер перечитує його, а не бере старий запис з кешу.
@@ -673,6 +683,8 @@
 ---
 
 ## English changelog
+
+**1.44.10:** Crash help no longer says "game files are damaged" on Forge 1.12.2 when a mod lacks a class of another mod: it names the mod. A mod installed twice (on its own and inside another mod, "Packet type ... is already registered") is explained with a button to turn off the extra copy. If the previous game is still running in the background, the launcher warns before a new launch, and a crash over a file held by another program gets its own explanation without blaming the mod whose file it is. A game folder path with letters Windows does not pass to Java is caught before launch with an offer to move it. "Play with a friend" on 1.19 and 1.19.1 installs e4mc, as no e4all version works there, and a mod missing a required mod is not left in the build. Kotlin For Forge 6.0.0 is no longer installed on Forge 1.21.11. When CurseForge asks to wait, the launcher retries by itself.
 
 **1.44.9:** Crash help with buttons: a damaged Fabric cache (.fabric, often after the disk ran out of space) gets a "Clear Fabric cache" button that moves it to the Recycle Bin; a mod blocked by Smart App Control in Windows 11 is named and can be turned off; a mod made for another version of Minecraft is named with its version (the pre-launch check sees it too); Intel HD Graphics 2000 and 3000 get an honest explanation instead of "update your driver", and an old Intel HD crashing with VBO off gets a "Turn on VBO" button; an early Forge driver crash is recognized while the game is still looking for the graphics card; a Forge model loading race is called random. When a mod does not work with an old version of a mod nested inside another mod (Veil inside Sable), both are named, and mod sets no longer install a mod that clashes with the build, nested mods included. On PCs with up to 6 GB of RAM the memory slider starts at 1 GB in 256 MB steps, up to 70% of RAM, and the game starts with less initial memory. A fallback address for launcher update checks. Folder import finds the build's Forge version, a support request from the crash window carries the build that crashed, mod search no longer offers a version that does not work with a dependency already in the build, the Mojang version file is retried twice and a saved copy is used, and pressing "Forgot password?" again adds to the previous request. The helper downloads missing Modrinth modpack files again (except the ones you removed or updated), shows "Restore" only when the saved copy is whole, and suggests turning off an add-on whose main mod does not exist for this version.
 

@@ -31,8 +31,23 @@ public final class KnownBadVersions {
         // реалізує лише методи Language з 1.19.4 (method_4679(String, String), method_48307). На 1.18-1.19.3 гра падає при
         // старті: AbstractMethodError ... method_4679(java.lang.String). 2.3.0 цього класу ще не має і працює
         if (low.equals("e4all") && (l.equals("fabric") || l.equals("quilt"))) {
-            return compare(version, "2.5.5") >= 0 && compare(game, "1.18") >= 0 && compare(game, "1.19.3") <= 0
-                    && game.matches("1\\.[0-9]+(\\.[0-9]+)?");
+            if (!game.matches("1\\.[0-9]+(\\.[0-9]+)?")) return false;
+            if (compare(version, "2.5.5") >= 0) return compare(game, "1.18") >= 0 && compare(game, "1.19.3") <= 0;
+            // 12.12.2026 (тікети #362, #363, Fabric 1.19): e4all до 2.3.0 включно вимагає мод «fabric-api», а Fabric API
+            // для 1.19 і 1.19.1 (до 0.58.x) має id «fabric» і «fabric-api» не надає (перейменовано в 0.59.0+1.19.2,
+            // перевірено fabric.mod.json тегів 0.58.0+1.19, 0.58.5+1.19.1, 0.59.0+1.19.2). Помічник бачив «e4all: бракує
+            // fabric-api», докачати не міг (Fabric API вже стоїть) і скасовував запуск по колу. Тож на 1.19 і 1.19.1
+            // жодна версія e4all не працює: лаунчер переходить до e4mc
+            return compare(game, "1.19") >= 0 && compare(game, "1.19.1") <= 0;
+        }
+        // 12.12.2026 (тікети #162, #345, #346, #349, #350, #366): Kotlin For Forge 6.0.0 на Modrinth позначено для Forge
+        // 1.21.11, але він звертається до net.minecraftforge.eventbus.api.IEventExceptionHandler, якого у Forge 61 немає:
+        // «Kotlin For Forge has class loading errors», жоден мод не вантажиться. Ставив його сам лаунчер залежністю
+        // Inventory Profiles Next з набору «Зручність». Лише Forge (NeoForge інша шина подій) і лише 1.21.11, де це
+        // перевірено логами; новіша за 6.0.0 версія вважається виправленою
+        if ((low.equals("kotlin-for-forge") || low.equals("kotlinforforge")) && l.equals("forge")) {
+            return compare(version, "6.0.0") <= 0 && game.matches("1\\.[0-9]+(\\.[0-9]+)?") && compare(game, "1.21.11") >= 0
+                    && compare(game, "1.21.11") <= 0;
         }
         return false;
     }

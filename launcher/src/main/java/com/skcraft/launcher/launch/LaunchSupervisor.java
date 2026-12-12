@@ -51,6 +51,28 @@ public class LaunchSupervisor {
         this.launcher = launcher;
     }
 
+    /**
+     * 12.12.2026 (тікет #364): чи тримає {@code logs/latest.log} збірки інший процес. Лише Windows: там відкритий файл
+     * не перейменовується (Java і log4j відкривають без FILE_SHARE_DELETE). Перейменування туди й назад, вміст не
+     * чіпається; не вдалось повернути назву: друга спроба, далі лише запис у лог (файл лишається поруч з іншою назвою).
+     */
+    static boolean logBusy(Instance instance) {
+        if (!System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win")) return false;
+        try {
+            java.io.File log = new java.io.File(instance.getContentDir(), "logs" + java.io.File.separator + "latest.log");
+            if (!log.isFile()) return false;
+            java.io.File probe = new java.io.File(log.getParentFile(), "latest.log.gc-busy-check");
+            if (probe.exists()) return false;
+            if (!log.renameTo(probe)) return true;
+            if (!probe.renameTo(log) && !probe.renameTo(log)) {
+                LaunchSupervisor.log.warning("Could not rename " + probe + " back to latest.log");
+            }
+            return false;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     public void launch(LaunchOptions options) {
         final Window window = options.getWindow();
         final Instance instance = options.getInstance();
@@ -67,8 +89,31 @@ public class LaunchSupervisor {
                     return;
                 }
                 secondCopyAllowed = instance.getName();
+            } else if (options.getSession() == null && logBusy(instance)) {
+                // 12.12.2026 (тікет #364): RUNNING_BUILDS живе лише в пам'яті лаунчера, а гра, що лишилась після перезапуску
+                // лаунчера (часто без вікна), тримає logs/latest.log. Друга копія падала на зайнятому конфігу мода
+                // («being used by another process») чи на пам'яті. Спершу питаємо, за замовчуванням не запускаємо
+                log.info("Launch of " + instance.getName() + ": logs/latest.log is held by another process, asking first");
+                if (!SwingHelper.confirmDialog(window, tr("launcher.leftoverRunning", instance.getTitle()),
+                        tr("launcher.alreadyRunningTitle"))) {
+                    com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
+                    return;
+                }
+                secondCopyAllowed = instance.getName();
             } else if (options.getSession() == null) {
                 secondCopyAllowed = null;
+            }
+            // 12.12.2026 (тікети #355, #356): тека гри з літерами, яких немає в кодовій сторінці Windows для програм не Unicode
+            // («D:\Нова папка\OneDrive\Документи» на Windows з англійською мовою для таких програм). Java бачить «?» і
+            // закривається одразу («could not find java.dll», код 2), гравець двічі падав і писав у підтримку. Раніше
+            // перенесення пропонувало лише вікно вильоту, тепер одразу: encodable() точна для кодової сторінки цього ПК,
+            // тож тих, у кого гра з «Документів» іде, це не чіпає
+            if (options.getSession() == null && System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows")
+                    && !com.gummer.launcher.util.DataDirCheck.encodable(instance.getContentDir().getAbsolutePath())) {
+                log.info("Launch of " + instance.getName() + ": the game folder has letters Java cannot see, offering to move it");
+                com.gummer.launcher.util.DataDirCheck.offerMove(window, launcher);
+                com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
+                return;
             }
             boolean update = options.getUpdatePolicy().isUpdateEnabled() && instance.isUpdatePending();
 

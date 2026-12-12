@@ -349,6 +349,7 @@ public final class CrashAnalyzer {
         if (d != null && d.action == Action.RESET_CONFIG) return withConfig(instance, d);
         if (d != null && "modClassMissing".equals(d.key)) return withRecent(instance, withClassOwner(instance, d));
         if (d != null && "modBreaksMod".equals(d.key)) return withRecent(instance, withBreaks(instance, d));
+        if (d != null && "packetTwice".equals(d.key)) return withPacketPair(instance, d);
         if (d != null && ("packageClash".equals(d.key) || "optionClash".equals(d.key) || "modCrash".equals(d.key) && d.missingClass != null)) {
             return withRecent(instance, withFriendOrPair(instance, d));
         }
@@ -794,7 +795,10 @@ public final class CrashAnalyzer {
         if (arrow <= 0) return corrupt;
         String frame = d.detail.substring(0, arrow), missing = d.detail.substring(arrow + 3);
         // 09.12.2026 (тікети #321, #322): звертається міксин мода (id), а не клас з jar
-        final String mixinId = frame.startsWith(MIXIN_FRAME) ? frame.substring(MIXIN_FRAME.length()) : null;
+        // 12.12.2026 (тікет #369): «mod:id» шукається так само, за id мода
+        final boolean modFrame = frame.startsWith(MOD_FRAME);
+        final String mixinId = frame.startsWith(MIXIN_FRAME) ? frame.substring(MIXIN_FRAME.length())
+                : modFrame ? frame.substring(MOD_FRAME.length()) : null;
         String entry = mixinId != null ? "" : classEntry(frame), missingEntry = classEntry(missing);
         String[] parts = missingEntry.split("/");
         int keep = Math.min(3, parts.length - 1); // пакет мода: dev/tr7zw/entityculling/
@@ -846,7 +850,18 @@ public final class CrashAnalyzer {
                 if (culprit != null && depJar != null) break;
             }
         } catch (RuntimeException ignored) {
-            return corrupt;
+            culprit = null;
+        }
+        if (culprit == null && modFrame) {
+            // 12.12.2026 (тікет #369): jar мода не знайшовся (чи збірка не читається), але Forge назвав мод сам: все одно
+            // «мод не підходить іншому моду», а не «файли пошкоджені»
+            // здогад «до кого» з початку пакета (icbm/classic/api/... → icbm), бо «api» вглиб дає «missiles»
+            String top = parts.length > 1 && java.util.Arrays.asList("com", "net", "org", "io", "dev", "me", "de", "fr", "ru", "xyz")
+                    .contains(parts[0]) && parts.length > 2 ? parts[1] : parts[0];
+            Diagnosis named = new Diagnosis("modClassMissing", Action.NONE, d.modName + " → " + top, d.source, null, d.modName);
+            named.depId = top;
+            named.missingClass = missingEntry;
+            return named;
         }
         if (culprit == null) return corrupt;
         com.gummer.launcher.manage.ModInfo info = com.gummer.launcher.manage.ModInfo.of(culprit.file);
@@ -888,6 +903,21 @@ public final class CrashAnalyzer {
     static final Pattern MIXIN_HANDLER = Pattern.compile("^[A-Za-z]+\\$[a-z0-9]{3,8}\\$([a-z][a-z0-9_]{1,63})\\$");
     /** Позначка в {@link Diagnosis#detail} modClassMissing: замість класу звертається міксин мода з цим id. */
     static final String MIXIN_FRAME = "mixin:";
+    /** 12.12.2026 (тікет #369): позначка в {@link Diagnosis#detail} modClassMissing: звертається мод з цим id (назвав Forge 1.12). */
+    static final String MOD_FRAME = "mod:";
+    /** 12.12.2026 (тікет #365): «Packet type class_9154[id=marlowcrystal:opt_out] is already registered!». */
+    static final Pattern PACKET_TWICE = Pattern.compile("Packet type [^\\[\\r\\n]*\\[id=([a-z0-9_.\\-]+):[^\\]\\r\\n]+\\] is already registered");
+    /** Fabric: «Could not execute entrypoint stage 'client' due to errors, provided by 'pvp-essentials-refined'». */
+    static final Pattern ENTRYPOINT_BY = Pattern.compile("entrypoint stage '[a-z_]+' due to errors, provided by '([A-Za-z0-9_\\-.]+)'");
+    /**
+     * 12.12.2026 (тікет #364): «FileSystemException: C:\...\config\xaerominimap-common.txt -> ...backup0: The process cannot
+     * access the file because it is being used by another process» (і українська, і російська Windows). Перший шлях до « -> »
+     * або до двокрапки з пробілом перед текстом причини.
+     */
+    static final Pattern FILE_BUSY = Pattern.compile("FileSystemException: ([A-Za-z]:[^\\r\\n]+?)(?: -> [^\\r\\n]+?)?: (?:The process cannot access the file because it is being used by another process"
+            + "|Процес не може отримати доступ до файлу|Процесс не может получить доступ к файлу)");
+    /** Forge 1.12: «LoaderExceptionModCrash: Caught exception from ICBM ComputerCraft Addon (icbmcc)». */
+    static final Pattern FORGE12_CAUGHT = Pattern.compile("LoaderExceptionModCrash: Caught exception from ([^\\r\\n]+?) \\(([A-Za-z0-9_\\-.]+)\\)");
 
     /** Код гри, Java і завантажувачів: не «мод, який звертається». */
     private static boolean platformClass(String cls) {
@@ -1152,6 +1182,33 @@ public final class CrashAnalyzer {
         // 07.12.2026 (тікет #290): два моди міняють те саме налаштування Sodium («Multiple overlays for option
         // 'sodium:quality.filtering_mode'! Sources: iris and vitrail»), і Sodium зупиняє гру. У стеку лише сам Sodium, тож
         // раніше винним називався він. Є звіт про збій: лише з нього
+        // 12.12.2026 (тікет #365, Fabric 1.21.11): «Packet type class_9154[id=marlowcrystal:opt_out] is already registered!»
+        // з «provided by 'pvp-essentials-refined'»: PvP Essentials Refined несе в собі код Marlow's Crystal Optimizer, а той
+        // стоїть ще й окремим модом, і пакет реєструється вдруге. Раніше «винен pvp-essentials-refined» з порадою вимкнути
+        // його, хоча зайвий тут окремий дубль
+        Matcher packet = PACKET_TWICE.matcher(crashText != null ? crashText : t);
+        if (packet.find()) {
+            Matcher by = ENTRYPOINT_BY.matcher(crashText != null ? crashText : t);
+            String owner = by.find() ? by.group(1) : null;
+            if (owner != null && !owner.equalsIgnoreCase(packet.group(1))) {
+                // {1} (modName) окремий мод-дубль: на нього кнопка «Вимкнути»; {2} (depName) мод, що несе його в собі
+                Diagnosis c = new Diagnosis("packetTwice", Action.NONE, owner + " / " + packet.group(1), source, null, packet.group(1));
+                c.depName = owner;
+                c.depId = owner;
+                return c;
+            }
+        }
+        // 12.12.2026 (тікет #364, Main 26.2): мод не зміг перейменувати свій конфіг («FileSystemException: ...\config\
+        // xaerominimap-common.txt -> ...backup0: The process cannot access the file because it is being used by another
+        // process»). Файл тримає інша програма: найчастіше друга копія гри з цієї збірки, що ще не закрилась (у тому ж
+        // лозі «Unable to delete file ...\logs\latest.log»), або антивірус. Раніше «винен Xaero's Minimap» з порадою вимкнути
+        // мод, який тут ні до чого
+        Matcher busy = FILE_BUSY.matcher(crashText != null ? crashText : t);
+        if (busy.find()) {
+            String file = busy.group(1).trim();
+            int slash = Math.max(file.lastIndexOf('\\'), file.lastIndexOf('/'));
+            return new Diagnosis("fileBusy", Action.NONE, slash >= 0 ? file.substring(slash + 1) : file, source);
+        }
         Matcher option = OPTION_CLASH.matcher(crashText != null ? crashText : t);
         if (option.find()) {
             Diagnosis c = new Diagnosis("optionClash", Action.NONE, option.group(1) + " / " + option.group(2), source, null, option.group(1));
@@ -1253,7 +1310,17 @@ public final class CrashAnalyzer {
             // 29.11.2026 (тікет #162): бракує класу самого завантажувача: не «мод не підходить іншому моду», а мод під іншу
             // версію Forge чи NeoForge (правило modLoaderApi нижче)
             if (missing.startsWith("net.minecraft.") || missing.startsWith("com.mojang.") || missing.startsWith("net.minecraftforge.")
-                    || missing.startsWith("net.neoforged.") || platformClass(ncd.group(2))) continue;
+                    || missing.startsWith("net.neoforged.")) continue;
+            if (platformClass(ncd.group(2))) {
+                // 12.12.2026 (тікет #369, Forge 1.12.2): клас шукала сама Java (MethodHandleNatives.resolve), тож кадр не
+                // каже, хто звертається. Але Forge 1.12 назвав мод: «LoaderExceptionModCrash: Caught exception from ICBM
+                // ComputerCraft Addon (icbmcc)», а бракує класу icbm.classic.api (мод ICBM-classic іншої версії). Раніше
+                // «файли пошкоджені» і «Перевстанови пак», що не допомагає
+                Matcher caught = FORGE12_CAUGHT.matcher(strict);
+                if (!caught.find()) continue;
+                return new Diagnosis("modClassMissing", Action.NONE, MOD_FRAME + caught.group(2) + " → " + missing, source,
+                        null, caught.group(1).trim());
+            }
             return new Diagnosis("modClassMissing", Action.NONE, ncd.group(2) + " → " + missing, source);
         }
         // 29.11.2026: вище «пошкоджених файлів»: на повному диску файли недописані, і причина саме в місці
@@ -2059,6 +2126,38 @@ public final class CrashAnalyzer {
         out.cfaOff = true;
         out.oneDrive = oneDrive;
         return out;
+    }
+
+    /**
+     * 12.12.2026 (тікет #365): packetTwice «A / B». Назви обох модів, і кнопка «Вимкнути» окремого мода B (дубль того, що
+     * вже є в A). Окремого B немає (пакет двічі реєструє сам A чи вкладений мод): без кнопки, лише пояснення.
+     */
+    private static Diagnosis withPacketPair(Instance instance, Diagnosis d) {
+        String owner = d.depId, dup = d.modName;
+        try {
+            String ownerName = owner, dupName = dup;
+            File dupFile = null;
+            boolean dupLocked = false;
+            for (com.gummer.launcher.manage.InstanceMods.Mod m : com.gummer.launcher.manage.InstanceMods.list(instance)) {
+                if (!m.enabled) continue;
+                com.gummer.launcher.manage.ModInfo info = com.gummer.launcher.manage.ModInfo.of(m.file);
+                String id = info.id == null ? "" : info.id;
+                if (id.equalsIgnoreCase(owner)) {
+                    if (info.name != null) ownerName = info.name;
+                } else if (id.equalsIgnoreCase(dup) && dupFile == null) {
+                    dupFile = m.file;
+                    dupLocked = m.locked;
+                    if (info.name != null) dupName = info.name;
+                }
+            }
+            Diagnosis out = new Diagnosis("packetTwice", dupFile != null && !dupLocked ? Action.DISABLE_MOD : Action.NONE,
+                    ownerName + " / " + dupName, d.source, dupFile != null && !dupLocked ? dupFile : null, dupName);
+            out.depName = ownerName;
+            out.depId = owner;
+            return out;
+        } catch (RuntimeException ignored) {
+            return d;
+        }
     }
 
     private static Diagnosis withMod(Instance instance, Diagnosis d) {

@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.44.9
+## What's new in 1.44.10
+
+**1.44.10 (hotfix):** Clear crash help for a mod installed twice, a game file held by another program and a mod missing a class of another mod (instead of "game files are damaged"). The launcher warns when the previous game is still running and catches a game folder path Java cannot read before launch. "Play with a friend" works on 1.19 and 1.19.1 with e4mc, Kotlin For Forge 6.0.0 is no longer installed on Forge 1.21.11, and busy CurseForge requests are retried.
 
 **1.44.9 (hotfix):** Clear crash help with a button for a damaged Fabric cache, a mod blocked by Smart App Control in Windows 11, a mod made for another version of the game, an old Intel HD graphics card and an incompatible mod hidden inside another mod. On PCs with up to 6 GB of RAM the memory slider starts at 1 GB. Mod sets no longer install a mod that clashes with the build, the helper downloads missing modpack files again, and a support request from the crash window carries the build that crashed.
 
