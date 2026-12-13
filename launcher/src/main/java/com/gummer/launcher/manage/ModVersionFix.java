@@ -94,6 +94,16 @@ public final class ModVersionFix {
                 // «0.0.0», «0.0.0+forge»: версія не задана (заглушка, збірка з середовища розробки), а не стара
                 if (tokens(strip(have, game)).isEmpty()) continue;
                 if (!older(have, need.getValue(), game, loader)) continue;
+                // 12.12.2026 (тікет #387): WaterMedia: Binaries вимагав watermedia >= 3.0.1, а WaterFrames, WaterVision і
+                // YT Plugin [2.1.34,2.2). Лаунчер піднімав watermedia до 3.0.1, ламав три моди, гравець ставив 2.1.37
+                // назад, і так по колу. Нову версію відкидає інший увімкнений мод: вимоги несумісні, оновлення нічого не
+                // виправить. Не чіпаємо: помічник покаже, що мод A не працює з цією версією (PreLaunchCheck.wrongDep)
+                DepRanges.Cond against = conflictWith(mods, m, need.getKey(), need.getValue(), loader, mcGame);
+                if (against != null) {
+                    log.info("Mod version fix not possible: " + info.name + " needs " + need.getKey() + " >= " + need.getValue()
+                            + ", but " + against);
+                    continue;
+                }
                 Problem p = new Problem(info.name, need.getKey(), need.getValue(), have, dep.file);
                 Problem before = worst.get(dep.file);
                 // кілька модів вимагають різне: найвища вимога
@@ -102,6 +112,23 @@ public final class ModVersionFix {
         }
         out.addAll(worst.values());
         return out;
+    }
+
+    /**
+     * 12.12.2026 (тікет #387): умова іншого увімкненого мода (не {@code self}), яка точно відкидає версію {@code need}
+     * залежності {@code depId}, або null. Тоді підняти залежність до {@code need} означає зламати той мод.
+     */
+    static DepRanges.Cond conflictWith(java.util.Collection<InstanceMods.Mod> mods, InstanceMods.Mod self, String depId,
+                                       String need, String loader, String game) {
+        if (depId == null || need == null) return null;
+        String id = depId.toLowerCase(Locale.ROOT);
+        for (InstanceMods.Mod o : mods) {
+            if (o == self || !o.enabled) continue;
+            for (DepRanges.Cond c : DepRanges.of(ModInfo.of(o.file), o.file, loader, game)) {
+                if (c.id != null && c.id.toLowerCase(Locale.ROOT).equals(id) && Boolean.FALSE.equals(c.accepts(need))) return c;
+            }
+        }
+        return null;
     }
 
     /**

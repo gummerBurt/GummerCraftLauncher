@@ -263,6 +263,9 @@ public final class MrpackPacks implements ProgressObservable {
     public String importFile(Launcher launcher, File mrpack, String projectId) throws Exception {
         status = com.skcraft.launcher.util.SharedLocale.tr("mrpack.status.reading");
         progress = -1;
+        // 13.12.2026 (тікет #393, macOS): гравець вибрав теку збірки іншого лаунчера (`minecraft/versions/GreatModPack`),
+        // і ZipFile падав «(Is a directory)» сирим винятком. Теку імпортуємо так само, як збірки з інших лаунчерів
+        if (mrpack.isDirectory()) return importFolder(launcher, mrpack);
         try (ZipFile zip = new ZipFile(mrpack)) {
             ZipEntry ie = zip.getEntry("modrinth.index.json");
             // 1.40.0: zip-збірка CurseForge (manifest.json) іде тим самим шляхом: та сама тека mrpack-*, mrpack.json
@@ -521,6 +524,26 @@ public final class MrpackPacks implements ProgressObservable {
         } finally {
             deleteTree(tmp);
         }
+    }
+
+    /** Тека гри чи збірки з іншого лаунчера, вибрана замість архіву: {@link com.gummer.launcher.manage.LauncherImport}. */
+    private String importFolder(Launcher launcher, File dir) throws Exception {
+        com.gummer.launcher.manage.LauncherImport.Found found = null;
+        for (com.gummer.launcher.manage.LauncherImport.Found f : com.gummer.launcher.manage.LauncherImport.detect(dir)) {
+            if (f.problem == null) {
+                found = f;
+                break;
+            }
+        }
+        if (found == null) {
+            throw new com.skcraft.launcher.LauncherException("No modpack in folder " + dir,
+                    com.skcraft.launcher.util.SharedLocale.tr("mrpack.notPackFolder", dir.getName()));
+        }
+        if (found.title == null || found.loose) found.title = dir.getName();
+        status = com.skcraft.launcher.util.SharedLocale.tr("mrpack.status.overrides");
+        String name = new com.gummer.launcher.manage.LauncherImport().importOne(launcher, found, true);
+        log.info("Imported folder " + dir + " (" + found + ") as " + name);
+        return name;
     }
 
     /**

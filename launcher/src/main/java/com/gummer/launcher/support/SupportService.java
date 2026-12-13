@@ -262,9 +262,17 @@ public class SupportService {
         if (withLogs) {
             try {
                 client.sendFiles(sourceId, conv, "Лог і дані системи (додано автоматично)", logs(selected));
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
+                // 13.12.2026 (тікет #390, Windows 7): звернення прийшло без логів і без цього повідомлення. Причину з
+                // тікета не видно, але RuntimeException у logs() (читання файлів гри) раніше обривав і запасний текст
                 log.log(Level.WARNING, "Support: could not attach logs", e);
-                client.sendMessage(sourceId, conv, "Лог не вдалося додати: " + e.getMessage() + "\n\n" + systemInfo(selected));
+                String info;
+                try {
+                    info = systemInfo(selected);
+                } catch (RuntimeException e2) {
+                    info = String.valueOf(e2);
+                }
+                client.sendMessage(sourceId, conv, "Лог не вдалось додати до звернення (" + e + ").\n\n" + info);
             }
         }
         return conv;

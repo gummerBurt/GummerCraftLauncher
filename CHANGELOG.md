@@ -4,6 +4,17 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.44.11
+
+- **Помічник більше не крутиться на одному моді.** Правило з 1.44.10 вважало мод несумісним з версією гри, якщо в назві файлу була новіша версія (ImmediatelyFast-Fabric-1.5.5+1.20.4.jar у збірці 1.20.1). Хоча в самому моді записано, що він працює на 1.20-1.20.4. Тепер назва файлу враховується лише тоді, коли мод не обмежує версію гри згори. А якщо Modrinth пропонує той самий файл, який вже встановлено, помічник більше не пише, що встановив нову версію (#375-#377).
+- **Помічник не ламає одні моди, коли лагодить інші.** Буває, що один мод вимагає нову версію залежності, а інші увімкнені моди з нею не працюють (WaterMedia: Binaries хоче watermedia 3.0.1, а WaterFrames, WaterVision та YT Plugin працюють лише з 2.1.x). Раніше лаунчер щоразу міняв версію по колу, тепер він показує, які моди між собою не уживаються (#387).
+- **Збірки на Forge 1.20.3 запускаються.** Ця версія Forge не знаходила теку бібліотек і падала з помилкою «Library directory: libraries does not exist» (#382).
+- **Гра не просить усю пам'ять одразу на старті.** Стартова пам'ять тепер не більша за чверть від виставленої. Раніше на ПК з малим файлом підкачки гра падала одразу після запуску, хоча оперативної пам'яті вистачало. Вікно вильоту в такому разі радить налаштувати файл підкачки, а не зменшувати пам'ять гри (#375-#377).
+- **Вікно вильоту впізнає більше вильотів.** Збій мода, який Forge 1.20.1 записує окремо від звичайного лога (TaCZ разом з Sinytra Connector, #374). Мод, якому потрібен Fabric Language Kotlin, хоча у файлі мода цю залежність не вказано (Zoomify для 26.4, #388, #389). Раніше в обох випадках було «Причину визначити не вдалося».
+- **Список відеокарт на Windows 7 знову показує відеокарти.** Замість їхніх назв туди потрапляло повідомлення про помилку Windows (#381).
+- **Збірку можна імпортувати з теки.** Якщо замість архіву вибрати теку збірки з іншого лаунчера, лаунчер її імпортує. Раніше показувалась незрозуміла помилка (#393).
+- **Звернення в підтримку не приходить без логів.** Якщо логи не вдалось прикріпити, лаунчер надсилає хоча б причину та дані системи, щоб ми могли допомогти (#390).
+
 ## 1.44.10
 
 - **«Файли гри пошкоджені» там, де вони в порядку.** На Forge 1.12.2, коли моду бракує класу іншого мода (наприклад, адон до ICBM-classic іншої версії), вікно вильоту тепер називає цей мод, а не радить перевстановити збірку.
@@ -683,6 +694,8 @@
 ---
 
 ## English changelog
+
+**1.44.11:** The helper no longer treats a mod as made for another game version only because a newer version is in its file name (ImmediatelyFast 1.20.4 in a 1.20.1 build, while the mod itself supports 1.20-1.20.4), and it no longer reports an update when Modrinth offers the file that is already installed. It no longer raises a dependency that other enabled mods can't use (WaterMedia: Binaries wanting watermedia 3.0.1 against WaterFrames, WaterVision and the YT Plugin on 2.1.x); it shows which mods don't get along instead. Builds on Forge 1.20.3 start ("Library directory: libraries does not exist"). The starting memory is at most a quarter of the set memory, so the game no longer crashes at launch on PCs with a small page file, and crash help suggests the page file there instead of less memory. Crash help recognises a mixin failure that Forge 1.20.1 prints to STDERR (TaCZ with Sinytra Connector) and a mod that needs Fabric Language Kotlin without declaring it (Zoomify for 26.4). The graphics card list works on Windows 7, a build can be imported from a folder, and a support request sends the reason and system info when logs can't be attached.
 
 **1.44.10:** Crash help no longer says "game files are damaged" on Forge 1.12.2 when a mod lacks a class of another mod: it names the mod. A mod installed twice (on its own and inside another mod, "Packet type ... is already registered") is explained with a button to turn off the extra copy. If the previous game is still running in the background, the launcher warns before a new launch, and a crash over a file held by another program gets its own explanation without blaming the mod whose file it is. A game folder path with letters Windows does not pass to Java is caught before launch with an offer to move it. "Play with a friend" on 1.19 and 1.19.1 installs e4mc, as no e4all version works there, and a mod missing a required mod is not left in the build. Kotlin For Forge 6.0.0 is no longer installed on Forge 1.21.11. When CurseForge asks to wait, the launcher retries by itself.
 

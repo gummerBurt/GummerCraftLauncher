@@ -416,6 +416,14 @@ public class Runner implements Callable<Process>, ProgressObservable {
         if (ram > 0 && ram <= 6144 && minMemory >= maxMemory && maxMemory > 0) {
             minMemory = com.gummer.launcher.swing.SwingExtras.smallPcStart(maxMemory);
         }
+        // 12.12.2026 (тікети #375-#377, ПК з 16 ГБ і малим файлом підкачки): повзунок пам'яті збірки задає і початкову, і
+        // найбільшу, тож гра стартувала з -Xms4096M -Xmx4096M, Java одразу просила в Windows усі 4 ГБ, і за 0,01 с падала
+        // «The paging file is too small» (DOS 1455), хоча вільної оперативної вистачало. Офіційний лаунчер -Xms не задає
+        // зовсім. Початкова тепер не більше чверті найбільшої (не менше 1 ГБ): G1 доростить купу сам, коли треба
+        int startCap = Math.min(maxMemory, Math.max(1024, maxMemory / 4)); // не вище найбільшої: інакше нижче її б підняло
+        if (maxMemory > 0 && minMemory > startCap) {
+            minMemory = startCap;
+        }
 
         int permGen = config.getPermGen();
 
@@ -522,6 +530,17 @@ public class Runner implements Callable<Process>, ProgressObservable {
                     flags.add(substitutor.replace(subArg));
                 }
             }
+        }
+        // 12.12.2026 (тікет #382, Forge 1.20.3-49.0.2): у version.json цієї версії Forge немає -DlibraryDirectory, і
+        // ForgeBootstrap шукає теку libraries поруч з робочою текою гри, як в офіційному лаунчері (.minecraft/libraries).
+        // У нас бібліотеки спільні для всіх збірок, тож гра падала «Library directory: `libraries` does not exist». Новіші
+        // Forge і NeoForge передають його самі; не передали: даємо свою теку бібліотек
+        String mainClass = versionManifest.getMainClass();
+        boolean hasLibDir = false;
+        for (String f : flags) if (f.startsWith("-DlibraryDirectory=")) hasLibDir = true;
+        if (!hasLibDir && mainClass != null && (mainClass.startsWith("net.minecraftforge.") || mainClass.startsWith("net.neoforged.")
+                || mainClass.startsWith("cpw.mods."))) {
+            flags.add("-DlibraryDirectory=" + launcher.getLibrariesDir().getAbsolutePath());
         }
 
         if (versionManifest.getLogging() != null && versionManifest.getLogging().getClient() != null) {

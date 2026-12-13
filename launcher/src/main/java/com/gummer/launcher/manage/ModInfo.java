@@ -896,6 +896,9 @@ public final class ModInfo implements java.io.Serializable {
         if (r.isEmpty() || r.contains("${") || !(r.startsWith("[") || r.startsWith("("))) return null;
         int comma = r.indexOf(',');
         String low = (comma < 0 ? r.substring(1, r.length() - 1) : r.substring(1, comma)).trim();
+        // 12.12.2026 (тікет #387): автор WaterMedia: Binaries записав межу з зайвою дужкою, і «3.0.1]» не порівнювалась
+        // з умовами інших модів
+        low = low.replaceAll("[\\[\\]()\\s]", "");
         return low.isEmpty() ? null : low;
     }
 

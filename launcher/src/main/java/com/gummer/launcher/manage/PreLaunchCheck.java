@@ -190,7 +190,12 @@ public final class PreLaunchCheck {
                 // приймає, а гра падала з NoSuchMethodError): умова «так», але версія гри в назві файлу чи у версії мода
                 // новіша за гру тієї ж лінійки (1.21.3 у 1.21.1). Лише з однозначним тегом, лише новіша: старіші моди
                 // на новішій грі часто працюють, а новіший мод звертається до того, чого в старій грі ще немає
-                if (Boolean.TRUE.equals(ok)) {
+                // 12.12.2026 (тікети #375-#377): ImmediatelyFast-Fabric-1.5.5+1.20.4.jar сам пише «>=1.20 <=1.20.4» (один jar
+                // на всю лінійку, Modrinth теж дає його для 1.20.1), а правило бачило «1.20.4» у назві і казало «не для 1.20.1».
+                // Помічник «ставив версію під збірку», Modrinth давав той самий файл, і так на кожному запуску. Назва файлу
+                // важить лише тоді, коли умова мода відкрита згори (#328: «>=1.21»), а не коли автор сам указав верхню межу
+                boolean openTop = fabricLike ? openTop(mi.mcFabric, null) : openTop(null, mi.forLoader(loader, game).mcMaven);
+                if (Boolean.TRUE.equals(ok) && openTop) {
                     String tag = com.gummer.launcher.crash.CrashAnalyzer.mcTag(mi.version);
                     if (tag == null) tag = com.gummer.launcher.crash.CrashAnalyzer.fileGameTag(e.getKey().name);
                     if (newerSameLine(tag, game)) {
@@ -339,6 +344,28 @@ public final class PreLaunchCheck {
     private static final java.util.regex.Pattern COPY_NAME =
             java.util.regex.Pattern.compile("(?iu).*(copy|копія|\\(\\d+\\)).*");
 
+    /**
+     * 12.12.2026: умова версії гри відкрита згори («>=1.21», «*», «[1.21,)»). Є хоч одна верхня межа («<=1.20.4», «~1.20»,
+     * «1.20.x», точна версія, «[1.20,1.20.4]»): false, автор сам сказав, до якої версії мод працює.
+     */
+    static boolean openTop(List<String> fabric, List<String> maven) {
+        if (fabric != null) {
+            if (fabric.isEmpty()) return false;
+            for (String alt : fabric) {
+                for (String tok : alt.trim().split("\\s+")) {
+                    if (tok.isEmpty() || tok.equals("*")) continue;
+                    if (!(tok.startsWith(">=") || tok.startsWith(">"))) return false;
+                }
+            }
+            return true;
+        }
+        if (maven == null || maven.isEmpty()) return false;
+        for (String r : maven) {
+            if (!r.trim().matches("[\\[(][^,]*,\\s*\\)")) return false;
+        }
+        return true;
+    }
+
     /** 11.12.2026: {@code tag} новіша за {@code game} у тій самій лінійці («1.21.3» і «1.21.1», «26.4.1» і «26.4»). */
     static boolean newerSameLine(String tag, String game) {
         int[] t = McRange.parse(tag), g = McRange.parse(game);
@@ -409,7 +436,13 @@ public final class PreLaunchCheck {
                 String have = versionFor(info.get(target), c.id, loader, game);
                 if (have == null || !Boolean.FALSE.equals(c.accepts(have))) continue;
                 String min = (loader == null ? a : a.forLoader(loader, game)).minVersions.get(c.id);
-                if (autoFix && min != null && ModVersionFix.older(have, min, game, loader)) continue;
+                // 12.12.2026 (тікет #387): ModVersionFix не піднімає залежність, яку нова версія ламає іншому моду, тож тоді
+                // мовчати не можна: інакше ні виправлення, ні пояснення, і гра падає
+                if (autoFix && min != null && ModVersionFix.older(have, min, game, loader)) {
+                    List<InstanceMods.Mod> live = new ArrayList<InstanceMods.Mod>();
+                    for (InstanceMods.Mod m : info.keySet()) if (!off.contains(m)) live.add(m);
+                    if (ModVersionFix.conflictWith(live, e.getKey(), c.id, min, loader, game) == null) continue;
+                }
                 Issue is = new Issue(Kind.WRONG_DEP, c.by, info.get(target).name + " " + have);
                 is.extra = c.text();
                 is.disable.add(e.getKey());

@@ -82,6 +82,13 @@ final class LoaderSwap {
                 if (primary == null) primary = f;
             }
             if (primary == null) return null;
+            // 12.12.2026 (тікети #375-#377): Modrinth дав для цієї збірки той самий файл, що вже стоїть. Раніше він
+            // «встановлювався» заново, помічник писав «встановлено версію під цю збірку», а проблема лишалась
+            String same = primary.path("hashes").path("sha1").asText("");
+            if (!same.isEmpty() && same.equalsIgnoreCase(ModrinthBrowse.sha(jar, "SHA-1"))) {
+                log.info("Loader swap: " + jar.getName() + " is already the " + game + " version on Modrinth, nothing to swap");
+                return null;
+            }
             ModUpdates.Update u = new ModUpdates.Update(jar, project, chosen.path("version_number").asText("?"), chosen,
                     primary, mi != null && mi.version != null ? mi.version : "?", "");
             File out = ModUpdates.apply(u, game, loaders, missing, null);

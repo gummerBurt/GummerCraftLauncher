@@ -153,9 +153,14 @@ public final class Gpu {
         List<String> out = new ArrayList<String>();
         try {
             if (isWindows()) {
+                // 12.12.2026 (тікет #381, Windows 7): у PowerShell 2.0 немає Get-CimInstance, а помилка (stderr злитий з
+                // виводом, ще й у кодуванні консолі) потрапляла в список як «назва відеокарти». Get-WmiObject є всюди
                 for (String l : run(10, "powershell", "-NoProfile", "-NonInteractive", "-Command",
-                        "(Get-CimInstance Win32_VideoController).Name")) {
-                    if (!l.trim().isEmpty()) out.add(l.trim());
+                        "try { (Get-CimInstance Win32_VideoController -ErrorAction Stop).Name } catch { (Get-WmiObject Win32_VideoController).Name }")) {
+                    String n = l.trim();
+                    if (n.isEmpty() || n.indexOf('�') >= 0 || n.contains("Get-CimInstance") || n.contains("Get-WmiObject")
+                            || n.startsWith("+ ") || n.contains("CategoryInfo") || n.contains("FullyQualifiedErrorId")) continue;
+                    out.add(n);
                 }
             } else if (isLinux()) {
                 for (String l : run(10, "lspci")) {

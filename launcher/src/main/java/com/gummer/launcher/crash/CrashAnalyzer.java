@@ -932,11 +932,28 @@ public final class CrashAnalyzer {
     /** Рядок журналу гри з рівнем INFO, WARN, DEBUG чи TRACE: «[12:00:00] [Render thread/WARN]: ...» чи «[main/INFO]». */
     private static final Pattern QUIET_LINE = Pattern.compile("^(?:\\[[^\\]]*\\] )?\\[[^\\]]*/(?:INFO|WARN|DEBUG|TRACE)\\]");
 
+    /** Рядок стеку необробленого винятку, виведений через STDERR (див. {@link #withoutQuietLines}); кінець збігу це сам текст. */
+    private static final Pattern STDERR_TRACE = Pattern.compile(
+            "\\[STDERR/?\\]: \\[java\\.lang\\.(?:ThreadGroup:uncaughtException|Throwable:(?:locked)?[pP]rintStackTrace):\\d+\\]: ");
+
     /** Текст без рядків {@link #QUIET_LINE} і їх продовжень (рядки без «[» на початку), доки не почнеться новий запис. */
     static String withoutQuietLines(String t) {
         StringBuilder out = new StringBuilder(t.length());
-        boolean quiet = false;
+        boolean quiet = false, uncaught = false;
         for (String line : t.split("\n", -1)) {
+            // 12.12.2026 (тікет #374, Forge 1.20.1 з Connector і TaCZ): необроблений виняток головного потоку Forge пише
+            // через STDERR з рівнем INFO («[main/INFO] [STDERR/]: [java.lang.ThreadGroup:uncaughtException:698]: ...», далі
+            // «[java.lang.Throwable:printStackTrace:660]: Caused by: ...»). Як INFO він ішов у шум, і «Critical injection
+            // failure ... tacz.mixins.json» аналізатор не бачив: «Причину визначити не вдалося». Цей блок це сам виліт:
+            // лишаємо його, без префікса, як звичайний стек
+            Matcher se = line.startsWith("[") ? STDERR_TRACE.matcher(line) : null;
+            if (se != null && se.find() && (uncaught || line.contains("ThreadGroup:uncaughtException"))) {
+                uncaught = true;
+                quiet = false;
+                out.append(line.substring(se.end())).append('\n');
+                continue;
+            }
+            if (line.startsWith("[")) uncaught = false;
             if (line.startsWith("[")) quiet = QUIET_LINE.matcher(line).find();
             // 04.12.2026 (тікет #231): необроблений виняток Java пише в консоль без «[»; це новий запис, а не продовження
             // попереднього WARN (там був «COM exception ... PagingFile», і весь стек вильоту з міксином пропадав)
@@ -1137,6 +1154,14 @@ public final class CrashAnalyzer {
         Matcher fabricMissing = Pattern.compile("Mod '([^'\\n]+)' \\([A-Za-z0-9_\\-]+\\)[^\\n]*? requires [^\\n]*?(?:of (?:mod )?)'?([^'\\n,]+?)'?(?: \\([A-Za-z0-9_\\-]+\\))?, which is missing").matcher(t);
         if (fabricMissing.find()) {
             return new Diagnosis("missingDep", Action.NONE, fabricMissing.group(1).trim() + " → " + fabricMissing.group(2).trim(), source);
+        }
+        // 13.12.2026 (тікети #388, #389, Zoomify 2.17.2 для 26.4): мод запускається через мовний адаптер Kotlin, а
+        // в його fabric.mod.json залежності fabric-language-kotlin немає (на Modrinth вона «required»), тож Fabric не
+        // пише «which is missing», а падає «Could not find adapter 'kotlin' (mod zoomify!)». Було «Причину визначити не вдалося»
+        Matcher adapter = Pattern.compile("Could not find adapter '(kotlin|scala)' \\(mod ([A-Za-z0-9_\\-]+)!\\)").matcher(t);
+        if (adapter.find()) {
+            String lang = "kotlin".equals(adapter.group(1)) ? "fabric-language-kotlin" : "fabric-language-scala";
+            return new Diagnosis("missingDep", Action.NONE, adapter.group(2) + " → " + lang, source);
         }
         Matcher forgeMissing = Pattern.compile("Mod ID: '([A-Za-z0-9_\\-]+)', Requested by: '([A-Za-z0-9_\\-]+)'").matcher(t);
         if (forgeMissing.find() && t.contains("[MISSING]")) {
@@ -1960,7 +1985,13 @@ public final class CrashAnalyzer {
         // Порада «зменш пам'ять» тут хибна: увімкнути файл підкачки
         long total = Long.parseLong(pf.group(1));
         boolean off = !driver && total <= physical + 256 && avail < xmx + 512 && xmx <= physical * 6 / 10;
-        if (!off && (driver ? avail > 64 || physicalFree > 300 : avail > 512 || xmx > physical * 6 / 10)) return d;
+        // 12.12.2026 (тікети #375-#377): Windows прямо відповіла «файл підкачки замалий» (DOS error/errno=1455, текст
+        // буває мовою Windows), а грі дано 4 ГБ з 16. Вільного файлу підкачки в мить звіту вже 2 ГБ (інші програми
+        // закрились), тож поріг вище не спрацьовував, і гравець читав «зменш пам'ять до 4 ГБ», маючи 4 ГБ
+        // Рядок errno=1455 Java пише в консоль, а не в hs_err; у hs_err те саме видно з цифр: вільного ліміту виділення
+        // (AvailPageFile, 2907 МБ у #376) менше, ніж гра просить одразу (4096 МБ)
+        boolean dos1455 = !driver && (t.contains("errno=1455") || avail < xmx) && xmx <= physical * 6 / 10;
+        if (!off && !dos1455 && (driver ? avail > 64 || physicalFree > 300 : avail > 512 || xmx > physical * 6 / 10)) return d;
         boolean high = !off && xmx > physical * 4 / 10;
         Diagnosis out = new Diagnosis("memoryCommit", high ? Action.MEMORY : Action.NONE, DiskCheck.human(xmx * 1024 * 1024), d.source);
         out.heapHigh = high;
