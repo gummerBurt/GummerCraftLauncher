@@ -117,6 +117,10 @@ processResources.dependsOn checkLangFiles
 processResources {
     from(rootProject.file('CHANGELOG.md')) {
         into 'com/gummer/launcher/whatsnew'
+        // 14.12.2026: переноси LF завжди, інакше jar приватної репи (робоча копія з CRLF) не збігається з публічною
+        // і release.sh зупиняє реліз на звірці
+        filteringCharset = 'UTF-8'
+        filter(org.apache.tools.ant.filters.FixCrLfFilter, eol: org.apache.tools.ant.filters.FixCrLfFilter.CrLf.newInstance('lf'))
     }
 }
 
