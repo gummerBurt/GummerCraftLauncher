@@ -360,6 +360,20 @@ public final class MrpackPacks implements ProgressObservable {
                                     last = e;
                                 }
                             }
+                            if (data == null) {
+                                // 13.12.2026 (гаммер: «курсфордж має страхувати модрінт і навпаки, завжди і всюди»):
+                                // адреса з модпака не віддала файл (прибрали з Modrinth чи GitHub): той самий файл
+                                // (той самий sha1) з CurseForge, мод шукається за назвою файлу
+                                File part = com.gummer.launcher.curseforge.CurseBrowse.fetchBySha1(0,
+                                        f.path("hashes").path("sha1").asText(""), path, null, target.getParentFile());
+                                if (part != null) {
+                                    try {
+                                        data = Files.readAllBytes(part.toPath());
+                                    } finally {
+                                        if (!part.delete()) part.deleteOnExit();
+                                    }
+                                }
+                            }
                             } finally {
                                 inFlight.remove(path);
                             }

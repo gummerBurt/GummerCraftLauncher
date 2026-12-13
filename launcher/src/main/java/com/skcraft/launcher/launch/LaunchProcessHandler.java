@@ -97,6 +97,15 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
     }
     private static final int CONSOLE_FILE_MAX_CHARS = 512 * 1024;
 
+    /** Гра дійшла до екрана помилок модів (ознаки ті самі, що в пробному запуску і статистиці «modfail»). */
+    static boolean stuckOnModErrors(String console) {
+        if (console == null || console.isEmpty()) return false;
+        for (String line : console.split("\n")) {
+            if (com.gummer.launcher.manage.PreLaunchCheck.gameStuckLine(line)) return true;
+        }
+        return false;
+    }
+
     private void saveConsole(String console, int exitCode) {
         saveConsole(instance, console, exitCode);
     }
@@ -209,7 +218,12 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         // 25.11.2026: збірка закрилась без помилки: моди, що з'являться після цього, вважатимуться новими (RecentMods)
         com.gummer.launcher.crash.CrashAnalyzer.Diagnosis diagnosis = closedByPlayer
                 ? com.gummer.launcher.crash.CrashAnalyzer.closedWhileLoading(instance, startedAt) : null;
-        if (exitCode == 0 && instance != null && diagnosis == null) com.gummer.launcher.crash.RecentMods.markOk(instance, startedAt);
+        // 13.12.2026 (гаммер, «Тест завантажувача 3»: «в модах нам кажуть про мез конфіг, а помічник мовчить»): гра
+        // зупинилась на екрані помилок модів («Mod jei requires mezz_config»), а гравець натиснув «Вийти з гри», тож код
+        // 0. Раніше це вважалось чистим закриттям: відмітку вильоту прибирало, і «Помічник» казав «все добре»
+        final boolean modFail = exitCode == 0 && instance != null && diagnosis == null && stuckOnModErrors(console);
+        if (modFail) log.info("Game closed from the mod loading error screen: counted as a failed launch");
+        if (exitCode == 0 && instance != null && diagnosis == null && !modFail) com.gummer.launcher.crash.RecentMods.markOk(instance, startedAt);
         if (exitCode != 0 && instance != null) {
             try {
                 diagnosis = com.gummer.launcher.crash.CrashAnalyzer.analyze(instance, startedAt, console, exitCode);
@@ -225,7 +239,8 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         final boolean exitHang = crash != null && "exitHang".equals(crash.key);
         if (exitHang) com.gummer.launcher.crash.RecentMods.markOk(instance, startedAt);
         // 01.12.2026: відмітка вильоту для «Помічника» («Проблем: N», рядок про останній виліт); чисте закриття прибирає
-        if (instance != null) com.gummer.launcher.manage.BuildDoctor.gameEnded(instance, startedAt, exitHang ? 0 : exitCode, crash != null ? crash.key : null);
+        if (instance != null) com.gummer.launcher.manage.BuildDoctor.gameEnded(instance, startedAt, exitHang ? 0 : modFail ? 1 : exitCode,
+                crash != null ? crash.key : modFail ? "modfail" : null);
         // 02.12.2026: анонімна статистика «що казала перевірка перед запуском і чим скінчилась гра» (HelperStats)
         com.gummer.launcher.stats.HelperStats.gameEnded(launcher, instance, startedAt, exitCode, console, crash);
 

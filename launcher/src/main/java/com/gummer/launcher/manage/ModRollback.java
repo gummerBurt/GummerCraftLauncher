@@ -13,7 +13,11 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.logging.Logger;
 
 /**
@@ -47,6 +51,21 @@ public final class ModRollback {
             this.prevVersion = prevVersion;
             this.time = time;
             this.projectId = projectId;
+        }
+
+        /** 13.12.2026: версія, до якої повернеться: з самого jar, інакше номер, записаний при оновленні. */
+        public String shownVersion() {
+            String v = ModInfo.of(prev).version;
+            if (v == null || v.contains("${")) v = prevVersion;
+            return v == null || v.isEmpty() ? "?" : v;
+        }
+
+        /** 13.12.2026: «Sodium 0.9.2»: назва мода і версія, до якої повернеться. */
+        public String title() {
+            String n = ModInfo.of(prev).name;
+            if (n == null || n.isEmpty()) n = ModInfo.of(current).name;
+            if (n == null || n.isEmpty()) n = current.getName();
+            return n + " " + shownVersion();
         }
     }
 
@@ -131,6 +150,11 @@ public final class ModRollback {
 
     /** Нещодавнє оновлення цього файлу, яке можна відкотити, або null. */
     public static Entry recentFor(File modFile) {
+        return recentFor(modFile, OFFER_MS);
+    }
+
+    /** 13.12.2026: те саме, але не старше за {@code maxAge} (у списку модів увесь час, поки копія живе). */
+    public static Entry recentFor(File modFile, long maxAge) {
         if (modFile == null) return null;
         File modsDir = modFile.getParentFile();
         String name = base(modFile.getName());
@@ -139,7 +163,7 @@ public final class ModRollback {
             JsonNode e = a.get(i);
             if (!name.equals(e.path("current").asText(""))) continue;
             long t = e.path("time").asLong(0);
-            if (System.currentTimeMillis() - t > OFFER_MS) return null;
+            if (System.currentTimeMillis() - t > maxAge) return null;
             File prev = new File(store(modsDir), e.path("prev").asText("-"));
             if (!prev.isFile()) return null;
             return new Entry(modFile, prev, e.path("prevVersion").asText(""), t, e.path("project").asText(null));
@@ -168,5 +192,251 @@ public final class ModRollback {
         if (en.projectId != null) ModrinthBrowse.record(modsDir, en.projectId, prevName);
         log.info("Mod rolled back: " + en.current.getName() + " -> " + target.getName());
         return target;
+    }
+
+    // ------------------------------------------------------------------ 13.12.2026: відкат з перевіркою залежностей
+
+    /** Скільки в списку модів пропонувати повернути попередню версію: увесь час, поки копія живе. */
+    public static final long KEEP_OFFER_MS = KEEP_MS;
+
+    /**
+     * 13.12.2026 (тікет #403): що саме відкотити. Після вильоту на Sodium 0.9.4 вікно вильоту повернуло Sodium 0.9.2, а
+     * Iris 1.12.3 (хоче sodium «>=0.9.3-») лишило, і збірка впала вже на залежностях. Тепер перед відкатом кожна стара
+     * версія звіряється з умовами інших увімкнених модів ({@link DepRanges}) і навпаки (умови самої старої версії до
+     * поточних модів). Мод, якого стара версія не влаштовує, відкочується разом, якщо його попередня версія теж збережена
+     * і підходить; інакше цей відкат не робиться ({@link #blocked}).
+     */
+    public static final class Plan {
+        /** Що відкотити разом (перші це те, що просили). */
+        public final List<Entry> entries = new ArrayList<Entry>();
+        /** Відкат, який не можна зробити, і чому («Iris 1.12.3 потребує sodium >=0.9.3»). */
+        public final Map<Entry, String> blocked = new LinkedHashMap<Entry, String>();
+
+        public boolean isEmpty() {
+            return entries.isEmpty();
+        }
+
+        /** «Sodium 0.9.2, Iris 1.11.7»: назви і версії, до яких повернеться. */
+        public String describe() {
+            StringBuilder b = new StringBuilder();
+            for (Entry e : entries) {
+                if (b.length() > 0) b.append(", ");
+                b.append(e.title());
+            }
+            return b.toString();
+        }
+    }
+
+    /** План відкату {@code roots}: з модами, які без цього зламаються, або без тих, що не відкотити. */
+    public static Plan plan(com.skcraft.launcher.Instance instance, List<Entry> roots) {
+        Plan p = new Plan();
+        Map<File, Entry> set = new LinkedHashMap<File, Entry>();
+        for (Entry e : roots) if (e != null) set.put(e.current, e);
+        String loader, game;
+        List<InstanceMods.Mod> mods;
+        try {
+            loader = PreLaunchCheck.loaderOf(instance);
+            game = ModrinthBrowse.gameVersionOf(instance);
+            mods = InstanceMods.list(instance);
+        } catch (RuntimeException e) {
+            log.info("Mod rollback plan: " + e);
+            p.entries.addAll(set.values());
+            return p;
+        }
+        for (int round = 0; round < 6; round++) {
+            boolean changed = false;
+            for (Entry e : new ArrayList<Entry>(set.values())) {
+                String why = breaks(e, set, mods, loader, game);
+                if (why == null) continue;
+                // хтось не підходить: якщо в нього теж є збережена попередня версія, яка підходить, відкотити разом
+                Entry with = helper(e, set, mods, loader, game);
+                if (with != null) {
+                    set.put(with.current, with);
+                } else {
+                    set.remove(e.current);
+                    p.blocked.put(e, why);
+                    log.info("Mod rollback skipped: " + e.current.getName() + " -> " + e.prevVersion + ": " + why);
+                }
+                changed = true;
+            }
+            if (!changed) break;
+        }
+        p.entries.addAll(set.values());
+        return p;
+    }
+
+    /**
+     * Чому відкат {@code e} (разом з рештою {@code set}) щось зламає, або null. Дивиться обидва боки: умови інших модів
+     * до старої версії і умови старої версії до інших модів (з тими, що теж відкочуються, у їхніх старих версіях).
+     */
+    private static String breaks(Entry e, Map<File, Entry> set, List<InstanceMods.Mod> mods, String loader, String game) {
+        ModInfo old = ModInfo.of(e.prev).forLoader(loader, game);
+        java.util.Set<String> ids = ids(old);
+        String oldVer = old.version;
+        for (InstanceMods.Mod m : mods) {
+            if (!m.enabled || m.file.equals(e.current)) continue;
+            Entry other = set.get(m.file);
+            File f = other != null ? other.prev : m.file;
+            ModInfo mi = ModInfo.of(f);
+            // умови мода m (чи його старої версії, якщо він теж відкочується) до старої версії e
+            if (oldVer != null) {
+                for (DepRanges.Cond c : DepRanges.of(mi, f, loader, game)) {
+                    if (c.id != null && ids.contains(c.id.toLowerCase(Locale.ROOT)) && Boolean.FALSE.equals(c.accepts(oldVer))) {
+                        String v = mi.forLoader(loader, game).version;
+                        return c.by + (v != null ? " " + v : "") + " → " + c.id + " " + c.text();
+                    }
+                }
+            }
+            // умови старої версії e до мода m
+            ModInfo now = mi.forLoader(loader, game);
+            if (now.version == null) continue;
+            java.util.Set<String> mIds = ids(now);
+            for (DepRanges.Cond c : DepRanges.of(ModInfo.of(e.prev), e.prev, loader, game)) {
+                if (c.id != null && mIds.contains(c.id.toLowerCase(Locale.ROOT)) && Boolean.FALSE.equals(c.accepts(now.version))) {
+                    return c.by + (oldVer != null ? " " + oldVer : "") + " → " + c.id + " " + c.text();
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Мод, через який відкат {@code e} не проходить, якщо в нього самого є збережена попередня версія (ще не в плані). */
+    private static Entry helper(Entry e, Map<File, Entry> set, List<InstanceMods.Mod> mods, String loader, String game) {
+        ModInfo old = ModInfo.of(e.prev).forLoader(loader, game);
+        java.util.Set<String> ids = ids(old);
+        for (InstanceMods.Mod m : mods) {
+            if (!m.enabled || set.containsKey(m.file)) continue;
+            boolean involved = false;
+            if (old.version != null) for (DepRanges.Cond c : DepRanges.of(ModInfo.of(m.file), m.file, loader, game)) {
+                if (c.id != null && ids.contains(c.id.toLowerCase(Locale.ROOT)) && Boolean.FALSE.equals(c.accepts(old.version))) involved = true;
+            }
+            ModInfo now = ModInfo.of(m.file).forLoader(loader, game);
+            java.util.Set<String> mIds = ids(now);
+            for (DepRanges.Cond c : DepRanges.of(ModInfo.of(e.prev), e.prev, loader, game)) {
+                if (c.id != null && mIds.contains(c.id.toLowerCase(Locale.ROOT)) && now.version != null && Boolean.FALSE.equals(c.accepts(now.version))) involved = true;
+            }
+            if (!involved) continue;
+            Entry r = recentFor(m.file, KEEP_MS);
+            if (r != null) return r;
+        }
+        return null;
+    }
+
+    private static java.util.Set<String> ids(ModInfo mi) {
+        java.util.Set<String> out = new java.util.HashSet<String>();
+        if (mi.id != null) out.add(mi.id.toLowerCase(Locale.ROOT));
+        for (String p : mi.provides) out.add(p.toLowerCase(Locale.ROOT));
+        return out;
+    }
+
+    /** Відкотити все з плану. Повертає «Sodium 0.9.4 → 0.9.2» по кожному; що не вдалось, у журналі. */
+    public static List<String> rollback(Plan plan) throws IOException {
+        List<String> done = new ArrayList<String>();
+        IOException first = null;
+        for (Entry e : plan.entries) {
+            String now = ModInfo.of(e.current).version;
+            String title = e.title();
+            try {
+                rollback(e);
+                done.add(title.replaceFirst(" [^ ]+$", "") + " " + (now != null ? now : "?") + " → " + e.shownVersion());
+            } catch (IOException ex) {
+                log.info("Mod rollback failed: " + e.current.getName() + ": " + ex);
+                if (first == null) first = ex;
+            }
+        }
+        if (first != null && done.isEmpty()) throw first;
+        return done;
+    }
+
+    // ------------------------------------------------------------------ 13.12.2026: відкат пакетом після «Оновити все»
+
+    private static File batchFile(File modsDir) {
+        return new File(store(modsDir), "batch.json");
+    }
+
+    /**
+     * Після «Оновити все»: запам'ятати, які оновлення зроблено разом (від {@code since}). Попередній набір забувається.
+     * Пропонується, поки гра після нього жодного разу не закрилась без вильоту ({@link #batchOk}).
+     */
+    public static void markBatch(File modsDir, long since) {
+        try {
+            ArrayNode a = read(modsDir);
+            ArrayNode files = MAPPER.createArrayNode();
+            for (JsonNode e : a) if (e.path("time").asLong(0) >= since) files.add(e.path("current").asText(""));
+            if (files.size() == 0) return;
+            ObjectNode n = MAPPER.createObjectNode();
+            n.put("time", since);
+            n.set("files", files);
+            File f = batchFile(modsDir);
+            f.getParentFile().mkdirs();
+            MAPPER.writerWithDefaultPrettyPrinter().writeValue(f, n);
+            log.info("Mod update batch remembered: " + files.size() + " mod(s)");
+        } catch (IOException | RuntimeException e) {
+            log.info("Mod update batch not remembered: " + e);
+        }
+    }
+
+    /** Гра закрилась без вильоту: оновлення пакетом спрацювали, більше їх не пропонувати повертати. */
+    public static void batchOk(com.skcraft.launcher.Instance instance) {
+        try {
+            File f = batchFile(InstanceMods.modsDir(instance));
+            if (!f.isFile()) return;
+            ObjectNode n = (ObjectNode) MAPPER.readTree(f);
+            if (n.path("ok").asBoolean(false)) return;
+            n.put("ok", true);
+            MAPPER.writerWithDefaultPrettyPrinter().writeValue(f, n);
+        } catch (IOException | RuntimeException ignored) {
+            // без позначки: набір пропонуватиметься до кінця строку
+        }
+    }
+
+    /** Останній набір оновлень, який ще можна повернути. */
+    public static final class Batch {
+        public final long time;
+        /** Що повертати: лише ті моди, які після оновлення не мінялись (файл той самий і копія є). */
+        public final List<Entry> entries;
+        /** Гра після набору вже закривалась без вильоту. */
+        public final boolean ok;
+
+        Batch(long time, List<Entry> entries, boolean ok) {
+            this.time = time;
+            this.entries = entries;
+            this.ok = ok;
+        }
+    }
+
+    /** Набір оновлень у теці модів збірки (не старший за {@link #OFFER_MS}), або null. */
+    public static Batch batch(com.skcraft.launcher.Instance instance) {
+        try {
+            File modsDir = InstanceMods.modsDir(instance);
+            File f = batchFile(modsDir);
+            if (!f.isFile()) return null;
+            JsonNode n = MAPPER.readTree(f);
+            long time = n.path("time").asLong(0);
+            if (System.currentTimeMillis() - time > OFFER_MS) return null;
+            List<Entry> out = new ArrayList<Entry>();
+            for (JsonNode x : n.path("files")) {
+                String name = x.asText("");
+                if (name.isEmpty()) continue;
+                File cur = new File(modsDir, name);
+                if (!cur.isFile()) cur = new File(modsDir, name + InstanceMods.DISABLED);
+                // гравець після оновлення сам змінив чи прибрав мод: не чіпаємо
+                Entry e = cur.isFile() ? recentFor(cur, KEEP_MS) : null;
+                if (e != null && e.time >= time) out.add(e);
+            }
+            return out.isEmpty() ? null : new Batch(time, out, n.path("ok").asBoolean(false));
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** Набір повернуто: більше не пропонувати. */
+    public static void batchDone(com.skcraft.launcher.Instance instance) {
+        try {
+            File f = batchFile(InstanceMods.modsDir(instance));
+            if (f.isFile()) Files.move(f.toPath(), new File(f.getPath() + ".done").toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException | RuntimeException ignored) {
+            // запропонується ще раз, але моди вже повернуто: кнопка нічого не знайде
+        }
     }
 }

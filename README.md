@@ -81,7 +81,16 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.44.11
+## What's new in 1.45
+
+**1.45:**
+
+- **Pick your mod loader version.** Any Forge, NeoForge, Fabric or Quilt version for your own build or a Modrinth and CurseForge modpack, in "Build settings" or before installing a new build. The helper checks your mods before the change, and the pack author's version is one button away.
+- **OptiFine for shaders in Forge and NeoForge.** A tile in the Shaders tab opens the right file's page, and the launcher moves the downloaded file into the build.
+- **April Fools and old vanilla versions** (Craftmine, Poisonous Potato and others, down to Classic) in the version list.
+- **Undo mod updates** from the mod list and the crash window, checking that the other mods work with the restored version.
+- **Checks before launch.** A damaged mod file and too little memory in Windows show up before the game starts. The helper looks for mods on both Modrinth and CurseForge, and support requests include the mod list.
+- **"What's new".** After an update the launcher shows what changed.
 
 **1.44.11 (hotfix):** The helper no longer replaces a mod with the very same file over and over, and it no longer breaks other mods while updating a dependency for one of them. It shows which mods don't get along instead. Builds on Forge 1.20.3 start. The game no longer asks for all of its memory at launch, which crashed it on PCs with a small page file. Crash help recognises a TaCZ failure on Forge 1.20.1 and a mod that needs Fabric Language Kotlin without declaring it. On Windows 7 the graphics card list shows graphics cards again, a build can be imported from a folder, and a support request no longer arrives without logs.
 

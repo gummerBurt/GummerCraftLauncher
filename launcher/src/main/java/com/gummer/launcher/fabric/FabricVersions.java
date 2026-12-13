@@ -104,6 +104,21 @@ public final class FabricVersions {
         return out;
     }
 
+    /**
+     * Усі версії Fabric Loader від новішої, для вибору гравцем (13.12.2026: Fabric Meta позначає «stable» лише найновішу,
+     * 1 з 255, тож {@link #loaders} давав у виборі одну версію). Кеш той самий.
+     */
+    public static List<String> allLoaders(Launcher launcher) {
+        JsonNode root = cached(launcher, META + "/versions/loader", "fabric_loaders.json");
+        List<String> out = new ArrayList<String>();
+        if (root == null) return out;
+        for (JsonNode v : root) {
+            String id = v.path("version").asText(null);
+            if (id != null && id.matches("[0-9A-Za-z.+_-]+")) out.add(id);
+        }
+        return out;
+    }
+
     /** Закріплена версія лоадера паку або null (ще не встановлено). */
     public static String pinnedLoader(Instance instance) {
         File f = new File(instance.getDir(), LOADER_FILE);

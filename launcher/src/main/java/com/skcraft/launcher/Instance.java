@@ -284,9 +284,19 @@ public class Instance implements Comparable<Instance> {
         if (priority != o.priority) {
             return priority > o.priority ? -1 : 1;
         }
-        // «музей» Vanilla (з 16.11.2026): після звичайних версій, у порядку Mojang
+        // 13.12.2026: першоквітневі версії Vanilla окремим блоком між звичайними і «музеєм», за часом виходу
+        int aa = com.gummer.launcher.vanilla.VanillaVersions.aprilIndex(this);
+        int ab = com.gummer.launcher.vanilla.VanillaVersions.aprilIndex(o);
         int ma = com.gummer.launcher.vanilla.VanillaVersions.museumIndex(this);
         int mb = com.gummer.launcher.vanilla.VanillaVersions.museumIndex(o);
+        int bandA = ma >= 0 ? 2 : aa >= 0 ? 1 : 0, bandB = mb >= 0 ? 2 : ab >= 0 ? 1 : 0;
+        if (bandA != bandB) {
+            return Integer.compare(bandA, bandB);
+        }
+        if (aa != ab) {
+            return Integer.compare(aa, ab);
+        }
+        // «музей» Vanilla (з 16.11.2026): після звичайних версій, у порядку Mojang
         if (ma != mb && (ma < 0 || mb < 0)) {
             return ma < 0 ? -1 : 1;
         }

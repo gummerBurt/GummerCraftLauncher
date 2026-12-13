@@ -134,13 +134,44 @@ public final class DepFetch {
                         log.info("Dependency " + id + ": fetched dependencies of " + modFile.getName() + " from CurseForge: " + got);
                     }
                 }
+                // 13.12.2026 (тікет #399): на сайтах мод зветься інакше, ніж його id у грі: пошук за id на Modrinth і
+                // CurseForge з перевіркою jar; мод лише на сайті CurseForge через вікно «Скачай з CurseForge»
+                if (got == null) {
+                    ModIdFind.Found f = ModIdFind.find(id, game, loaders, dir, installed, miss);
+                    if (f.installed != null) got = f.installed;
+                    else if (f.siteOnly != null) got = siteOnly(f.siteOnly, id, game, loaders, dir, installed, miss);
+                }
                 if (got == null) miss.add(id);
-                else log.info("Dependency " + id + " fetched from CurseForge: " + got);
+                else log.info("Dependency " + id + " fetched: " + got);
             }
         }
         if (missing != null) missing.addAll(miss);
         log.info("Dependencies fetched for " + instance.getName() + ": " + installed + ", missing " + miss);
         return installed;
+    }
+
+    /**
+     * Мод, який автор дозволяє качати лише з сайту CurseForge: вікно «Скачай з CurseForge» (кнопка на сайт, файл
+     * лаунчер забирає з «Завантажень»). Скачаний файл перевіряється: якщо це інший мод (без id {@code id}), він
+     * прибирається. Повертає назву файлу або null (гравець не скачав чи мод не той).
+     */
+    private static String siteOnly(ModrinthBrowse.Hit hit, String id, String game, String[] loaders, File dir,
+                                   List<String> installed, List<String> miss) throws InterruptedException {
+        int before = installed.size();
+        try {
+            String file = com.gummer.launcher.curseforge.CurseBrowse.installMod(hit, game, loaders, dir, installed, miss);
+            File got = new File(dir, file);
+            if (got.isFile() && !ModIdFind.provides(ModInfo.of(got), id)) {
+                log.info("Dependency " + id + ": " + file + " from the CurseForge site is a different mod, removed");
+                if (!got.delete()) got.deleteOnExit();
+                while (installed.size() > before) installed.remove(installed.size() - 1);
+                return null;
+            }
+            return file;
+        } catch (IOException e) {
+            log.info("Dependency " + id + ": " + hit.title + " from the CurseForge site not installed: " + e.getMessage());
+            return null;
+        }
     }
 
     /** slug на Modrinth для id мода, або null (вбудоване в гру чи завантажувач). */

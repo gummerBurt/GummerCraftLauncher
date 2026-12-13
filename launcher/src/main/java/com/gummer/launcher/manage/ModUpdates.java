@@ -560,6 +560,13 @@ public final class ModUpdates {
         if (atLeast != null && canList) {
             cands.addAll(newerThan(u.projectId, game, loaders, since));
             java.util.Collections.reverse(cands); // від найстарішої
+            // 13.12.2026 (тікет #403): спершу стабільні, потім бети (порядок усередині той самий). Раніше шість спроб
+            // ішли на 0.9.3-beta.1 ... beta.5, і до 0.9.4 черга не доходила
+            List<JsonNode> stable = new ArrayList<JsonNode>(), other = new ArrayList<JsonNode>();
+            for (JsonNode v : cands) ("release".equals(v.path("version_type").asText("release")) ? stable : other).add(v);
+            cands.clear();
+            cands.addAll(stable);
+            cands.addAll(other);
             listed = true;
         }
         if (cands.isEmpty()) cands.add(u.version);

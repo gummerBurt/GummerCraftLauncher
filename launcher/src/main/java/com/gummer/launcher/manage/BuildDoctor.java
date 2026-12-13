@@ -57,8 +57,15 @@ public final class BuildDoctor {
         DEP_OLD,
         /** Модам потрібен новіший завантажувач ({@link LoaderVersion}). */
         LOADER_OLD,
+        /**
+         * 13.12.2026: у збірці модпака стоїть інша версія завантажувача, ніж задумав автор ({@link LoaderChoice}); з
+         * вильотом після цього лагодиться поверненням версії автора, без вильоту лише попередження.
+         */
+        LOADER_CHANGED,
         /** Файл модпака Modrinth пошкоджений (sha1 не збігається з {@code mrpack-files.json}). */
         PACK_FILE,
+        /** 13.12.2026: увімкнений jar мода не відкривається як архів (порожній, обрізаний, забитий нулями). */
+        BROKEN_JAR,
         /** Порожні конфіги модів ({@link ConfigRepair}). */
         BLANK_CONFIG,
         /** {@code options.txt} порожній чи забитий нулями: скинути до початкових. */
@@ -116,7 +123,12 @@ public final class BuildDoctor {
         List<PreLaunchCheck.Issue> issues = Collections.emptyList();
         List<ModVersionFix.Problem> depOld = Collections.emptyList();
         String loaderNeed;
+        /** 13.12.2026 (тікет #405): версія завантажувача не під гру збірки, поставити рекомендовану. */
+        boolean loaderWrong;
+        /** 13.12.2026: повернути версію завантажувача автора модпака (була зміна, і після неї виліт), або null. */
+        String loaderAuthor;
         List<String> badPackFiles = Collections.emptyList();
+        List<InstanceMods.Mod> brokenJars = Collections.emptyList();
         boolean javaBroken;
         boolean gameFiles;
         boolean optionsBroken;
@@ -155,6 +167,8 @@ public final class BuildDoctor {
         public boolean needsInstall;
         /** Знімок до виправлень (для «Повернути як було»), або null. */
         public File snapshot;
+        /** 13.12.2026 (тікет #399): моди, яких не знайшлось ні на Modrinth, ні на CurseForge (для кнопки пошуку на сайті). */
+        public final List<String> notFound = new ArrayList<String>();
     }
 
     private BuildDoctor() {
@@ -310,13 +324,18 @@ public final class BuildDoctor {
         // 3. завантажувач застарий для модів
         try {
             LoaderVersion lv = LoaderVersion.of(instance);
-            if (lv != null) {
+            if (lv != null && !lv.forGame(lv.version)) {
+                // 13.12.2026 (тікет #405): у збірці вже NeoForge іншої гри (Помічник до 1.45 ставив 26.3 у збірку 1.21.1)
+                r.loaderWrong = true;
+                r.findings.add(new Finding(Kind.LOADER_OLD, tr("helper.find.loaderWrong", lv.title(), lv.version, lv.game), true, false));
+            } else if (lv != null) {
                 String need = null, who = null;
                 for (InstanceMods.Mod m : InstanceMods.list(instance)) {
                     if (!m.enabled) continue;
                     ModInfo mi = ModInfo.of(m.file);
                     String n = lv.needOf(mi);
-                    if (n == null || lv.satisfies(n)) continue;
+                    // мод іншої гри (його показує перевірка модів вище) вимагає модлоадер іншої гри: не наша вимога
+                    if (n == null || lv.satisfies(n) || !lv.forGame(n)) continue;
                     if (need == null || ModVersionFix.compare(n, need) > 0) {
                         need = n;
                         who = mi.name;
@@ -338,6 +357,17 @@ public final class BuildDoctor {
             }
         } catch (RuntimeException e) {
             log.log(Level.WARNING, "Helper: pack file check failed", e);
+        }
+        // 4a. битий jar мода, не з модпака Modrinth (ті вище, за sha1)
+        try {
+            r.brokenJars = brokenJars(instance, r.badPackFiles);
+            if (!r.brokenJars.isEmpty()) {
+                List<String> n = new ArrayList<String>();
+                for (InstanceMods.Mod m : r.brokenJars) n.add(m.name);
+                r.findings.add(new Finding(Kind.BROKEN_JAR, tr("helper.find.brokenJar", n.size(), names(n)), true, false));
+            }
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "Helper: broken jar check failed", e);
         }
         // 5. порожні конфіги модів
         try {
@@ -385,6 +415,21 @@ public final class BuildDoctor {
             }
         } catch (RuntimeException e) {
             log.log(Level.WARNING, "Helper: last crash analysis failed", e);
+        }
+        // 8а. версію завантажувача модпака змінено (13.12.2026, LoaderChoice): виліт після зміни - повернути версію автора
+        try {
+            if (LoaderChoice.changedFromAuthor(instance)) {
+                LoaderVersion lv = LoaderVersion.of(instance);
+                String author = LoaderChoice.author(instance);
+                if (r.crash != null) {
+                    r.loaderAuthor = author;
+                    r.findings.add(new Finding(Kind.LOADER_CHANGED, tr("helper.find.loaderChangedCrash", lv.title(), author, lv.version), true, false));
+                } else {
+                    r.findings.add(new Finding(Kind.LOADER_CHANGED, tr("helper.find.loaderChanged", lv.title(), author, lv.version), false, true));
+                }
+            }
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "Helper: author loader check failed", e);
         }
         // 9. місце на диску
         r.freeBytes = DiskCheck.free(content);
@@ -520,6 +565,33 @@ public final class BuildDoctor {
     }
 
     /** Файли модпака Modrinth (з {@code mrpack-files.json}), що є в теці з іншим sha1, або зникли (11.12.2026). */
+    /**
+     * 13.12.2026 (статистика лаунчера: за тиждень 63 тихі вильоти «пошкоджені файли», ZipException і «Invalid or corrupt
+     * jarfile», помічник перед ними мовчав): увімкнені jar модів, які не відкриваються як архів. Jar, уже прочитаний
+     * {@link ModInfo} з тим самим розміром і датою, цілий, тож відкривається лише непрочитане: на збірці з кешем це
+     * мілісекунди. {@code skip}: шляхи модпака Modrinth, які лагодить {@link Kind#PACK_FILE}.
+     */
+    static List<InstanceMods.Mod> brokenJars(Instance instance, List<String> skip) {
+        List<InstanceMods.Mod> out = new ArrayList<InstanceMods.Mod>();
+        if (!supported(instance)) return out;
+        for (InstanceMods.Mod m : InstanceMods.list(instance)) {
+            if (!m.enabled || !m.name.toLowerCase(Locale.ROOT).endsWith(".jar") || !m.file.isFile()) continue;
+            if (skip.contains("mods/" + m.name)) continue;
+            ModInfo seen = ModInfo.peek(m.file);
+            if (seen != null && (seen.id != null || !seen.provides.isEmpty() || !seen.loaders.isEmpty())) continue;
+            if (m.file.length() == 0) {
+                out.add(m);
+                continue;
+            }
+            try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(m.file)) {
+                if (z.size() == 0) out.add(m);
+            } catch (IOException | RuntimeException e) {
+                out.add(m);
+            }
+        }
+        return out;
+    }
+
     static List<String> badPackFiles(Instance instance) {
         List<String> out = new ArrayList<String>();
         if (!instance.isMrpack()) return out;
@@ -545,7 +617,9 @@ public final class BuildDoctor {
                     // redownloadPackFile качає лише звідти; не розпаковані з архіву збірки і не з CurseForge.
                     // Мод оновлено (у create-cosmos гаммера BloodMagic 3.3.5 став 3.3.8, а список модпака пам'ятає
                     // стару назву): той самий мод іншої версії вже лежить у теці, старий не докачувати, інакше дубль
-                    if (!removed.contains(path.toLowerCase(Locale.ROOT)) && e.getValue().has("project") && !sameModThere(new File(content, path))) {
+                    // 13.12.2026: і файли з CurseForge (запис «curseforge»), бо redownloadPackFile тепер бере і звідти
+                    if (!removed.contains(path.toLowerCase(Locale.ROOT)) && (e.getValue().has("project") || e.getValue().has("curseforge"))
+                            && !sameModThere(new File(content, path))) {
                         out.add(path);
                     }
                     continue;
@@ -636,16 +710,60 @@ public final class BuildDoctor {
             res.after = before;
             return res;
         }
+        // 1а. версія завантажувача автора модпака (13.12.2026): після неї вимога модів нижче перевіряється заново
+        if (before.loaderAuthor != null) {
+            LoaderVersion lv = LoaderVersion.of(instance);
+            if (lv != null) {
+                say.accept(tr("helper.step.loaderAuthor", lv.title(), before.loaderAuthor));
+                try {
+                    LoaderChoice.restoreAuthor(instance);
+                    res.done.add(tr("helper.done.loaderAuthor", lv.title(), lv.version, before.loaderAuthor));
+                    res.needsInstall = true;
+                    // 13.12.2026: моди, які лаунчер вимикав чи замінював старішими під час зміни версії, повертаються
+                    loaderBack(instance, res);
+                } catch (IOException e) {
+                    res.failed.add(tr("helper.fail.loaderAuthor", lv.title(), e.getLocalizedMessage()));
+                }
+            }
+        }
+        // 0. завантажувач іншої гри (тікет #405): версія автора, якщо вона під цю гру, інакше рекомендована
+        if (before.loaderWrong) {
+            LoaderVersion lv = LoaderVersion.of(instance);
+            if (lv != null) {
+                String to = LoaderChoice.author(instance);
+                if (to != null && !lv.forGame(LoaderChoice.plain(lv, to))) to = null;
+                if (to == null) {
+                    List<String> all = LoaderChoice.versions(launcher, lv);
+                    to = LoaderChoice.defaultFor(launcher, lv, all);
+                }
+                if (to == null || !lv.forGame(LoaderChoice.plain(lv, to))) {
+                    res.failed.add(tr("helper.fail.loaderWrong", lv.title(), lv.game));
+                } else {
+                    say.accept(tr("helper.step.loader", lv.title(), LoaderChoice.plain(lv, to)));
+                    try {
+                        LoaderChoice.set(instance, to);
+                        res.done.add(tr("helper.done.loader", lv.title(), lv.version, LoaderChoice.plain(lv, to)));
+                        res.needsInstall = true;
+                        loaderBack(instance, res);
+                    } catch (IOException e) {
+                        res.failed.add(tr("helper.fail.loaderWrong", lv.title(), lv.game));
+                    }
+                }
+            }
+        }
         // 1. завантажувач
         if (before.loaderNeed != null) {
             LoaderVersion lv = LoaderVersion.of(instance);
-            if (lv != null) {
-                String to = lv.pick(launcher, before.loaderNeed);
+            String to = lv == null ? null : lv.pick(launcher, before.loaderNeed);
+            if (lv != null && to == null) {
+                res.failed.add(tr("helper.fail.loaderNone", lv.title(), before.loaderNeed, lv.game));
+            } else if (lv != null) {
                 say.accept(tr("helper.step.loader", lv.title(), to));
                 try {
                     LoaderVersion.raise(instance, to);
                     res.done.add(tr("helper.done.loader", lv.title(), lv.version, to));
                     res.needsInstall = true;
+                    loaderBack(instance, res);
                 } catch (IOException e) {
                     res.failed.add(tr("helper.fail.loader", lv.title(), e.getLocalizedMessage()));
                 }
@@ -669,6 +787,25 @@ public final class BuildDoctor {
                 } catch (IOException e) {
                     res.failed.add(tr("helper.fail.packFile", path.substring(path.lastIndexOf('/') + 1)));
                 }
+            }
+        }
+        // 2a. биті jar: мод модпака (вимкнути не можна) відкладається, і встановлення качає його заново; свій мод гравця
+        // вимикається (у теці лишається), бо звідки його взяли, лаунчер не знає
+        for (InstanceMods.Mod m : before.brokenJars) {
+            check();
+            say.accept(tr("helper.step.brokenJar", m.name));
+            try {
+                if (m.locked || m.source == InstanceMods.Source.PACK) {
+                    File aside = new File(m.file.getParentFile(), m.name + ".broken-" + System.currentTimeMillis());
+                    if (!m.file.renameTo(aside)) throw new IOException("rename failed");
+                    res.needsInstall = true;
+                    res.done.add(tr("helper.done.brokenJarPack", m.name));
+                } else {
+                    InstanceMods.setEnabled(instance, m, false);
+                    res.done.add(tr("helper.done.brokenJar", m.name));
+                }
+            } catch (IOException e) {
+                res.failed.add(tr("helper.fail.brokenJar", m.name));
             }
         }
         // 3. моди, два кола
@@ -825,6 +962,8 @@ public final class BuildDoctor {
         for (String m : missing) {
             String why = missingFor.containsKey(m) ? tr("helper.fail.notFoundFor", m, missingFor.get(m)) : tr("helper.fail.notFound", m);
             if (!res.failed.contains(why)) res.failed.add(why);
+            String id = m.trim();
+            if (id.matches("[A-Za-z0-9_.\\-]+") && !res.notFound.contains(id)) res.notFound.add(id);
         }
         // 11.12.2026 (тікет #334): «Iris: не працює з Sodium 0.8.9, потрібна версія 0.9.x». Сам помічник версій тут не
         // міняє, а раніше «Виправити» мовчки нічого не робив: тепер пише, чому і що зробити
@@ -899,20 +1038,50 @@ public final class BuildDoctor {
         return n;
     }
 
+    /**
+     * 13.12.2026 (гаммер: «якщо він повернеться на лоадер котрий задумав автор - увімкнуться назад?»): після того як
+     * Помічник змінив версію модлоадера, повернути моди з {@link LoaderMemory}, яким тепер її досить.
+     */
+    private static void loaderBack(Instance instance, Result res) {
+        java.util.List<String> back = LoaderMemory.restoreForCurrent(instance);
+        if (!back.isEmpty()) res.done.add(tr("helper.done.loaderBack", String.join(", ", back)));
+    }
+
     /** Файл модпака заново з Modrinth за його sha1 (той самий файл байт у байт), з тим самим станом вкл/викл. */
     static void redownloadPackFile(Instance instance, String path) throws IOException, InterruptedException {
         JsonNode files = MAPPER.readTree(new File(instance.getDir(), com.gummer.launcher.modrinth.MrpackPacks.FILES)).path("files");
-        String sha1 = files.path(path).path("sha1").asText("").toLowerCase(Locale.ROOT);
+        JsonNode rec = files.path(path);
+        String sha1 = rec.path("sha1").asText("").toLowerCase(Locale.ROOT);
         if (!sha1.matches("[0-9a-f]{40}")) throw new IOException("No sha1 for " + path);
-        JsonNode v = MAPPER.readTree(new String(com.gummer.launcher.modrinth.MrpackPacks.fetch(
-                new URL("https://api.modrinth.com/v2/version_file/" + sha1 + "?algorithm=sha1"), null), StandardCharsets.UTF_8));
-        String url = null;
-        for (JsonNode f : v.path("files")) {
-            if (sha1.equalsIgnoreCase(f.path("hashes").path("sha1").asText(""))) url = f.path("url").asText(null);
+        byte[] data = null;
+        IOException mrError = null;
+        try {
+            JsonNode v = MAPPER.readTree(new String(com.gummer.launcher.modrinth.MrpackPacks.fetch(
+                    new URL("https://api.modrinth.com/v2/version_file/" + sha1 + "?algorithm=sha1"), null), StandardCharsets.UTF_8));
+            String url = null;
+            for (JsonNode f : v.path("files")) {
+                if (sha1.equalsIgnoreCase(f.path("hashes").path("sha1").asText(""))) url = f.path("url").asText(null);
+            }
+            if (url == null || !url.startsWith("https://cdn.modrinth.com/")) throw new IOException("Not on Modrinth: " + path);
+            data = com.gummer.launcher.modrinth.MrpackPacks.fetch(new URL(url), null);
+            if (!sha1.equals(sha1(data))) throw new IOException("Hash mismatch after download: " + path);
+        } catch (IOException e) {
+            mrError = e;
         }
-        if (url == null || !url.startsWith("https://cdn.modrinth.com/")) throw new IOException("Not on Modrinth: " + path);
-        byte[] data = com.gummer.launcher.modrinth.MrpackPacks.fetch(new URL(url), null);
-        if (!sha1.equals(sha1(data))) throw new IOException("Hash mismatch after download: " + path);
+        if (data == null) {
+            // 13.12.2026 (гаммер: «курсфордж має страхувати модрінт і навпаки, завжди і всюди»): той самий файл
+            // (той самий sha1) з CurseForge: мод модпака CurseForge за його id, інакше пошук за назвою файлу
+            File tmpDir = new File(instance.getDir(), ".gummer");
+            File part = com.gummer.launcher.curseforge.CurseBrowse.fetchBySha1(rec.path("curseforge").asInt(0), sha1, path,
+                    ModrinthBrowse.gameVersionOf(instance), tmpDir);
+            if (part == null) throw mrError;
+            try {
+                data = Files.readAllBytes(part.toPath());
+            } finally {
+                if (!part.delete()) part.deleteOnExit();
+            }
+            if (!sha1.equals(sha1(data))) throw new IOException("Hash mismatch after download: " + path);
+        }
         File content = instance.getContentDir();
         File target = new File(content, path);
         if (!target.isFile() && new File(content, path + InstanceMods.DISABLED).isFile()) target = new File(content, path + InstanceMods.DISABLED);
@@ -1220,6 +1389,8 @@ public final class BuildDoctor {
             n += PreLaunchCheck.find(i).size();
             n += ModVersionFix.find(i).size();
             n += ConfigRepair.find(i).isEmpty() ? 0 : 1;
+            // 13.12.2026 (статистика: 63 тихі вильоти «пошкоджені файли» за тиждень): битий jar видно до запуску
+            n += brokenJars(i, Collections.<String>emptyList()).size();
             if (blankFile(new File(i.getContentDir(), "options.txt"))) n++;
             File jvm = javaDir(launcher, i);
             if (jvm != null && jvm.isDirectory() && !com.gummer.launcher.util.BundledJava.hasJavaBinary(jvm)) n++;

@@ -73,7 +73,7 @@ final class NewBuildQuiz {
         Object decided = DECIDED.remove(instance.getName());
         if (decided != null) return decided == PLAIN ? null : (UiHooks.AfterInstall) decided;
         if (instance.isInstalled()) return null;
-        return askFresh(owner, launcher, instance);
+        return askFresh(owner, launcher, instance, true);
     }
 
     /**
@@ -94,10 +94,11 @@ final class NewBuildQuiz {
      */
     static UiHooks.AfterInstall askBeforeCopy(Window owner, Launcher launcher, Instance base) {
         if (base == null || launcher.getInstances().isOffline()) return null;
-        return askFresh(owner, launcher, base);
+        return askFresh(owner, launcher, base, false);
     }
 
-    private static UiHooks.AfterInstall askFresh(Window owner, Launcher launcher, Instance instance) {
+    /** @param pick чи можна тут вибрати версію модлоадера (збірка ставиться сама, а не копія з неї) */
+    private static UiHooks.AfterInstall askFresh(Window owner, Launcher launcher, Instance instance, boolean pick) {
         Pending pending = PENDING.remove(instance.getName());
         if (pending != null) {
             Chosen c = new Chosen(pending.sets);
@@ -113,7 +114,7 @@ final class NewBuildQuiz {
             String mc = InstanceCopies.minecraftVersionOf(instance);
             Instance base = FriendPlayDialog.loaderFor(launcher, mc);
             if (base == null) return null;
-            a = show(owner, instance.getTitle(), mc, InstanceCopies.kindTitleOf(base));
+            a = show(owner, launcher, null, true, instance.getTitle(), mc, InstanceCopies.kindTitleOf(base));
             if (a instanceof Chosen) {
                 Instance target = base;
                 if (base.isInstalled()) {
@@ -137,8 +138,13 @@ final class NewBuildQuiz {
                 remember(launcher, target.getName());
             }
         } else {
-            if (!ModSets.available(instance)) return null;
-            a = show(owner, instance.getTitle(), null, null);
+            // 13.12.2026 (гаммер: «Перед "встановити" гравцю має запропонувати вибір лоадера ще перед встановленням ...
+            // краще просто пропозицію перед встановленням - можна навіть ось в це вікно»): тут же версія модлоадера.
+            // Наборів для цієї гри немає: вікно лише з версією
+            boolean sets = ModSets.available(instance);
+            Instance pinTo = pick && com.gummer.launcher.manage.LoaderVersion.beforeInstall(instance) != null ? instance : null;
+            if (!sets && pinTo == null) return null;
+            a = show(owner, launcher, pinTo, sets, instance.getTitle(), null, null);
         }
         log.info("Build quiz for " + instance.getName() + ": " + (a == UiHooks.CANCEL ? "closed" : a == null ? "plain"
                 : a instanceof Redirect ? "sets in " + ((Redirect) a).target.getName() : "sets"));
@@ -228,13 +234,22 @@ final class NewBuildQuiz {
         }
     }
 
-    /** @param mc, loader для ванілі: версія гри і завантажувач, з яким підуть моди (інакше null) */
-    private static UiHooks.AfterInstall show(Window owner, String buildTitle, String mc, String loader) {
+    /**
+     * @param mc, loader для ванілі: версія гри і завантажувач, з яким підуть моди (інакше null)
+     * @param pinTo нова збірка з модлоадером, якій тут вибирається версія модлоадера, або null
+     * @param sets чи показувати набори (false: вікно лише з версією модлоадера)
+     */
+    private static UiHooks.AfterInstall show(Window owner, Launcher launcher, final Instance pinTo, final boolean sets,
+                                             String buildTitle, String mc, String loader) {
         final boolean vanilla = loader != null;
         final JDialog d = new JDialog(owner, tr("quiz.window"), Dialog.ModalityType.DOCUMENT_MODAL);
         final JPanel p = KidUi.column();
-        p.add(KidUi.header(vanilla ? FunIcon.Kind.GRASS : FunIcon.Kind.PARTY, tr(vanilla ? "quiz.vanillaTitle" : "quiz.title"), // 28.11.2026: ваніль і модова збірка питають по-різному
-                vanilla ? tr("quiz.vanillaSub", mc, loader) : tr("quiz.sub", buildTitle)));
+        if (!sets) {
+            p.add(KidUi.header(FunIcon.Kind.BOX, tr("quiz.loaderOnlyTitle"), tr("quiz.loaderOnlySub", buildTitle)));
+        } else {
+            p.add(KidUi.header(vanilla ? FunIcon.Kind.GRASS : FunIcon.Kind.PARTY, tr(vanilla ? "quiz.vanillaTitle" : "quiz.title"), // 28.11.2026: ваніль і модова збірка питають по-різному
+                    vanilla ? tr("quiz.vanillaSub", mc, loader) : tr("quiz.sub", buildTitle)));
+        }
         p.add(new KidUi.Stepper(steps(), 0), "gaptop 4");
 
         final Map<String, KidUi.Tile> tiles = new LinkedHashMap<String, KidUi.Tile>();
@@ -249,7 +264,10 @@ final class NewBuildQuiz {
         JPanel grid = new JPanel(new MigLayout("insets 0, wrap 3, gap 10 10, fillx", "[grow,fill,sg t][grow,fill,sg t][grow,fill,sg t]", "[fill]"));
         grid.setOpaque(false);
         for (KidUi.Tile t : tiles.values()) grid.add(t, "wmin 0");
-        p.add(grid, "gaptop 2");
+        if (sets) p.add(grid, "gaptop 2");
+        else tiles.clear();
+        final LoaderPick pick = pinTo != null ? new LoaderPick(launcher, pinTo) : null;
+        if (pick != null) p.add(pick.row, "gaptop 6, growx");
 
         final UiHooks.AfterInstall[] answer = {UiHooks.CANCEL};
         final JButton go = KidUi.iconButton(LookUi.primary(new JButton(tr(vanilla ? "quiz.vanillaGo" : "quiz.go"))), FunIcon.Kind.PLAY);
@@ -265,7 +283,15 @@ final class NewBuildQuiz {
             answer[0] = null;
             d.dispose();
         });
+        if (!sets) {
+            plain.setVisible(false);
+            go.setText(tr("quiz.loaderOnlyGo"));
+        }
+        plain.addActionListener(e -> {
+            if (pick != null) pick.apply();
+        });
         go.addActionListener(e -> {
+            if (pick != null) pick.apply();
             final Set<String> chosen = new LinkedHashSet<String>();
             for (Map.Entry<String, KidUi.Tile> en : tiles.entrySet()) if (en.getValue().isSelected()) chosen.add(en.getKey());
             answer[0] = chosen.isEmpty() ? null : new Chosen(chosen);
@@ -275,7 +301,7 @@ final class NewBuildQuiz {
         row.setOpaque(false);
         row.add(plain, "h 34!");
         row.add(go, "h 34!");
-        p.add(KidUi.tipRow(FunIcon.Kind.BOX, tr("quiz.later")), "gaptop 2");
+        if (sets) p.add(KidUi.tipRow(FunIcon.Kind.BOX, tr("quiz.later")), "gaptop 2");
         p.add(row, "gaptop 6, gapbottom 4");
 
         d.setContentPane(p);
@@ -286,6 +312,76 @@ final class NewBuildQuiz {
         SwingUtilities.invokeLater(() -> KidUi.refit(d));
         d.setVisible(true);
         return answer[0];
+    }
+
+    /**
+     * Рядок «Версія Fabric Loader: [список]» у вікні нової збірки (13.12.2026). Список вантажиться у фоні; вибрана
+     * заздалегідь та версія, яку збірка й так поставила б (рекомендована), тож якщо гравець нічого не міняв, нічого не
+     * закріплюється. Інша версія закріплюється до встановлення ({@code LoaderChoice.pinBeforeInstall}).
+     */
+    private static final class LoaderPick {
+        final JPanel row = new JPanel(new MigLayout("insets 0, gap 10", "[][grow,fill]", "[32!]"));
+        final JComboBox<String> box = new JComboBox<String>();
+        final List<String> raws = new ArrayList<String>();
+        final Instance instance;
+        String initial;
+
+        LoaderPick(final Launcher launcher, Instance instance) {
+            this.instance = instance;
+            final com.gummer.launcher.manage.LoaderVersion lv = com.gummer.launcher.manage.LoaderVersion.beforeInstall(instance);
+            row.setOpaque(false);
+            row.add(new JLabel(tr("quiz.loaderLabel", lv.title())));
+            box.addItem(tr("quiz.loaderLoading"));
+            box.setEnabled(false);
+            box.setToolTipText(tr("quiz.loaderTip"));
+            row.add(box, "wmin 0, h 32!");
+            new SwingWorker<List<String>, Void>() {
+                @Override
+                protected List<String> doInBackground() {
+                    return com.gummer.launcher.manage.LoaderChoice.load(launcher, lv).all;
+                }
+
+                @Override
+                protected void done() {
+                    List<String> all;
+                    try {
+                        all = get();
+                    } catch (Exception e) {
+                        all = new ArrayList<String>();
+                    }
+                    box.removeAllItems();
+                    if (all.isEmpty()) {
+                        box.addItem(tr("quiz.loaderFailed"));
+                        return;
+                    }
+                    String def = com.gummer.launcher.manage.LoaderChoice.defaultFor(launcher, lv, all);
+                    int sel = 0;
+                    for (String raw : all) {
+                        String plain = com.gummer.launcher.manage.LoaderChoice.plain(lv, raw);
+                        String label = plain;
+                        if (raw.equals(def)) label += "  (" + tr("manage.loader.markRecommended") + ")";
+                        else if (com.gummer.launcher.manage.LoaderChoice.isBeta(raw)) label += "  (" + tr("manage.loader.markBeta") + ")";
+                        if (lv.version != null ? plain.equals(lv.version) : raw.equals(def)) sel = raws.size();
+                        raws.add(raw);
+                        box.addItem(label);
+                    }
+                    box.setSelectedIndex(sel);
+                    initial = raws.get(sel);
+                    box.setEnabled(true);
+                }
+            }.execute();
+        }
+
+        /** Гравець вибрав іншу версію: закріпити її до встановлення. */
+        void apply() {
+            int i = box.getSelectedIndex();
+            if (!box.isEnabled() || i < 0 || i >= raws.size() || raws.get(i).equals(initial)) return;
+            try {
+                com.gummer.launcher.manage.LoaderChoice.pinBeforeInstall(instance, raws.get(i));
+            } catch (java.io.IOException ex) {
+                log.log(Level.WARNING, "Build quiz: loader version not pinned for " + instance.getName(), ex);
+            }
+        }
     }
 
     /**

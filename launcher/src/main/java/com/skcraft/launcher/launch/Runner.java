@@ -409,6 +409,9 @@ public class Runner implements Callable<Process>, ProgressObservable {
             log.warning("Max memory " + maxMemory + " MB is more than this computer can give, lowered to " + ceiling + " MB for this launch");
             maxMemory = ceiling;
         }
+        // 13.12.2026 (статистика: 58 тихих вильотів «Could not reserve enough space» за тиждень): Windows зараз не дасть
+        // стільки (ліміт виділення зайнятий іншими програмами чи немає файлу підкачки): спитати до запуску
+        if (!trial) maxMemory = com.gummer.launcher.crash.MemoryCheck.beforeLaunch(instance, maxMemory);
         if (minMemory > maxMemory) minMemory = maxMemory;
         // 11.12.2026 (тікет #325, ПК з 4 ГБ): гра стартувала з -Xms2048M -Xmx2048M, Java забирала всю пам'ять одразу, і
         // Windows лишалось замало, поки гра вантажилась. На ПК до 6 ГБ початкова пам'ять менша за найбільшу

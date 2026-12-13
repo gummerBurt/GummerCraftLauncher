@@ -43,6 +43,8 @@ public final class RecentMods {
             Files.write(f.toPath(), Long.toString(startedAt).getBytes(StandardCharsets.UTF_8));
             // 25.11.2026 (тікет #122): гра закрилась без вильоту, тож автовиправлення перед нею спрацювало
             com.gummer.launcher.manage.AutoFixLog.markOk(instance);
+            // 13.12.2026 (тікет #357): оновлення пакетом теж спрацювали, кнопку «Повернути всі оновлення» більше не показувати
+            com.gummer.launcher.manage.ModRollback.batchOk(instance);
         } catch (IOException | RuntimeException ignored) {
             // без запису: наступний виліт візьме запасні дні
         }

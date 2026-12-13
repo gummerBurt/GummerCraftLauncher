@@ -59,15 +59,45 @@ public final class VanillaVersions {
          * старіші снапшоти тут лише для адреси JSON, якщо така версія вже встановлена чи з неї зроблено копію.
          */
         public final boolean listed;
+        /** 13.12.2026: першоквітнева жартівлива версія Mojang ({@link #APRIL}). */
+        public final boolean aprilFools;
 
         Release(String id, String url, boolean museum, boolean snapshot, boolean listed) {
+            this(id, url, museum, snapshot, listed, false);
+        }
+
+        Release(String id, String url, boolean museum, boolean snapshot, boolean listed, boolean aprilFools) {
             this.id = id;
             this.url = url;
             this.museum = museum;
             this.snapshot = snapshot;
             this.listed = listed;
+            this.aprilFools = aprilFools;
         }
     }
+
+    /**
+     * 13.12.2026 (гаммер: «у ваніль хочу додати можливість вибору першоквітневих версій окремо ... сортуємо їх по часу
+     * виходу, позначаємо іншим кольором та людською назвою»): першоквітневі жартівливі версії Mojang (id -> рік). У
+     * маніфесті вони звичайні {@code snapshot}, і як старі снапшоти не показувались. Розпізнаються лише за цим переліком,
+     * не за датою: 1 квітня виходять і звичайні версії (26.1.1 01.04.2026). Новий жарт: дописати сюди і назву в lang
+     * ({@code vanilla.april.<id>}, пробіли в id як «_»). «2.0» (2013) у маніфесті Mojang немає.
+     */
+    static final java.util.Map<String, Integer> APRIL = new java.util.LinkedHashMap<String, Integer>();
+
+    static {
+        APRIL.put("25w14craftmine", 2025);
+        APRIL.put("24w14potato", 2024);
+        APRIL.put("23w13a_or_b", 2023);
+        APRIL.put("22w13oneblockatatime", 2022);
+        APRIL.put("20w14infinite", 2020);
+        APRIL.put("3D Shareware v1.34", 2019);
+        APRIL.put("1.RV-Pre1", 2016);
+        APRIL.put("15w14a", 2015);
+    }
+
+    /** Порядок першоквітневих версій (назва паку -> 0 для найновішої), як у маніфесті Mojang, тобто за часом виходу. */
+    private static volatile java.util.Map<String, Integer> aprilOrder = java.util.Collections.emptyMap();
 
     /** Порядок «музею» з маніфесту Mojang (назва паку -> 0 для найновішої), для сортування списку. */
     private static volatile java.util.Map<String, Integer> museumOrder = java.util.Collections.emptyMap();
@@ -93,6 +123,22 @@ public final class VanillaVersions {
         return i != null ? i : -1;
     }
 
+    /** 13.12.2026: місце першоквітневої версії (0 найновіша) або -1. */
+    public static int aprilIndex(Instance instance) {
+        if (!isVanilla(instance)) return -1;
+        Integer i = aprilOrder.get(instance.getKindName().toLowerCase(Locale.ROOT));
+        return i != null ? i : -1;
+    }
+
+    /** 13.12.2026: чи це першоквітнева жартівлива версія (за id). */
+    public static boolean isAprilFools(String versionId) {
+        return versionId != null && APRIL.containsKey(versionId);
+    }
+
+    public static boolean isAprilFools(Instance instance) {
+        return isVanilla(instance) && isAprilFools(versionIdOf(instance));
+    }
+
     /** Місце снапшота серед новіших за останній реліз (0 найновіший) або -1. */
     public static int snapshotIndex(Instance instance) {
         if (!isVanilla(instance)) return -1;
@@ -114,15 +160,25 @@ public final class VanillaVersions {
     }
 
     public static String nameOf(String versionId) {
-        return PREFIX + versionId;
+        return PREFIX + safeId(versionId);
+    }
+
+    /** id як назва теки: «3D Shareware v1.34» -> «3D_Shareware_v1.34» (пробіл у назві теки ламав би шляхи). */
+    static String safeId(String versionId) {
+        return versionId == null ? null : versionId.replace(' ', '_');
     }
 
     public static String titleOf(String versionId) {
+        if (isAprilFools(versionId)) return museumName(versionId); // «Отруйна картопля (2024)», без «Minecraft»
         return "Minecraft " + museumName(versionId);
     }
 
     /** Людська назва старих версій: b1.7.3 -> Beta 1.7.3, c0.30_01c -> Classic 0.30_01c, rd-132211 -> Pre-classic rd-132211. */
     public static String museumName(String id) {
+        // 13.12.2026: першоквітневі: людська назва і рік, id Mojang у дужках у підказці не потрібен
+        if (isAprilFools(id)) {
+            return com.skcraft.launcher.util.SharedLocale.tr("vanilla.april." + safeId(id)) + " (" + APRIL.get(id) + ")";
+        }
         // 17.11.2026: снапшоти нової нумерації: 26.4-snapshot-10 -> 26.4 Snapshot 10, 26.4-pre-1, 26.4-rc-1
         java.util.regex.Matcher s = SNAPSHOT_ID.matcher(id);
         if (s.matches()) {
@@ -142,7 +198,10 @@ public final class VanillaVersions {
 
     /** Версія з назви паку: vanilla-1.21.4 -> 1.21.4. */
     public static String versionIdOf(Instance instance) {
-        return instance.getKindName().substring(PREFIX.length());
+        String safe = instance.getKindName().substring(PREFIX.length());
+        // 13.12.2026: назва теки першоквітневої версії без пробілів, id Mojang з ними
+        for (String id : APRIL.keySet()) if (safeId(id).equalsIgnoreCase(safe)) return id;
+        return safe;
     }
 
     /**
@@ -181,6 +240,7 @@ public final class VanillaVersions {
         if (root == null) return out;
         java.util.Map<String, Integer> order = new java.util.HashMap<String, Integer>();
         java.util.Map<String, Integer> snaps = new java.util.HashMap<String, Integer>();
+        java.util.Map<String, Integer> april = new java.util.HashMap<String, Integer>();
         String latest = null;
         // Mojang перелічує від новішої: усе, що до першого релізу, новіше за нього (снапшоти наступної версії)
         for (JsonNode v : root.path("versions")) {
@@ -191,6 +251,12 @@ public final class VanillaVersions {
             boolean release = "release".equals(type);
             boolean snapshot = "snapshot".equals(type);
             if (id == null || url == null || !(release || snapshot || "old_beta".equals(type) || "old_alpha".equals(type))) continue;
+            // 13.12.2026: першоквітневі окремо, у порядку маніфесту (від новішої за часом виходу)
+            if (snapshot && isAprilFools(id)) {
+                april.put(nameOf(id).toLowerCase(Locale.ROOT), april.size());
+                out.add(new Release(id, url, false, true, true, true));
+                continue;
+            }
             if (!id.matches("[0-9A-Za-z._-]+")) continue; // стає назвою теки
             if (snapshot) {
                 boolean current = latest == null;
@@ -204,6 +270,7 @@ public final class VanillaVersions {
             out.add(new Release(id, url, museum, false, true));
         }
         museumOrder = order;
+        aprilOrder = april;
         latestRelease = latest;
         snapshotOrder = latest != null ? snaps : java.util.Collections.<String, Integer>emptyMap();
         return out;

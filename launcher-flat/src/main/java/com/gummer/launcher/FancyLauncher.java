@@ -193,6 +193,8 @@ public class FancyLauncher {
                             // вікно з причиною і перенесенням за згодою. Виклик з 04.12 (#214) стояв лише в Launcher.main, а
                             // лаунчер стартує тут, тож на старті він не спрацьовував ніколи
                             com.gummer.launcher.util.DataDirCheck.warnIfNotWritable(first, launcher);
+                            // 13.12.2026 (гаммер: «Після апдейту він відкриється автоматично»): зміни нової версії один раз
+                            SwingUtilities.invokeLater(() -> com.gummer.launcher.dialog.WhatsNew.showIfUpdated(first, launcher));
                         }));
                     }, "GummerCraft show window");
                     show.setDaemon(true);

@@ -83,6 +83,25 @@ public final class LoaderVersion {
     }
 
     /**
+     * 13.12.2026 (гаммер: «Перед "встановити" гравцю має запропонувати вибір лоадера ще перед встановленням»): нова, ще не
+     * встановлена збірка Fabric, Quilt, Forge, NeoForge (не модпак): модлоадер і гра; {@link #version} закріплена версія
+     * або null (тоді встановиться рекомендована). null: не така збірка.
+     */
+    public static LoaderVersion beforeInstall(Instance instance) {
+        if (instance == null || instance.isInstalled() || instance.isVanilla() || instance.isMrpack()) return null;
+        if (!(instance.isBuiltIn() || instance.isCopy())) return null;
+        String l = instance.isQuilt() ? "quilt" : instance.isFabric() ? "fabric" : null;
+        if (l == null && instance.isForgeLike()) {
+            l = com.gummer.launcher.forge.ForgeVersions.kindOf(instance) == com.gummer.launcher.forge.ForgeVersions.Kind.FORGE ? "forge" : "neoforge";
+        }
+        String game = InstanceCopies.minecraftVersionOf(instance);
+        if (l == null || game == null) return null;
+        File dir = instance.peekDir();
+        String v = dir == null ? null : read(new File(dir, l + "-loader.txt"));
+        return new LoaderVersion(l, v == null ? null : plain(l, v, game), game, false);
+    }
+
+    /**
      * Те саме за текою модів ({@code <збірка>/minecraft/mods}), без самої збірки: для {@link ModUpdates#apply}, куди
      * приходить лише файл мода. Модпаки GummerCraft і StalDayZ цих файлів не мають: null.
      */
@@ -135,6 +154,44 @@ public final class LoaderVersion {
         }
     }
 
+    /**
+     * 13.12.2026 (тікет #405): чи версія {@code v} цього завантажувача може бути під гру збірки. Знає лише NeoForge з
+     * 1.20.2, де версія сама називає гру (21.1.268 для 1.21.1, 21.0.x для 1.21, 26.1.0.x для 26.1); решта і невідоме:
+     * true. Мод Immersive Armors для 26.3 у збірці 1.21.1 вимагав NeoForge 26.3.x, і Помічник ставив його в збірку
+     * 1.21.1: встановлення падало на патчі Blaze3D.class, а гра на старті з «rendererFuture is null».
+     */
+    public boolean forGame(String v) {
+        return forGame(loader, v, game);
+    }
+
+    static boolean forGame(String loader, String v, String game) {
+        if (!"neoforge".equals(loader) || v == null || game == null) return true;
+        int[] g = nums(game.startsWith("1.") ? game.substring(2) : game);
+        int[] n = nums(v);
+        if (g == null || n == null || n.length < 2) return true;
+        if (game.startsWith("1.")) {
+            if (g[0] < 20 || (g[0] == 20 && (g.length < 2 || g[1] < 2))) return true; // 1.20.1 і старіші: інша схема
+            int minor = g.length > 1 ? g[1] : 0;
+            return n[0] == g[0] && n[1] == minor;
+        }
+        int patch = g.length > 2 ? g[2] : 0, nPatch = n.length > 2 ? n[2] : 0;
+        return n[0] == g[0] && n[1] == (g.length > 1 ? g[1] : 0) && nPatch == patch;
+    }
+
+    /** «21.1.268-beta» -> {21, 1, 268}; null, коли початок не числа. */
+    private static int[] nums(String s) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^([0-9]+(?:\\.[0-9]+)*)").matcher(s);
+        if (!m.find()) return null;
+        String[] p = m.group(1).split("\\.");
+        int[] out = new int[p.length];
+        try {
+            for (int i = 0; i < p.length; i++) out[i] = Integer.parseInt(p[i]);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        return out;
+    }
+
     /** Чи досить цієї версії для вимоги {@code need} (null: вимоги немає). */
     public boolean satisfies(String need) {
         return need == null || ModVersionFix.compare(version, need) >= 0;
@@ -142,20 +199,27 @@ public final class LoaderVersion {
 
     /** Чи досить завантажувача збірки для мода (лише вимога під завантажувач самої збірки). */
     public boolean fits(ModInfo info) {
-        if (info == null) return true;
-        return satisfies(info.loaderMin.get(loader));
+        return satisfies(needOf(info));
     }
 
-    /** Що вимагає мод від завантажувача збірки, або null. */
+    /**
+     * Що вимагає мод від завантажувача збірки, або null. 13.12.2026: з опису, який читає саме цей завантажувач
+     * ({@link ModInfo#forLoader}): у jar під Forge і NeoForge (WarBorn Renewed 0.6.0: «[47.3.0,)» у mods.toml) основний
+     * опис з neoforge.mods.toml, і вимогу Forge раніше не бачили зовсім, тож стара версія мода «підходила» до будь-якого Forge.
+     */
     public String needOf(ModInfo info) {
-        return info == null ? null : info.loaderMin.get(loader);
+        return info == null ? null : info.forLoader(loader, game).loaderMin.get(loader);
     }
 
     /**
      * Найменша відома стабільна версія завантажувача, не нижча за {@code need}, для цієї гри (списки з кешу лаунчера).
      * Немає списку: сама {@code need}, як її назвав мод чи завантажувач (Fabric у тексті помилки називає точну версію).
+     * 13.12.2026 (тікет #405): null, коли під цю гру такої версії немає (Forge і NeoForge: список гри є, а версії, не
+     * нижчої за {@code need}, у ньому немає; чи {@code need} від NeoForge іншої гри). Раніше поверталась сама
+     * {@code need}, і в збірку 1.21.1 ставився NeoForge 26.3.
      */
     public String pick(com.skcraft.launcher.Launcher launcher, String need) {
+        if (need == null || !forGame(need)) return null;
         List<String> all = null;
         try {
             if (launcher != null) {
@@ -175,7 +239,9 @@ public final class LoaderVersion {
                 if (best == null || ModVersionFix.compare(p, best) < 0) best = p;
             }
         }
-        return best != null ? best : need;
+        if (best != null) return best;
+        boolean forgeLike = "forge".equals(loader) || "neoforge".equals(loader);
+        return forgeLike && all != null && !all.isEmpty() ? null : need;
     }
 
     /**
@@ -186,6 +252,7 @@ public final class LoaderVersion {
         LoaderVersion now = of(instance);
         if (now == null) throw new IOException("Unknown loader of " + instance.getName());
         if (version == null || !version.matches(SAFE)) throw new IOException("Bad loader version " + version);
+        if (!now.forGame(version)) throw new IOException(now.title() + " " + version + " is not for Minecraft " + now.game);
         if (ModVersionFix.compare(now.version, version) >= 0) return;
         String stored = "forge".equals(now.loader) && now.game != null ? now.game + "-" + version : version;
         File dir = instance.getDir();
@@ -193,6 +260,7 @@ public final class LoaderVersion {
             File f = new File(dir, com.gummer.launcher.modrinth.MrpackPacks.INFO);
             JsonNode i = com.gummer.launcher.util.Json.newMapper().readTree(f);
             if (!(i instanceof ObjectNode)) throw new IOException("Bad " + f.getName());
+            rememberAuthor((ObjectNode) i);
             ((ObjectNode) i).put("loaderVersion", stored);
             com.gummer.launcher.util.Json.newMapper().writerWithDefaultPrettyPrinter().writeValue(f, i);
             com.gummer.launcher.modrinth.MrpackPacks.forgetInfo(dir);
@@ -204,6 +272,27 @@ public final class LoaderVersion {
             com.skcraft.launcher.persistence.Persistence.commitAndForget(instance);
         }
         log.info(instance.getName() + ": " + now.title() + " " + now.version + " -> " + version + " (needed by a mod)");
+    }
+
+    /** 13.12.2026: та сама збірка з іншою версією завантажувача (для перевірки модів до зміни, {@link LoaderChoice}). */
+    public LoaderVersion withVersion(String plainVersion) {
+        return new LoaderVersion(loader, plainVersion, game, mrpack);
+    }
+
+    /**
+     * 13.12.2026 (гаммер: «кнопку повернути модлоадер збірки який вказав автор»): у {@code mrpack.json} поле
+     * {@link #AUTHOR}, версія завантажувача, з якою збірку випустив автор (Modrinth, CurseForge, імпорт). Пишеться один
+     * раз, перед першою зміною версії (гравцем чи помічником); оновлення модпака пише {@code mrpack.json} заново, і
+     * тоді версія автора знову та, що в паку.
+     */
+    public static final String AUTHOR = "loaderVersionAuthor";
+
+    static void rememberAuthor(ObjectNode info) {
+        if (info.hasNonNull(AUTHOR) || !info.hasNonNull("loaderVersion")) return;
+        String v = info.path("loaderVersion").asText();
+        // 13.12.2026 (тікет #405): NeoForge іншої гри (його ставив Помічник до 1.45) не версія автора
+        if (!forGame(info.path("loader").asText(""), v, info.path("mc").asText(null))) return;
+        info.put(AUTHOR, v);
     }
 
     @Override

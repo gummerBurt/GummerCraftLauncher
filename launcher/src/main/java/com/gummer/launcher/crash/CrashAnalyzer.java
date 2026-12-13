@@ -207,6 +207,10 @@ public final class CrashAnalyzer {
     }
 
     private static final int TAIL = 512 * 1024;
+    /** 13.12.2026 (тікети #396, #397): «Description: Mod 'sodium_extra' failed while registering config options». */
+    /** 13.12.2026 (тікет #394): «FindException: Module A not found, required by B». */
+    private static final Pattern MODULE_NOT_FOUND = Pattern.compile("FindException: Module ([A-Za-z0-9_.]+) not found, required by ([A-Za-z0-9_.]+)");
+    private static final Pattern DESCRIPTION_MOD_FAILED = Pattern.compile("(?m)^Description: Mod '([a-z0-9_\\-]+)' failed");
     /**
      * «has been compiled by a more recent version of the Java Runtime (class file version 65.0)», старіша Java:
      * «Unsupported major.minor version 52.0». «class file versions up to» (множина) сюди не потрапляє.
@@ -340,6 +344,7 @@ public final class CrashAnalyzer {
         Diagnosis blank = blankConfig(instance, d, source, crashText);
         if (blank != null) return blank;
         if (d != null && "worldDataMissing".equals(d.key)) return withDataMod(instance, d);
+        if (d != null && "moduleMissing".equals(d.key)) return withModuleOwner(instance, d);
         boolean accessViolation = exitCode == -1073741819 || exitCode == -1073740791;
         if ((d != null && "driver".equals(d.key)) || (d == null && accessViolation)) {
             Diagnosis early = earlyWindow(instance, t, source);
@@ -789,6 +794,86 @@ public final class CrashAnalyzer {
      * класу, якого бракує (до кого). Кнопка «Вимкнути» першого, «Оновити» його. Не знайшли того, хто звертається: як
      * раніше, пошкоджені файли.
      */
+    /**
+     * 13.12.2026 (тікет #395): клас не прочитався, бо Java закрила канал jar мода ({@code ClosedChannelException} у
+     * причині помилки класу, часто після {@code ClosedByInterruptException} у {@code ZipFileSystem}). detail: мод з пакета
+     * класу, якого бракує («ambientsounds»), або null.
+     */
+    static Diagnosis jarClosed(String t, File source) {
+        if (!t.contains("ClosedChannelException") && !t.contains("ClosedByInterruptException")) return null;
+        Matcher cls = Pattern.compile("(?:NoClassDefFoundError|ClassNotFoundException):? ([A-Za-z0-9_$./]+)").matcher(t);
+        String missing = null;
+        while (cls.find()) {
+            String c = cls.group(1).replace('.', '/');
+            if (c.startsWith("net/minecraft/") || c.startsWith("com/mojang/") || c.startsWith("java/")) continue;
+            missing = c;
+            break;
+        }
+        if (missing == null) return null;
+        // помилка класу має йти саме від закритого каналу, а не бути випадковою сусідкою в лозі
+        int at = t.indexOf(missing.replace('/', '.'));
+        if (at < 0) at = t.indexOf(missing);
+        String after = at < 0 ? "" : t.substring(at, Math.min(t.length(), at + 6000));
+        if (!after.contains("ClosedChannelException")) return null;
+        String[] parts = missing.split("/");
+        int keep = Math.min(3, parts.length - 1);
+        String mod = keep > 0 ? parts[keep - 1] : null;
+        if (keep > 0 && keep < parts.length - 1 && java.util.Arrays.asList("mods", "mod", "common", "api", "client", "core").contains(mod)) {
+            mod = parts[keep];
+        }
+        return new Diagnosis("jarClosed", Action.NONE, mod, source);
+    }
+
+    /**
+     * 13.12.2026 (тікет #394): мод, що приносить модуль, якому бракує іншого. detail «модуль-що-хоче → модуль-якого-немає».
+     * Шукаємо увімкнений jar, у якому є пакет першого модуля: прямо в jar чи у вкладеному jar (META-INF/jarjar, Forge і
+     * NeoForge; META-INF/jars, Fabric). Знайшли: detail «мод → модуль-якого-немає», кнопка «Вимкнути», якщо мод не з
+     * модпака. Не знайшли: як було, лише назви модулів.
+     */
+    private static Diagnosis withModuleOwner(Instance instance, Diagnosis d) {
+        int arrow = d.detail.indexOf(" → ");
+        if (arrow <= 0) return d;
+        String need = d.detail.substring(0, arrow), missing = d.detail.substring(arrow + 3);
+        String pkg = need.replace('.', '/') + "/";
+        try {
+            for (com.gummer.launcher.manage.InstanceMods.Mod m : com.gummer.launcher.manage.InstanceMods.list(instance)) {
+                if (!m.enabled || m.file == null || !m.file.getName().endsWith(".jar")) continue;
+                if (!jarHasPackage(m.file, pkg)) continue;
+                Diagnosis out = new Diagnosis("moduleMissing", m.locked ? Action.NONE : Action.DISABLE_MOD, m.name + " → " + missing,
+                        d.source, m.locked ? null : m.file, m.name);
+                return out;
+            }
+        } catch (RuntimeException ignored) {
+            // без списку модів: лише назви модулів
+        }
+        return d;
+    }
+
+    /** Чи є в jar (або в jar, вкладеному в META-INF/jarjar чи META-INF/jars) записи з префіксом pkg. */
+    static boolean jarHasPackage(File jar, String pkg) {
+        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(jar)) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> en = z.entries();
+            java.util.List<java.util.zip.ZipEntry> nested = new java.util.ArrayList<java.util.zip.ZipEntry>();
+            while (en.hasMoreElements()) {
+                java.util.zip.ZipEntry e = en.nextElement();
+                String n = e.getName();
+                if (n.startsWith(pkg)) return true;
+                if ((n.startsWith("META-INF/jarjar/") || n.startsWith("META-INF/jars/")) && n.endsWith(".jar")) nested.add(e);
+            }
+            for (java.util.zip.ZipEntry e : nested) {
+                try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(z.getInputStream(e))) {
+                    java.util.zip.ZipEntry x;
+                    while ((x = in.getNextEntry()) != null) {
+                        if (x.getName().startsWith(pkg)) return true;
+                    }
+                }
+            }
+        } catch (java.io.IOException | RuntimeException ignored) {
+            // битий jar: не він
+        }
+        return false;
+    }
+
     private static Diagnosis withClassOwner(Instance instance, Diagnosis d) {
         Diagnosis corrupt = new Diagnosis("corrupt", Action.REINSTALL, null, d.source);
         int arrow = d.detail.indexOf(" → ");
@@ -1320,6 +1405,21 @@ public final class CrashAnalyzer {
             String id = inj.group(1) != null ? inj.group(1) : inj.group(2);
             return new Diagnosis("mixin", Action.REINSTALL, mixinModId(id), source);
         }
+        // 13.12.2026 (тікет #395, StalDayZ 1.16.5, Java 8): клас мода не прочитався посеред гри, бо Java закрила сам jar:
+        // потік «Sound engine» перервали, поки він читав звук з jar мода (ClosedByInterruptException у ZipFileSystem), і
+        // канал усього архіву закрився. Далі «NoClassDefFoundError: team/creative/ambientsounds/...» з «Caused by:
+        // ClosedChannelException». Файли цілі, перевстановлення (яке гравець робив щодня) не допомагає; допомагає
+        // перезапуск гри. Раніше за «бракує класу» і «пошкоджені файли»
+        Diagnosis closedJar = classErrorFatal ? jarClosed(t, source) : null;
+        if (closedJar != null) return closedJar;
+        // 13.12.2026 (тікет #394, Forge 1.20.1, Create: The Great Zombie Apocalypse): «java.lang.module.FindException:
+        // Module com.fasterxml.jackson.annotation not found, required by com.fasterxml.jackson.module.paramnames». Java не
+        // зібрала шар модулів ще до вікна гри: модуль приносить мод (jar у jar), а потрібного йому модуля немає. Бібліотек
+        // jackson у Forge немає, тож це не «лаунчер не довантажив». Раніше «причину визначити не вдалося»
+        Matcher module = MODULE_NOT_FOUND.matcher(t);
+        if (module.find()) {
+            return new Diagnosis("moduleMissing", Action.NONE, module.group(2) + " → " + module.group(1), source);
+        }
         // 25.11.2026: мод звертається до класу іншого мода, якого немає (див. withClassOwner): перший рядок стеку після
         // NoClassDefFoundError у коді мода, а не гри чи завантажувача, і бракує не класу самої гри
         // 09.12.2026 (тікети #321, #322): кадр NeoForge буває з кількома префіксами («TRANSFORMER/minecraft@1.21.1/»), а
@@ -1417,6 +1517,13 @@ public final class CrashAnalyzer {
         // істоті чи блоці у світі». Але назва методу-обробника міксина несе id мода A: «wrapOperation$ccb000$<A>$...»
         Diagnosis handler = mixinHandlerBreak(t, source);
         if (handler != null) return handler;
+        // 13.12.2026 (тікети #396, #397, NeoForge 1.21.1, TerraFirma Rebirth 2): звіт сам називає мод у Description
+        // («Description: Mod 'sodium_extra' failed while registering config options»: Sodium Extra 0.9.3 і Sodium 0.8.13
+        // несумісні). Гра закрилась кодом 0xC0000409, і без цього правила виходило «драйвер відеокарти»
+        Matcher failedMod = DESCRIPTION_MOD_FAILED.matcher(t);
+        if (failedMod.find() && !BUILTIN.contains(failedMod.group(1))) {
+            return new Diagnosis("modCrash", Action.NONE, failedMod.group(1), source);
+        }
         // 17.11.2026: хто звалив гру. Forge і NeoForge пишуть у звіті «Suspected Mod(s): Назва (modid)», у Fabric
         // помилка в коді мода видна як «... from mod modid» у стеку
         Matcher suspected = Pattern.compile("Suspected Mods?:\\s*([^\\n(]+?)\\s*\\(([a-z0-9_\\-]+)\\)").matcher(t);

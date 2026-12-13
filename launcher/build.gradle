@@ -113,6 +113,13 @@ task checkLangFiles {
 }
 processResources.dependsOn checkLangFiles
 
+// 13.12.2026: CHANGELOG.md кореня репо в jar для вікна «Що нового» (WhatsNew у launcher-flat)
+processResources {
+    from(rootProject.file('CHANGELOG.md')) {
+        into 'com/gummer/launcher/whatsnew'
+    }
+}
+
 // 29.11.2026: java-агент «Гри з другом» (модуль lan-agent) лежить у jar лаунчера як ресурс, LanAgent копіює його перед запуском гри
 processResources {
     // .bin, бо shadowJar не кладе в jar лаунчера вкладені *.jar з ресурсів

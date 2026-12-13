@@ -440,6 +440,22 @@ public class SupportService {
      * теки на диску немає). Тоді звернення йде без збірки: раніше збір логів падав на {@code getDir()}, а
      * {@code getContentDir()} створював порожню теку {@code minecraft} у робочій теці лаунчера.
      */
+    /** 13.12.2026 (тікет #394): моди збірки по рядку: «+» увімкнено, «-» вимкнено, файл, розмір, звідки. Порожньо, якщо модів немає. */
+    static String modsList(Instance selected) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            java.util.List<com.gummer.launcher.manage.InstanceMods.Mod> mods = com.gummer.launcher.manage.InstanceMods.list(selected);
+            for (com.gummer.launcher.manage.InstanceMods.Mod m : mods) {
+                sb.append(m.enabled ? "+ " : "- ").append(m.file != null ? m.file.getName() : m.name)
+                        .append("  ").append(m.size / 1024).append(" КБ  ").append(m.source).append(m.locked ? ", з модпака" : "").append('\n');
+            }
+            if (sb.length() > 0) sb.insert(0, "# Моди збірки: " + mods.size() + " (+ увімкнено, - вимкнено)\n");
+        } catch (RuntimeException e) {
+            return "# Список модів не вдалося прочитати: " + e + "\n";
+        }
+        return sb.toString();
+    }
+
     private static Instance real(Instance selected) {
         return selected == null || selected.peekDir() == null ? null : selected;
     }
@@ -451,6 +467,11 @@ public class SupportService {
         // 16.11.2026: лог попереднього запуску (гравець часто пише вже після перезапуску лаунчера)
         File previous = LauncherLogFile.previousLog(launcher.getBaseDir());
         if (previous != null) addFile(files, previous, "launcher-previous.log");
+        // 13.12.2026 (тікет #394): гра впала до свого лога (FindException), і в зверненні не було видно, які моди в збірці
+        if (selected != null) {
+            String mods = modsList(selected);
+            if (!mods.isEmpty()) files.add(entry("mods.txt", mods.getBytes(StandardCharsets.UTF_8)));
+        }
         if (selected != null) {
             File logs = new File(selected.getContentDir(), "logs");
             // 07.12.2026 (тікет #301): останній запуск не дійшов до свого лога, і latest.log тут від старої гри. Докладаємо (у

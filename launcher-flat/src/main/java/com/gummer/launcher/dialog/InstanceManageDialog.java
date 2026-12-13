@@ -451,6 +451,11 @@ public class InstanceManageDialog extends JDialog {
         // лізти ... в самому низу маленька кнопочка»): пам'ять і Java одразу, першою карткою
         p.add(memJavaCard());
 
+        // 13.12.2026 (гаммер: «це ДУЖЕ потрібно додати в "налаштування збірки", воно прямо таки проситься туди»):
+        // версія модлоадера, для своїх збірок і модпаків Modrinth, CurseForge. Перед «Помічником» (гаммер: «поміняй
+        // місцями помічника та версію завантажувача»)
+        if (com.gummer.launcher.manage.LoaderChoice.supported(instance)) p.add(loaderCard());
+
         // 01.12.2026: «Помічник» збірки (власник: назва «Помічник», дія всередині «Лагодити збірку»), лише свої збірки
         if (com.gummer.launcher.manage.BuildDoctor.supported(instance)) p.add(helperCard());
 
@@ -940,6 +945,376 @@ public class InstanceManageDialog extends JDialog {
         return c;
     }
 
+    /**
+     * 13.12.2026: картка «Модлоадер»: будь-яка версія під версію гри збірки (LoaderChoice). Перед зміною помічник
+     * перевіряє моди: кому нова версія не підійде, і пропонує поставити їм старіші версії з Modrinth. У модпаках
+     * (Modrinth, CurseForge, імпорт) попередження гаммера і «Повернути версію автора».
+     */
+    private JPanel loaderCard() {
+        final JPanel c = card();
+        final com.gummer.launcher.manage.LoaderVersion lv = com.gummer.launcher.manage.LoaderVersion.of(instance);
+        final boolean pack = com.gummer.launcher.manage.LoaderChoice.fromAuthor(instance);
+        final String author = com.gummer.launcher.manage.LoaderChoice.author(instance);
+        c.add(LookUi.title(tr("manage.loader.title"), 15f));
+        final JTextArea now = LookUi.body(tr("manage.loader.now", lv.title(), lv.version, lv.game != null ? lv.game : "?"), true);
+        c.add(now, "wmin 0");
+        if (pack) {
+            if (author != null) c.add(LookUi.body(tr("manage.loader.author", lv.title(), author), true), "wmin 0");
+            JTextArea warn = LookUi.body(tr("manage.loader.packWarning"), false);
+            warn.setForeground(new Color(0xE0B050));
+            c.add(warn, "wmin 0, gaptop 4");
+        }
+        final JComboBox<String> box = new JComboBox<String>(new String[]{tr("manage.loader.loading")});
+        box.setEnabled(false);
+        box.setMaximumRowCount(15);
+        final JButton change = LookUi.primary(new JButton(tr("manage.loader.change")));
+        change.putClientProperty("FlatLaf.styleClass", null);
+        change.setEnabled(false);
+        final JButton back = LookUi.secondary(new JButton(tr("manage.loader.restoreAuthor")));
+        back.setToolTipText(author != null ? tr("manage.loader.restoreAuthorTip", lv.title(), author) : null);
+        back.setVisible(pack && com.gummer.launcher.manage.LoaderChoice.changedFromAuthor(instance));
+        JPanel row = new JPanel(new MigLayout("insets 0, gap 8, hidemode 3, fillx", "[grow,fill][][]", "[32!]"));
+        row.setOpaque(false);
+        row.add(box, "wmin 0, h 32!");
+        row.add(change, "h 32!");
+        row.add(back, "h 32!");
+        c.add(row, "wmin 0, gaptop 6");
+        final java.util.List<String> all = new java.util.ArrayList<String>();
+        // 13.12.2026 (гаммер: «версія лоадера підгруждається на очах, десь пів секунди. Бісить»): список з пам'яті
+        // (LoaderChoice.cached, підтягується у фоні, щойно збірку вибрано в головному вікні) заповнюється одразу, без фону
+        final java.util.function.Consumer<com.gummer.launcher.manage.LoaderChoice.Loaded> fill = loaded -> {
+            java.util.List<String> list = loaded != null ? loaded.all : java.util.Collections.<String>emptyList();
+            String recommended = loaded != null ? loaded.recommended : null;
+            box.removeAllItems();
+            if (list.isEmpty()) {
+                box.addItem(tr("loader.unavailable", lv.title()));
+                return;
+            }
+            all.addAll(list);
+            int sel = -1;
+            for (int i = 0; i < list.size(); i++) {
+                String raw = list.get(i);
+                String plain = com.gummer.launcher.manage.LoaderChoice.plain(lv, raw);
+                java.util.List<String> marks = new java.util.ArrayList<String>();
+                if (plain.equals(lv.version)) {
+                    marks.add(tr("manage.loader.markNow"));
+                    sel = i;
+                }
+                if (author != null && plain.equals(author)) marks.add(tr("manage.loader.markAuthor"));
+                if (raw.equals(recommended)) marks.add(tr("manage.loader.markRecommended"));
+                if (com.gummer.launcher.manage.LoaderChoice.isBeta(raw)) marks.add(tr("manage.loader.markBeta"));
+                box.addItem(marks.isEmpty() ? plain : plain + "  (" + String.join(", ", marks) + ")");
+            }
+            box.setSelectedIndex(Math.max(0, sel));
+            box.setEnabled(true);
+            change.setEnabled(true);
+        };
+        com.gummer.launcher.manage.LoaderChoice.Loaded ready = com.gummer.launcher.manage.LoaderChoice.cached(lv);
+        if (ready != null) {
+            fill.accept(ready);
+        } else {
+            new SwingWorker<com.gummer.launcher.manage.LoaderChoice.Loaded, Void>() {
+                @Override
+                protected com.gummer.launcher.manage.LoaderChoice.Loaded doInBackground() {
+                    return com.gummer.launcher.manage.LoaderChoice.load(launcher, lv);
+                }
+
+                @Override
+                protected void done() {
+                    com.gummer.launcher.manage.LoaderChoice.Loaded l;
+                    try {
+                        l = get();
+                    } catch (Exception e) {
+                        l = null;
+                    }
+                    fill.accept(l);
+                }
+            }.execute();
+        }
+        change.addActionListener(e -> {
+            int i = box.getSelectedIndex();
+            if (i < 0 || i >= all.size()) return;
+            changeLoader(lv, all.get(i), change, () -> {
+                com.gummer.launcher.manage.LoaderVersion fresh = com.gummer.launcher.manage.LoaderVersion.of(instance);
+                if (fresh != null) now.setText(tr("manage.loader.now", fresh.title(), fresh.version, fresh.game != null ? fresh.game : "?"));
+                back.setVisible(pack && com.gummer.launcher.manage.LoaderChoice.changedFromAuthor(instance));
+                c.revalidate();
+            });
+        });
+        back.addActionListener(e -> {
+            if (author == null) return;
+            String raw = author;
+            for (String v : all) if (com.gummer.launcher.manage.LoaderChoice.plain(lv, v).equals(author)) raw = v;
+            changeLoader(lv, raw, back, () -> {
+                com.gummer.launcher.manage.LoaderVersion fresh = com.gummer.launcher.manage.LoaderVersion.of(instance);
+                if (fresh != null) now.setText(tr("manage.loader.now", fresh.title(), fresh.version, fresh.game != null ? fresh.game : "?"));
+                back.setVisible(false);
+                for (int k = 0; k < all.size(); k++) {
+                    if (com.gummer.launcher.manage.LoaderChoice.plain(lv, all.get(k)).equals(author)) box.setSelectedIndex(k);
+                }
+                c.revalidate();
+            });
+        });
+        return c;
+    }
+
+    /**
+     * Змінити версію модлоадера на {@code raw}: спершу перевірка модів (у фоні), потім вибір гравця. Модам, яким нова
+     * версія не підходить, на вибір: «Змінити і підібрати версії модів», «Змінити все одно» чи «Скасувати». Підбір
+     * спершу лише шукає старіші версії з Modrinth і показує «Мод 6.0.8 → 0.5.1»; міняється все (модлоадер, моди,
+     * вимкнення тих, для кого версії немає) лише після «так» гравця.
+     */
+    private void changeLoader(final com.gummer.launcher.manage.LoaderVersion lv, final String raw, final JButton button, final Runnable after) {
+        final String plain = com.gummer.launcher.manage.LoaderChoice.plain(lv, raw);
+        final com.gummer.launcher.manage.LoaderVersion cur = com.gummer.launcher.manage.LoaderVersion.of(instance);
+        if (cur != null && plain.equals(cur.version)) return;
+        final String was = cur != null ? cur.version : lv.version;
+        button.setEnabled(false);
+        new SwingWorker<java.util.List<com.gummer.launcher.manage.LoaderChoice.Clash>, Void>() {
+            // 13.12.2026: моди, які лаунчер раніше вимкнув чи замінив старішими, а з цією версією вони знову підходять
+            java.util.List<com.gummer.launcher.manage.LoaderMemory.Back> backs = java.util.Collections.emptyList();
+
+            @Override
+            protected java.util.List<com.gummer.launcher.manage.LoaderChoice.Clash> doInBackground() {
+                backs = com.gummer.launcher.manage.LoaderMemory.pending(instance, lv.withVersion(plain));
+                return com.gummer.launcher.manage.LoaderChoice.check(instance, lv, plain);
+            }
+
+            @Override
+            protected void done() {
+                button.setEnabled(true);
+                java.util.List<com.gummer.launcher.manage.LoaderChoice.Clash> clashes;
+                try {
+                    clashes = get();
+                } catch (Exception e) {
+                    clashes = java.util.Collections.emptyList();
+                }
+                String title = tr("manage.loader.title");
+                String back = backText(backs);
+                if (clashes.isEmpty()) {
+                    if (!SwingHelper.confirmDialog(InstanceManageDialog.this, tr("manage.loader.confirmOk", lv.title(), was, plain) + back, title)) return;
+                    setLoader(lv, raw, plain, after, null, null, backs);
+                    return;
+                }
+                StringBuilder list = new StringBuilder();
+                for (com.gummer.launcher.manage.LoaderChoice.Clash k : clashes) {
+                    list.append("\n• ").append(tr("manage.loader.clashLine", k.title, lv.title(), k.need));
+                }
+                Object[] options = {tr("manage.loader.fixMods"), tr("manage.loader.changeAnyway"), tr("button.cancel")};
+                int r = JOptionPane.showOptionDialog(InstanceManageDialog.this,
+                        tr("manage.loader.confirmClash", lv.title(), was, plain, clashes.size()) + "\n" + list + back,
+                        title, JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[0]);
+                if (r == 1) setLoader(lv, raw, plain, after, null, null, backs);
+                else if (r == 0) findVersions(lv, raw, plain, clashes, button, after, backs);
+            }
+        }.execute();
+    }
+
+    /** 13.12.2026: «Ці моди повернуться: ...» для вікна плану, або порожньо. */
+    private static String backText(java.util.List<com.gummer.launcher.manage.LoaderMemory.Back> backs) {
+        if (backs == null || backs.isEmpty()) return "";
+        java.util.List<String> names = new java.util.ArrayList<String>();
+        for (com.gummer.launcher.manage.LoaderMemory.Back b : backs) names.add(b.title);
+        return "\n\n" + tr("manage.loader.planBack", String.join(", ", names));
+    }
+
+    /** Знайти модам старіші версії під нову версію модлоадера (у фоні), показати «стара → нова» і лише тоді міняти. */
+    private void findVersions(final com.gummer.launcher.manage.LoaderVersion lv, final String raw, final String plain,
+                              final java.util.List<com.gummer.launcher.manage.LoaderChoice.Clash> clashes, final JButton button,
+                              final Runnable after, final java.util.List<com.gummer.launcher.manage.LoaderMemory.Back> backs) {
+        button.setEnabled(false);
+        final String title = tr("manage.loader.title");
+        new SwingWorker<java.util.List<com.gummer.launcher.manage.LoaderChoice.Candidate>, String>() {
+            final java.util.List<com.gummer.launcher.manage.LoaderChoice.Clash> left = new java.util.ArrayList<com.gummer.launcher.manage.LoaderChoice.Clash>();
+
+            @Override
+            protected java.util.List<com.gummer.launcher.manage.LoaderChoice.Candidate> doInBackground() throws Exception {
+                java.util.List<com.gummer.launcher.manage.LoaderChoice.Candidate> found = new java.util.ArrayList<com.gummer.launcher.manage.LoaderChoice.Candidate>();
+                for (com.gummer.launcher.manage.LoaderChoice.Clash k : clashes) {
+                    publish(k.title);
+                    com.gummer.launcher.manage.LoaderChoice.Candidate c = null;
+                    try {
+                        c = com.gummer.launcher.manage.LoaderChoice.prepare(instance, lv, k, plain);
+                    } catch (java.io.IOException ex) {
+                        java.util.logging.Logger.getLogger(InstanceManageDialog.class.getName()).info("Loader fit failed for " + k.title + ": " + ex);
+                    }
+                    if (c != null) found.add(c);
+                    else left.add(k);
+                }
+                return found;
+            }
+
+            @Override
+            protected void process(java.util.List<String> chunks) {
+                button.setText(tr("manage.loader.fitting", chunks.get(chunks.size() - 1)));
+            }
+
+            @Override
+            protected void done() {
+                button.setText(tr("manage.loader.change"));
+                button.setEnabled(true);
+                java.util.List<com.gummer.launcher.manage.LoaderChoice.Candidate> found;
+                try {
+                    found = get();
+                } catch (Exception e) {
+                    SwingHelper.showErrorDialog(InstanceManageDialog.this, tr("manage.loader.failed", String.valueOf(e.getMessage())), title);
+                    return;
+                }
+                StringBuilder msg = new StringBuilder(tr("manage.loader.planHead", lv.title(), plain));
+                if (!found.isEmpty()) {
+                    msg.append("\n\n").append(tr("manage.loader.planFound"));
+                    for (com.gummer.launcher.manage.LoaderChoice.Candidate c : found) {
+                        msg.append("\n• ").append(tr("manage.loader.planLine", c.clash.title, c.fromVersion, c.toVersion));
+                    }
+                    msg.append("\n\n").append(tr("manage.loader.planWorlds"));
+                }
+                java.util.List<String> none = new java.util.ArrayList<String>(), site = new java.util.ArrayList<String>();
+                for (com.gummer.launcher.manage.LoaderChoice.Clash k : left) {
+                    if (k.siteOnly != null) site.add(tr("manage.loader.planSiteLine", k.title, k.siteOnly.displayName));
+                    else none.add(k.title);
+                }
+                if (!site.isEmpty()) {
+                    msg.append("\n\n").append(tr("manage.loader.planSite"));
+                    for (String s : site) msg.append("\n• ").append(s);
+                }
+                if (!none.isEmpty()) {
+                    msg.append("\n\n").append(tr("manage.loader.planDisable", String.join(", ", none), lv.title(), plain));
+                }
+                msg.append(backText(backs));
+                Object[] options = {tr("manage.loader.planGo"), tr("button.cancel")};
+                int r = JOptionPane.showOptionDialog(InstanceManageDialog.this, msg.toString(), title, JOptionPane.YES_NO_OPTION,
+                        JOptionPane.WARNING_MESSAGE, null, options, options[1]);
+                if (r != 0) {
+                    for (com.gummer.launcher.manage.LoaderChoice.Candidate c : found) c.discard();
+                    return;
+                }
+                setLoader(lv, raw, plain, after, found, left, backs);
+            }
+        }.execute();
+    }
+
+    /**
+     * Записати версію модлоадера, повернути моди, яким вона знову підходить (13.12.2026, {@link
+     * com.gummer.launcher.manage.LoaderMemory}), поставити знайдені версії модів і вимкнути ті, для кого версії немає;
+     * підсумок. Модам, для яких старіша версія є лише на сайті CurseForge, потім вікно «Скачай з CurseForge».
+     */
+    private void setLoader(final com.gummer.launcher.manage.LoaderVersion lv, String raw, final String plain, Runnable after,
+                           java.util.List<com.gummer.launcher.manage.LoaderChoice.Candidate> found,
+                           java.util.List<com.gummer.launcher.manage.LoaderChoice.Clash> left,
+                           java.util.List<com.gummer.launcher.manage.LoaderMemory.Back> backs) {
+        final String title = tr("manage.loader.title");
+        try {
+            com.gummer.launcher.manage.LoaderChoice.set(instance, raw);
+        } catch (java.io.IOException ex) {
+            if (found != null) for (com.gummer.launcher.manage.LoaderChoice.Candidate c : found) c.discard();
+            SwingHelper.showErrorDialog(InstanceManageDialog.this, tr("manage.loader.failed", String.valueOf(ex.getMessage())), title);
+            return;
+        }
+        final com.gummer.launcher.manage.LoaderVersion target = lv.withVersion(plain);
+        java.util.List<String> back = com.gummer.launcher.manage.LoaderMemory.restore(instance, backs);
+        java.util.List<String> fitted = new java.util.ArrayList<String>(), failed = new java.util.ArrayList<String>();
+        if (found != null) {
+            for (com.gummer.launcher.manage.LoaderChoice.Candidate c : found) {
+                try {
+                    java.io.File dest = com.gummer.launcher.manage.LoaderChoice.apply(c);
+                    com.gummer.launcher.manage.LoaderMemory.older(instance, c.clash, dest, c.fromVersion, target);
+                    fitted.add(tr("manage.loader.planLine", c.clash.title, c.fromVersion, c.toVersion));
+                } catch (java.io.IOException ex) {
+                    failed.add(c.clash.title);
+                }
+            }
+        }
+        java.util.List<String> off = new java.util.ArrayList<String>();
+        final java.util.List<com.gummer.launcher.manage.LoaderChoice.Clash> site = new java.util.ArrayList<com.gummer.launcher.manage.LoaderChoice.Clash>();
+        if (left != null) {
+            for (com.gummer.launcher.manage.LoaderChoice.Clash k : left) {
+                try {
+                    com.gummer.launcher.manage.InstanceMods.setEnabled(instance, k.mod, false);
+                    com.gummer.launcher.manage.LoaderMemory.off(instance, k, target);
+                    off.add(k.title);
+                    if (k.siteOnly != null) site.add(k);
+                } catch (java.io.IOException ex) {
+                    failed.add(k.title);
+                }
+            }
+        }
+        changed = true;
+        modsShown = null;
+        if (current == MODS) fillMods();
+        if (host != null) host.instanceChanged();
+        after.run();
+        StringBuilder msg = new StringBuilder(tr("manage.loader.done", lv.title(), plain));
+        if (!back.isEmpty()) msg.append("\n\n").append(tr("manage.loader.backDone", String.join(", ", back)));
+        if (!fitted.isEmpty()) msg.append("\n\n").append(tr("manage.loader.fitted", String.join("; ", fitted)));
+        if (!off.isEmpty()) msg.append("\n\n").append(tr("manage.loader.disabled", String.join(", ", off)));
+        if (!failed.isEmpty()) msg.append("\n\n").append(tr("manage.loader.applyFailed", String.join(", ", failed)));
+        if (!site.isEmpty()) msg.append("\n\n").append(tr("manage.loader.siteNext"));
+        SwingHelper.showMessageDialog(InstanceManageDialog.this, msg.toString(), title, null,
+                failed.isEmpty() ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE);
+        if (!site.isEmpty()) fromSite(site, target);
+    }
+
+    /**
+     * 13.12.2026 (гаммер: «Нехай знаходить, просто кнопка "встановити" буде вести на сайт»): старіші версії модів, які
+     * автор дозволяє качати лише з сайту CurseForge: вікно «Скачай з CurseForge», потім перевірка модлоадера по jar.
+     * Підходить: стає замість вимкненого мода; ні: мод лишається вимкненим, і гравець бачить чому.
+     */
+    private void fromSite(final java.util.List<com.gummer.launcher.manage.LoaderChoice.Clash> site,
+                          final com.gummer.launcher.manage.LoaderVersion target) {
+        final String title = tr("manage.loader.title");
+        new SwingWorker<Void, Void>() {
+            final java.util.List<String> ok = new java.util.ArrayList<String>(), notFit = new java.util.ArrayList<String>(),
+                    skipped = new java.util.ArrayList<String>();
+
+            @Override
+            protected Void doInBackground() throws Exception {
+                java.util.List<com.gummer.launcher.curseforge.CurseBrowse.Pick> picks = new java.util.ArrayList<com.gummer.launcher.curseforge.CurseBrowse.Pick>();
+                for (com.gummer.launcher.manage.LoaderChoice.Clash k : site) picks.add(k.siteOnly);
+                java.io.File dir = com.gummer.launcher.manage.InstanceMods.modsDir(instance);
+                java.util.Map<com.gummer.launcher.curseforge.CurseBrowse.Pick, java.io.File> got =
+                        com.gummer.launcher.curseforge.CurseBrowse.fetchFromSite(picks, dir, instance.getTitle());
+                for (com.gummer.launcher.manage.LoaderChoice.Clash k : site) {
+                    java.io.File part = got.get(k.siteOnly);
+                    if (part == null) {
+                        skipped.add(k.title);
+                        continue;
+                    }
+                    try {
+                        if (com.gummer.launcher.manage.LoaderChoice.applySite(instance, k, part, target) != null) {
+                            ok.add(tr("manage.loader.planSiteLine", k.title, k.siteOnly.displayName));
+                        } else {
+                            notFit.add(k.siteOnly.displayName);
+                        }
+                    } catch (java.io.IOException ex) {
+                        skipped.add(k.title);
+                    }
+                }
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    get();
+                } catch (Exception e) {
+                    java.util.logging.Logger.getLogger(InstanceManageDialog.class.getName()).info("Loader site files: " + e);
+                }
+                changed = true;
+                modsShown = null;
+                if (current == MODS) fillMods();
+                if (host != null) host.instanceChanged();
+                StringBuilder msg = new StringBuilder();
+                if (!ok.isEmpty()) msg.append(tr("manage.loader.siteDone", String.join("; ", ok)));
+                if (!notFit.isEmpty()) msg.append(msg.length() > 0 ? "\n\n" : "").append(tr("manage.loader.siteNotFit", String.join(", ", notFit), target.title()));
+                if (!skipped.isEmpty()) msg.append(msg.length() > 0 ? "\n\n" : "").append(tr("manage.loader.siteSkipped", String.join(", ", skipped)));
+                if (msg.length() > 0) {
+                    SwingHelper.showMessageDialog(InstanceManageDialog.this, msg.toString(), title, null,
+                            notFit.isEmpty() && skipped.isEmpty() ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE);
+                }
+            }
+        }.execute();
+    }
+
     private JPanel copyResetCard() {
         final JPanel c = card();
         c.add(LookUi.title(tr("copyReset.title"), 15f));
@@ -1232,9 +1607,14 @@ public class InstanceManageDialog extends JDialog {
         p.add(optionalCard, "hidemode 3");
 
         JPanel c = card();
-        JPanel head = new JPanel(new MigLayout("insets 0, gap 8, fillx", "[grow][][][]", "[]"));
+        JPanel head = new JPanel(new MigLayout("insets 0, gap 8, fillx", "[grow][][][][]", "[]"));
         head.setOpaque(false);
         head.add(LookUi.title(tr("manage.mods.title"), 15f));
+        // 13.12.2026 (тікет #357): «Повернути оновлення від ДД.ММ», поки набір з «Оновити все» можна повернути
+        LookUi.secondary(batchBack);
+        batchBack.addActionListener(e -> rollbackBatch());
+        refreshBatchBack();
+        head.add(batchBack, "hidemode 3");
         // 17.11.2026: «Оновити все (N)», з'являється, коли Modrinth знайшов новіші версії своїх модів гравця
         LookUi.primary(updateAll);
         // 02.12.2026 (власник: «"Оновити все" ... з'являється на очах»): фонова перевірка (бейдж оновлень, UpdateBadges,
@@ -1656,6 +2036,62 @@ public class InstanceManageDialog extends JDialog {
 
     private SwingWorker<?, ?> sidesLoader;
     private final JButton updateAll = new JButton();
+    /** 13.12.2026: «Повернути оновлення від ДД.ММ» (набір з «Оновити все», {@link com.gummer.launcher.manage.ModRollback#batch}). */
+    private final JButton batchBack = new JButton();
+
+    /** 13.12.2026: показати чи сховати {@link #batchBack}. */
+    private void refreshBatchBack() {
+        com.gummer.launcher.manage.ModRollback.Batch b = com.gummer.launcher.manage.ModRollback.batch(instance);
+        batchBack.setVisible(b != null);
+        if (b != null) {
+            batchBack.setText(tr("manage.mods.batchBack", new java.text.SimpleDateFormat("dd.MM").format(new java.util.Date(b.time)), b.entries.size()));
+            batchBack.setToolTipText(tr("manage.mods.batchBackTip"));
+        }
+    }
+
+    /**
+     * 13.12.2026 (тікети #357, #403): повернути набір оновлень з «Оновити все» або попередню версію одного мода. Спершу
+     * план з перевіркою залежностей ({@link com.gummer.launcher.manage.ModRollback#plan}): що повернеться разом і що не
+     * повернеться (з причиною), гравець підтверджує.
+     */
+    private void rollbackPlan(java.util.List<com.gummer.launcher.manage.ModRollback.Entry> roots, boolean wholeBatch) {
+        com.gummer.launcher.manage.ModRollback.Plan plan = com.gummer.launcher.manage.ModRollback.plan(instance, roots);
+        if (plan.isEmpty()) {
+            JOptionPane.showMessageDialog(this, tr("manage.mods.backBlocked", com.gummer.launcher.crash.CrashDialog.skippedText(plan)),
+                    tr("manage.mods.backTitle"), JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        StringBuilder list = new StringBuilder();
+        for (com.gummer.launcher.manage.ModRollback.Entry e : plan.entries) {
+            String now = com.gummer.launcher.manage.ModInfo.of(e.current).version;
+            list.append("• ").append(e.title().replaceFirst(" [^ ]+$", "")).append(' ').append(now != null ? now : "?")
+                    .append(" → ").append(e.shownVersion()).append('\n');
+        }
+        String text = tr("manage.mods.backConfirm", list.toString().trim())
+                + (plan.entries.size() > roots.size() ? "\n\n" + tr("manage.mods.backWith") : "")
+                + (plan.blocked.isEmpty() ? "" : "\n\n" + tr("manage.mods.backSkipped", com.gummer.launcher.crash.CrashDialog.skippedText(plan)));
+        if (JOptionPane.showConfirmDialog(this, text, tr("manage.mods.backTitle"), JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.QUESTION_MESSAGE) != JOptionPane.OK_OPTION) return;
+        try {
+            java.util.List<String> done = com.gummer.launcher.manage.ModRollback.rollback(plan);
+            if (wholeBatch) com.gummer.launcher.manage.ModRollback.batchDone(instance);
+            changed = true;
+            fillMods();
+            refreshBatchBack();
+            toast(tr("manage.mods.backDone", done.size()));
+        } catch (IOException ex) {
+            SwingHelper.showErrorDialog(this, tr("manage.mods.backFailed", String.valueOf(ex.getMessage())), tr("errorTitle"), ex);
+        }
+    }
+
+    private void rollbackBatch() {
+        com.gummer.launcher.manage.ModRollback.Batch b = com.gummer.launcher.manage.ModRollback.batch(instance);
+        if (b == null) {
+            refreshBatchBack();
+            return;
+        }
+        rollbackPlan(b.entries, true);
+    }
     /** Підпис унизу вікна (про перетягування файлів) і смужка прогресу оновлення модів. */
     private final JLabel footerHint = new JLabel();
     private final JProgressBar footerBar = new JProgressBar();
@@ -1938,6 +2374,7 @@ public class InstanceManageDialog extends JDialog {
             @Override
             protected int[] doInBackground() throws Exception {
                 int ok = 0, failed = 0, n = 0;
+                final long batchStart = System.currentTimeMillis();
                 for (com.gummer.launcher.manage.ModUpdates.Update u : todo) {
                     publish(new Object[][]{{n++, u.file.getName()}});
                     try {
@@ -1951,6 +2388,8 @@ public class InstanceManageDialog extends JDialog {
                                 "Mod update failed: " + u.file.getName(), e);
                     }
                 }
+                // 13.12.2026 (тікет #357): кілька оновлень разом: запам'ятати набір, щоб після вильоту повернути все одним кліком
+                if (ok >= 2) com.gummer.launcher.manage.ModRollback.markBatch(InstanceMods.modsDir(instance), batchStart);
                 return new int[]{ok, failed};
             }
 
@@ -1964,6 +2403,7 @@ public class InstanceManageDialog extends JDialog {
                 }
                 changed = true;
                 fillMods();
+                refreshBatchBack();
                 com.gummer.launcher.manage.UpdateBadges.recheck(instance, null); // 17.11.2026: бейдж оновлень у списку
                 String result = r[1] == 0 ? tr("manage.mods.updated", r[0]) : tr("manage.mods.updatedPartly", r[0], r[1]);
                 toast(result);
@@ -2319,6 +2759,24 @@ public class InstanceManageDialog extends JDialog {
             warn.setVisible(false);
             if (info.url != null) meta.add(siteLink(info.url));
             else if ((page = com.gummer.launcher.manage.ModPages.peek(mod.file)) != null) meta.add(siteLink(page)); // 01.12.2026: знайдене раніше одразу
+            // 13.12.2026 (тікет #357, Г5): лаунчер оновлював цей мод і зберіг попередню версію: повернути її звідси, а не
+            // лише з вікна вильоту. З перевіркою залежностей (rollbackPlan)
+            final com.gummer.launcher.manage.ModRollback.Entry prevVer = mod.locked ? null
+                    : com.gummer.launcher.manage.ModRollback.recentFor(mod.file, com.gummer.launcher.manage.ModRollback.KEEP_OFFER_MS);
+            if (prevVer != null) {
+                JLabel back = new JLabel(tr("manage.mods.back", prevVer.shownVersion()));
+                back.setFont(back.getFont().deriveFont(12f));
+                back.setForeground(pal.accent);
+                back.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                back.setToolTipText(tr("manage.mods.backTip", new java.text.SimpleDateFormat("dd.MM").format(new java.util.Date(prevVer.time))));
+                back.addMouseListener(new MouseAdapter() {
+                    @Override
+                    public void mouseClicked(MouseEvent e) {
+                        rollbackPlan(java.util.Collections.singletonList(prevVer), false);
+                    }
+                });
+                meta.add(back);
+            }
             // 25.11.2026 (власник: «щоб моди в списку модів можна було не лише вимикати, а й видаляти»): лише свої моди
             // гравця; мод модпаку повернеться з першим оновленням чи перевіркою збірки, його вимикають
             if (mod.source == InstanceMods.Source.OWN && !mod.locked) {
@@ -2651,6 +3109,7 @@ public class InstanceManageDialog extends JDialog {
             }
             c.setVisible(true);
             c.revalidate();
+            offerOptiFine(c, row, mc);
         };
         com.gummer.launcher.manage.ModSets.Plan ready = null;
         if (f.isDone()) {
@@ -2719,6 +3178,99 @@ public class InstanceManageDialog extends JDialog {
             }.execute();
         });
         return c;
+    }
+
+    /**
+     * 13.12.2026 (гаммер: «коли гравець хоче шейдери на фордж - додай посилання на оптифайн для цієї версії збірки фордж
+     * і принцип як у модів з курсфордж котрі тре качати окремо "гравець скачав - лаунчер підтягнув"»): у збірці Forge чи
+     * NeoForge без OptiFine ще одна плитка «OptiFine для Minecraft X». Клік відкриває офіційну сторінку файлу на
+     * optifine.net, а лаунчер раз на 2 с (до 15 хв, поки вікно відкрите) шукає скачаний файл у «Завантаженнях» і кладе
+     * його в моди (OptiFineGet). Якщо OptiFine потрібен новіший Forge, ніж у збірці, Forge піднімається до потрібного.
+     */
+    private void offerOptiFine(final JPanel c, final JPanel row, final String mc) {
+        final com.gummer.launcher.manage.LoaderVersion lv = com.gummer.launcher.manage.LoaderVersion.of(instance);
+        final String loader = lv != null ? lv.loader : instance.isForgeLike()
+                ? (com.gummer.launcher.forge.ForgeVersions.kindOf(instance) == com.gummer.launcher.forge.ForgeVersions.Kind.FORGE ? "forge" : "neoforge") : null;
+        if (mc == null || !("forge".equals(loader) || "neoforge".equals(loader))) return;
+        if (com.gummer.launcher.manage.OptiFineGet.present(instance)) return;
+        new SwingWorker<com.gummer.launcher.manage.OptiFineGet.Build, Void>() {
+            @Override
+            protected com.gummer.launcher.manage.OptiFineGet.Build doInBackground() throws Exception {
+                return com.gummer.launcher.manage.OptiFineGet.find(mc, loader);
+            }
+
+            @Override
+            protected void done() {
+                final com.gummer.launcher.manage.OptiFineGet.Build b;
+                try {
+                    b = get();
+                } catch (Exception e) {
+                    java.util.logging.Logger.getLogger(InstanceManageDialog.class.getName()).info("OptiFine list unavailable: " + e);
+                    return;
+                }
+                if (b == null) return;
+                final KidUi.Tile tile = new KidUi.Tile(FunIcon.Kind.PALETTE, tr("shaders.optifine.tile", mc),
+                        tr(b.preview ? "shaders.optifine.tileSubPreview" : "shaders.optifine.tileSub", b.title, b.forge), 220);
+                tile.setToolTipText(tr("shaders.optifine.tip"));
+                row.add(tile, "wmin 0, hidemode 3");
+                tile.onClick(() -> getOptiFine(b, tile, lv));
+                c.setVisible(true);
+                c.revalidate();
+                c.repaint();
+            }
+        }.execute();
+    }
+
+    private javax.swing.Timer optiFineWatch;
+
+    private void getOptiFine(final com.gummer.launcher.manage.OptiFineGet.Build b, final KidUi.Tile tile,
+                             final com.gummer.launcher.manage.LoaderVersion lv) {
+        SwingHelper.openURL(b.page(), this);
+        tile.setStatus(tr("shaders.optifine.waiting", b.file), false);
+        if (optiFineWatch != null) optiFineWatch.stop();
+        final long until = System.currentTimeMillis() + 15 * 60 * 1000L;
+        final java.util.concurrent.atomic.AtomicBoolean busy = new java.util.concurrent.atomic.AtomicBoolean();
+        final java.util.List<File> dirs = new java.util.concurrent.CopyOnWriteArrayList<File>();
+        optiFineWatch = new javax.swing.Timer(2000, null);
+        optiFineWatch.addActionListener(ev -> {
+            if (!isDisplayable() || System.currentTimeMillis() > until) {
+                optiFineWatch.stop();
+                if (isDisplayable()) tile.setStatus(tr("shaders.optifine.timeout"), false);
+                return;
+            }
+            if (!busy.compareAndSet(false, true)) return;
+            com.gummer.launcher.manage.ModrinthBrowse.POOL.execute(() -> {
+                try {
+                    if (dirs.isEmpty()) dirs.addAll(com.gummer.launcher.curseforge.CurseForge.downloadDirs());
+                    final File got = com.gummer.launcher.manage.OptiFineGet.pickup(instance, b, dirs);
+                    if (got == null) return;
+                    String raised = null;
+                    String need = b.forgeNeed();
+                    if (lv != null && "forge".equals(lv.loader) && need != null && !lv.satisfies(need)) {
+                        try {
+                            com.gummer.launcher.manage.LoaderVersion.raise(instance, need);
+                            raised = need;
+                        } catch (IOException ex) {
+                            java.util.logging.Logger.getLogger(InstanceManageDialog.class.getName()).info("OptiFine: Forge raise failed: " + ex);
+                        }
+                    }
+                    final String up = raised;
+                    SwingUtilities.invokeLater(() -> {
+                        optiFineWatch.stop();
+                        tile.setStatus(tr("shaders.optifine.found"), true);
+                        changed = true;
+                        modsShown = null;
+                        if (host != null) host.instanceChanged();
+                        String msg = tr("shaders.optifine.done", b.title);
+                        if (up != null) msg += "\n\n" + tr("shaders.optifine.forgeRaised", lv.version, up);
+                        SwingHelper.showMessageDialog(InstanceManageDialog.this, msg, tr("shaders.helper.title"), null, JOptionPane.INFORMATION_MESSAGE);
+                    });
+                } finally {
+                    busy.set(false);
+                }
+            });
+        });
+        optiFineWatch.start();
     }
 
     /** 26.11.2026: світи і налаштування гри в збірку Fabric тієї ж версії (як у «Грі з другом»), далі її «Шейдери». */

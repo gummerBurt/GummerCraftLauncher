@@ -286,6 +286,8 @@ public final class ModVersionFix {
 
     private static int compareToken(Object p, Object q, java.util.Set<Object> pre) {
         if (p == null && q == null) return 0;
+        // 13.12.2026 (тікет #403): «0.9.3-» у Fabric це найменший передреліз 0.9.3: нижче за будь-яку мітку і за реліз
+        if (LOWEST.equals(p) || LOWEST.equals(q)) return LOWEST.equals(p) ? (LOWEST.equals(q) ? 0 : -1) : 1;
         // бракує частини: «1.0» проти «1.0.0» рівні, проти «1.0.1» менше, проти «1.0-beta» більше; проти «1.0-forge»
         // чи «5.8.5p6» менше: як у Maven (так порівнює і Forge), невідома мітка це не передреліз, а щось після релізу
         if (p == null) return q instanceof Long ? (((Long) q) == 0 ? 0 : -1) : pre.contains(q) ? 1 : -1;
@@ -333,6 +335,12 @@ public final class ModVersionFix {
         }
         // хвостові нулі не значать нічого: 1.0.0 = 1
         while (!out.isEmpty() && Long.valueOf(0L).equals(out.get(out.size() - 1))) out.remove(out.size() - 1);
+        // 13.12.2026 (тікет #403): Iris вимагає sodium «>=0.9.3-», і 0.9.3-beta.5 вважалась старшою: «0.9.3-» = 0.9.3 і
+        // найменша мітка ({@link #LOWEST}), тож підходить будь-яка 0.9.3, разом з бетами
+        if (v.trim().endsWith("-") && !out.isEmpty()) out.add(LOWEST);
         return out;
     }
+
+    /** Мітка нижча за будь-яку іншу і за реліз: хвіст «-» у версії («0.9.3-»). */
+    private static final String LOWEST = "";
 }

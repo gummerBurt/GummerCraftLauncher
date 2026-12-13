@@ -19,7 +19,7 @@ import java.util.logging.Logger;
  * сумісна з A, лаунчер не знає (автори рідко це пишуть), тож евристика: замість бети чи альфи найновіша стабільна
  * (release) під цю гру і завантажувач, а якщо стоїть стабільна, то попередня за датою. Ставиться через
  * {@link ModUpdates#apply} (перевірка завантажувача по самому jar, залежності), стара версія йде в
- * {@link ModRollback}, тож у наступному вікні вильоту є «Повернути». Лише моди з Modrinth.
+ * {@link ModRollback}, тож у наступному вікні вильоту є «Повернути». Modrinth, а з 13.12.2026 і CurseForge.
  */
 public final class ModSwap {
 
@@ -44,6 +44,18 @@ public final class ModSwap {
      */
     public static String swap(File jar, boolean stable, String game, String[] loaders) throws IOException, InterruptedException {
         if (game == null || loaders == null || loaders.length == 0) throw new IOException(com.skcraft.launcher.util.SharedLocale.tr("crash.swapMod.notModrinth"));
+        // 13.12.2026 (гаммер: «курсфордж має страхувати модрінт і навпаки, завжди і всюди»): мода немає на Modrinth
+        // чи там немає підхожої версії: те саме на CurseForge
+        try {
+            return swapModrinth(jar, stable, game, loaders);
+        } catch (IOException e) {
+            String cf = swapCurse(jar, stable, game, loaders);
+            if (cf != null) return cf;
+            throw e;
+        }
+    }
+
+    private static String swapModrinth(File jar, boolean stable, String game, String[] loaders) throws IOException, InterruptedException {
         String sha1 = ModSides.sha1Cached(jar);
         JsonNode now;
         try {
@@ -95,5 +107,70 @@ public final class ModSwap {
             }
         }
         throw last != null ? last : new IOException(com.skcraft.launcher.util.SharedLocale.tr(toStable ? "crash.swapMod.noStable" : "crash.swapMod.noOlder", game));
+    }
+
+    /**
+     * Те саме з CurseForge: мод за fingerprint, стабільна (найновіша release, якщо стоїть не release) або попередня
+     * (файл з меншим id, спершу release), до {@link #MAX_TRIES} скачувань, перевірка модлоадера по jar. Файли, які
+     * автор дозволяє лише на сайті, пропускаються. null: не вийшло.
+     */
+    private static String swapCurse(File jar, boolean stable, String game, String[] loaders) throws InterruptedException {
+        int[] hit = com.gummer.launcher.curseforge.CurseBrowse.matchFile(jar);
+        if (hit == null) return null;
+        List<com.gummer.launcher.curseforge.CurseBrowse.Pick> all = new ArrayList<com.gummer.launcher.curseforge.CurseBrowse.Pick>();
+        for (String loader : loaders) {
+            try {
+                all.addAll(com.gummer.launcher.curseforge.CurseBrowse.files(hit[1], game, loader));
+            } catch (IOException e) {
+                log.info("Mod swap: CurseForge files unavailable: " + e.getMessage());
+            }
+        }
+        all.sort((x, y) -> Integer.compare(y.id, x.id));
+        com.gummer.launcher.curseforge.CurseBrowse.Pick now = null;
+        for (com.gummer.launcher.curseforge.CurseBrowse.Pick p : all) if (p.id == hit[0]) now = p;
+        boolean nowRelease = now == null || now.release;
+        boolean toStable = stable && !nowRelease;
+        List<com.gummer.launcher.curseforge.CurseBrowse.Pick> cands = new ArrayList<com.gummer.launcher.curseforge.CurseBrowse.Pick>();
+        java.util.Set<Integer> seen = new java.util.HashSet<Integer>();
+        for (com.gummer.launcher.curseforge.CurseBrowse.Pick p : all) {
+            if (p.id == hit[0] || !seen.add(p.id)) continue;
+            if (toStable ? p.release : p.id < hit[0]) cands.add(p);
+        }
+        if (!toStable && nowRelease) {
+            List<com.gummer.launcher.curseforge.CurseBrowse.Pick> rel = new ArrayList<com.gummer.launcher.curseforge.CurseBrowse.Pick>();
+            for (com.gummer.launcher.curseforge.CurseBrowse.Pick p : cands) if (p.release) rel.add(p);
+            if (!rel.isEmpty()) cands = rel;
+        }
+        File dir = jar.getParentFile();
+        LoaderVersion lv = LoaderVersion.ofModsDir(dir);
+        String from = now != null ? now.displayName : jar.getName();
+        int tries = 0;
+        for (com.gummer.launcher.curseforge.CurseBrowse.Pick p : cands) {
+            if (tries >= MAX_TRIES) break;
+            File part;
+            try {
+                part = com.gummer.launcher.curseforge.CurseBrowse.fetchQuiet(p, dir);
+            } catch (IOException e) {
+                log.info("Mod swap: CurseForge " + p.fileName + " not downloaded: " + e.getMessage());
+                continue;
+            }
+            tries++;
+            try {
+                ModInfo info = ModInfo.of(part);
+                if (lv != null && !lv.fits(info)) {
+                    log.info("Mod swap: CurseForge " + p.fileName + " does not fit the loader, trying older");
+                    continue;
+                }
+                LoaderChoice.place(jar, part, p.fileName, from, com.gummer.launcher.curseforge.CurseBrowse.ID_PREFIX + hit[1]);
+                String to = p.displayName; // назва з CurseForge: версія в jar буває застаріла
+                log.info("Mod swapped from CurseForge (" + (toStable ? "stable" : "previous") + "): " + jar.getName() + " -> " + p.fileName);
+                return to;
+            } catch (IOException e) {
+                log.info("Mod swap: CurseForge " + p.fileName + " not placed: " + e.getMessage());
+            } finally {
+                if (part.exists() && !part.delete()) part.deleteOnExit();
+            }
+        }
+        return null;
     }
 }

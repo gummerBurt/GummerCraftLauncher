@@ -207,6 +207,7 @@ public final class CopyReset {
                     ok = true;
                 } else {
                     ok = fromModrinth(sha, t);
+                    if (!ok) ok = fromCurse(instance, sha, p, t);
                 }
                 if (ok) ready.put(p, t);
                 else lost.add(p);
@@ -293,6 +294,31 @@ public final class CopyReset {
             log.info("Not on Modrinth: " + sha1);
         }
         return false;
+    }
+
+    /**
+     * 13.12.2026 (гаммер: «курсфордж має страхувати модрінт і навпаки, завжди і всюди»): того файлу немає на Modrinth:
+     * той самий файл (той самий sha1) з CurseForge: мод за id із запису модпака, інакше за назвою файлу.
+     */
+    private static boolean fromCurse(Instance instance, String sha1, String path, File to) throws InterruptedException {
+        // мод модпака CurseForge: його id у записі модпака (назва файлу буває зовсім не схожа на назву мода)
+        int modId = 0;
+        try {
+            File f = new File(instance.getDir(), com.gummer.launcher.modrinth.MrpackPacks.FILES);
+            if (f.isFile()) modId = MAPPER.readTree(f).path("files").path(path).path("curseforge").asInt(0);
+        } catch (IOException e) {
+            log.info("Pack file list unreadable: " + e.getMessage());
+        }
+        File part = com.gummer.launcher.curseforge.CurseBrowse.fetchBySha1(modId, sha1, path, null, to.getParentFile());
+        if (part == null) return false;
+        try {
+            Files.move(part.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            return true;
+        } catch (IOException e) {
+            log.info("CurseForge copy of " + path + " not moved: " + e.getMessage());
+            if (!part.delete()) part.deleteOnExit();
+            return false;
+        }
     }
 
     /** «Скасувати повернення»: прибрати повернуте, покласти назад відкладене, вернути перейменування. */

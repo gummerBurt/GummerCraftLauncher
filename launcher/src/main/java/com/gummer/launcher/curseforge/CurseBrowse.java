@@ -192,6 +192,222 @@ public final class CurseBrowse {
     }
 
     /**
+     * 13.12.2026 (гаммер: «курсфордж має страхувати модрінт з модами, котрих немає на модрінті, і навпаки»): файл мода
+     * на CurseForge за fingerprint, {fileId, modId}, або null (не знайдено чи CurseForge недоступний).
+     */
+    public static int[] matchFile(File jar) throws InterruptedException {
+        Launcher l = shared;
+        if (l == null || jar == null || !jar.isFile()) return null;
+        try {
+            long fp = CurseForge.fingerprint(jar);
+            int[] hit = CurseForge.matchFingerprints(l, Collections.singletonList(fp)).get(fp);
+            return hit == null || hit[1] <= 0 ? null : hit;
+        } catch (IOException e) {
+            java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("CurseForge fingerprint lookup failed for " + jar.getName() + ": " + e.getMessage());
+            return null;
+        }
+    }
+
+    /** 13.12.2026: файл мода CurseForge для підбору версії (зміна модлоадера, пошук мода за id). */
+    public static final class Pick {
+        public final int id;
+        public final int modId;
+        public final String fileName;
+        /** Назва файлу на сайті (часто з версією: «WRB-Armor-Forge-1.20.1-0.6.1.jar»). */
+        public final String displayName;
+        public final String modName;
+        /** Дата файлу ISO, як у CurseForge (може бути порожня). */
+        public final String date;
+        public final boolean release;
+        /** Автор дозволяє качати лише з сайту (без точної копії на Modrinth лаунчер його не скачає сам). */
+        public final boolean siteOnly;
+        /** sha1 файлу (може бути порожній). */
+        public final String sha1;
+        final JsonNode file;
+        final JsonNode mod;
+
+        Pick(JsonNode file, JsonNode mod, int modId) {
+            this.file = file;
+            this.mod = mod;
+            this.modId = modId;
+            this.id = file.path("id").asInt();
+            this.fileName = file.path("fileName").asText("");
+            this.displayName = file.path("name").asText(this.fileName).replaceAll("(?i)\\.jar$", "");
+            this.modName = mod.path("name").asText("");
+            this.date = file.path("date").asText("");
+            this.release = "release".equals(file.path("type").asText("release"));
+            this.siteOnly = !mod.path("allowModDistribution").asBoolean(true) || !file.hasNonNull("downloadUrl");
+            this.sha1 = file.path("sha1").asText("");
+        }
+    }
+
+    /** Файли мода {@code modId} під гру і завантажувач, від новішого. CurseForge недоступний: IOException. */
+    public static List<Pick> files(int modId, String game, String loader) throws IOException, InterruptedException {
+        Launcher l = shared;
+        if (l == null) throw new IOException("CurseForge is not available");
+        JsonNode a = projectFiles(l, ID_PREFIX + modId, game, loader);
+        List<Pick> out = new java.util.ArrayList<Pick>();
+        for (JsonNode f : a.path("files")) {
+            boolean untaggedForge = "forge".equals(loader) && f.path("loaders").size() == 0;
+            if (loader != null && !untaggedForge && !contains(f.path("loaders"), loader)) continue;
+            out.add(new Pick(f, a.path("mod"), modId));
+        }
+        out.sort((x, y) -> Integer.compare(y.id, x.id));
+        return out;
+    }
+
+    /**
+     * Скачати файл у приховану «.назва.part» у {@code dir} (CDN CurseForge або точна копія з Modrinth), зі звіркою sha1.
+     * Без вікон: файл, який автор дозволяє лише на сайті і копії якого немає, дає IOException {@link #NOT_DOWNLOADED}.
+     */
+    public static File fetchQuiet(Pick p, File dir) throws IOException, InterruptedException {
+        ModrinthBrowse.Hit hit = new ModrinthBrowse.Hit();
+        hit.id = ID_PREFIX + p.modId;
+        hit.title = p.modName;
+        CurseForge.FileInfo info = fileInfo(p.file, p.mod, p.modId, hit);
+        String fileName = info.fileName;
+        String low = fileName.toLowerCase(java.util.Locale.ROOT);
+        if (fileName.isEmpty() || fileName.contains("/") || fileName.contains("\\") || fileName.startsWith(".")
+                || !low.endsWith(".jar") && !low.endsWith(".zip")) {
+            throw new IOException("Unexpected file name: " + fileName);
+        }
+        CurseForge.ModrinthCopy exact = info.downloadUrl == null && info.sha1 != null
+                ? CurseForge.modrinthCopies(Collections.singletonList(info.sha1)).get(info.sha1.toLowerCase(java.util.Locale.ROOT)) : null;
+        if (info.downloadUrl == null && exact == null) throw new IOException(NOT_DOWNLOADED);
+        dir.mkdirs();
+        File part = new File(dir, "." + fileName + ".part");
+        boolean ok = false;
+        try {
+            download(info, exact, part, hit.title);
+            ok = true;
+            return part;
+        } finally {
+            if (!ok) part.delete();
+        }
+    }
+
+    /**
+     * 13.12.2026 (гаммер: «Нехай знаходить, просто кнопка "встановити" буде вести на сайт»): файли, які автор дозволяє
+     * качати лише з сайту, через вікно «Скачай з CurseForge» (кнопка на сайт, файл забирається з «Завантажень»).
+     * Блокує потік до закриття вікна: не з потоку інтерфейсу. Повертає скачані приховані «.назва.part» у {@code dir}
+     * (звірені за sha1, якщо CurseForge його дав); чого гравець не скачав, того в результаті немає.
+     */
+    public static java.util.Map<Pick, File> fetchFromSite(List<Pick> picks, File dir, String title) throws InterruptedException {
+        java.util.Map<Pick, File> out = new java.util.LinkedHashMap<Pick, File>();
+        CurseForge.BlockedHandler h = CurseForge.blockedHandler();
+        if (h == null || picks == null || picks.isEmpty()) return out;
+        dir.mkdirs();
+        java.util.Map<Pick, CurseForge.Blocked> asked = new java.util.LinkedHashMap<Pick, CurseForge.Blocked>();
+        for (Pick p : picks) {
+            try {
+                ModrinthBrowse.Hit hit = new ModrinthBrowse.Hit();
+                hit.id = ID_PREFIX + p.modId;
+                hit.title = p.modName;
+                CurseForge.FileInfo info = fileInfo(p.file, p.mod, p.modId, hit);
+                if (info.fileName.isEmpty() || info.fileName.contains("/") || info.fileName.contains("\\") || info.fileName.startsWith(".")) continue;
+                asked.put(p, new CurseForge.Blocked(info, new File(dir, "." + info.fileName + ".part")));
+            } catch (IOException e) {
+                java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("CurseForge site file " + p.fileName + ": " + e.getMessage());
+            }
+        }
+        if (asked.isEmpty()) return out;
+        h.resolve(title, new ArrayList<CurseForge.Blocked>(asked.values()));
+        for (java.util.Map.Entry<Pick, CurseForge.Blocked> e : asked.entrySet()) {
+            CurseForge.Blocked b = e.getValue();
+            if (!b.isDone() || !b.target.isFile()) continue;
+            String sha = e.getKey().sha1;
+            try {
+                if (sha != null && !sha.isEmpty() && !sha.equalsIgnoreCase(CurseForge.sha1(b.target))) {
+                    java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("CurseForge site file " + e.getKey().fileName + ": sha1 mismatch");
+                    if (!b.target.delete()) b.target.deleteOnExit();
+                    continue;
+                }
+            } catch (IOException ex) {
+                continue;
+            }
+            out.put(e.getKey(), b.target);
+        }
+        return out;
+    }
+
+    /**
+     * 13.12.2026 (гаммер: «курсфордж має страхувати модрінт і навпаки, завжди і всюди»): той самий файл байт у байт
+     * з CurseForge за sha1, коли на Modrinth його немає (файл модпака, повернення копії збірки). Мод відомий
+     * ({@code modId} з запису модпака) або шукається за назвою файлу ({@code fileName}, до 5 збігів). Береться лише файл
+     * з тим самим sha1, тож чужого не буде. Повертає приховану «.назва.part» у {@code dir} або null.
+     */
+    public static File fetchBySha1(int modId, String sha1, String fileName, String game, File dir) throws InterruptedException {
+        Launcher l = shared;
+        if (l == null || sha1 == null || !sha1.matches("[0-9a-fA-F]{40}")) return null;
+        List<Integer> ids = new java.util.ArrayList<Integer>();
+        if (modId > 0) ids.add(modId);
+        else {
+            String q = nameOfFile(fileName);
+            if (q == null) return null;
+            ModrinthBrowse.Kind kind = fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".jar") ? ModrinthBrowse.Kind.MOD
+                    : fileName.contains("shader") ? ModrinthBrowse.Kind.SHADER : ModrinthBrowse.Kind.RESOURCEPACK;
+            try {
+                for (ModrinthBrowse.Hit h : search(l, kind, q, game, null, null, Sort.BEST, 0).hits) {
+                    if (ids.size() >= 5) break;
+                    if (h.id != null && isCurseId(h.id)) ids.add(numericId(h.id));
+                }
+            } catch (IOException e) {
+                java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("CurseForge search for " + q + " failed: " + e.getMessage());
+            }
+        }
+        for (int id : ids) {
+            for (String g : new String[]{game, null}) {
+                try {
+                    for (Pick p : files(id, g, null)) {
+                        if (!sha1.equalsIgnoreCase(p.sha1)) continue;
+                        File part = fetchQuiet(p, dir);
+                        java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("File " + fileName + " taken from CurseForge (" + p.fileName + ", same sha1)");
+                        return part;
+                    }
+                } catch (IOException e) {
+                    java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("CurseForge " + id + " for " + fileName + ": " + e.getMessage());
+                }
+                if (g == null) break;
+            }
+        }
+        return null;
+    }
+
+    /** Назва для пошуку з назви файлу: «twilightforest-1.20.1-4.3.2508-universal.jar» → «twilightforest». */
+    static String nameOfFile(String fileName) {
+        if (fileName == null) return null;
+        String n = fileName.substring(fileName.lastIndexOf('/') + 1).replaceAll("(?i)\\.(jar|zip)(\\.disabled)?$", "");
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("[-_+ ](mc|v)?\\d").matcher(n);
+        if (m.find() && m.start() >= 3) n = n.substring(0, m.start());
+        n = n.replaceAll("[-_+]+", " ").trim();
+        return n.length() >= 3 ? n : null;
+    }
+
+    /** Пошук модів CurseForge (до 20) під гру і завантажувач; помилка: порожній список. */
+    public static List<ModrinthBrowse.Hit> searchMods(String query, String game, String loader) throws InterruptedException {
+        Launcher l = shared;
+        if (l == null) return Collections.emptyList();
+        try {
+            return search(l, ModrinthBrowse.Kind.MOD, query, game, loader, null, Sort.BEST, 0).hits;
+        } catch (IOException e) {
+            java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("CurseForge search failed for " + query + ": " + e.getMessage());
+            return Collections.emptyList();
+        }
+    }
+
+    /**
+     * Поставити мод CurseForge {@code hit} у збірку (з залежностями). Файл, який автор дозволяє лише на сайті, через
+     * вікно «Скачай з CurseForge» (кнопка на сайт і пошук файлу в «Завантаженнях»). Повертає назву файлу.
+     */
+    public static String installMod(ModrinthBrowse.Hit hit, String game, String[] loaders, File dir, List<String> installed,
+                                    List<String> missing) throws IOException, InterruptedException {
+        Launcher l = shared;
+        if (l == null) throw new IOException("CurseForge is not available");
+        return installFile(l, ModrinthBrowse.Kind.MOD, hit, game, loaders, dir, installed, missing, null,
+                new java.util.HashSet<String>(), 0);
+    }
+
+    /**
      * 24.11.2026 (власник: «чого немає на курсфордж, можна спробувати знайти на модрінт, і навпаки»): обов'язкова
      * залежність мода Modrinth, якої на Modrinth немає під цю гру, ставиться з CurseForge, якщо там той самий мод
      * (збіг slug або назви, {@link ModrinthBrowse#sameMod}). Далі звичайне встановлення з CurseForge (sha1, його

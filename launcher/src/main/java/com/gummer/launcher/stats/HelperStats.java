@@ -49,7 +49,8 @@ import java.util.regex.Pattern;
  *   <li>{@code e=go}: гра закрилась (лише збірки, де працює перевірка модів); {@code o} чим скінчилось: {@code menu}
  *       дійшла до меню, {@code modfail} екран помилок модів, {@code crash} виліт (з {@code k}: вид вильоту),
  *       {@code quit} закрили до меню; {@code w} що було перед цим запуском ({@code none} перевірка нічого не казала,
- *       або вибір гравця) і {@code y} що тоді знайшли; {@code x} чого, за словами самої гри, бракувало.</li>
+ *       або вибір гравця) і {@code y} що тоді знайшли; {@code x} чого, за словами самої гри, бракувало; з 13.12.2026
+ *       для {@code modfail} ще {@code f}: вид помилки модів словами з білого списку ({@link #failKinds}).</li>
  * </ul>
  *
  * <p>Знахідка з модом: літера виду ({@code M} бракує, {@code L} не той модлоадер, {@code G} не та версія гри,
@@ -58,7 +59,8 @@ import java.util.regex.Pattern;
  * {@link ModPages}): решта йде словом {@code custom}, без залежностей. Інші знахідки помічника лише словом
  * ({@code lo} старий модлоадер, {@code pf} пошкоджені файли модпака, {@code bc} порожні конфіги, {@code op}
  * {@code options.txt}, {@code jv} Java гри, {@code gf} файли гри, {@code lc} останній виліт, {@code oc} старі конфіги,
- * {@code dk} місце на диску, {@code mm} пам'ять). Ніка, акаунта, шляхів, назв файлів, назв збірок і тексту логів
+ * {@code dk} місце на диску, {@code mm} пам'ять; з 13.12.2026 {@code bj} битий jar мода, {@code mc} Windows зараз не
+ * дасть стільки пам'яті). Ніка, акаунта, шляхів, назв файлів, назв збірок і тексту логів
  * немає. Запити у фоні, помилки мовчки ігноруються.</p>
  */
 public final class HelperStats {
@@ -97,6 +99,22 @@ public final class HelperStats {
             String x = items(issues, null);
             if (!"cancel".equals(choice)) PENDING.put(instance.getName(), new Pending(choice, x));
             send(launcher(), "e=pc" + scope(instance) + "&c=" + safe(choice) + "&x=" + x);
+        });
+    }
+
+    /**
+     * 13.12.2026: вікно «Пам'яті може не вистачити» перед запуском ({@link com.gummer.launcher.crash.MemoryCheck}),
+     * знахідка {@code mc}; {@code choice}: {@code fix} зменшив на цей запуск, {@code anyway}, {@code cancel}. Ніколи не кидає.
+     */
+    public static void memoryWarned(final Instance instance, final String choice) {
+        background(() -> {
+            if (!"cancel".equals(choice)) {
+                Pending was = PENDING.get(instance.getName());
+                boolean fresh = was != null && was.at > System.currentTimeMillis() - 600_000L && !was.items.isEmpty();
+                // перевірка модів щойно щось знайшла: її вибір лишається, «mc» додається до знахідок
+                PENDING.put(instance.getName(), fresh ? new Pending(was.choice, was.items + "~mc") : new Pending(choice, "mc"));
+            }
+            send(launcher(), "e=pc" + scope(instance) + "&c=" + safe(choice) + "&x=mc");
         });
     }
 
@@ -150,6 +168,7 @@ public final class HelperStats {
                 String x = gameMissing(instance, text);
                 if (!x.isEmpty()) q.append("&x=").append(x);
             }
+            if ("modfail".equals(outcome)) q.append("&f=").append(failKinds(text));
             send(launcher, q.toString());
         });
     }
@@ -231,6 +250,57 @@ public final class HelperStats {
         return String.join("~", out);
     }
 
+    /** Залежність, якої немає, словами Fabric, Forge 1.17-1.20 і NeoForge. */
+    private static final Pattern F_MISSING = Pattern.compile("which is missing|Actual version: '\\[MISSING\\]'");
+    /** Forge 1.16 і NeoForge: «Mod X requires Y 1.2 or above», далі «Currently, Y is not installed» чи «Currently, Y is 1.1». */
+    private static final Pattern F_REQ = Pattern.compile("Mod [a-z0-9_-]+ requires ([a-z0-9_-]+) \\S+ or above(?!, and below)");
+    /** Стоїть не та версія іншого мода (застара чи занова). */
+    private static final Pattern F_VERSION = Pattern.compile("but only the wrong version is present: |Expected range: '[^'\\n]*', Actual version: '(?!\\[MISSING\\])"
+            + "|requires [^\\n]{0,80} or above, and below|only supports [^\\n]{0,80} or (?:above|below)");
+    /** Те саме, але про сам завантажувач чи гру чи Java. */
+    private static final Pattern F_LOADER = Pattern.compile("of (?:mod )?'(?:Fabric Loader|Quilt Loader|Forge|NeoForge)' \\((?:fabricloader|quilt_loader|forge|neoforge)\\)"
+            + "|Mod ID: '(?:forge|neoforge|fabricloader)', Requested by|Mod \\S+ requires (?:forge|neoforge|fabricloader) ");
+    private static final Pattern F_GAME = Pattern.compile("of (?:mod )?'Minecraft' \\(minecraft\\)|Mod ID: 'minecraft', Requested by|Mod \\S+ requires minecraft ");
+    private static final Pattern F_JAVA = Pattern.compile("of (?:mod )?'Java[^']*' \\(java\\)|Mod \\S+ requires java ");
+    private static final Pattern F_INCOMPAT = Pattern.compile("is incompatible with|Mod '[^'\\n]+' is incompatible|breaks |conflicts with");
+    private static final Pattern F_DUP = Pattern.compile("[Dd]uplicate mods?|Found \\d+ duplicate|Mod ID '[^'\\n]+' from mod files|provided by '[^'\\n]+' and '");
+
+    /**
+     * 13.12.2026 (статистика: 189 екранів помилок модів за тиждень, у яких гра не назвала мода, якого бракує, тож
+     * причина лишалась невідомою): вид помилки модів словами з білого списку через «_», без назв, версій і шляхів:
+     * {@code dep} бракує мода, {@code ver} не та версія іншого мода, {@code loader} завантажувач, {@code game} версія
+     * гри, {@code java} Java, {@code incompat} несумісні, {@code dup} дублікат, {@code other} інше.
+     */
+    static String failKinds(String text) {
+        String t = text == null ? "" : text;
+        List<String> k = new ArrayList<String>();
+        if (F_LOADER.matcher(t).find()) k.add("loader");
+        if (F_GAME.matcher(t).find()) k.add("game");
+        if (F_JAVA.matcher(t).find()) k.add("java");
+        if (F_MISSING.matcher(t).find()) k.add("dep");
+        boolean ver = countVersion(t);
+        Matcher r = F_REQ.matcher(t);
+        while (r.find()) {
+            String dep = r.group(1);
+            if (dep.equals("minecraft") || dep.equals("forge") || dep.equals("neoforge") || dep.equals("java")) continue;
+            if (t.contains("Currently, " + dep + " is not installed") || !t.contains("Currently, " + dep + " is ")) k.add("dep");
+            else ver = true;
+        }
+        if (ver) k.add("ver");
+        if (F_INCOMPAT.matcher(t).find()) k.add("incompat");
+        if (F_DUP.matcher(t).find()) k.add("dup");
+        return k.isEmpty() ? "other" : String.join("_", new LinkedHashSet<String>(k));
+    }
+
+    /** Хибне «не та версія» лише через завантажувач: рахуємо рядки з версією, де мова не про завантажувач чи гру. */
+    private static boolean countVersion(String t) {
+        for (String line : t.split("\n")) {
+            if (!F_VERSION.matcher(line).find()) continue;
+            if (!F_LOADER.matcher(line).find() && !F_GAME.matcher(line).find() && !F_JAVA.matcher(line).find()) return true;
+        }
+        return false;
+    }
+
     private static void pair(Map<String, Set<String>> pairs, String mod, String dep) {
         String a = mod.toLowerCase(Locale.ROOT), b = dep.toLowerCase(Locale.ROOT);
         if (!ID.matcher(a).matches() || a.equals(b)) return;
@@ -304,7 +374,9 @@ public final class HelperStats {
     private static String word(BuildDoctor.Kind k) {
         switch (k) {
             case LOADER_OLD: return "lo";
+            case LOADER_CHANGED: return "la";
             case PACK_FILE: return "pf";
+            case BROKEN_JAR: return "bj";
             case BLANK_CONFIG: return "bc";
             case OPTIONS: return "op";
             case JAVA: return "jv";

@@ -120,23 +120,15 @@ public final class PreLaunchCheck {
         boolean connector = false;
         // 01.12.2026 (власник: «помічник наш фолспозитив часто ловить», ATM10 і вчора CustomSkinLoader): моди, які поставив
         // сам модпак і які не мінялись, автор модпака вже перевірив разом, і гра з ними йде. Їх не називаємо «не для цієї
-        // версії гри», «не для цього завантажувача», дублікатами чи несумісними між собою; «бракує мода» лише якщо гравець
-        // щось із модпака вимкнув чи прибрав. Мод, доданий чи оновлений гравцем (інше ім'я файлу), перевіряється як раніше
+        // версії гри», «не для цього завантажувача», дублікатами. Мод, доданий чи оновлений гравцем (інше ім'я файлу),
+        // перевіряється як раніше. Після вильоту (відмітка Помічника) довіра знімається для несумісних пар і версій
+        // залежностей; «бракує мода» з 13.12.2026 без довіри взагалі (див. нижче)
         List<InstanceMods.Mod> all = InstanceMods.list(instance);
         Set<String> packPaths = packMods(instance);
         Set<InstanceMods.Mod> trusted = new HashSet<InstanceMods.Mod>();
-        Set<String> enabledPaths = new HashSet<String>();
         for (InstanceMods.Mod m : all) {
             String p = ("mods/" + m.name).toLowerCase(Locale.ROOT);
-            if (m.enabled) enabledPaths.add(p);
             if (m.enabled && packPaths.contains(p)) trusted.add(m);
-        }
-        boolean packIntact = !packPaths.isEmpty();
-        for (String p : packPaths) {
-            if (p.indexOf('/', 5) < 0 && (p.endsWith(".jar") || p.endsWith(".zip")) && !enabledPaths.contains(p)) {
-                packIntact = false;
-                break;
-            }
         }
         for (InstanceMods.Mod m : all) {
             if (!m.enabled) continue;
@@ -263,7 +255,12 @@ public final class PreLaunchCheck {
         Set<String> have = new HashSet<String>();
         for (Map.Entry<InstanceMods.Mod, ModInfo> e : info.entrySet()) if (!off.contains(e.getKey())) have.addAll(e.getValue().provides);
         for (Map.Entry<InstanceMods.Mod, ModInfo> e : info.entrySet()) {
-            if (off.contains(e.getKey()) || (packIntact && trusted.contains(e.getKey()))) continue;
+            // 13.12.2026 (гаммер: «в "моди" пише, що бракує мода, про це мав би писати і сам помічник - інформація вже є,
+            // і вона достовірна»): та сама перевірка, що на вкладці «Моди» (InstanceManageDialog.updateDependencyWarnings:
+            // checkDepends, depends, provides увімкнених), без довіри модпаку. Раніше моди модпака пропускались, поки
+            // нічого з модпака не вимкнено і не було вильоту, і вкладка «Моди» писала «Не запуститься без: mezz_config»,
+            // а Помічник був зелений
+            if (off.contains(e.getKey())) continue;
             List<String> miss = new ArrayList<String>();
             // Collective у Forge-збірці «вимагав» fabric: хибна тривога гірша за пропуск
             if (!checkDepends(loader, e.getValue(), connector)) continue;

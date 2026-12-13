@@ -450,6 +450,16 @@ public final class BuildHelperDialog {
         if (!res.failed.isEmpty()) {
             body.add(LookUi.title(tr("helper.failedTitle"), 15f), "gaptop 6");
             addRows(res.failed, FunIcon.Kind.CONFUSED);
+            // 13.12.2026 (тікет #399): мод є на CurseForge під іншою назвою (warborn це «Warborn Resurgence») або автор
+            // дозволяє качати його лише з сайту. Пошук на сайті і підказка, куди подіти файл
+            for (final String id : res.notFound) {
+                JButton look = LookUi.secondary(new JButton(tr("helper.searchCurse", id)));
+                look.setToolTipText(tr("helper.searchCurseTip"));
+                look.addActionListener(e -> com.skcraft.launcher.swing.SwingHelper.openURL(
+                        "https://www.curseforge.com/minecraft/search?class=mc-mods&search=" + id.replace('_', '+'), d));
+                body.add(look, "wmin 0, gaptop 2, growx 0");
+            }
+            if (!res.notFound.isEmpty()) body.add(KidUi.text(tr("helper.searchCurseHint"), 12.5f, true), "wmin 0, w " + KidUi.W + "!, gaptop 2");
         }
         boolean modsLeft = false;
         if (after.problems() > 0) {

@@ -167,6 +167,15 @@ public final class CrashDialog {
                 d.shaderPack != null ? " (" + d.shaderPack + ")" : "", d.mipMax >= 0 ? String.valueOf(d.mipMax) : "?"};
     }
 
+    /** 13.12.2026: «Sodium 0.9.2 (Iris 1.12.3 → sodium >=0.9.3)» по рядку: що з набору не повернуто і чому. */
+    public static String skippedText(com.gummer.launcher.manage.ModRollback.Plan plan) {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        for (java.util.Map.Entry<com.gummer.launcher.manage.ModRollback.Entry, String> e : plan.blocked.entrySet()) {
+            out.add(e.getKey().title() + " (" + e.getValue() + ")");
+        }
+        return String.join("\n", out);
+    }
+
     /** 29.11.2026: назви порожніх конфігів для тексту («waila_plugins.json5, sodium-options.json»). */
     private static String blankNames(CrashAnalyzer.Diagnosis d) {
         java.util.List<String> names = new java.util.ArrayList<String>();
@@ -488,7 +497,7 @@ public final class CrashDialog {
         // 25.11.2026 (тікет #122): завантажувач збірки, який можна підняти кнопкою (своя збірка, той самий завантажувач)
         final com.gummer.launcher.manage.LoaderVersion lv = d.action == CrashAnalyzer.Action.UPDATE_LOADER && ownMods
                 ? com.gummer.launcher.manage.LoaderVersion.of(instance) : null;
-        final boolean loaderButton = lv != null && lv.loader.equals(d.loader) && !lv.satisfies(d.loaderNeed);
+        final boolean loaderButton = lv != null && lv.loader.equals(d.loader) && !lv.satisfies(d.loaderNeed) && lv.forGame(d.loaderNeed); // #405
         // 25.11.2026 (тікет #122): що лаунчер сам оновив перед цим запуском, а гра після того ще не закрилась без вильоту
         final java.util.List<com.gummer.launcher.manage.AutoFixLog.Fix> autoFixes = ownMods
                 ? com.gummer.launcher.manage.AutoFixLog.pending(instance) : java.util.Collections.<com.gummer.launcher.manage.AutoFixLog.Fix>emptyList();
@@ -519,6 +528,8 @@ public final class CrashDialog {
                 // 11.12.2026 (тікет #338): мод з модпака чи не знайдений: без кнопки
                 : "appControl".equals(d.key) && d.modFile == null ? "crash.appControl.adviceNoMod"
                 : "modWrongGame".equals(d.key) && d.modFor == null ? "crash.modWrongGame.adviceNoTag"
+                // 13.12.2026 (тікет #394): мод, що приносить модуль, не знайдено (лише назви модулів)
+                : "moduleMissing".equals(d.key) && d.modName == null ? "crash.moduleMissing.adviceNoMod"
                 // 11.12.2026 (тікети #347, #348, #352): кеш Fabric, і на диску мало місця
                 : "fabricCache".equals(d.key) && d.freeBytes >= 0 && d.freeBytes < DiskCheck.TIGHT * 2 ? "crash.fabricCache.adviceDisk"
                 : "driver".equals(d.key) && d.glCrash ? "crash.driver.adviceGl"
@@ -830,8 +841,9 @@ public final class CrashDialog {
                 break;
             case UPDATE_LOADER:
                 // 25.11.2026 (тікет #122): найменша стабільна версія, не нижча за ту, яку назвав сам завантажувач
-                if (loaderButton) {
-                    final String to = lv.pick(launcher, d.loaderNeed);
+                // 13.12.2026 (тікет #405): немає версії під гру збірки - кнопки немає
+                final String to = loaderButton ? lv.pick(launcher, d.loaderNeed) : null;
+                if (to != null) {
                     primary = new JButton(tr("crash.action.updateLoader", lv.title(), to));
                     primary.setToolTipText(tr("crash.action.updateLoaderTip", lv.title(), lv.version));
                     primary.addActionListener(e -> {
@@ -943,16 +955,21 @@ public final class CrashDialog {
                 : "modCrash".equals(d.key) || "mixin".equals(d.key) || "modClassMissing".equals(d.key)
                         || "modSuspect".equals(d.key) || "modStack".equals(d.key)
                 ? com.gummer.launcher.manage.ModRollback.recentFor(d.modFile) : null;
-        if (prev != null) {
+        // 13.12.2026 (тікет #403): відкат лише з перевіркою залежностей: Sodium 0.9.2 без старого Iris ламав збірку
+        final com.gummer.launcher.manage.ModRollback.Plan backPlan = prev == null ? null
+                : com.gummer.launcher.manage.ModRollback.plan(instance, java.util.Collections.singletonList(prev));
+        if (prev != null && backPlan.entries.contains(prev)) {
             final String name = breaks ? d.depName : d.modName != null ? d.modName : d.modFile.getName();
             final String ver = prev.prevVersion == null || prev.prevVersion.isEmpty() || "?".equals(prev.prevVersion) ? "" : " " + prev.prevVersion;
-            JButton back = new JButton(tr("crash.action.modBack", name, ver));
-            back.setToolTipText(tr("crash.action.modBackTip"));
+            final boolean many = backPlan.entries.size() > 1;
+            JButton back = new JButton(many ? tr("crash.action.modBackMany", backPlan.describe()) : tr("crash.action.modBack", name, ver));
+            back.setToolTipText(tr(many ? "crash.action.modBackManyTip" : "crash.action.modBackTip"));
             back.addActionListener(e -> {
                 try {
-                    com.gummer.launcher.manage.ModRollback.rollback(prev);
+                    java.util.List<String> done = com.gummer.launcher.manage.ModRollback.rollback(backPlan);
                     dialog.dispose();
-                    JOptionPane.showMessageDialog(owner, tr("crash.modBackDone", name, ver), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                    JOptionPane.showMessageDialog(owner, many ? tr("crash.modBackDoneMany", String.join("\n", done)) : tr("crash.modBackDone", name, ver),
+                            tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
                 } catch (java.io.IOException ex) {
                     SwingHelper.showErrorDialog(dialog, tr("crash.modBackFailed", name), tr("errorTitle"), ex);
                 }
@@ -996,6 +1013,34 @@ public final class CrashDialog {
                 primary = off;
             } else {
                 buttons.add(off);
+            }
+        }
+        // 13.12.2026 (тікет #357, рішення гаммера 12.12): після «Оновити все» гра ще жодного разу не закрилась без вильоту:
+        // «Повернути всі оновлення від ДД.ММ», навіть коли винного не знайдено. З перевіркою залежностей (план відкату)
+        final com.gummer.launcher.manage.ModRollback.Batch batch = ownMods ? com.gummer.launcher.manage.ModRollback.batch(instance) : null;
+        final com.gummer.launcher.manage.ModRollback.Plan batchPlan = batch == null || batch.ok ? null
+                : com.gummer.launcher.manage.ModRollback.plan(instance, batch.entries);
+        if (batchPlan != null && !batchPlan.isEmpty() && !(backPlan != null && backPlan.entries.containsAll(batchPlan.entries))) {
+            final String day = new java.text.SimpleDateFormat("dd.MM").format(new java.util.Date(batch.time));
+            JButton all = new JButton(tr("crash.action.batchBack", day, batchPlan.entries.size()));
+            all.setToolTipText(tr("crash.action.batchBackTip", batchPlan.describe()));
+            all.addActionListener(e -> {
+                try {
+                    java.util.List<String> done = com.gummer.launcher.manage.ModRollback.rollback(batchPlan);
+                    com.gummer.launcher.manage.ModRollback.batchDone(instance);
+                    dialog.dispose();
+                    JOptionPane.showMessageDialog(owner, tr("crash.batchBackDone", day, String.join("\n", done))
+                                    + (batchPlan.blocked.isEmpty() ? "" : "\n\n" + tr("crash.batchBackSkipped", skippedText(batchPlan))),
+                            tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                } catch (java.io.IOException ex) {
+                    SwingHelper.showErrorDialog(dialog, tr("crash.batchBackFailed", day), tr("errorTitle"), ex);
+                }
+            });
+            if (primary == null || "unknown".equals(d.key) || "corrupt".equals(d.key) || "crashReportBroken".equals(d.key)) {
+                if (primary != null) buttons.add(primary);
+                primary = all;
+            } else {
+                buttons.add(all);
             }
         }
         // 19.11.2026: виліт на істоті чи блоці у світі: «Світи збірки», якщо є бекап світів цієї збірки

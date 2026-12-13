@@ -93,6 +93,8 @@ public class LauncherFrameFlat extends JFrame {
     private final JComboBox<Instance> versionBox = new JComboBox<Instance>();
     /** 18.11.2026: готовий рядок на кожну версію, щоб HTML не розбирався заново (див. HtmlCellCache). */
     private final HtmlCellCache versionCells = new HtmlCellCache();
+    /** 13.12.2026: першоквітневі і старі версії Vanilla під заголовками, що розгортаються (VersionGroups). */
+    private final VersionGroups versionGroups = new VersionGroups();
     /** Блок «Версія Minecraft» висотою з кнопку «Грати»: темна напівпрозора підкладка, щоб читалось на будь-якому фоні збірки. */
     // 17.11.2026 ~22:30: 196 замість 204: на найменшому вікні (1194) група «версія + Збірка + Запуск» була на 8 px ширша за
     // місце (з'їдала правий відступ і 2 px сяйва «Запуску»)
@@ -391,6 +393,9 @@ public class LauncherFrameFlat extends JFrame {
             sidebarButtonsPanel.add(vote);
             voteRef = vote;
         }
+        // 13.12.2026 (гаммер: «кнопочка котрою гравці його зможуть відкрити завжди»): «Що нового в X»
+        sidebarButtonsPanel.add(Box.createVerticalStrut(9));
+        sidebarButtonsPanel.add(WhatsNew.link(this, launcher, new Color(0xB8BDC6), Color.WHITE));
         JComponent sourceLink = createSourceLink();
         sourceLinkRef = sourceLink;
         if (sourceLink != null) {
@@ -786,6 +791,9 @@ public class LauncherFrameFlat extends JFrame {
         versionBox.setRenderer(new DefaultListCellRenderer() {
             @Override
             public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                if (value instanceof VersionGroups.Header) {
+                    return VersionGroups.render(versionCells, list, (VersionGroups.Header) value, index, isSelected, cellHasFocus);
+                }
                 Object text = value;
                 if (value instanceof Instance) {
                     Instance i = (Instance) value;
@@ -793,6 +801,9 @@ public class LauncherFrameFlat extends JFrame {
                     // «музей» Vanilla (16.11.2026) без «Minecraft»: «Pre-classic rd-20090515» і так довге, а з префіксом
                     // поле версії розпирало під кнопку запуску
                     String mc = com.gummer.launcher.vanilla.VanillaVersions.museumIndex(i) >= 0 ? "" : "Minecraft ";
+                    // 13.12.2026 (гаммер: «позначаємо іншим кольором та людською назвою»): першоквітневі версії рожеві, без «Minecraft»
+                    final boolean april = com.gummer.launcher.vanilla.VanillaVersions.isAprilFools(i);
+                    if (april) mc = "";
                     // 17.11.2026: копія чи збірка Modrinth: своя назва, у відкритому списку сіра версія гри перед станом
                     boolean derived = instancesModel.isNamedHere(i);
                     String derivedVer = instancesModel.derivedVersionOf(i);
@@ -810,7 +821,7 @@ public class LauncherFrameFlat extends JFrame {
                     if (fresh) dot = "";
                     if (index < 0) {
                         // закритий список: позначка і версія
-                        text = "<html><nobr>" + dot + mc + SwingHelper.htmlEscape(version) + "</nobr></html>";
+                        text = "<html><nobr>" + dot + mc + (april ? "<span style=\"color:#f39bd0\">" + SwingHelper.htmlEscape(version) + "</span>" : SwingHelper.htmlEscape(version)) + "</nobr></html>";
                     } else {
                         String status = !installed ? tr("launcher.versionNotInstalled")
                                 : i.isUpdatePending() ? tr("launcher.versionUpdate") : tr("launcher.versionInstalled");
@@ -822,7 +833,7 @@ public class LauncherFrameFlat extends JFrame {
                         if (derived && derivedVer != null) status = derivedVer + " · " + status;
                         if (fresh) status = "";
                         text = "<html>" + dot + "<b" + (installed || fresh ? "" : " style=\"color:#b4b8bf\"") + ">" + mc
-                                + SwingHelper.htmlEscape(version) + "</b>&nbsp;&nbsp;<span style=\"color:" + statusColor + ";font-size:11\">"
+                                + (april ? "<span style=\"color:#f39bd0\">" + SwingHelper.htmlEscape(version) + "</span>" : SwingHelper.htmlEscape(version)) + "</b>&nbsp;&nbsp;<span style=\"color:" + statusColor + ";font-size:11\">"
                                 + SwingHelper.htmlEscape(status) + "</span>" + newest + "</html>";
                     }
                 }
@@ -862,8 +873,19 @@ public class LauncherFrameFlat extends JFrame {
             }
         });
         installVersionPopupUi();
+        versionGroups.install(versionBox, () -> instancesModel.getGroupMembers(getSelectedInstance()), this::getSelectedInstance);
         versionBox.addActionListener(e -> {
-            if (updatingVersionBox) return;
+            if (updatingVersionBox || VersionGroups.busy(versionBox)) return;
+            if (VersionGroups.isHeader(versionBox.getSelectedItem())) {
+                // заголовок групи (стрілками на закритому полі): не версія, повернути вибрану
+                updatingVersionBox = true;
+                try {
+                    versionBox.setSelectedItem(getSelectedInstance());
+                } finally {
+                    updatingVersionBox = false;
+                }
+                return;
+            }
             Instance chosen = (Instance) versionBox.getSelectedItem();
             Instance shown = getSelectedInstance();
             if (chosen == null || chosen == shown) return;
@@ -874,6 +896,7 @@ public class LauncherFrameFlat extends JFrame {
         instancesTable.getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
                 refreshVersionBox();
+                com.gummer.launcher.manage.LoaderChoice.warm(launcher, getSelectedInstance()); // 13.12.2026: картка «Модлоадер» без очікування
                 refreshStatusRow();
                 refreshModrinthPage();
                 refreshFriendPromo();
@@ -958,7 +981,7 @@ public class LauncherFrameFlat extends JFrame {
             // 16.11.2026: список версій міняється лише коли змінилась група, і одним махом (setModel). Раніше
             // removeAllItems + addItem по одній: після кожної Swing перемірював усі рядки (HTML), з музеєм Vanilla
             // (164 версії) це ~500 рендерів на кожну зміну версії.
-            java.util.List<Instance> items = members.size() >= 2 ? members : java.util.Collections.<Instance>emptyList();
+            java.util.List<Instance> items = members.size() >= 2 ? versionGroups.view(members, shown) : java.util.Collections.<Instance>emptyList();
             boolean same = versionBox.getItemCount() == items.size();
             for (int k = 0; same && k < items.size(); k++) {
                 same = versionBox.getItemAt(k) == items.get(k);

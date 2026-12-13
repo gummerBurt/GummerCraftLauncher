@@ -136,6 +136,20 @@ public final class CompatFix {
         String byPid = byV != null ? byV.path("project_id").asText(null) : null;
         String tPid = tV != null ? tV.path("project_id").asText(null) : null;
         List<Cand> cands = new ArrayList<Cand>();
+        // 13.12.2026 (тікет #403, Fabric 26.3): спершу новіші версії мода, на який скаржаться, і лише потім версія, яку
+        // вказав автор другого. Раніше першою йшла версія автора (Iris 1.11.7 -> Sodium 0.9.2), і помічник знижував
+        // Sodium, хоча вже був Iris 1.12.x під Sodium 0.9.3; гравець потім оновив усе, і пара розійшлась знову
+        // б) новіші версії мода, на який скаржаться (несумісність зазвичай «до такої версії»), від найстарішої з новіших
+        // (перші три; решта після версії автора, щоб на неї лишились завантаження з MAX_DOWNLOADS)
+        List<JsonNode> newerRest = new ArrayList<JsonNode>();
+        if (tV != null && tPid != null) {
+            List<JsonNode> newer = listed(tPid, game, loaders, tV, true);
+            java.util.Collections.reverse(newer);
+            for (JsonNode v : newer) {
+                if (cands.size() < 3) cands.add(new Cand(v, false));
+                else newerRest.add(v);
+            }
+        }
         // а) версія, яку вказав автор другого мода (Iris 1.11.7 -> Sodium 0.9.2)
         if (tV != null && byPid != null) {
             String vid = pinned(tV, byPid);
@@ -145,12 +159,7 @@ public final class CompatFix {
             String vid = pinned(byV, tPid);
             if (vid != null && !vid.equals(tV.path("id").asText(""))) addVersion(cands, vid, false);
         }
-        // б) новіші версії мода, на який скаржаться (несумісність зазвичай «до такої версії»), від найстарішої з новіших
-        if (tV != null && tPid != null) {
-            List<JsonNode> newer = listed(tPid, game, loaders, tV, true);
-            java.util.Collections.reverse(newer);
-            for (JsonNode v : newer) cands.add(new Cand(v, false));
-        }
+        for (JsonNode v : newerRest) cands.add(new Cand(v, false));
         // в) старіші версії мода, що скаржиться, від найновішої зі старіших
         if (byV != null && byPid != null) {
             for (JsonNode v : listed(byPid, game, loaders, byV, false)) cands.add(new Cand(v, true));

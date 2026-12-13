@@ -230,7 +230,9 @@ public final class ModInfo implements java.io.Serializable {
      */
     static final class DiskCache {
         // 2 (07.12.2026, тікет #300): змінився розбір вкладених модів, а будова класу ні, тож старий кеш треба скинути тут
-        private static final int FORMAT = 2;
+        // 3 (13.12.2026, тікет #399): залежності з чужих блоків «[[dependencies.examplemod]]» більше не читаються
+        // 4 (13.12.2026): незаповнений шаблон neoforge.mods.toml більше не основний опис
+        private static final int FORMAT = 4;
         private static final java.util.Set<String> ALLOWED = new java.util.HashSet<String>(java.util.Arrays.asList(
                 ModInfo.class.getName(), String.class.getName(), java.util.TreeSet.class.getName(), java.util.TreeMap.class.getName(),
                 java.util.ArrayList.class.getName(), java.util.HashSet.class.getName(), java.util.HashMap.class.getName(),
@@ -406,6 +408,9 @@ public final class ModInfo implements java.io.Serializable {
             String fabric = text(zip, "fabric.mod.json");
             String neo = text(zip, "META-INF/neoforge.mods.toml");
             String old = text(zip, "META-INF/mods.toml");
+            // 13.12.2026 (WarBorn Renewed 0.6.x): neoforge.mods.toml лишився незаповненим шаблоном («modId = "${mod_id}"»),
+            // справжній опис лише в mods.toml. Такий шаблон не опис (його не прочитає і NeoForge), тож береться mods.toml
+            if (neo != null && old != null && templated(neo)) neo = null;
             if (fabric != null) return forgeViews(fabric(MAPPER.readTree(fabric), zip, jar), old, neo, zip, jar);
             String quilt = text(zip, "quilt.mod.json");
             if (quilt != null) return forgeViews(quilt(MAPPER.readTree(quilt), jar), old, neo, zip, jar);
@@ -445,6 +450,17 @@ public final class ModInfo implements java.io.Serializable {
             }
         }
         return null;
+    }
+
+    /** modId першого {@code [[mods]]} незаповнений: «${mod_id}». */
+    static boolean templated(String toml) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?m)^\\s*modId\\s*=\\s*[\"']([^\"']*)[\"']").matcher(toml);
+        int mods = toml.indexOf("[[mods]]");
+        while (m.find()) {
+            if (mods >= 0 && m.start() < mods) continue;
+            return m.group(1).contains("${");
+        }
+        return false;
     }
 
     /** Опис з боку Fabric чи Quilt плюс описи Forge і NeoForge з того ж jar, якщо вони є ({@link #neoView}). */
@@ -753,6 +769,9 @@ public final class ModInfo implements java.io.Serializable {
         return null;
     }
 
+    /** 13.12.2026: службовий ключ блоку залежностей: id мода з заголовка «[[dependencies.<id>]]». */
+    private static final String DEP_OWNER = "\u0000owner";
+
     /** Forge і NeoForge: перший блок [[mods]] файлу TOML. Повний розбір TOML не потрібен: лише кілька рядкових ключів. */
     private static ModInfo forge(String toml, ZipFile zip, File jar) throws IOException {
         Map<String, String> top = new java.util.HashMap<String, String>(), mod = null;
@@ -773,7 +792,12 @@ public final class ModInfo implements java.io.Serializable {
                     if (mod == null) mod = cur;
                     else more.add(cur);
                 }
-                else if (header.startsWith("[[dependencies.")) deps.add(cur = new java.util.HashMap<String, String>());
+                else if (header.startsWith("[[dependencies.")) {
+                    deps.add(cur = new java.util.HashMap<String, String>());
+                    // 13.12.2026 (тікет #399): чиї це залежності («[[dependencies.spore]]»), див. нижче
+                    String owner = header.substring("[[dependencies.".length()).replace("]]", "").replace("\"", "").replace("'", "").trim();
+                    cur.put(DEP_OWNER, owner);
+                }
                 else cur = null; // [mc-publish] та інше
                 i = eol + 1;
                 continue;
@@ -830,7 +854,18 @@ public final class ModInfo implements java.io.Serializable {
         // 02.12.2026 (власник: «Цього помічник не побачив», cruisemissiles без geckolib у NeoForge 1.21.1): вкладені моди
         // Forge і NeoForge (META-INF/jarjar), щоб перевірка «бракує мода» знала, що їх дає цей jar
         jarjar(zip, m);
+        // 13.12.2026 (тікет #399, Spore 2.2.0j): Forge і NeoForge беруть залежності лише з «[[dependencies.<modId>]]» модів
+        // цього файлу. У Spore вони під «[[dependencies.examplemod]]» (шаблон автора), тож межа «minecraft [1.20,1.20.1)»
+        // грі байдужа, а помічник казав «цей мод для іншої версії Minecraft». Чужі блоки не читаємо; id з «${...}»
+        // (не підставлено при збірці) не перевіряємо, як раніше
+        java.util.Set<String> ownIds = new java.util.HashSet<String>();
+        boolean templated = false;
+        for (Map<String, String> x : more) if (x.get("modId") != null) ownIds.add(x.get("modId").trim());
+        if (mod.get("modId") != null) ownIds.add(mod.get("modId").trim());
+        for (String id : ownIds) templated |= id.contains("${");
         for (Map<String, String> d : deps) {
+            String owner = d.get(DEP_OWNER);
+            if (!templated && !ownIds.isEmpty() && owner != null && !owner.isEmpty() && !owner.contains("${") && !ownIds.contains(owner)) continue;
             // Forge: mandatory = true; NeoForge 1.20.2+: type = "required"; лише серверні залежності клієнту не потрібні
             boolean required = "true".equalsIgnoreCase(d.get("mandatory")) || "required".equalsIgnoreCase(d.get("type"));
             if (required && !"SERVER".equalsIgnoreCase(d.get("side"))) m.depend(d.get("modId"));
