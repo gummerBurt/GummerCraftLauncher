@@ -491,7 +491,7 @@ public final class CrashDialog {
         final String detail = d.detail != null && !d.detail.isEmpty() ? " (" + d.detail + ")" : "";
         // 18.11.2026: у збірках Modrinth, копіях і розділах «Перевстановити» моди не чіпає (HardResetter), тож для
         // причин у модах там радимо вкладку модів і «Повернути до початкового стану», а не перевстановлення
-        final boolean ownMods = (instance.isMrpack() || instance.isCopy() || instance.isBuiltIn()) && !instance.isVanilla()
+        final boolean ownMods = (instance.isMrpack() || instance.isCopy() || instance.isBuiltIn()) && !instance.isVanillaLike()
                 && !com.gummer.launcher.manage.InstanceMods.packModsLocked(instance);
         final boolean modCause = MOD_KEYS.contains(d.key);
         // 25.11.2026 (тікет #122): завантажувач збірки, який можна підняти кнопкою (своя збірка, той самий завантажувач)
@@ -533,6 +533,8 @@ public final class CrashDialog {
                 // 11.12.2026 (тікети #347, #348, #352): кеш Fabric, і на диску мало місця
                 : "fabricCache".equals(d.key) && d.freeBytes >= 0 && d.freeBytes < DiskCheck.TIGHT * 2 ? "crash.fabricCache.adviceDisk"
                 : "driver".equals(d.key) && d.glCrash ? "crash.driver.adviceGl"
+                // 14.12.2026 (тікет #409): драйвер не дав OpenGL зовсім
+                : "driver".equals(d.key) && d.noGl ? "crash.driver.adviceNoGl"
                 // 30.11.2026 (тікет #142): мод, на який посилаються дані світу, є, але не тієї версії; чи без назви даних
                 : "worldDataMissing".equals(d.key) && d.modPresent ? "crash.worldDataMissing.adviceHave"
                 : "worldDataMissing".equals(d.key) && d.depName == null ? "crash.worldDataMissing.adviceNoPack"
@@ -872,6 +874,25 @@ public final class CrashDialog {
                     com.gummer.launcher.util.Gpu.setChoice(instance, com.gummer.launcher.util.Gpu.DISCRETE_GPU);
                     com.skcraft.launcher.persistence.Persistence.commitAndForget(instance);
                     java.util.logging.Logger.getLogger(CrashDialog.class.getName()).info("Graphics card for " + instance.getName() + " set to discrete: " + gpu);
+                    dialog.dispose();
+                    JOptionPane.showMessageDialog(owner, tr("crash.discreteGpuSet", gpu), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                });
+                if (primary == null) primary = b;
+                else buttons.add(b);
+            }
+        }
+        // 14.12.2026 (тікет #409, RTX 3050 і Radeon 740M): окрема відеокарта не дає OpenGL, а в ПК є ще вбудована: грати
+        // на ній, поки драйвер не полагоджено
+        if (d.noGl && com.gummer.launcher.util.Gpu.choiceSupported() && com.gummer.launcher.util.Gpu.adaptersReady()
+                && com.gummer.launcher.util.Gpu.choice(instance) == com.gummer.launcher.util.Gpu.DISCRETE_GPU) {
+            final String gpu = com.gummer.launcher.util.Gpu.integratedOfHybrid();
+            if (gpu != null) {
+                JButton b = new JButton(tr("crash.action.discreteGpu", gpu));
+                b.setToolTipText(tr("crash.action.discreteGpuTip"));
+                b.addActionListener(e -> {
+                    com.gummer.launcher.util.Gpu.setChoice(instance, com.gummer.launcher.util.Gpu.INTEGRATED_GPU);
+                    com.skcraft.launcher.persistence.Persistence.commitAndForget(instance);
+                    java.util.logging.Logger.getLogger(CrashDialog.class.getName()).info("Graphics card for " + instance.getName() + " set to integrated: " + gpu);
                     dialog.dispose();
                     JOptionPane.showMessageDialog(owner, tr("crash.discreteGpuSet", gpu), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
                 });

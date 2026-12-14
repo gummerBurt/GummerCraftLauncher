@@ -31,7 +31,15 @@ final class WorldWho {
 
     /** Заголовок, два перемикачі і «Обрати друзів (N)». */
     static JPanel panel() {
-        JPanel p = new JPanel(new MigLayout("insets 0, gap 12 2, fillx", "[][][grow]", ""));
+        return panel(false, null);
+    }
+
+    /**
+     * @param stacked перемикачі один під одним (вікно приватності)
+     * @param changed після кожної зміни
+     */
+    private static JPanel panel(boolean stacked, Runnable changed) {
+        JPanel p = new JPanel(new MigLayout("insets 0, gap 12 2, fillx" + (stacked ? ", wrap 1" : ""), stacked ? "[]" : "[][][grow]", ""));
         p.setOpaque(false);
         JLabel title = new JLabel(tr("worldWho.title"));
         title.setFont(title.getFont().deriveFont(Font.BOLD));
@@ -50,22 +58,73 @@ final class WorldWho {
         all.addActionListener(e -> {
             Friends.setWorldWho(false, null);
             pick.setEnabled(false);
+            run(changed);
         });
         chosen.addActionListener(e -> {
             Friends.setWorldWho(true, null);
             pick.setEnabled(true);
             // нікого ще не обрано: одразу список, інакше світ не побачить ніхто
-            if (Friends.worldChosen().isEmpty()) pick(p, () -> pick.setText(pickText()));
+            if (chosenCount() == 0) pick(p, () -> pick.setText(pickText()));
+            run(changed);
         });
-        pick.addActionListener(e -> pick(p, () -> pick.setText(pickText())));
+        pick.addActionListener(e -> {
+            pick(p, () -> pick.setText(pickText()));
+            run(changed);
+        });
         p.add(all);
         p.add(chosen);
-        p.add(pick, "h 30!, wrap");
+        p.add(pick, stacked ? "h 30!, gapleft 24, gaptop 4" : "h 30!, wrap");
         return p;
     }
 
+    private static void run(Runnable r) {
+        if (r != null) r.run();
+    }
+
     private static String pickText() {
-        return tr("worldWho.pick", Friends.worldChosen().size());
+        return tr("worldWho.pick", chosenCount());
+    }
+
+    /** Скільки обраних справді є в друзях: видалений друг лишається в списку ніків, та світу вже не бачить. */
+    static int chosenCount() {
+        Set<String> chosen = Friends.worldChosen();
+        Friends.State s = Friends.state();
+        if (s == null) return chosen.size();
+        int n = 0;
+        for (Friend f : s.friends) if (chosen.contains(f.nick.toLowerCase(Locale.ROOT))) n++;
+        return n;
+    }
+
+    /**
+     * 14.12.2026 (тестер Vemchik: «вкладку "хто з друзів бачить світ" винести»): рідкі налаштування вкладки «Друзі»
+     * у своєму вікні. Діють одразу, як і раніше.
+     */
+    static void privacyDialog(Component parent) {
+        JPanel body = privacyBody();
+        LookUi.freeze(body);
+        Object[] options = {tr("serverAccount.close")};
+        JOptionPane.showOptionDialog(parent, body, tr("friends.privacy.title"), JOptionPane.DEFAULT_OPTION,
+                JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
+    }
+
+    static JPanel privacyBody() {
+        JPanel body = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 10", "[380!,fill]", ""));
+        JCheckBox playing = new JCheckBox(tr("friends.showPlaying"));
+        playing.setOpaque(false);
+        playing.setSelected(Friends.showPlaying());
+        playing.addActionListener(e -> {
+            com.gummer.launcher.prefs.LauncherPrefs.set(Friends.SHOW_PLAYING, playing.isSelected());
+            Friends.refreshNow();
+        });
+        // місце під попередження є завжди: вікно після показу вже не змінює розмір
+        JTextArea warn = KidUi.dialogText(tr("friends.privacy.noneText"), 380);
+        Color text = warn.getForeground(), none = new Color(0, 0, 0, 0);
+        Runnable paint = () -> warn.setForeground(Friends.worldOnlyChosen() && chosenCount() == 0 ? text : none);
+        body.add(panel(true, paint));
+        body.add(warn);
+        body.add(playing);
+        paint.run();
+        return body;
     }
 
     /** Список друзів з галочками: кому видно мій світ. */

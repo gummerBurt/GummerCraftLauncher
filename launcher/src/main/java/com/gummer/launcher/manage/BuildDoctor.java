@@ -446,7 +446,7 @@ public final class BuildDoctor {
                 long total = MemoryAdvice.totalMb();
                 if (MemoryAdvice.tooMuch(max)) {
                     r.findings.add(new Finding(Kind.MEMORY, tr("helper.find.memoryTooMuch", MemoryAdvice.gb(max), MemoryAdvice.gb(total)), false, true));
-                } else if (!instance.isVanilla()) {
+                } else if (!instance.isVanillaLike()) {
                     int mods = MemoryAdvice.modCount(instance);
                     int want = MemoryAdvice.forMods(mods);
                     if (max < want) {

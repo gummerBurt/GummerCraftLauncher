@@ -209,7 +209,7 @@ public final class ModrinthBrowse {
      * OptiFine чи Oculus (Oculus читає шейдери Iris). Vanilla - жодного (null).
      */
     public static String[] shaderLoadersOf(Instance instance) {
-        if (instance.isVanilla()) return null;
+        if (instance.isVanillaLike()) return null;
         // StalDayZ: Forge 1.16.5 з OptiFine у модпаку (opt.jar); шейдери OptiFine і Iris одного формату
         if (instance.isForgeLike() || InstanceMods.packModsLocked(instance)) return new String[]{"iris", "optifine"};
         return new String[]{"iris"};
@@ -225,12 +225,12 @@ public final class ModrinthBrowse {
         if (kind == Kind.MODPACK) {
             // 17.11.2026: модпаки лише в розділах Fabric, Quilt, Forge, NeoForge і їхніх копіях (не в модпаках
             // GummerCraft і не в Modrinth-збірках: там «ще один модпак» плутав би)
-            if (!(instance.isBuiltIn() || instance.isCopy()) || instance.isVanilla() || instance.isMrpack()) return null;
+            if (!(instance.isBuiltIn() || instance.isCopy()) || instance.isVanillaLike() || instance.isMrpack()) return null;
             String[] l = loadersOf(Kind.MOD, instance);
             return l == null ? null : new String[]{l[0]};
         }
         if (kind != Kind.MOD) return null;
-        if (instance.isVanilla()) return null;
+        if (instance.isVanillaLike()) return null;
         // 17.11.2026: модпаки GummerCraft з CDN теж (вони на Fabric, сервер клієнтські моди не звіряє); StalDayZ ні:
         // його сервер звіряє моди (ModWhiteList), packBaseOf для нього дає null
         if (!instance.isBuiltIn() && !instance.isCopy()) {

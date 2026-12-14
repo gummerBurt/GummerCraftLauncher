@@ -72,6 +72,40 @@ public final class ModRollback {
     private ModRollback() {
     }
 
+    /**
+     * 14.12.2026 (замір: «Моди» першим разом після оновлення модів тримали вікно ~250 мс): версію збереженого jar рядок
+     * списку читав сам, у потоці інтерфейсу. Тут вона читається наперед, у фоні, разом з рештою модів; далі з кешу ModInfo.
+     */
+    public static void warm(File modsDir) {
+        for (File prev : kept(modsDir)) {
+            if (known(prev)) continue;
+            ModInfo.of(prev);
+            WARMED.add(prev.getAbsolutePath());
+        }
+    }
+
+    /** Чи версії всіх збережених jar уже прочитані, тож рядки списку нічого не читатимуть з диска. */
+    public static boolean warmed(File modsDir) {
+        for (File prev : kept(modsDir)) if (!known(prev)) return false;
+        return true;
+    }
+
+    /** Уже читані тут файли: битий jar у кеш ModInfo не потрапляє, і без цього переліку читався б щоразу. */
+    private static final java.util.Set<String> WARMED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static boolean known(File prev) {
+        return WARMED.contains(prev.getAbsolutePath()) || ModInfo.peek(prev) != null;
+    }
+
+    private static List<File> kept(File modsDir) {
+        List<File> out = new ArrayList<File>();
+        for (JsonNode e : read(modsDir)) {
+            File prev = new File(store(modsDir), e.path("prev").asText("-"));
+            if (System.currentTimeMillis() - e.path("time").asLong(0) <= KEEP_MS && prev.isFile()) out.add(prev);
+        }
+        return out;
+    }
+
     private static File store(File modsDir) {
         return new File(new File(modsDir.getParentFile(), ".gummer"), "mod-prev");
     }

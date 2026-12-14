@@ -311,7 +311,7 @@ final class KidUi {
         private boolean hover, keyFocus, selected, selectable;
         private int focusCount;
         private Runnable action;
-        final JLabel status = new JLabel();
+        final JLabel status = com.gummer.launcher.look.Loading.autoDots(new JLabel()); // 14.12.2026: «Перевіряю...» плитки з крапками, що біжать
         private final java.util.List<Runnable> listeners = new java.util.ArrayList<Runnable>();
 
         Tile(FunIcon.Kind icon, String title, String sub, int width) {

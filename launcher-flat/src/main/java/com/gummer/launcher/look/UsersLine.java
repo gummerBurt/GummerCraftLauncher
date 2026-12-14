@@ -34,12 +34,13 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  * {@code dialog.UsersChip} під прапорцями).
  * Гаммер: «треба якось гарно оформити, а не просто черговий рядок під кодом на гіті». Тому картка: темна напівпрозора
  * плашка з тонкою рамкою, ліворуч кольорова іконка «друзі» ({@link FunIcon.Kind#FRIENDS}) у зеленому колі, праворуч
- * підпис дослівно з lang (переноситься по словах) і число великим зеленим окремим рядком.
+ * підпис дослівно з lang і число зеленим. 14.12.2026 (гаммер: «зроби не таким високим»): в один рядок, а якщо не
+ * влазить (великий шрифт, інша мова), підпис переноситься по словах і число стає окремим рядком, як раніше.
  * Числа немає ({@link LauncherUsers#get()} = -1): картка схована і місця не займає.
  */
 public final class UsersLine extends JComponent {
 
-    private static final int PAD = 10, ICON = 34, GAP = 10, ARC = 14;
+    private static final int PAD = 10, PAD_Y = 6, ICON = 24, GAP = 10, ARC = 12;
     private static final Color GREEN = new Color(0x7FD36A);
 
     private final Runnable onChange = new Runnable() {
@@ -93,8 +94,8 @@ public final class UsersLine extends JComponent {
     private void setFonts() {
         Font f = UIManager.getFont("Label.font");
         if (f == null) f = new Font(Font.SANS_SERIF, Font.PLAIN, 12);
-        small = f.deriveFont(Font.PLAIN, (float) (11.5 * zoom));
-        big = f.deriveFont(Font.BOLD, (float) (21 * zoom));
+        small = f.deriveFont(Font.PLAIN, (float) (12.5 * zoom));
+        big = f.deriveFont(Font.BOLD, (float) (17 * zoom));
     }
 
     private NumberFormat numberFormat() {
@@ -180,10 +181,16 @@ public final class UsersLine extends JComponent {
         return Math.max(40, outerWidth() - px(PAD) * 2 - px(ICON) - px(GAP));
     }
 
+    /** Підпис і число поміщаються поруч. */
+    private boolean oneRow() {
+        return !number.isEmpty() && TextFit.widest(small, caption) + px(6) + TextFit.widest(big, number) <= textWidth();
+    }
+
     private int contentHeight() {
+        if (oneRow()) return Math.max(px(ICON), getFontMetrics(big).getHeight()) + px(PAD_Y) * 2 + getInsets().top + getInsets().bottom;
         int textH = lines(textWidth()).size() * getFontMetrics(small).getHeight()
                 + (number.isEmpty() ? 0 : getFontMetrics(big).getAscent() + px(2));
-        return Math.max(px(ICON), textH) + px(PAD) * 2 + getInsets().top + getInsets().bottom;
+        return Math.max(px(ICON), textH) + px(PAD_Y) * 2 + getInsets().top + getInsets().bottom;
     }
 
     @Override
@@ -245,11 +252,21 @@ public final class UsersLine extends JComponent {
             g.fillOval(ix, iy, px(ICON), px(ICON));
             g.setColor(new Color(0x7F, 0xD3, 0x6A, 110));
             g.drawOval(ix, iy, px(ICON) - 1, px(ICON) - 1);
-            int inner = px(ICON) - px(10);
-            new FunIcon(FunIcon.Kind.FRIENDS, inner).paintIcon(this, g, ix + px(5), iy + px(5));
+            int inner = px(ICON) - px(8);
+            new FunIcon(FunIcon.Kind.FRIENDS, inner).paintIcon(this, g, ix + px(4), iy + px(4));
             // текст
             TextAA.apply(g);
             FontMetrics sm = g.getFontMetrics(small), bm = g.getFontMetrics(big);
+            if (oneRow()) {
+                int x = ix + px(ICON) + px(GAP), base = (h - bm.getHeight()) / 2 + bm.getAscent();
+                g.setFont(small);
+                g.setColor(textColor);
+                g.drawString(caption, x, base);
+                g.setFont(big);
+                g.setColor(GREEN);
+                g.drawString(number, x + sm.stringWidth(caption) + px(6), base);
+                return;
+            }
             List<String> ls = lines(textWidth());
             int textH = ls.size() * sm.getHeight() + (number.isEmpty() ? 0 : bm.getAscent() + px(2));
             int tx = ix + px(ICON) + px(GAP);

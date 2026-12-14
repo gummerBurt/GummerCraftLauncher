@@ -60,7 +60,7 @@ public final class LoaderVersion {
 
     /** Що стоїть у збірці, або null (не збірка з модами, модпак GummerCraft, версія невідома). */
     public static LoaderVersion of(Instance instance) {
-        if (instance == null || instance.isVanilla() || !(instance.isBuiltIn() || instance.isCopy())) return null;
+        if (instance == null || instance.isVanillaLike() || !(instance.isBuiltIn() || instance.isCopy())) return null;
         File dir = instance.peekDir();
         if (dir == null) return null;
         String game = InstanceCopies.minecraftVersionOf(instance);
@@ -88,7 +88,7 @@ public final class LoaderVersion {
      * або null (тоді встановиться рекомендована). null: не така збірка.
      */
     public static LoaderVersion beforeInstall(Instance instance) {
-        if (instance == null || instance.isInstalled() || instance.isVanilla() || instance.isMrpack()) return null;
+        if (instance == null || instance.isInstalled() || instance.isVanillaLike() || instance.isMrpack()) return null;
         if (!(instance.isBuiltIn() || instance.isCopy())) return null;
         String l = instance.isQuilt() ? "quilt" : instance.isFabric() ? "fabric" : null;
         if (l == null && instance.isForgeLike()) {

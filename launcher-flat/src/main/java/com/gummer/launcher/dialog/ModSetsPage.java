@@ -256,7 +256,7 @@ final class ModSetsPage extends JPanel {
         final String id;
         final JTextArea status;
         final JPanel rows = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 2, fillx", "[grow,fill]", ""));
-        final JButton install = LookUi.primary(new JButton(tr("sets.install")));
+        final JButton install = com.gummer.launcher.look.Loading.autoDots(LookUi.primary(new JButton(tr("sets.install")))); // 14.12.2026
         final JButton remove = LookUi.secondary(new JButton(tr("sets.remove")));
         final Map<String, JCheckBox> boxes = new LinkedHashMap<String, JCheckBox>();
         JCheckBox packBox;

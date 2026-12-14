@@ -39,6 +39,8 @@ public class FlatBackgroundPanel3 extends JPanel {
         final int backgroundDx, backgroundDy;
         final Image logo;
         final int logoDx, logoDy;
+        /** 14.12.2026: напис Horizon замість лого (look.HorizonHero, hero=horizon). */
+        boolean hero;
 
         Scene(Image background, boolean packBackground, int backgroundDx, int backgroundDy, Image logo, int logoDx, int logoDy) {
             this.background = background;
@@ -129,6 +131,7 @@ public class FlatBackgroundPanel3 extends JPanel {
                 intOf(layout, "background.x"), intOf(layout, "background.y"),
                 FlatBackgroundPanel.isBrowserLook(packName) ? FlatBackgroundPanel.NO_LOGO // 17.11.2026: сторінка Modrinth
                         : logo != null ? logo : defaultLogo, intOf(layout, "logo.x"), intOf(layout, "logo.y"));
+        next.hero = com.gummer.launcher.look.HorizonHero.wants(layout);
         if (next.looksSame(current)) return;
 
         if (!animate || com.gummer.launcher.look.LookTheme.LITE) {
@@ -299,6 +302,16 @@ public class FlatBackgroundPanel3 extends JPanel {
     private void paintLogo3(Graphics2D g2, Scene s, float alpha) {
         Image image = s.logo;
         if (image == null || alpha <= 0.0F || logoSlot == null) return;
+        if (s.hero) {
+            // 14.12.2026: напис Horizon у слоті героя, притиснутий до лівого нижнього кута, цілим кроком пікселя
+            double hds = com.gummer.launcher.look.DevicePixels.scale(g2);
+            java.awt.image.BufferedImage hero = com.gummer.launcher.look.HorizonHero.render(logoSlot.width, logoSlot.height, hds);
+            if (hero == null) return;
+            int hw = (int) Math.round(hero.getWidth() / hds), hh = (int) Math.round(hero.getHeight() / hds);
+            g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.min(1.0F, alpha)));
+            com.gummer.launcher.look.DevicePixels.draw(g2, hero, logoSlot.x, logoSlot.y + logoSlot.height - hh, hw, hh);
+            return;
+        }
         Rectangle r = logoBounds.computeIfAbsent(image, FlatBackgroundPanel3::opaqueBounds);
         if (r.width <= 0 || r.height <= 0) return;
         double k = Math.min(1.0, Math.min(logoSlot.width / (double) r.width, logoSlot.height / (double) r.height));
@@ -341,7 +354,7 @@ public class FlatBackgroundPanel3 extends JPanel {
      */
     public static String lookKey(com.skcraft.launcher.Instance i) {
         if (i == null) return null;
-        return i.isVanilla() ? com.gummer.launcher.vanilla.VanillaVersions.GROUP
+        return i.isVanilla() ? com.gummer.launcher.vanilla.VanillaVersions.GROUP : i.isHorizon() ? com.gummer.launcher.horizon.Horizon.GROUP
                 : i.isFabric() ? com.gummer.launcher.fabric.FabricVersions.GROUP
                 : i.isQuilt() ? com.gummer.launcher.quilt.QuiltVersions.GROUP
                 : i.isMrpack() ? com.gummer.launcher.manage.InstanceCopies.sectionOf(i) // 17.11.2026: оформлення свого завантажувача
@@ -351,7 +364,7 @@ public class FlatBackgroundPanel3 extends JPanel {
     /** Те саме за назвою паку (до завантаження списку збірок, з config.lastInstance). */
     public static String lookKeyOfName(String last) {
         if (last == null) return null;
-        return last.startsWith(com.gummer.launcher.vanilla.VanillaVersions.GROUP + "-") ? com.gummer.launcher.vanilla.VanillaVersions.GROUP
+        return last.startsWith(com.gummer.launcher.vanilla.VanillaVersions.GROUP + "-") ? com.gummer.launcher.vanilla.VanillaVersions.GROUP : com.gummer.launcher.horizon.Horizon.isHorizonName(last) ? com.gummer.launcher.horizon.Horizon.GROUP
                 : last.startsWith(com.gummer.launcher.fabric.FabricVersions.PREFIX) ? com.gummer.launcher.fabric.FabricVersions.GROUP
                 : last.startsWith(com.gummer.launcher.quilt.QuiltVersions.PREFIX) ? com.gummer.launcher.quilt.QuiltVersions.GROUP
                 : last.startsWith(com.gummer.launcher.modrinth.MrpackPacks.PREFIX) ? com.gummer.launcher.vanilla.VanillaVersions.GROUP

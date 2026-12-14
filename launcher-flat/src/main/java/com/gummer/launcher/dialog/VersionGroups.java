@@ -24,22 +24,34 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  * зараз все трохи засрано»): у списку версій Vanilla першоквітневі і «музей» (релізи до 1.7.10, Beta, Alpha, Classic,
  * Pre-classic) сховані під рядками-заголовками, що розгортаються кліком, і список не закривається. Встановлені версії
  * з цих груп лишаються на своєму місці вгорі. Група, де вибрана версія, розгорнута, коли гравець на неї переходить.
+ * 14.12.2026: третя група «Снапшоти» (старі снапшоти, тобто ті, чия версія вже вийшла в реліз), у ній підгрупи «рік ·
+ * снапшоти до версії». Снапшоти ще не випущеної версії стоять, як і раніше, під останнім релізом поза групою.
  * Спільне для трьох виглядів ({@link LauncherFrameFlat}, {@link LauncherFrameFlat2}, {@link LauncherFrameFlat3}).
  */
 final class VersionGroups {
 
     static final String APRIL = "april";
     static final String OLD = "old";
+    /** 14.12.2026: старі снапшоти (вийшли до свого релізу); підгрупи «snap:<реліз>». */
+    static final String SNAP = "snap";
+    private static final String SNAP_SUB = "snap:";
     private static final String BUSY = "gummer.versionGroupsBusy";
 
     /** Рядок-заголовок групи в списку версій. Не вибирається. */
     static final class Header extends Instance {
         final String kind;
+        /** Для підгрупи снапшотів: реліз, до якого вони («1.20.5»); інакше null. */
+        final String release;
         int count;
         boolean open;
 
         Header(String kind) {
+            this(kind, null);
+        }
+
+        Header(String kind, String release) {
             this.kind = kind;
+            this.release = release;
             setName("~group-" + kind);
             setTitle(kind);
         }
@@ -47,6 +59,9 @@ final class VersionGroups {
 
     private final Header april = new Header(APRIL);
     private final Header old = new Header(OLD);
+    private final Header snap = new Header(SNAP);
+    /** Підгрупи снапшотів за релізом; ті самі об'єкти між перебудовами (модель списку порівнює рядки за тотожністю). */
+    private final java.util.Map<String, Header> snapSubs = new java.util.HashMap<String, Header>();
     private final Set<String> opened = new HashSet<String>();
     private Instance lastShown;
 
@@ -63,6 +78,7 @@ final class VersionGroups {
         if (i == null || i instanceof Header) return null;
         if (i.isLocal() && i.isInstalled()) return null; // встановлені на своєму місці
         if (VanillaVersions.aprilIndex(i) >= 0) return APRIL;
+        if (VanillaVersions.oldSnapshotTarget(i) != null) return SNAP;
         if (VanillaVersions.museumIndex(i) >= 0) return OLD;
         return null;
     }
@@ -73,18 +89,22 @@ final class VersionGroups {
             lastShown = shown;
             String g = groupOf(shown);
             if (g != null) opened.add(g);
+            if (SNAP.equals(g)) opened.add(SNAP_SUB + VanillaVersions.oldSnapshotTarget(shown));
         }
         List<Instance> rest = new ArrayList<Instance>();
         List<Instance> a = new ArrayList<Instance>();
         List<Instance> o = new ArrayList<Instance>();
+        List<Instance> s = new ArrayList<Instance>();
         for (Instance i : members) {
             String g = groupOf(i);
             if (APRIL.equals(g)) a.add(i);
+            else if (SNAP.equals(g)) s.add(i);
             else if (OLD.equals(g)) o.add(i);
             else rest.add(i);
         }
-        if (a.size() + o.size() < 2) return members; // ховати нічого: як було
+        if (a.size() + o.size() + s.size() < 2) return members; // ховати нічого: як було
         List<Instance> out = new ArrayList<Instance>(rest);
+        addSnapshots(out, s);
         add(out, april, a);
         add(out, old, o);
         return out;
@@ -98,11 +118,45 @@ final class VersionGroups {
         if (h.open) out.addAll(items);
     }
 
+    /**
+     * 14.12.2026: група «Снапшоти», у ній підгрупа на кожен реліз («2024 · снапшоти до 1.20.5»), від новішого. Снапшоти
+     * в members уже стоять за релізом і від новішого (Instance.compareTo), тож порядок підгруп той самий.
+     */
+    private void addSnapshots(List<Instance> out, List<Instance> items) {
+        if (items.isEmpty()) return;
+        snap.count = items.size();
+        snap.open = opened.contains(SNAP);
+        out.add(snap);
+        if (!snap.open) return;
+        java.util.Map<String, List<Instance>> byRelease = new java.util.LinkedHashMap<String, List<Instance>>();
+        for (Instance i : items) {
+            String r = VanillaVersions.oldSnapshotTarget(i);
+            List<Instance> l = byRelease.get(r);
+            if (l == null) byRelease.put(r, l = new ArrayList<Instance>());
+            l.add(i);
+        }
+        for (java.util.Map.Entry<String, List<Instance>> e : byRelease.entrySet()) {
+            Header h = snapSubs.get(e.getKey());
+            if (h == null) snapSubs.put(e.getKey(), h = new Header(SNAP_SUB + e.getKey(), e.getKey()));
+            add(out, h, e.getValue());
+        }
+    }
+
     /** Текст рядка-заголовка (HTML). */
     static String html(Header h) {
         String arrow = h.open ? "▾" : "▸";
-        String color = APRIL.equals(h.kind) ? "#f39bd0" : "#c9b98a";
-        String hint = OLD.equals(h.kind) ? tr("launcher.versionGroup.oldHint") + " · " : "";
+        if (h.release != null) {
+            // підгрупа снапшотів: відступ, рік і реліз
+            String years = VanillaVersions.snapshotYears(h.release);
+            String text = years != null ? tr("launcher.versionGroup.snapFor", years, h.release)
+                    : tr("launcher.versionGroup.snapForNoYear", h.release);
+            return "<html><nobr>&nbsp;&nbsp;&nbsp;&nbsp;<span style=\"color:#9cc4e4\">" + arrow + "&nbsp;"
+                    + SwingHelper.htmlEscape(text) + "</span>&nbsp;&nbsp;"
+                    + "<span style=\"color:#8a8f98;font-size:11\">" + h.count + "</span></nobr></html>";
+        }
+        String color = APRIL.equals(h.kind) ? "#f39bd0" : SNAP.equals(h.kind) ? "#9cc4e4" : "#c9b98a";
+        String hint = OLD.equals(h.kind) ? tr("launcher.versionGroup.oldHint") + " · "
+                : SNAP.equals(h.kind) ? tr("launcher.versionGroup.snapHint") + " · " : "";
         return "<html><nobr><span style=\"color:" + color + "\">" + arrow + "&nbsp;<b>"
                 + SwingHelper.htmlEscape(tr("launcher.versionGroup." + h.kind)) + "</b></span>&nbsp;&nbsp;"
                 + "<span style=\"color:#8a8f98;font-size:11\">" + SwingHelper.htmlEscape(hint) + h.count + "</span></nobr></html>";

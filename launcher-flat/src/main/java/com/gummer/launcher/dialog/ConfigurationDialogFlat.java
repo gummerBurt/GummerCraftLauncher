@@ -463,7 +463,11 @@ public class ConfigurationDialogFlat extends JDialog {
 
     private void reloadJavaRows(final JPanel rows) {
         rows.removeAll();
-        rows.add(LookUi.body(SharedLocale.tr("settings.javaUpd.loading"), true), "wmin 0");
+        // 14.12.2026: крапки, що біжать, замість статичного «Перевіряю версії…»
+        com.gummer.launcher.look.Loading.Dots wait = new com.gummer.launcher.look.Loading.Dots();
+        wait.setForeground(com.gummer.launcher.look.LookTheme.palette().text2);
+        wait.busy(SharedLocale.tr("settings.javaUpd.loading").replaceAll("[.\u2026]+$", ""));
+        rows.add(wait, "wmin 0");
         rows.revalidate();
         rows.repaint();
         launcher.getExecutor().submit(() -> {

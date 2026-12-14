@@ -59,6 +59,8 @@ public class FlatBackgroundPanel2 extends JPanel {
         final Image logo;
         int logoX, logoY, logoScale = 100;
         int bgX, bgY, bgScale = 100;
+        /** 14.12.2026: напис Horizon замість лого (look.HorizonHero, hero=horizon). */
+        boolean hero;
 
         Scene(String key, Image background, Image logo) {
             this.key = key;
@@ -158,6 +160,7 @@ public class FlatBackgroundPanel2 extends JPanel {
         Scene next = new Scene(key, background != null ? background : defaultBackground,
                 FlatBackgroundPanel.isBrowserLook(key) ? FlatBackgroundPanel.NO_LOGO : logo != null ? logo : defaultLogo);
         applyValues(next);
+        next.hero = com.gummer.launcher.look.HorizonHero.wants(layout);
         if (next.looksSame(current)) {
             current = next;
             return;
@@ -218,8 +221,13 @@ public class FlatBackgroundPanel2 extends JPanel {
         return all;
     }
 
-    /** Лишився для сумісності з LauncherFrameFlat2: логотип стоїть нижче за навігацію, межа не потрібна. */
+    /** 14.12.2026: ліва межа кнопок угорі. Логотип стоїть нижче за них, межа потрібна лише напису Horizon. */
+    private int logoLimit = Integer.MAX_VALUE;
+
     public void setLogoLimit(int x) {
+        if (logoLimit == x) return;
+        logoLimit = x;
+        repaint();
     }
 
     /** 16.11.2026: спільний кеш трьох виглядів, розпакований наперед у фоні (look.FrameImages). */
@@ -366,6 +374,18 @@ public class FlatBackgroundPanel2 extends JPanel {
         g2.setPaint(new GradientPaint(0, bottom - 200, new Color(0, 0, 0, 0), 0, bottom, new Color(15, 16, 19, 220)));
         g2.fillRect(scene.x, bottom - 200, scene.width, 200);
 
+        if (s.hero) {
+            // 14.12.2026: напис Horizon ліворуч угорі сцени, цілим кроком пікселя (різкий на будь-якому масштабі)
+            int left = scene.x + 40, top = scene.y + 36;
+            BufferedImage hero = com.gummer.launcher.look.HorizonHero.render(scene.width - 80, scene.height * 0.55, ds);
+            if (hero != null) {
+                // у вузькому вікні напис доходить до кнопок угорі («Акаунт», «Скіни»): тоді він під ними
+                if (left + hero.getWidth() / ds > logoLimit) top = scene.y + 72;
+                com.gummer.launcher.look.DevicePixels.draw(g2, hero, left, top,
+                        (int) Math.round(hero.getWidth() / ds), (int) Math.round(hero.getHeight() / ds));
+            }
+            return;
+        }
         Rectangle l = logoRect(scene, s);
         if (l != null) {
             // 16.11.2026: логотип масштабується один раз під розмір і масштаб екрана, кадр переходу лише копіює пікселі

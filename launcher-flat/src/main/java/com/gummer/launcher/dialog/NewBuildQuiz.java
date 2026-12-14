@@ -423,7 +423,7 @@ final class NewBuildQuiz {
         JProgressBar bar = new JProgressBar();
         bar.setIndeterminate(true);
         work.add(bar, "h 8!, gaptop 6");
-        final JLabel hint = new JLabel(" ");
+        final JLabel hint = com.gummer.launcher.look.Loading.autoDots(new JLabel(" ")); // 14.12.2026 (гаммер: «три крапочки ... всюди, де це треба»): «...» у тексті стає крапками, що біжать
         hint.setForeground(com.gummer.launcher.look.LookTheme.palette().text2);
         hint.setFont(hint.getFont().deriveFont(13f));
         work.add(hint, "gapbottom 8");

@@ -73,7 +73,61 @@ public class LaunchSupervisor {
         }
     }
 
+    /** 14.12.2026: перевірка перед запуском ще триває (повторний «Запуск» у цей час нічого не робить). */
+    private boolean preparing;
+
+    /**
+     * 14.12.2026 (гравець: «коли запускаєш збірку, і до того як відображається вікно вибору акаунту лаунчер ніби
+     * зависає ... і через пару секунд "відвисає"», 300+ модів): перевірка помічника перед вибором акаунта
+     * ({@link com.gummer.launcher.manage.BuildDoctor#fixableBeforeLaunch}) читає всі моди і конфіги збірки і йшла в
+     * потоці вікна, тож лаунчер стояв, поки вона не скінчиться. На копії збірки з 178 модами на SSD це ~0,15 с, але
+     * на HDD, з антивірусом чи холодним диском і сотнями модів набирається секунди. Тепер вона йде у фоні, а вікно тим
+     * часом живе (SecondaryLoop: події малювання і миші обробляються далі), курсор «очікування», тривалість у лозі.
+     */
+    private int fixableInBackground(final Window window, final Instance instance) {
+        final int[] result = new int[1];
+        final java.awt.SecondaryLoop loop = java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().createSecondaryLoop();
+        final long start = System.nanoTime();
+        Thread t = new Thread(() -> {
+            try {
+                result[0] = com.gummer.launcher.manage.BuildDoctor.fixableBeforeLaunch(launcher, instance);
+            } catch (RuntimeException e) {
+                log.log(Level.FINE, "Pre-launch helper check failed", e);
+            } finally {
+                loop.exit();
+            }
+        }, "pre-launch-check");
+        t.setDaemon(true);
+        java.awt.Cursor before = window != null ? window.getCursor() : null;
+        if (window != null) window.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.WAIT_CURSOR));
+        try {
+            t.start();
+            if (javax.swing.SwingUtilities.isEventDispatchThread()) {
+                loop.enter();
+            } else {
+                t.join();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            if (window != null) window.setCursor(before);
+        }
+        log.info("Launch of " + instance.getName() + ": pre-launch helper check took " + (System.nanoTime() - start) / 1000000
+                + " ms, fixable " + result[0]);
+        return result[0];
+    }
+
     public void launch(LaunchOptions options) {
+        if (preparing) return;
+        preparing = true;
+        try {
+            launchNow(options);
+        } finally {
+            preparing = false;
+        }
+    }
+
+    private void launchNow(LaunchOptions options) {
         final Window window = options.getWindow();
         final Instance instance = options.getInstance();
         final LaunchListener listener = options.getListener();
@@ -131,7 +185,7 @@ public class LaunchSupervisor {
             // далі без вікна перевірки модів (гравець уже бачив усе разом), хрестик скасовує запуск
             com.gummer.launcher.ui.UiHooks.LaunchHelper lh = com.gummer.launcher.ui.UiHooks.launchHelper;
             if (lh != null && options.getSession() == null && com.gummer.launcher.manage.BuildDoctor.supported(instance)
-                    && com.gummer.launcher.manage.BuildDoctor.fixableBeforeLaunch(launcher, instance) > 0) {
+                    && fixableInBackground(window, instance) > 0) {
                 log.info("Launch of " + instance.getName() + ": fixable problems found, opening the helper first");
                 if (!lh.ask(window, instance)) {
                     com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
@@ -185,7 +239,7 @@ public class LaunchSupervisor {
                     Instance target = ((com.gummer.launcher.ui.UiHooks.Redirect) after).target();
                     log.info("Build quiz: " + instance.getName() + " -> " + target.getName());
                     listener.instancesUpdated();
-                    launch(new LaunchOptions.Builder().setWindow(window).setInstance(target).setSession(session)
+                    launchNow(new LaunchOptions.Builder().setWindow(window).setInstance(target).setSession(session) // 14.12.2026: без запобіжника повторного кліку (launch)
                             .setUpdatePolicy(options.getUpdatePolicy()).setListener(listener).build());
                     return;
                 }
@@ -290,7 +344,7 @@ public class LaunchSupervisor {
                                         null, choice, choice[0]);
                                 if (r == 0) {
                                     log.info("Update failed: retrying " + instance.getName());
-                                    LaunchSupervisor.this.launch(new LaunchOptions.Builder().setWindow(window).setInstance(instance)
+                                    LaunchSupervisor.this.launchNow(new LaunchOptions.Builder().setWindow(window).setInstance(instance)
                                             .setSession(session).setUpdatePolicy(options.getUpdatePolicy()).setListener(listener).build());
                                 } else if (r == 1) {
                                     log.info("Update failed: playing the installed " + instance.getName() + " offline");

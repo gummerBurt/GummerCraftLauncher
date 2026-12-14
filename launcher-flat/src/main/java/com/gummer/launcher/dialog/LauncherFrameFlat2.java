@@ -91,6 +91,9 @@ public class LauncherFrameFlat2 extends JFrame {
     private final JButton optionsButton;
     /** 17.11.2026: «Збірка» біля «Грати»: вікно «Керування збіркою». */
     private final Btn manageButton = new Btn(tr("ui2.manage"), Glyph.BOX, Btn.Style.HIGHLIGHT).height(44).twoLines(); // 24.11.2026: HIGHLIGHT, найважливіша кнопка виділена; 22.11.2026: «Налаштування збірки» в один рядок стискала назву збірки
+    /** 14.12.2026 (гаммер: «додай в класику кнопки моди та помічник прямо тут»): раніше були лише в меню правою кнопкою. */
+    private final Btn helperButton = new Btn(tr("helper.title"), Glyph.WRENCH, Btn.Style.TONAL).height(44).reserveBadge().glyphColor(LauncherFrameFlat.HELPER_COLOR);
+    private final Btn modsButton = new Btn(tr("hmods.button"), Glyph.PUZZLE, Btn.Style.TONAL).height(44).glyphColor(LauncherFrameFlat.HORIZON_COLOR);
     private final JButton wikiButton;
     /** 1.32: звернення в підтримку (null, якщо в launcher.properties немає supportInboxId). */
     private final com.gummer.launcher.support.SupportService supportService;
@@ -430,7 +433,7 @@ public class LauncherFrameFlat2 extends JFrame {
         stage.add(wrapMain(newsArea), BorderLayout.CENTER); // 17.11.2026: або сторінка Modrinth
 
         // ---------------------------------------------------------------- панель запуску
-        JPanel dock = new JPanel(new MigLayout("insets 0 32 0 20, gap 0", "[grow,fill]24[]10[]14[]",
+        JPanel dock = new JPanel(new MigLayout("insets 0 32 0 20, gap 0", "[grow,fill]24[]0[]0[]0[]0[]",
                 "[" + Ui.DOCK_H + "!, center]")) {
             @Override
             protected void paintComponent(Graphics g) {
@@ -447,9 +450,25 @@ public class LauncherFrameFlat2 extends JFrame {
         manageButton.addActionListener(e -> openManage(getSelectedInstance(), InstanceManageDialog.GENERAL));
         CoachMark.manageTip(this, launcher, manageButton);
         // 17.11.2026: «Збірка» одразу ліворуч від «Грати», як у Liquid Glass; на рівні поля версії (воно внизу блоку)
-        dock.add(versionPanel, "hidemode 3");
+        dock.add(versionPanel, "hidemode 3, gapright 10");
+        // 14.12.2026: «Помічник» і «Моди» перед «Налаштуваннями збірки», як у Liquid Glass
+        helperButton.setToolTipText(tr("helper.tooltip"));
+        helperButton.getAccessibleContext().setAccessibleName(tr("helper.title"));
+        helperButton.addActionListener(e -> openHelper(getSelectedInstance()));
+        modsButton.getAccessibleContext().setAccessibleName(tr("hmods.button"));
+        modsButton.addActionListener(e -> openModsWindow(getSelectedInstance()));
+        helperButton.setVisible(false);
+        modsButton.setVisible(false);
+        dock.add(helperButton, extraConstraints(false));
+        dock.add(modsButton, extraConstraints(false));
         dock.add(manageButton, manageConstraints(false));
         dockRef = dock;
+        dock.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                fitDock();
+            }
+        });
         dock.add(launchButton, "w 232!, h 68!");
         stage.add(dock, BorderLayout.SOUTH);
 
@@ -728,12 +747,69 @@ public class LauncherFrameFlat2 extends JFrame {
     private static String manageConstraints(boolean withVersion) {
         int playTop = (Ui.DOCK_H - 68) / 2;
         int gapBottom = withVersion ? playTop + 1 : Ui.DOCK_H - (playTop + 32 - 22) - 44;
-        return "h 44!, aligny bottom, gapbottom " + gapBottom;
+        return "h 44!, aligny bottom, gapbottom " + gapBottom + ", gapright 14";
+    }
+
+    /** Кнопки перед «Налаштуваннями збірки»: та сама висота, проміжок менший; схована місця не займає. */
+    private static String extraConstraints(boolean withVersion) {
+        return manageConstraints(withVersion).replace("gapright 14", "gapright 8") + ", hidemode 3";
+    }
+
+    /** Найменше місце назви збірки (зі значком 48 + 16), заради якого кнопки стають вужчими. */
+    private static final int DOCK_NAME_W = 280, DOCK_NAME_MIN = 190;
+
+    /**
+     * 14.12.2026: «Помічник» і «Моди» видно за тими самими правилами, що в Liquid Glass (refreshHelperSlot): «Помічник»
+     * лише у «Встановлених», «Моди» в усіх збірках, де вони бувають; число проблем червоним значком.
+     */
+    private void refreshDockButtons() {
+        Instance sel = getSelectedInstance();
+        boolean usable = sel != null && !InstanceTableModel.isBrowser(sel) && manageButton.isVisible() && manageButton.isEnabled();
+        boolean on = usable && instancesModel.isInstalledOnly() && com.gummer.launcher.manage.BuildDoctor.supported(sel);
+        boolean mods = usable && InstanceManageDialog.hasModsWindow(sel);
+        helperButton.setBadge(on ? com.gummer.launcher.manage.BuildDoctor.Badges.of(sel) : 0);
+        if (mods) modsButton.setToolTipText(tr(sel.isHorizon() ? "hmods.tooltip" : "mmods.tooltip"));
+        helperButton.setVisible(on);
+        modsButton.setVisible(mods);
+        fitDock();
+    }
+
+    /**
+     * 14.12.2026: щоб назва збірки читалась, у вузькому вікні підпис «Помічника» і «Модів» іде дрібно під значок, а
+     * коли ще видно поле версії, лишається сам значок (підпис у підказці).
+     */
+    private void fitDock() {
+        if (dockRef == null || dockRef.getWidth() <= 0) return;
+        for (int step = 0; step < 3; step++) {
+            for (Btn b : new Btn[]{helperButton, modsButton}) {
+                b.setStacked(step == 1);
+                b.setCompact(step == 2);
+            }
+            // поле версії віддає кнопці її ширину (44 + 8), інакше «GummerCraft» і «Одразу на сервер» обрізались
+            boolean narrow = step == 2 && versionPanel.isVisible() && modsButton.isVisible();
+            ((MigLayout) versionPanel.getLayout()).setColumnConstraints(narrow ? "[172!]" : "[224!]");
+            versionPanel.revalidate();
+            if (dockNameWidth() >= (step == 0 ? DOCK_NAME_W : DOCK_NAME_MIN)) break;
+        }
+        dockRef.revalidate();
+        dockRef.repaint();
+    }
+
+    /** Скільки лишається назві збірки в панелі запуску. */
+    private int dockNameWidth() {
+        int used = 32 + 20 + 24 + 14 + 232 + manageButton.getPreferredSize().width;
+        if (versionPanel.isVisible()) used += versionPanel.getPreferredSize().width + 10;
+        if (helperButton.isVisible()) used += helperButton.getPreferredSize().width + 8;
+        if (modsButton.isVisible()) used += modsButton.getPreferredSize().width + 8;
+        return dockRef.getWidth() - used;
     }
 
     private void alignManage(boolean withVersion) {
         if (dockRef == null) return;
-        ((MigLayout) dockRef.getLayout()).setComponentConstraints(manageButton, manageConstraints(withVersion));
+        MigLayout ml = (MigLayout) dockRef.getLayout();
+        ml.setComponentConstraints(manageButton, manageConstraints(withVersion));
+        ml.setComponentConstraints(helperButton, extraConstraints(withVersion));
+        ml.setComponentConstraints(modsButton, extraConstraints(withVersion));
         dockRef.revalidate();
     }
 
@@ -1731,6 +1807,20 @@ public class LauncherFrameFlat2 extends JFrame {
     }
 
     /** 17.11.2026: вікно «Керування збіркою» для збірки (кнопка «Збірка» біля «Грати» і меню збірки). */
+    /**
+     * 14.12.2026: кнопка і пункт меню «Моди». У «Vanilla (Rust)» каталог Horizon, в інших збірках окреме вікно «Моди».
+     * На рядку «Додати +» (шаблон, ще не встановлено) спершу вибір встановленої збірки цього типу або нова (CatalogInstall.openMods).
+     */
+    private void openModsWindow(Instance sel) {
+        if (sel == null || InstanceTableModel.isBrowser(sel) || !InstanceManageDialog.hasModsWindow(sel)) return;
+        boolean catalog = !instancesModel.isInstalledOnly() && (instancesModel.isFreshInstall(sel) || !(sel.isLocal() && sel.isInstalled()))
+                || !(sel.isLocal() && sel.isInstalled());
+        CatalogInstall.openMods(this, launcher, sel, catalog, target -> {
+            if (target.isHorizon()) HorizonModsDialog.open(this, launcher, target);
+            else openManage(target, InstanceManageDialog.MODS_WINDOW);
+        }, () -> CatalogInstall.install(this, launcher, sel, this::showNewBuild, this::afterCatalogInstall));
+    }
+
     private void openManage(Instance instance, int page) {
         if (InstanceTableModel.isBrowser(instance)) return;
         if (instance == null) return;
@@ -1812,6 +1902,13 @@ public class LauncherFrameFlat2 extends JFrame {
                 int problems = com.gummer.launcher.manage.BuildDoctor.Badges.of(selected);
                 menuItem = new JMenuItem(problems > 0 ? tr("helper.menuProblems", problems) : tr("helper.menu"), widgetIcon);
                 menuItem.addActionListener(e -> openHelper(selected));
+                popup.add(menuItem);
+            }
+            // 14.12.2026 (гаммер: кнопка «Моди» для «Vanilla (Rust)»): у Класиці і Бібліотеці слота немає, тут пункт меню
+            // 14.12.2026 (гаммер: «аналогічну кнопку та вікно і в модпаках інших лоадерів»): і окреме вікно «Моди» інших збірок
+            if (InstanceManageDialog.hasModsWindow(selected) && !com.skcraft.launcher.swing.InstanceTableModel.isBrowser(selected)) {
+                menuItem = new JMenuItem(tr("hmods.button"), widgetIcon);
+                menuItem.addActionListener(e -> openModsWindow(selected));
                 popup.add(menuItem);
             }
             // 17.11.2026 (власник: «пкм -> дублювати (зробити копію прямо там, швидко). Але не для сталдейзу»)
@@ -2222,6 +2319,11 @@ public class LauncherFrameFlat2 extends JFrame {
 
     /** Показати сторінку Modrinth, якщо зліва вибрано її рядок, інакше звичайну головну область. */
     private void refreshModrinthPage() {
+        showMainPage();
+        refreshDockButtons(); // 14.12.2026: після видимості «Налаштувань збірки», від неї залежать «Помічник» і «Моди»
+    }
+
+    private void showMainPage() {
         if (InstanceTableModel.isAddRow(getSelectedInstance())) {
             // 19.11.2026: жодної встановленої збірки (у списку лише «+ Додати збірку»): «Встановлені» лишаються
             // відкритими з поясненням (look.EmptyInstalled), раніше список одразу перескакував назад на «Усі»
@@ -2343,6 +2445,7 @@ public class LauncherFrameFlat2 extends JFrame {
     private void badgesChanged() {
         if (instancesModel.getRowCount() > 0) instancesModel.refreshChoice();
         refreshListLayout();
+        refreshDockButtons();
         repaint();
     }
 

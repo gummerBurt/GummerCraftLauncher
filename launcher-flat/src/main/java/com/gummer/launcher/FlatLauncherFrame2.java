@@ -43,7 +43,7 @@ public class FlatLauncherFrame2 extends LauncherFrameFlat2 {
         // копія збірки (copy-...): вигляд оригіналу з її instance.json (17.11.2026)
         String last = com.gummer.launcher.manage.InstanceCopies.kindNameOf(launcher.getInstancesDir(), launcher.getConfig().getLastInstance());
         if (backgroundPanel != null && last != null) {
-            String look = last.startsWith(com.gummer.launcher.vanilla.VanillaVersions.GROUP + "-") ? com.gummer.launcher.vanilla.VanillaVersions.GROUP
+            String look = last.startsWith(com.gummer.launcher.vanilla.VanillaVersions.GROUP + "-") ? com.gummer.launcher.vanilla.VanillaVersions.GROUP : com.gummer.launcher.horizon.Horizon.isHorizonName(last) ? com.gummer.launcher.horizon.Horizon.GROUP
                     : last.startsWith(com.gummer.launcher.fabric.FabricVersions.PREFIX) ? com.gummer.launcher.fabric.FabricVersions.GROUP
                     : last.startsWith(com.gummer.launcher.quilt.QuiltVersions.PREFIX) ? com.gummer.launcher.quilt.QuiltVersions.GROUP
                     : last.startsWith(com.gummer.launcher.modrinth.MrpackPacks.PREFIX) ? com.gummer.launcher.vanilla.VanillaVersions.GROUP
@@ -109,7 +109,7 @@ public class FlatLauncherFrame2 extends LauncherFrameFlat2 {
         // усі ванільні версії (vanilla-1.21.1, vanilla-26.3, ...) мають одне оформлення: bg_vanilla.jpg і logo_vanilla.png
         // 1.33: Fabric має своє оформлення (bg_fabric.jpg, logo_fabric.png, власник 13.11)
         // Forge і NeoForge мають своє оформлення (bg_forge.jpg, logo_forge.png, logo_neoforge.png, власник 13.11)
-        String look = selected.isVanilla() ? com.gummer.launcher.vanilla.VanillaVersions.GROUP
+        String look = selected.isVanilla() ? com.gummer.launcher.vanilla.VanillaVersions.GROUP : selected.isHorizon() ? com.gummer.launcher.horizon.Horizon.GROUP
                 : selected.isFabric() ? com.gummer.launcher.fabric.FabricVersions.GROUP
                 : selected.isQuilt() ? com.gummer.launcher.quilt.QuiltVersions.GROUP
                 : selected.isMrpack() ? com.gummer.launcher.manage.InstanceCopies.sectionOf(selected) // 17.11.2026: оформлення свого завантажувача

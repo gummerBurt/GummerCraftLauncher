@@ -181,6 +181,49 @@ public final class GameSkins {
         return null;
     }
 
+    /**
+     * 14.12.2026, «Vanilla (Rust)» (гаммер: «одразу підгружай наші скіни в раст»): свій скін для Horizon. Агента Java там
+     * немає, але Horizon сам бере скін офлайн-ніка з PNG ({@code HORIZON_OFFLINE_SKIN}, {@code HORIZON_OFFLINE_SKIN_MODEL}
+     * classic або slim), коли ні сервер, ні акаунт скіна не дали. Скін той самий, що для Java (дія {@code textures}): з
+     * його текстури береться адреса PNG на textures.minecraft.net, PNG кешується в {@code <база>/launcher/skins/<hash>.png}.
+     * Повертає {шлях PNG, модель} або null (вимкнено, немає скіна, нік без скіна, помилка). Скіни інших гравців на
+     * серверах дає сам сервер (SkinsRestorer підписує їх Mojang), тут нічого не треба.
+     */
+    public static String[] horizonSkin(File baseDir, Session session, Properties launcherProperties) {
+        try {
+            if (session == null || launcherProperties == null || !enabled(baseDir)) return null;
+            String nick = session.getName();
+            if (nick == null || !nick.matches("[A-Za-z0-9_]{1,32}")) return null;
+            String[] own = fetchOwn(baseDir, nick, launcherProperties);
+            if (own == null) {
+                log.info("Skins: Horizon, no own skin for " + nick);
+                return null;
+            }
+            JsonNode skin = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(java.util.Base64.getDecoder().decode(own[0])).path("textures").path("SKIN");
+            String url = skin.path("url").asText("");
+            if (!url.matches("https?://textures\\.minecraft\\.net/texture/[0-9a-fA-F]{16,128}")) {
+                log.info("Skins: Horizon, unexpected skin address " + url);
+                return null;
+            }
+            String hash = url.substring(url.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+            File png = new File(new File(new File(baseDir, "launcher"), "skins"), hash + ".png");
+            if (!png.isFile() || png.length() == 0) {
+                png.getParentFile().mkdirs();
+                File part = new File(png.getPath() + ".part");
+                com.skcraft.launcher.util.HttpRequest.get(new java.net.URL(url.replaceFirst("^http:", "https:")))
+                        .execute().expectResponseCode(200).saveContent(part);
+                Files.move(part.toPath(), png.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            String model = "slim".equals(skin.path("metadata").path("model").asText("")) ? "slim" : "classic";
+            log.info("Skins: Horizon, own skin from " + own[2] + " (" + model + ")");
+            return new String[]{png.getAbsolutePath(), model};
+        } catch (Exception e) {
+            log.log(Level.INFO, "Skins: Horizon, not this time", e);
+            return null;
+        }
+    }
+
     /** Свій скін {текстура, підпис, звідки (gc / dayz)} з сервера, без мережі з диска; null, якщо скіна немає. */
     static String[] fetchOwn(File baseDir, String nick, Properties launcherProperties) {
         File cache = new File(new File(new File(baseDir, "launcher"), "skins"), nick.toLowerCase(Locale.ROOT) + ".txt");

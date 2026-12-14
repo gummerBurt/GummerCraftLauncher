@@ -185,6 +185,11 @@ public final class CrashAnalyzer {
         public String mixinTarget;
         /** 11.12.2026 (тікет #330): Intel HD Graphics 2000 чи 3000 (Sandy Bridge): нові версії гри на ній не підуть. */
         public boolean sandyBridge;
+        /**
+         * 14.12.2026 (тікет #409): driver: Windows не дала грі OpenGL зовсім («WGL: The driver does not appear to support
+         * OpenGL»), хоча відеокарта не стара: драйвер зламаний чи чекає перезавантаження. Порада почати з нього.
+         */
+        public boolean noGl;
         /** 11.12.2026 (тікет #329): моди, які вимкнути разом ({@link Action#DISABLE_MOD}): мод з набору і його залежні. */
         public java.util.List<File> modFiles = java.util.Collections.emptyList();
 
@@ -246,6 +251,18 @@ public final class CrashAnalyzer {
      * @param exitCode код виходу процесу
      */
     public static Diagnosis analyze(Instance instance, long startedAt, String console, int exitCode) {
+        // 14.12.2026, «Vanilla (Rust)»: Horizon не Java, розбір модів і логів Java йому не підходить. Свої коди виходу
+        // (docs/api/launch-reference.md): 1 помилка (звіт у «crash report saved to»), 2 лаунчер дав опцію, якої збірка
+        // не знає, 101 паніка Rust
+        if (instance.isHorizon()) {
+            File report = null;
+            if (console != null) {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("Horizon: crash report saved to (.+)").matcher(console);
+                while (m.find()) report = new File(m.group(1).trim());
+            }
+            String why = exitCode == 2 ? "2 (option)" : exitCode == 101 ? "101 (panic)" : String.valueOf(exitCode);
+            return new Diagnosis("horizon", Action.NONE, why, report != null && report.isFile() ? report : null);
+        }
         File dir = instance.getContentDir();
         File crash = newestCrash(dir, startedAt, false);
         File hsErr = newest(dir, "hs_err_pid", ".log", startedAt);
@@ -326,7 +343,7 @@ public final class CrashAnalyzer {
         }
         // 11.12.2026 (тікет #330, Intel HD Graphics 3000, Forge 1.16.5): «WGL: The driver does not appear to support
         // OpenGL». Драйвер цієї відеокарти останній, оновлювати нема куди: пояснення замість «онови драйвер»
-        if (d != null && "driver".equals(d.key) && t.contains("WGL: The driver does not appear to support OpenGL") && sandyBridge(t)) {
+        if (d != null && "driver".equals(d.key) && t.contains(NO_OPENGL) && sandyBridge(t)) {
             Diagnosis s = new Diagnosis("driver", Action.NONE, null, d.source);
             s.sandyBridge = true;
             try {
@@ -336,6 +353,7 @@ public final class CrashAnalyzer {
             }
             return s;
         }
+        if (d != null && "driver".equals(d.key) && !d.oldIntel && hsErr == null && t.contains(NO_OPENGL)) d.noGl = true;
         if (d != null && "driver".equals(d.key) && hsErr != null) d = withShaders(instance, d, tail(hsErr));
         // 29.11.2026 (тікети #164-#166): лаунчер сам міряє вільне місце і шукає порожні конфіги модів. На повному диску
         // мод не дописав свій конфіг (WTHIT), а помилки запису в лозі немає: моди її ковтають, і раніше було «невідомо»
@@ -684,7 +702,8 @@ public final class CrashAnalyzer {
         // 11.12.2026 (тікет #219, NeoForge 1.21.1, GTX 1650 і Vega 8): лог закінчився на «Searching for graphics cards...»
         // і код 0xC0000005. Це той самий ранній екран: він перебирає відеокарти через OpenGL ще до «Trying GL version»
         boolean early = t.contains("Trying GL version") || t.contains("Searching for graphics cards");
-        if (!early || t.contains("Backend library")) return null;
+        // 14.12.2026 (тікет #409): OpenGL немає зовсім, тож без раннього екрана не відкриється і звичайне вікно гри
+        if (!early || t.contains("Backend library") || t.contains(NO_OPENGL)) return null;
         File fml = new File(new File(instance.getContentDir(), "config"), "fml.toml");
         if (fml.isFile()) {
             try {
@@ -733,6 +752,7 @@ public final class CrashAnalyzer {
      */
     public static boolean silentCrash(String console) {
         if (console == null || console.isEmpty()) return false;
+        if (WINDOW_FAILED.matcher(console).find()) return true;
         return UNCAUGHT_MAIN.matcher(console).find() && !console.contains("Stopping!");
     }
 
@@ -1021,6 +1041,9 @@ public final class CrashAnalyzer {
     private static final Pattern STDERR_TRACE = Pattern.compile(
             "\\[STDERR/?\\]: \\[java\\.lang\\.(?:ThreadGroup:uncaughtException|Throwable:(?:locked)?[pP]rintStackTrace):\\d+\\]: ");
 
+    /** 14.12.2026: рядок внутрішнього журналу log4j (StatusLogger): час ISO на початку, «2026-12-14T08:25:56.616Z потік РІВЕНЬ ...». */
+    private static final Pattern STATUS_LINE = Pattern.compile("^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\S* ");
+
     /** Текст без рядків {@link #QUIET_LINE} і їх продовжень (рядки без «[» на початку), доки не почнеться новий запис. */
     static String withoutQuietLines(String t) {
         StringBuilder out = new StringBuilder(t.length());
@@ -1040,6 +1063,12 @@ public final class CrashAnalyzer {
             }
             if (line.startsWith("[")) uncaught = false;
             if (line.startsWith("[")) quiet = QUIET_LINE.matcher(line).find();
+            // 14.12.2026 (тікет #407, Forge 26.3 на Windows): log4j сам не зміг записати рядок у журнал і пише про це своїм
+            // рядком з часом без «[» («2026-12-14T08:25:56Z Server Pinger #0 ERROR An exception occurred processing
+            // Appender DebugFile»), далі стек. Там був netty, який пробує мережевий модуль Linux і Mac («Could not
+            // initialize class io.netty.channel.epoll.Native», «Only supported on Linux»), а гра працювала далі. Збій запису
+            // журналу гру не валить, а його NoClassDefFoundError давав «Файли гри пошкоджені, перевстанови пак»
+            else if (STATUS_LINE.matcher(line).find()) quiet = line.contains("ERROR An exception occurred processing Appender");
             // 04.12.2026 (тікет #231): необроблений виняток Java пише в консоль без «[»; це новий запис, а не продовження
             // попереднього WARN (там був «COM exception ... PagingFile», і весь стек вильоту з міксином пропадав)
             else if (line.startsWith("Exception in thread ")) quiet = false;
@@ -2488,6 +2517,13 @@ public final class CrashAnalyzer {
      * 'net.minecraft.class_1928 net.minecraft.class_3218.method_64395()'»): мод зроблено під іншу версію гри.
      */
     static final Pattern GAME_MEMBER_MISSING = Pattern.compile("java\\.lang\\.NoSuch(?:Method|Field)Error: [^\\r\\n]*net[./]minecraft[./]");
+    /** GLFW у Windows: драйвер не дав програмі OpenGL жодної версії. */
+    static final String NO_OPENGL = "WGL: The driver does not appear to support OpenGL";
+    /**
+     * 14.12.2026 (тікет #409, NeoForge 1.21.11): гра не змогла створити своє вікно, показала системне повідомлення і
+     * закрилась з кодом 0 («[Render thread/WARN]: Failed to create window: »). Лаунчер рахував це виходом з гри.
+     */
+    static final Pattern WINDOW_FAILED = Pattern.compile("(?m)^[^\\r\\n]*/(?:WARN|ERROR|FATAL)\\][^\\r\\n]*: Failed to create window: ");
     /** 11.12.2026 (тікет #330): Intel HD Graphics 2000 чи 3000 (Sandy Bridge, 2011): OpenGL 3.1 і не вище. */
     static final Pattern SANDY_BRIDGE = Pattern.compile("Intel(?:\\(R\\))? HD Graphics [23]000\\b", Pattern.CASE_INSENSITIVE);
 

@@ -63,7 +63,7 @@ public final class ModVersionFix {
 
     /** Чи стосується це збірки: лише ті, де моди веде гравець. */
     public static boolean applies(Instance instance) {
-        return instance != null && (instance.isBuiltIn() || instance.isCopy()) && !instance.isVanilla()
+        return instance != null && (instance.isBuiltIn() || instance.isCopy()) && !instance.isVanillaLike()
                 && !InstanceMods.packModsLocked(instance);
     }
 
@@ -93,7 +93,12 @@ public final class ModVersionFix {
                 if (have == null || have.contains("${")) continue;
                 // «0.0.0», «0.0.0+forge»: версія не задана (заглушка, збірка з середовища розробки), а не стара
                 if (tokens(strip(have, game)).isEmpty()) continue;
-                if (!older(have, need.getValue(), game, loader)) continue;
+                // 14.12.2026 (скрін гаммера: «Create Aquatic Ambitions потребує kubejs версії 2101.7.2 або новішої, а стоїть
+                // 2101.7.2-build.381»): порівнювати так, як записано саму вимогу. Вимога з mods.toml (Forge, NeoForge) це
+                // Maven, і «-build.381» там після релізу, навіть коли модлоадер збірки не визначився (null) і бралось semver
+                boolean mv = info.needsMaven.containsKey(need.getKey()) || !info.needsFabric.containsKey(need.getKey())
+                        && (maven(loader) || !info.loaders.isEmpty() && !info.loaders.contains("fabric") && !info.loaders.contains("quilt"));
+                if (!older(have, need.getValue(), game, mv)) continue;
                 // 12.12.2026 (тікет #387): WaterMedia: Binaries вимагав watermedia >= 3.0.1, а WaterFrames, WaterVision і
                 // YT Plugin [2.1.34,2.2). Лаунчер піднімав watermedia до 3.0.1, ламав три моди, гравець ставив 2.1.37
                 // назад, і так по колу. Нову версію відкидає інший увімкнений мод: вимоги несумісні, оновлення нічого не
@@ -107,7 +112,7 @@ public final class ModVersionFix {
                 Problem p = new Problem(info.name, need.getKey(), need.getValue(), have, dep.file);
                 Problem before = worst.get(dep.file);
                 // кілька модів вимагають різне: найвища вимога
-                if (before == null || compare(strip(p.need, game), strip(before.need, game), maven(loader)) > 0) worst.put(dep.file, p);
+                if (before == null || compare(strip(p.need, game), strip(before.need, game), mv) > 0) worst.put(dep.file, p);
             }
         }
         out.addAll(worst.values());
@@ -220,7 +225,11 @@ public final class ModVersionFix {
      * ({@link #compare(String, String, boolean)} з {@code maven}).
      */
     static boolean older(String have, String need, String game, String loader) {
-        boolean mv = maven(loader);
+        return older(have, need, game, maven(loader));
+    }
+
+    /** 14.12.2026: {@code mv} так, як порівнює той, хто записав вимогу: Maven (Forge, NeoForge) чи semver (Fabric, Quilt). */
+    static boolean older(String have, String need, String game, boolean mv) {
         return compare(noV(have), noV(need), mv) < 0 && compare(strip(have, game), strip(need, game), mv) < 0;
     }
 

@@ -106,7 +106,7 @@ public class ServerAccountDialog extends JDialog {
     private final JTextField loginNick = new JTextField(18);
     private final JPasswordField loginPass = new JPasswordField(18);
     private final JButton loginButton = new JButton(tr("serverAccount.login"));
-    private final JLabel loginStatus = new JLabel(" ");
+    private final JLabel loginStatus = com.gummer.launcher.look.Loading.autoDots(new JLabel(" ")); // 14.12.2026 (гаммер: «три крапочки ... всюди, де це треба»): «...» у тексті стає крапками, що біжать
     /** 05.12.2026: вхід через ліцензію Minecraft ({@link com.gummer.launcher.account.MicrosoftGc}). */
     private final JButton msButton = new JButton(tr("serverAccount.ms.button"));
     // реєстрація

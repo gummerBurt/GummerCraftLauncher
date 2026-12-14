@@ -81,7 +81,17 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.45
+## What's new in 1.45.1
+
+**1.45.1:**
+
+- **Minecraft in Rust.** New "Vanilla (Rust)" section: Horizon, an experimental third-party client for Minecraft 26.3, downloaded from its GitHub with a signature check. It has its own one-click mods, shaders and resource packs, and your GummerCraft skin works there too.
+- **"Mods" button in every build with mods:** installed ones and search on Modrinth and CurseForge in a separate window. "Classic" got the "Mods" and "Helper" buttons next to "Build settings".
+- **Mod descriptions in Ukrainian** in the Ukrainian launcher, marked as machine translation, with the original one click away.
+- **More friends on screen** in the Friends tab, and a "My world" button that shows who can see your open world.
+- **Every Mojang snapshot** in the Vanilla version list, grouped by version and year.
+- **Smoother windows.** Lists and cards no longer jump after opening, running dots show where the launcher is loading something, and big builds no longer freeze it before the account choice.
+- **Clear crash help** when the graphics driver does not give the game OpenGL, and no more false "game files are damaged" because of a logging error.
 
 **1.45:**
 

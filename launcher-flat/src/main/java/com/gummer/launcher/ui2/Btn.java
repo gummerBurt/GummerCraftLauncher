@@ -38,6 +38,12 @@ public class Btn extends JButton {
     private int badgeSpace;
     private int height = 36;
     private boolean onScene;
+    /** 14.12.2026: лише значок (текст у підказці), коли панель запуску вузька. */
+    private boolean compact;
+    /** 14.12.2026: підпис дрібно під значком (як слоти Liquid Glass), проміжний крок перед compact. */
+    private boolean stacked;
+    /** 14.12.2026: свій колір значка («Помічник», «Моди»), null: звичайний. */
+    private Color glyphColor;
 
     public Btn(String text, Glyph glyph, Style style) {
         super(text);
@@ -112,14 +118,43 @@ public class Btn extends JButton {
         repaint();
     }
 
+    /** 14.12.2026: стиснути до значка або повернути текст; підказка кнопки не міняється. */
+    public void setCompact(boolean on) {
+        if (compact == on || glyph == null) return;
+        compact = on;
+        revalidate();
+        repaint();
+    }
+
+    public void setStacked(boolean on) {
+        if (stacked == on || glyph == null) return;
+        stacked = on;
+        revalidate();
+        repaint();
+    }
+
+    private Font smallFont() {
+        return getFont().deriveFont(11f);
+    }
+
+    public Btn glyphColor(Color c) {
+        glyphColor = c;
+        return this;
+    }
+
+    private Color glyphPaint(Color fg) {
+        return glyphColor != null ? glyphColor : style == Style.HIGHLIGHT ? Ui.ACCENT_TEXT : fg;
+    }
+
     private boolean iconOnly() {
-        return getText() == null || getText().isEmpty();
+        return compact || getText() == null || getText().isEmpty();
     }
 
     @Override
     public Dimension getPreferredSize() {
         if (isPreferredSizeSet()) return super.getPreferredSize();
         if (iconOnly()) return new Dimension(height, height);
+        if (stacked) return new Dimension(com.gummer.launcher.look.TextFit.widest(smallFont(), getText()) + Ui.S2 * 2, height);
         FontMetrics fm = getFontMetrics(getFont());
         int w = Ui.S3 + (glyph != null ? 18 + Ui.S2 : 0) + textWidth(fm.getFont()) + Ui.S3 + badgeSpace; // 22.11.2026: з запасом на масштаб Windows
         return new Dimension(w, height);
@@ -181,7 +216,14 @@ public class Btn extends JButton {
             int dy = pressed ? 1 : 0;
             FontMetrics fm = g2.getFontMetrics(getFont());
             if (iconOnly()) {
-                if (glyph != null) glyph.paint(g2, (w - 18) / 2, (h - 18) / 2 + dy, 18, style == Style.HIGHLIGHT ? Ui.ACCENT_TEXT : fg);
+                if (glyph != null) glyph.paint(g2, (w - 18) / 2, (h - 18) / 2 + dy, 18, glyphPaint(fg));
+            } else if (stacked) {
+                FontMetrics sm = g2.getFontMetrics(smallFont());
+                int top = (h - 17 - 1 - sm.getHeight()) / 2 + 1 + dy;
+                glyph.paint(g2, (w - 17) / 2, top, 17, glyphPaint(fg));
+                g2.setFont(smallFont());
+                g2.setColor(fg);
+                g2.drawString(getText(), (w - sm.stringWidth(getText())) / 2, top + 17 + 1 + sm.getAscent());
             } else {
                 int x = Ui.S3;
                 String[] ls = lines();
@@ -190,7 +232,7 @@ public class Btn extends JButton {
                 int contentW = (glyph != null ? 18 + Ui.S2 : 0) + lw;
                 if (getHorizontalAlignment() == CENTER || w > getPreferredSize().width + Ui.S2) x = (w - badgeSpace - contentW) / 2;
                 if (glyph != null) {
-                    glyph.paint(g2, x, (h - 18) / 2 + dy, 18, style == Style.HIGHLIGHT ? Ui.ACCENT_TEXT : fg);
+                    glyph.paint(g2, x, (h - 18) / 2 + dy, 18, glyphPaint(fg));
                     x += 18 + Ui.S2;
                 }
                 g2.setFont(getFont());

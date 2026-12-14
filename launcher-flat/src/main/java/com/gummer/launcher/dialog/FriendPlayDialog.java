@@ -273,7 +273,7 @@ public final class FriendPlayDialog {
             fw.add(FunIcon.label(FunIcon.Kind.SHIELD, 40), "spany 3, aligny top");
             fw.add(LookUi.title(SharedLocale.tr("friend.kid.fwTitle"), 14.5f), "wrap");
             fw.add(text(SharedLocale.tr("friend.kid.fwText"), 13f, true), "w " + (W - 100) + "!, wmin 0, wrap");
-            final JLabel state = new JLabel(SharedLocale.tr("friend.fwChecking"));
+            final JLabel state = com.gummer.launcher.look.Loading.autoDots(new JLabel(SharedLocale.tr("friend.fwChecking"))); // 14.12.2026 (гаммер: «три крапочки ... всюди, де це треба»): «...» у тексті стає крапками, що біжать
             state.setForeground(pal.text3);
             final JButton allow = LookUi.primary(new JButton(SharedLocale.tr("friend.kid.fwAllow")));
             allow.setToolTipText(SharedLocale.tr("friend.fwAllowTip"));
@@ -413,7 +413,7 @@ public final class FriendPlayDialog {
         row.setOpaque(false);
         final Instance base = loaderFor(launcher, mc);
         final String loaderTitle = base == null ? "" : InstanceCopies.kindTitleOf(base);
-        final JButton copy = LookUi.primary(new JButton(SharedLocale.tr("friend.vanillaMake", loaderTitle)));
+        final JButton copy = com.gummer.launcher.look.Loading.autoDots(LookUi.primary(new JButton(SharedLocale.tr("friend.vanillaMake", loaderTitle)))); // 14.12.2026 (гаммер: «три крапочки ... всюди, де це треба»): «...» у тексті стає крапками, що біжать
         JButton close = LookUi.secondary(new JButton(SharedLocale.tr("friend.close")));
         close.addActionListener(e -> d.dispose());
         row.add(copy, "h 38!");

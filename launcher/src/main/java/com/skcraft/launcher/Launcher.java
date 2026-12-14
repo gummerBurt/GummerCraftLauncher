@@ -110,6 +110,9 @@ public final class Launcher {
         this.instances = new InstanceList(this);
         com.gummer.launcher.curseforge.CurseBrowse.use(this); // 24.11.2026: залежності модів Modrinth можуть прийти з CurseForge
         com.gummer.launcher.manage.ModSets.useUrl(getProperties().getProperty("modSetsUrl")); // 26.11.2026: набори модів, свіжий список з CDN
+        // 14.12.2026: описи модів українською через наш сервер, лише в українському лаунчері
+        com.gummer.launcher.manage.DescTranslate.use(getProperties().getProperty("translateUrl"), new File(this.baseDir, "cache/mod-descriptions-uk.json"),
+                com.gummer.launcher.i18n.Lang.getFromName(getConfig().getLang()) == com.gummer.launcher.i18n.Lang.UKRAINIAN);
         this.assets = new AssetsRoot(new File(baseDir, "assets"));
         this.accounts = Persistence.load(new File(configDir, "accounts.dat"), AccountList.class);
 

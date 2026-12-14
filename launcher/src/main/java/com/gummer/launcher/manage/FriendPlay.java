@@ -74,6 +74,7 @@ public final class FriendPlay {
         if (!instance.isBuiltIn() || InstanceMods.packModsLocked(instance)) return Availability.LOCKED;
         String section = com.skcraft.launcher.swing.InstanceTableModel.installedSectionOf(instance);
         if ("gummercraft".equals(section)) return Availability.LOCKED;
+        if (instance.isHorizon()) return Availability.LOCKED; // 14.12.2026: «Vanilla (Rust)», агент Java йому не підходить
         if (instance.isVanilla()) return Availability.VANILLA;
         String[] l = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, instance);
         if (l == null || l.length == 0 || ModrinthBrowse.gameVersionOf(instance) == null) return Availability.LOCKED;

@@ -155,7 +155,7 @@ public final class BuildHelperDialog {
         JProgressBar bar = new JProgressBar();
         bar.setIndeterminate(true);
         body.add(bar, "h 8!, gaptop 8");
-        JLabel l = new JLabel(text);
+        JLabel l = com.gummer.launcher.look.Loading.autoDots(new JLabel(text)); // 14.12.2026: «...» біжить
         l.setForeground(LookTheme.palette().text2);
         body.add(l, "wmin 0, w " + KidUi.W + "!");
         buttons.removeAll();
@@ -526,7 +526,7 @@ public final class BuildHelperDialog {
         box.add(bar, "h 8!, gaptop 4");
         JPanel row = new JPanel(new MigLayout("insets 0, gap 10 0, fillx", "[grow,fill][]", "[30!]"));
         row.setOpaque(false);
-        final JLabel status = new JLabel(tr("helper.trial.preparing"));
+        final JLabel status = com.gummer.launcher.look.Loading.autoDots(new JLabel(tr("helper.trial.preparing")));
         status.setForeground(LookTheme.palette().text2);
         row.add(status, "wmin 0");
         final JButton skip = LookUi.secondary(new JButton(tr("helper.trial.skip")));

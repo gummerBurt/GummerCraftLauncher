@@ -18,7 +18,7 @@ import java.io.InputStream;
  * це знаки сервісів: з 20.11.2026 векторні ({@code look.BrandShapes}), раніше вирізки з кнопок у {@code ui/icon/v2/*.png}.
  */
 public enum Glyph {
-    SETTINGS, WIKI, SUPPORT, UPDATE, PLAY, COFFEE, REFRESH, CHEVRON, BOX, TELEGRAM, DISCORD;
+    SETTINGS, WIKI, SUPPORT, UPDATE, PLAY, COFFEE, REFRESH, CHEVRON, BOX, WRENCH, PUZZLE, TELEGRAM, DISCORD;
 
 
     /** Намалювати іконку розміром size x size у точці x, y кольором color. */
@@ -103,6 +103,38 @@ public enum Glyph {
                     pen.line(2, 8, 16, 8);
                     pen.fillRect(8, 6, 3, 5);
                     break;
+                case WRENCH: {
+                    // ключ «Помічник» (14.12.2026), як слот у Liquid Glass
+                    java.awt.geom.Area a = new java.awt.geom.Area(new java.awt.geom.Ellipse2D.Double(6.5, 0.5, 11, 11));
+                    Path2D h = new Path2D.Double();
+                    h.moveTo(8.6, 6.6);
+                    h.lineTo(11.4, 9.4);
+                    h.lineTo(4.4, 16.4);
+                    h.lineTo(1.6, 13.6);
+                    h.closePath();
+                    a.add(new java.awt.geom.Area(h));
+                    a.add(new java.awt.geom.Area(new java.awt.geom.Ellipse2D.Double(1, 13, 4, 4)));
+                    Path2D m = new Path2D.Double();
+                    m.moveTo(10.6, 5.2);
+                    m.lineTo(16, -0.2);
+                    m.lineTo(18.2, 2);
+                    m.lineTo(12.8, 7.4);
+                    m.closePath();
+                    a.subtract(new java.awt.geom.Area(m));
+                    a.subtract(new java.awt.geom.Area(new java.awt.geom.Ellipse2D.Double(10.1, 4.7, 3.2, 3.2)));
+                    pen.fill(a);
+                    break;
+                }
+                case PUZZLE: {
+                    // пазл «Моди» (14.12.2026), як слот у Liquid Glass
+                    java.awt.geom.Area a = new java.awt.geom.Area(new java.awt.geom.RoundRectangle2D.Double(1.5, 4.5, 12, 12, 1, 1));
+                    a.add(new java.awt.geom.Area(new java.awt.geom.Ellipse2D.Double(5.2, 1, 4.6, 4.6)));
+                    a.add(new java.awt.geom.Area(new java.awt.geom.Ellipse2D.Double(12.4, 8.2, 4.6, 4.6)));
+                    a.subtract(new java.awt.geom.Area(new java.awt.geom.Ellipse2D.Double(-0.9, 8.5, 4, 4)));
+                    a.subtract(new java.awt.geom.Area(new java.awt.geom.Ellipse2D.Double(5.5, 14.9, 4, 4)));
+                    pen.fill(a);
+                    break;
+                }
                 case REFRESH: {
                     pen.arc(3, 3, 12, 12, 30, 270);
                     Path2D p = new Path2D.Float();

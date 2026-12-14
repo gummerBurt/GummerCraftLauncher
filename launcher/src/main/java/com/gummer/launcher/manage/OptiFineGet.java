@@ -90,8 +90,41 @@ public final class OptiFineGet {
         if (mc == null || loader == null) return null;
         String want = "neoforge".equals(loader) ? "NeoForge" : "forge".equals(loader) ? "Forge" : null;
         if (want == null) return null;
+        return pick(builds(fetch()), mc, want);
+    }
+
+    /**
+     * 14.12.2026: те саме без мережі і диска, для потоку інтерфейсу: null, якщо список ще не завантажено (тоді
+     * {@link #find} у фоні), порожнє, якщо OptiFine під цю версію немає.
+     */
+    public static java.util.Optional<Build> peek(String mc, String loader) {
+        Object[] l = list;
+        if (l == null || l[0] != page || System.currentTimeMillis() - pageAt >= TTL) return null;
+        String want = "neoforge".equals(loader) ? "NeoForge" : "forge".equals(loader) ? "Forge" : null;
+        if (mc == null || want == null) return java.util.Optional.empty();
+        @SuppressWarnings("unchecked")
+        List<Build> all = (List<Build>) l[1];
+        return java.util.Optional.ofNullable(pick(all, mc, want));
+    }
+
+    /** Сторінка і розібраний з неї список, разом: {html, List<Build>}. */
+    private static volatile Object[] list;
+
+    private static List<Build> builds(String html) {
+        Object[] l = list;
+        if (l != null && l[0] == html) {
+            @SuppressWarnings("unchecked")
+            List<Build> known = (List<Build>) l[1];
+            return known;
+        }
+        List<Build> fresh = parse(html);
+        list = new Object[]{html, fresh};
+        return fresh;
+    }
+
+    private static Build pick(List<Build> all, String mc, String want) {
         Build stable = null, preview = null;
-        for (Build b : parse(fetch())) {
+        for (Build b : all) {
             String rest = b.preview ? b.file.substring("preview_".length()) : b.file;
             if (!rest.startsWith("OptiFine_" + mc + "_HD_")) continue;
             if (!b.forge.startsWith(want + " ") || b.forge.contains("N/A")) continue;

@@ -84,6 +84,11 @@ public class LauncherFrameFlat extends JFrame {
     private final JButton manageButton;
     /** 01.12.2026 (власник: «іконка "гайковий ключ" зліва від налаштування збірки»): «Помічник», лише свої збірки. */
     private final HotbarSlot helperButton;
+    /**
+     * 14.12.2026 (гаммер: «між помічником і налаштуваннями збірки додай кнопку "моди"»): «Моди» лише для «Vanilla (Rust)»,
+     * вікно {@link HorizonModsDialog} з каталогом Horizon.
+     */
+    private final HotbarSlot horizonModsButton;
     private final JButton wikiButton;
     /** 1.32: звернення в підтримку (null, якщо в launcher.properties немає supportInboxId). */
     private final com.gummer.launcher.support.SupportService supportService;
@@ -103,13 +108,23 @@ public class LauncherFrameFlat extends JFrame {
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(new Color(0, 0, 0, 150));
-            g2.fillRoundRect(0, 0, getWidth(), getHeight(), 18, 18);
+            // 14.12.2026 (гаммер: «зроби його в стилі кнопочок "моди" і "налаштування збірки", компактніше»): та сама
+            // підкладка з рамкою і та сама висота, що в смуги «Помічник / Моди / Налаштування збірки» (HotbarSlot.bar)
+            com.gummer.launcher.look.Edge.pill(g2, 0, 0, getWidth(), getHeight(), 10, new Color(0, 0, 0, 150), new Color(255, 255, 255, 30));
             g2.dispose();
             super.paintComponent(g);
         }
     };
     private boolean updatingVersionBox = false;
+    /** 14.12.2026: повний підпис над версією (за розділом) і чи він зараз показаний (на вузькій плашці «Версія»). */
+    private String versionLabelFull = "";
+    private JPanel rightRowRef, hotbarRef, manageBarRef;
+    private JComponent launchGlowRef;
+    private int versionW = -1;
+    /** Висота плашки версії, як у смуги кнопок (HotbarSlot.HEIGHT + 2 x 4). */
+    private static final int VERSION_PANEL_H = 96;
+    /** 14.12.2026: найбільший шрифт числа версії в закритому полі (16 на широкій плашці, 15 на вузькій). */
+    private float versionFontMax = 16f;
 
     // 1.32: вкладки GummerCraft (наші паки, реклама серверів) і Vanilla (чисті версії Mojang)
     /** Підпис над вибором версії: свій для групи GummerCraft, Vanilla і решти (з 1.32). */
@@ -141,7 +156,8 @@ public class LauncherFrameFlat extends JFrame {
                     s = s.trim() + "...";
                 }
                 int y = in.top + (getHeight() - in.top - in.bottom - fm.getHeight()) / 2 + fm.getAscent();
-                g2.drawString(s, in.left, y);
+                // 14.12.2026: підпис по центру плашки, як і звичайне малювання (setHorizontalAlignment(CENTER))
+                g2.drawString(s, in.left + Math.max(0, (avail - fm.stringWidth(s)) / 2), y);
             } finally {
                 g2.dispose();
             }
@@ -253,6 +269,10 @@ public class LauncherFrameFlat extends JFrame {
                 .highlight(HELPER_COLOR);
         helperButton.getAccessibleContext().setAccessibleName(SharedLocale.tr("helper.title"));
         helperButton.setVisible(false);
+        horizonModsButton = new HotbarSlot("ui/icon/slot/mods.png", SharedLocale.tr("hmods.button"), SharedLocale.tr("hmods.tooltip"), HELPER_W)
+                .highlight(HORIZON_COLOR);
+        horizonModsButton.getAccessibleContext().setAccessibleName(SharedLocale.tr("hmods.button"));
+        horizonModsButton.setVisible(false);
         wikiButton = new HotbarSlot("ui/icon/slot/faq.png", SharedLocale.tr("look.slot.wiki"), SharedLocale.tr("tooltip.faq"));
         supportService = com.gummer.launcher.support.SupportService.create(launcher);
         if (supportService != null) {
@@ -471,6 +491,7 @@ public class LauncherFrameFlat extends JFrame {
         // вужче (260 -> 204), а в кнопки-картинки «Запуск» прибрано бічні поля 14 px: сяйво однаково малюється навколо картинки
         JPanel manageBar = HotbarSlot.bar();
         manageBar.add(helperButton);
+        manageBar.add(horizonModsButton);
         manageBar.add(manageButton);
         // 22.11.2026 («Налаштування збірки» у два рядки): слот ширший за 72 на стільки, скільки займає «Налаштування»
         // (українською +19 px). На найменшому вікні з полем версії ряд заповнений впритул, тож на ту саму ширину вужче
@@ -481,11 +502,23 @@ public class LauncherFrameFlat extends JFrame {
         }
         helperBarExtra = extra;
         launchButton.setMargin(new Insets(2, 0, 2, 0));
-        launchGroup.add(versionPanel, "aligny center, hidemode 3, gapright 4");
+        launchGroup.add(versionPanel, "aligny center, hidemode 3, gapright 4, h " + VERSION_PANEL_H + "!");
         launchGroup.add(manageBar, "aligny center, gapright 2");
         // «Запуск» з м'яким світінням, що «дихає»
-        launchGroup.add(HotbarSlot.glow(launchButton, new Color(0x8C, 0xE0, 0x4A)), "aligny center");
+        JPanel launchGlow = HotbarSlot.glow(launchButton, new Color(0x8C, 0xE0, 0x4A));
+        launchGroup.add(launchGlow, "aligny center");
         rightButtonsPanel.add(launchGroup, "aligny center");
+        rightRowRef = rightButtonsPanel;
+        hotbarRef = hotbar;
+        manageBarRef = manageBar;
+        launchGlowRef = launchGlow;
+        // 14.12.2026: ширина плашки версії від справжнього вільного місця в рядку (fitVersionPanel)
+        rightButtonsPanel.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                fitVersionPanel();
+            }
+        });
 
         // add elements to rightPanel
         // 1.32: замість прихованої веб-панелі новин (у Java 8 немає браузера) картки з news.json над кнопками
@@ -600,6 +633,7 @@ public class LauncherFrameFlat extends JFrame {
 
         manageButton.addActionListener(e -> openManage(getSelectedInstance(), InstanceManageDialog.GENERAL));
         helperButton.addActionListener(e -> openHelper(getSelectedInstance()));
+        horizonModsButton.addActionListener(e -> openModsWindow(getSelectedInstance()));
         CoachMark.manageTip(this, launcher, manageButton);
         ShortcutOffer.maybe(launcher); // 02.12.2026: разова пропозиція ярлика на робочий стіл (Windows)
 
@@ -782,10 +816,13 @@ public class LauncherFrameFlat extends JFrame {
         versionLabel.setForeground(new Color(230, 230, 230));
         // 17.11.2026: блок вужчий (204), тож 12 замість 13 і «...» замість вилазу за край, повний текст у підказці блоку
         versionLabel.setFont(versionLabel.getFont().deriveFont(Font.BOLD, 12f));
+        // 14.12.2026 (гаммер: «відцентруй текст "версія" та "майнкрафт бла бла" і по горизонталі»): однаковий відступ зліва і справа
+        versionLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        versionPanel.setLayout(new MigLayout("insets 8 10 8 10, wrap 1, gap 0 4, aligny center", "[196!]", "[][]"));
         versionPanel.add(versionLabel, "wmin 0, growx");
         versionPanel.add(versionBox, "growx, wmin 0, h 44!"); // wmin 0: ширина за колонкою, а не за найдовшою версією
         versionBox.setFocusable(false);
-        versionBox.setFont(versionBox.getFont().deriveFont(Font.BOLD, 18f));
+        versionBox.setFont(versionBox.getFont().deriveFont(Font.BOLD, 16f));
         versionBox.setMaximumRowCount(12);
         versionBox.setToolTipText(tr("launcher.versionTooltip"));
         versionBox.setRenderer(new DefaultListCellRenderer() {
@@ -811,6 +848,9 @@ public class LauncherFrameFlat extends JFrame {
                         version = instancesModel.pickerTitleOf(i);
                         mc = "";
                     }
+                    // 14.12.2026 (гаммер про стиснене поле: «Minecraft 2» з обрізаним номером): у закритому полі лише номер
+                    // версії, «Minecraft» і так у підписі над ним і у відкритому списку
+                    if (index < 0) mc = "";
                     // 1.32: стан видно не лише текстом. Встановлено - зелена крапка і білий текст, є оновлення - жовта,
                     // не встановлено - порожнє коло і приглушений текст; найновіша - синя позначка
                     boolean installed = i.isLocal() && i.isInstalled();
@@ -858,7 +898,7 @@ public class LauncherFrameFlat extends JFrame {
                     // 20.11.2026: міряємо сам текст (без HTML), бо розмір HTML-підпису з кешу (HtmlCellCache) не завжди
                     // перераховувався, і в полі 164 px «○ Minecraft 26.2» обрізалось до «Minecraft 26»
                     String plain = text instanceof String ? ((String) text).replaceAll("<[^>]*>", "").replace("&nbsp;", " ") : String.valueOf(text);
-                    float size = 18f;
+                    float size = versionFontMax;
                     Font f = c.getFont().deriveFont(Font.BOLD, size);
                     while (c.getFontMetrics(f).stringWidth(plain) > room && size > 12f) {
                         size -= 1f;
@@ -1005,7 +1045,10 @@ public class LauncherFrameFlat extends JFrame {
                         : "forge".equals(sec) ? "launcher.versionLabelForge"
                         : "neoforge".equals(sec) ? "launcher.versionLabelNeoForge"
                         : "main".equals(sec) ? "launcher.versionLabelGummerCraft" : "launcher.versionLabel";
-                versionLabel.setText(tr(key));
+                versionLabelFull = tr(key);
+                versionLabel.setText(versionLabelFull);
+                versionW = -1;
+                SwingUtilities.invokeLater(this::fitVersionPanel);
                 versionLabel.setToolTipText(tr(key + "Tooltip"));
                 versionPanel.setToolTipText(tr(key + "Tooltip"));
             }
@@ -1646,6 +1689,20 @@ public class LauncherFrameFlat extends JFrame {
     }
 
     /** 17.11.2026: вікно «Керування збіркою» для збірки (кнопка «Збірка» біля «Грати» і меню збірки). */
+    /**
+     * 14.12.2026: кнопка і пункт меню «Моди». У «Vanilla (Rust)» каталог Horizon, в інших збірках окреме вікно «Моди».
+     * На рядку «Додати +» (шаблон, ще не встановлено) спершу вибір встановленої збірки цього типу або нова (CatalogInstall.openMods).
+     */
+    private void openModsWindow(Instance sel) {
+        if (sel == null || InstanceTableModel.isBrowser(sel) || !InstanceManageDialog.hasModsWindow(sel)) return;
+        boolean catalog = !instancesModel.isInstalledOnly() && (instancesModel.isFreshInstall(sel) || !(sel.isLocal() && sel.isInstalled()))
+                || !(sel.isLocal() && sel.isInstalled());
+        CatalogInstall.openMods(this, launcher, sel, catalog, target -> {
+            if (target.isHorizon()) HorizonModsDialog.open(this, launcher, target);
+            else openManage(target, InstanceManageDialog.MODS_WINDOW);
+        }, () -> CatalogInstall.install(this, launcher, sel, this::showNewBuild, this::afterCatalogInstall));
+    }
+
     private void openManage(Instance instance, int page) {
         if (InstanceTableModel.isBrowser(instance)) return;
         if (instance == null) return;
@@ -1727,6 +1784,13 @@ public class LauncherFrameFlat extends JFrame {
                 int problems = com.gummer.launcher.manage.BuildDoctor.Badges.of(selected);
                 menuItem = new JMenuItem(problems > 0 ? tr("helper.menuProblems", problems) : tr("helper.menu"), widgetIcon);
                 menuItem.addActionListener(e -> openHelper(selected));
+                popup.add(menuItem);
+            }
+            // 14.12.2026 (гаммер: кнопка «Моди» для «Vanilla (Rust)»): у Класиці і Бібліотеці слота немає, тут пункт меню
+            // 14.12.2026 (гаммер: «аналогічну кнопку та вікно і в модпаках інших лоадерів»): і окреме вікно «Моди» інших збірок
+            if (InstanceManageDialog.hasModsWindow(selected) && !com.skcraft.launcher.swing.InstanceTableModel.isBrowser(selected)) {
+                menuItem = new JMenuItem(tr("hmods.button"), widgetIcon);
+                menuItem.addActionListener(e -> openModsWindow(selected));
                 popup.add(menuItem);
             }
             // 17.11.2026 (власник: «пкм -> дублювати (зробити копію прямо там, швидко). Але не для сталдейзу»)
@@ -2392,6 +2456,8 @@ public class LauncherFrameFlat extends JFrame {
     private static final int HELPER_W = 72;
     /** Помаранчевий слот «Помічник». */
     static final java.awt.Color HELPER_COLOR = new java.awt.Color(0xFF, 0xA5, 0x2E);
+    /** 14.12.2026: бузковий слот «Моди» розділу «Vanilla (Rust)» (колір Horizon, як акцент розділу). */
+    static final java.awt.Color HORIZON_COLOR = new java.awt.Color(0xA9, 0x96, 0xFF);
     private int helperBarExtra;
 
     /**
@@ -2405,15 +2471,63 @@ public class LauncherFrameFlat extends JFrame {
         boolean on = sel != null && instancesModel.isInstalledOnly() && !InstanceTableModel.isBrowser(sel) && manageButton.isEnabled()
                 && com.gummer.launcher.manage.BuildDoctor.supported(sel);
         helperButton.setBadge(on ? com.gummer.launcher.manage.BuildDoctor.Badges.of(sel) : 0);
-        if (helperButton.isVisible() == on) return;
+        // 14.12.2026: «Моди» для «Vanilla (Rust)», той самий облік ширини, що в «Помічника»
+        boolean mods = sel != null && InstanceManageDialog.hasModsWindow(sel) && !InstanceTableModel.isBrowser(sel) && manageButton.isEnabled();
+        if (mods) horizonModsButton.setToolTipText(SharedLocale.tr(sel.isHorizon() ? "hmods.tooltip" : "mmods.tooltip"));
+        if (helperButton.isVisible() == on && horizonModsButton.isVisible() == mods) return;
         helperButton.setVisible(on);
-        if (versionPanel.getLayout() instanceof MigLayout) {
-            int w = 196 - helperBarExtra - (on ? helperButton.getPreferredSize().width + 4 : 0);
-            ((MigLayout) versionPanel.getLayout()).setColumnConstraints("[" + w + "!]");
-            versionPanel.revalidate();
-        }
+        horizonModsButton.setVisible(mods);
+        if (horizonModsButton.getParent() != null) horizonModsButton.getParent().revalidate();
+        versionW = -1;
+        fitVersionPanel();
         if (helperButton.getParent() != null) helperButton.getParent().revalidate();
         if (on) com.gummer.launcher.manage.BuildDoctor.Badges.refresh(launcher, this::badgesChanged);
+    }
+
+    /**
+     * 14.12.2026 (гаммер: «з випадаючим меню треба шось робити ... оцей зжатий»): ширина плашки версії. Раніше вона була
+     * сталою (196 мінус «Помічник» і «Моди»), розрахованою на найменше вікно, тож з обома кнопками поле стискалось до
+     * «Minecraft 2» навіть на широкому екрані. Тепер це вільне місце між лівою смугою кнопок і «Запуском» (від 64 до
+     * 196 px), а підпис над версією на вузькій плашці короткий («Версія», повний у підказці).
+     */
+    private void fitVersionPanel() {
+        if (!(versionPanel.getLayout() instanceof MigLayout) || rightRowRef == null || rightRowRef.getWidth() <= 0) return;
+        Insets in = rightRowRef.getInsets();
+        int room = rightRowRef.getWidth() - in.left - in.right - hotbarRef.getPreferredSize().width - manageBarRef.getPreferredSize().width
+                - launchGlowRef.getPreferredSize().width - 4 - 2 - 16 /* відступ між смугами */ - 20 /* поля плашки */;
+        int w = Math.max(64, Math.min(196, room));
+        if (w == versionW) return;
+        versionW = w;
+        ((MigLayout) versionPanel.getLayout()).setColumnConstraints("[" + w + "!]");
+        // 14.12.2026: підпис 12 на широкій плашці і 11 на вузькій (гаммер після спроби «до 17 на всю ширину»: «поверни
+        // старий розмір але відцентруй по вертикалі»). Повний підпис, якщо влазить при 12, інакше «Версія».
+        // Число версії: 16 на широкій плашці, 15 на вузькій; поле 40 і 36
+        boolean wide = w >= 150;
+        Font labelFont = versionLabel.getFont().deriveFont(Font.BOLD, wide ? 12f : 11f);
+        if (versionLabelFull != null && !versionLabelFull.isEmpty()) {
+            versionLabel.setText(versionLabel.getFontMetrics(labelFont.deriveFont(12f)).stringWidth(versionLabelFull) <= w - 2
+                    ? versionLabelFull : tr("launcher.versionLabelShort"));
+        }
+        versionLabel.setFont(labelFont);
+        // 14.12.2026 (гаммер: «посунь напис "версія" вище, щоб до верхньої границі та до дропдаун меню була однакова
+        // відстань»): видимий текст підпису (великі літери, без порожнечі рядка шрифту над ними і під ними) рівно
+        // посередині між верхнім краєм плашки і полем. Поле (гаммер: «підніми трохи дропдаун (як був раніше)») на
+        // тому ж місці, що до цих правок: відступ знизу 18 на широкій плашці і 20 на вузькій
+        FontMetrics lfm = versionLabel.getFontMetrics(labelFont);
+        int cap = (int) Math.round(labelFont.createGlyphVector(lfm.getFontRenderContext(), "ВM").getVisualBounds().getHeight());
+        int labelH = versionLabel.getPreferredSize().height;
+        int above = Math.max(0, lfm.getAscent() - cap); // порожнеча рядка над літерами
+        int below = Math.max(0, labelH - above - cap); // і під ними
+        int fieldH = wide ? 40 : 36, bottom = wide ? 18 : 20;
+        int free = VERSION_PANEL_H - bottom - fieldH - labelH; // верхній відступ + проміжок до поля
+        int top = Math.max(0, (free + below - above) / 2);
+        int gap = Math.max(0, free - top);
+        ((MigLayout) versionPanel.getLayout()).setLayoutConstraints("insets " + top + " 10 " + bottom + " 10, wrap 1, gap 0 " + gap);
+        versionFontMax = wide ? 16f : 15f;
+        versionBox.setFont(versionBox.getFont().deriveFont(Font.BOLD, versionFontMax));
+        ((MigLayout) versionPanel.getLayout()).setComponentConstraints(versionBox, "growx, wmin 0, h " + (wide ? 40 : 36) + "!");
+        versionPanel.revalidate();
+        versionPanel.repaint();
     }
 
     private void launch() {

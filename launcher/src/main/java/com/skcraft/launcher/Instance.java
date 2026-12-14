@@ -147,10 +147,25 @@ public class Instance implements Comparable<Instance> {
         return isFabric() || isQuilt() || isForgeLike();
     }
 
-    /** Версія, яку лаунчер збирає сам з Mojang (Vanilla, завантажувачі, збірки .mrpack), а не модпак з нашого CDN. */
+    /** 14.12.2026, розділ «Vanilla (Rust)»: клієнт Horizon на Rust (тека horizon), див. com.gummer.launcher.horizon.Horizon. */
+    @JsonIgnore
+    public boolean isHorizon() {
+        return com.gummer.launcher.horizon.Horizon.isHorizon(this);
+    }
+
+    /**
+     * 14.12.2026: Vanilla або «Vanilla (Rust)»: гра без завантажувача модів Java. Там, де лаунчер вирішує, чи показувати
+     * моди, шейдери, Modrinth, підбір версій модів, пам'ять під моди.
+     */
+    @JsonIgnore
+    public boolean isVanillaLike() {
+        return isVanilla() || isHorizon();
+    }
+
+    /** Версія, яку лаунчер збирає сам з Mojang (Vanilla, Vanilla (Rust), завантажувачі, збірки .mrpack), а не модпак з нашого CDN. */
     @JsonIgnore
     public boolean isBuiltIn() {
-        return isVanilla() || isLoaderPack() || isMrpack();
+        return isVanilla() || isHorizon() || isLoaderPack() || isMrpack();
     }
 
     /**
@@ -307,7 +322,8 @@ public class Instance implements Comparable<Instance> {
         if (byVersion != 0) {
             return byVersion;
         }
-        // 17.11.2026: снапшоти наступної версії одразу під останнім релізом (і його копіями), від новішого
+        // 17.11.2026: снапшоти наступної версії одразу під останнім релізом (і його копіями), від новішого; з 14.12.2026 і
+        // старі снапшоти під релізом, до якого вони вийшли (versionOf бере його версію)
         int sa = com.gummer.launcher.vanilla.VanillaVersions.snapshotIndex(this);
         int sb = com.gummer.launcher.vanilla.VanillaVersions.snapshotIndex(o);
         if (sa != sb) {

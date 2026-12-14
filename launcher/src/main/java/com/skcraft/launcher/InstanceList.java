@@ -220,20 +220,25 @@ public class InstanceList {
                         instance.setGroup(com.gummer.launcher.vanilla.VanillaVersions.GROUP);
                         instance.setTitle(com.gummer.launcher.vanilla.VanillaVersions.titleOf(
                                 com.gummer.launcher.vanilla.VanillaVersions.versionIdOf(instance)));
+                    } else if (instance.isHorizon()) {
+                        // 14.12.2026: «Vanilla (Rust)», клієнт Horizon, одразу під Vanilla
+                        instance.setGroup(com.gummer.launcher.horizon.Horizon.GROUP);
+                        instance.setTitle(com.gummer.launcher.horizon.Horizon.title());
+                        instance.setPriority(-1);
                     } else if (instance.isFabric()) {
                         instance.setGroup(com.gummer.launcher.fabric.FabricVersions.GROUP);
                         instance.setTitle(com.gummer.launcher.fabric.FabricVersions.titleOf(
                                 com.gummer.launcher.fabric.FabricVersions.versionIdOf(instance)));
-                        instance.setPriority(-1); // під Vanilla
+                        instance.setPriority(-2); // під Vanilla і Vanilla (Rust)
                     } else if (instance.isForgeLike()) {
                         com.gummer.launcher.forge.ForgeVersions.Kind kind = com.gummer.launcher.forge.ForgeVersions.kindOf(instance);
                         instance.setGroup(kind.group);
                         instance.setTitle(com.gummer.launcher.forge.ForgeVersions.titleOf(kind, com.gummer.launcher.forge.ForgeVersions.versionIdOf(instance)));
-                        instance.setPriority(kind == com.gummer.launcher.forge.ForgeVersions.Kind.FORGE ? -3 : -4); // під Fabric і Quilt
+                        instance.setPriority(kind == com.gummer.launcher.forge.ForgeVersions.Kind.FORGE ? -4 : -5); // під Fabric і Quilt
                     } else if (instance.isQuilt()) {
                         instance.setGroup(com.gummer.launcher.quilt.QuiltVersions.GROUP);
                         instance.setTitle(com.gummer.launcher.quilt.QuiltVersions.titleOf(com.gummer.launcher.quilt.QuiltVersions.versionIdOf(instance)));
-                        instance.setPriority(-2); // під Fabric
+                        instance.setPriority(-3); // під Fabric
                     } else if (instance.isMrpack()) {
                         // збірка з Modrinth: окремий рядок (група = назва паку), під усіма розділами
                         instance.setGroup(instance.getName());
@@ -272,7 +277,7 @@ public class InstanceList {
                     if (found != null) {
                         found.setManifestURL(vurl); // і старий снапшот, якщо стоїть: без адреси не оновився б
                     } else if (!r.listed) {
-                        continue; // снапшот старший за останній реліз: у списку його немає
+                        continue; // з 14.12.2026 усі версії listed (старі снапшоти в групі «Снапшоти»)
                     } else {
                         File dir = new File(launcher.getInstancesDir(), vname);
                         // через Persistence.load, як і паки з CDN: інакше Updater не може записати instance.json
@@ -294,6 +299,47 @@ public class InstanceList {
                 log.info(vanillaNames.size() + " vanilla version(s) listed");
             } catch (Exception e) {
                 log.log(java.util.logging.Level.WARNING, "The vanilla version list is unavailable", e);
+            }
+
+            // 14.12.2026: розділ «Vanilla (Rust)» одразу під Vanilla: одна збірка, клієнт Horizon (Minecraft на Rust) з грою
+            // тієї версії, яку він вимагає (26.3), див. com.gummer.launcher.horizon.Horizon
+            if (com.gummer.launcher.horizon.Horizon.supported()) {
+                try {
+                    String mc = com.gummer.launcher.horizon.Horizon.minecraft(launcher);
+                    com.gummer.launcher.vanilla.VanillaVersions.Release hr = null;
+                    for (com.gummer.launcher.vanilla.VanillaVersions.Release r : allReleases) {
+                        if (r.id.equals(mc)) hr = r;
+                    }
+                    if (hr != null) {
+                        String hname = com.gummer.launcher.horizon.Horizon.NAME;
+                        Instance found = null;
+                        for (Instance instance : local) {
+                            if (instance.getName().equalsIgnoreCase(hname)) found = instance;
+                        }
+                        URL vurl = new URL(hr.url);
+                        if (found != null) {
+                            found.setManifestURL(vurl);
+                        } else {
+                            File dir = new File(launcher.getInstancesDir(), hname);
+                            Instance instance = Persistence.load(new File(dir, "instance.json"), Instance.class);
+                            instance.setDir(dir);
+                            instance.setName(hname);
+                            instance.setTitle(com.gummer.launcher.horizon.Horizon.title());
+                            instance.setVersion(mc);
+                            instance.setGroup(com.gummer.launcher.horizon.Horizon.GROUP);
+                            instance.setPriority(-1);
+                            instance.setSelected(false);
+                            instance.setManifestURL(vurl);
+                            instance.setUpdatePending(true);
+                            instance.setLocal(false);
+                            remote.add(instance);
+                        }
+                    } else {
+                        log.warning("Horizon needs Minecraft " + mc + ", which is not in the vanilla list");
+                    }
+                } catch (Exception e) {
+                    log.log(java.util.logging.Level.WARNING, "Could not list Vanilla (Rust)", e);
+                }
             }
 
             // 1.33: розділ Fabric, версії Minecraft, які є і в Mojang, і в Fabric (meta.fabricmc.net)
@@ -319,7 +365,7 @@ public class InstanceList {
                         instance.setTitle(com.gummer.launcher.fabric.FabricVersions.titleOf(r.id));
                         instance.setVersion(r.id);
                         instance.setGroup(com.gummer.launcher.fabric.FabricVersions.GROUP);
-                        instance.setPriority(-1);
+                        instance.setPriority(-2);
                         instance.setSelected(false);
                         instance.setManifestURL(vurl);
                         instance.setUpdatePending(true);
@@ -355,7 +401,7 @@ public class InstanceList {
                         instance.setTitle(com.gummer.launcher.quilt.QuiltVersions.titleOf(r.id));
                         instance.setVersion(r.id);
                         instance.setGroup(com.gummer.launcher.quilt.QuiltVersions.GROUP);
-                        instance.setPriority(-2);
+                        instance.setPriority(-3);
                         instance.setSelected(false);
                         instance.setManifestURL(vurl);
                         instance.setUpdatePending(true);
@@ -407,7 +453,7 @@ public class InstanceList {
                             instance.setTitle(com.gummer.launcher.forge.ForgeVersions.titleOf(kind, r.id));
                             instance.setVersion(r.id);
                             instance.setGroup(kind.group);
-                            instance.setPriority(kind == com.gummer.launcher.forge.ForgeVersions.Kind.FORGE ? -3 : -4);
+                            instance.setPriority(kind == com.gummer.launcher.forge.ForgeVersions.Kind.FORGE ? -4 : -5);
                             instance.setSelected(false);
                             instance.setManifestURL(vurl);
                             instance.setUpdatePending(true);
@@ -504,6 +550,7 @@ public class InstanceList {
 
                 Map<String, String> titles = new LinkedHashMap<String, String>();
                 titles.put(com.gummer.launcher.vanilla.VanillaVersions.GROUP, "Vanilla");
+                titles.put(com.gummer.launcher.horizon.Horizon.GROUP, com.gummer.launcher.horizon.Horizon.title());
                 titles.put(com.gummer.launcher.fabric.FabricVersions.GROUP, "Fabric");
                 titles.put(com.gummer.launcher.quilt.QuiltVersions.GROUP, "Quilt");
                 titles.put(com.gummer.launcher.forge.ForgeVersions.Kind.FORGE.group, "Forge");

@@ -59,6 +59,58 @@ public final class CatalogInstall {
         return out;
     }
 
+    /**
+     * 14.12.2026 (гаммер: «у вікні "додати+" для квілта обрав в "моди" набори модів ... і куди воно встановилось?»):
+     * «Моди» на рядку каталогу («Додати +») відкривались на самому шаблоні версії, який ще не встановлено. Набори модів
+     * і налаштування графіки лягали в порожню теку шаблону, якої немає у «Встановлених». Тепер спершу питаємо, в яку
+     * встановлену збірку цього типу додавати, а якщо такої ще немає, пропонуємо встановити нову.
+     *
+     * @param catalog вибраний рядок це шаблон каталогу чи не встановлена збірка
+     * @param open відкрити вікно «Моди» для вибраної встановленої збірки
+     * @param installNew встановити нову збірку цього типу (як кнопка «Встановити»)
+     */
+    public static void openMods(Window owner, Launcher launcher, Instance selected, boolean catalog,
+                                Consumer<Instance> open, Runnable installNew) {
+        if (selected == null) return;
+        if (!catalog) {
+            open.accept(selected);
+            return;
+        }
+        java.util.List<Instance> existing = have(launcher, selected);
+        String kind = InstanceCopies.kindTitleOf(selected);
+        if (kind == null) kind = selected.getTitle();
+        if (existing.isEmpty()) {
+            Object[] options = {SharedLocale.tr("mmods.pick.install"), SharedLocale.tr("button.cancel")};
+            int answer = javax.swing.JOptionPane.showOptionDialog(owner, SharedLocale.tr("mmods.pick.none", kind),
+                    SharedLocale.tr("mmods.pick.title"), javax.swing.JOptionPane.OK_CANCEL_OPTION,
+                    javax.swing.JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
+            if (answer == 0 && installNew != null) installNew.run();
+            return;
+        }
+        if (existing.size() == 1) {
+            Object[] options = {SharedLocale.tr("mmods.pick.this"), SharedLocale.tr("mmods.pick.install"), SharedLocale.tr("button.cancel")};
+            int answer = javax.swing.JOptionPane.showOptionDialog(owner,
+                    SharedLocale.tr("mmods.pick.one", kind, existing.get(0).getTitle()),
+                    SharedLocale.tr("mmods.pick.title"), javax.swing.JOptionPane.YES_NO_CANCEL_OPTION,
+                    javax.swing.JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
+            if (answer == 0) open.accept(existing.get(0));
+            else if (answer == 1 && installNew != null) installNew.run();
+            return;
+        }
+        // кілька збірок цього типу: список, і окремою кнопкою нова
+        String[] titles = new String[existing.size()];
+        for (int k = 0; k < titles.length; k++) titles[k] = existing.get(k).getTitle();
+        javax.swing.JComboBox<String> box = new javax.swing.JComboBox<String>(titles);
+        javax.swing.JPanel panel = new javax.swing.JPanel(new java.awt.BorderLayout(0, 8));
+        panel.add(new javax.swing.JLabel(SharedLocale.tr("mmods.pick.many", kind)), java.awt.BorderLayout.NORTH);
+        panel.add(box, java.awt.BorderLayout.CENTER);
+        Object[] options = {SharedLocale.tr("mmods.pick.open"), SharedLocale.tr("mmods.pick.install"), SharedLocale.tr("button.cancel")};
+        int answer = javax.swing.JOptionPane.showOptionDialog(owner, panel, SharedLocale.tr("mmods.pick.title"),
+                javax.swing.JOptionPane.YES_NO_CANCEL_OPTION, javax.swing.JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
+        if (answer == 0 && box.getSelectedIndex() >= 0) open.accept(existing.get(box.getSelectedIndex()));
+        else if (answer == 1 && installNew != null) installNew.run();
+    }
+
     /** Підпис під кнопкою в каталозі: «вже є: 2», або null, якщо такої ще немає. */
     public static String haveCaption(Launcher launcher, Instance selected) {
         int n = haveCount(launcher, selected);

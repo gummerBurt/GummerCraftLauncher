@@ -155,6 +155,125 @@ public final class Loading {
         }
     }
 
+    /**
+     * 14.12.2026 (гаммер: «отаку підгрузку "три крапочки" зроби всюди, де це треба»): звичайний підпис чи кнопка, у які
+     * код пише «Завантажую...», «Перевіряю...», «Надсилаю...». Поки текст закінчується на «...» (чи «…»), ці три
+     * статичні крапки прибираються і замість них праворуч від тексту біжать ті самі крапки, що в {@link Dots}. Іншим
+     * текстом (результат, помилка) крапки зникають самі, тож код, який міняє текст, переписувати не треба. Свою іконку
+     * компонента не чіпає (тоді нічого не робить).
+     */
+    public static <T extends JComponent> T autoDots(final T c) {
+        if (!(c instanceof JLabel) && !(c instanceof AbstractButton)) return c;
+        if (Boolean.TRUE.equals(c.getClientProperty("gc.autoDots"))) return c;
+        c.putClientProperty("gc.autoDots", Boolean.TRUE);
+        final DotsIcon icon = new DotsIcon(c);
+        final boolean[] self = new boolean[1]; // текст без крапок ставимо ми самі: на цю зміну не реагувати
+        final Runnable sync = () -> {
+            if (self[0]) return;
+            String t = c instanceof JLabel ? ((JLabel) c).getText() : ((AbstractButton) c).getText();
+            Icon now = c instanceof JLabel ? ((JLabel) c).getIcon() : ((AbstractButton) c).getIcon();
+            if (now != null && now != icon) return; // своя іконка компонента: не чіпати
+            String plain = t == null ? "" : t.replaceAll("[.\u2026]+$", "");
+            boolean waiting = t != null && !t.startsWith("<html") && !plain.equals(t) && !plain.trim().isEmpty();
+            if (waiting) {
+                self[0] = true;
+                try {
+                    if (c instanceof JLabel) {
+                        JLabel l = (JLabel) c;
+                        l.setHorizontalTextPosition(SwingConstants.LEADING);
+                        l.setIconTextGap(Math.round(l.getFont().getSize2D() * 0.45f));
+                        l.setIcon(icon);
+                        l.setText(plain);
+                    } else {
+                        AbstractButton bt = (AbstractButton) c;
+                        bt.setHorizontalTextPosition(SwingConstants.LEADING);
+                        bt.setIconTextGap(Math.round(bt.getFont().getSize2D() * 0.45f));
+                        bt.setIcon(icon);
+                        bt.setText(plain);
+                    }
+                } finally {
+                    self[0] = false;
+                }
+                live(c, true);
+            } else if (now == icon) {
+                // новий текст без «...» (результат, помилка, порожньо): крапки прибрати
+                if (c instanceof JLabel) ((JLabel) c).setIcon(null);
+                else ((AbstractButton) c).setIcon(null);
+                live(c, false);
+            }
+        };
+        c.addPropertyChangeListener("text", e -> sync.run());
+        sync.run();
+        return c;
+    }
+
+    /**
+     * 14.12.2026: порожня клітинка (мініатюра скріншота), яка ще вантажиться: ті самі три крапки посередині. Зникають
+     * самі, щойно код ставить свою іконку чи прибирає цю ({@code setIcon}), або коли вікно закрили.
+     */
+    public static JLabel waiting(final JLabel cell) {
+        final DotsIcon icon = new DotsIcon(cell);
+        cell.setHorizontalAlignment(SwingConstants.CENTER);
+        cell.setIcon(icon);
+        live(cell, true);
+        cell.addPropertyChangeListener("icon", e -> {
+            if (cell.getIcon() != icon) live(cell, false);
+        });
+        cell.addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.DISPLAYABILITY_CHANGED) == 0 || cell.getIcon() != icon) return;
+            live(cell, cell.isDisplayable());
+        });
+        return cell;
+    }
+
+    /** Три крапки, що біжать, як іконка праворуч від тексту ({@link #autoDots}). */
+    private static final class DotsIcon implements Icon {
+        private final JComponent owner;
+
+        DotsIcon(JComponent owner) {
+            this.owner = owner;
+        }
+
+        private float size() {
+            return Math.max(3f, owner.getFont().getSize2D() * 0.32f);
+        }
+
+        @Override
+        public int getIconWidth() {
+            float s = size();
+            return Math.round(s * 3 + s * 1.25f * 2) + 1;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return Math.round(size()) + 2;
+        }
+
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                float size = size(), gap = size * 1.25f;
+                Color base = c.getForeground();
+                if (!c.isEnabled()) {
+                    Color d = UIManager.getColor("Label.disabledForeground");
+                    if (d != null) base = d;
+                }
+                long t0 = now();
+                for (int i = 0; i < 3; i++) {
+                    double ph = ((t0 % 900) / 900.0 - i / 3.0 + 1.0) % 1.0;
+                    double a = ph < 0.5 ? 0.25 + 0.75 * Math.sin(ph * Math.PI * 2) : 0.25;
+                    a = Math.max(0.25, Math.min(1.0, a));
+                    g2.setColor(new Color(base.getRed(), base.getGreen(), base.getBlue(), (int) Math.round(a * base.getAlpha())));
+                    g2.fill(new java.awt.geom.Ellipse2D.Float(x + i * (size + gap), y + 1, size, size));
+                }
+            } finally {
+                g2.dispose();
+            }
+        }
+    }
+
     /** Сіра заглушка картки результату пошуку: іконка і два рядки, з відблиском. */
     public static final class Skeleton extends JComponent {
         private final int height, icon;

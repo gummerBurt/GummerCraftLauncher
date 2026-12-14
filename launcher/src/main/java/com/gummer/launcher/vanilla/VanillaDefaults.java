@@ -63,6 +63,8 @@ public final class VanillaDefaults {
                     : instance.isQuilt() ? com.gummer.launcher.quilt.QuiltVersions.versionIdOf(instance)
                     : instance.isMrpack() ? com.gummer.launcher.modrinth.MrpackPacks.mcOf(instance)
                     : instance.isForgeLike() ? com.gummer.launcher.forge.ForgeVersions.versionIdOf(instance)
+                    // 14.12.2026, «Vanilla (Rust)»: Horizon читає lang і guiScale з того самого options.txt
+                    : instance.isHorizon() ? com.gummer.launcher.manage.InstanceCopies.minecraftVersionOf(instance)
                     : VanillaVersions.versionIdOf(instance));
         } catch (Exception e) {
             log.log(Level.WARNING, "Vanilla: could not write options.txt", e);

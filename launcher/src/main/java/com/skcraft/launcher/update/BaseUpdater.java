@@ -107,6 +107,11 @@ public abstract class BaseUpdater {
         if (instance.isVanilla()) {
             // 1.32, вкладка Vanilla: маніфест збирається з JSON версії від Mojang (без модів і файлів паку)
             manifest = com.gummer.launcher.vanilla.VanillaVersions.buildManifest(instance);
+        } else if (instance.isHorizon()) {
+            // 14.12.2026, «Vanilla (Rust)»: та сама гра Vanilla (клієнт, бібліотеки, ресурси, Java), яку Horizon бере для
+            // підготовки своїх ресурсів; точна копія JSON версії Mojang лишається в mojang-version.json (versionJson)
+            manifest = com.gummer.launcher.vanilla.VanillaVersions.buildManifest(instance,
+                    com.gummer.launcher.horizon.Horizon.minecraft(launcher), com.gummer.launcher.horizon.Horizon.title());
         } else if (instance.isFabric()) {
             // 1.33, розділ Fabric: JSON версії Mojang плюс профіль Fabric Loader
             manifest = com.gummer.launcher.fabric.FabricVersions.buildManifest(launcher, instance);

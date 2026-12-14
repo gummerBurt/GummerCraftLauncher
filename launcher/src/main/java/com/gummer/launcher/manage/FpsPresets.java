@@ -309,7 +309,7 @@ public final class FpsPresets {
 
     /** Чи можна ставити моди: збірка, де моди веде гравець, з відомим завантажувачем і грою. */
     public static boolean canAddMods(Instance instance) {
-        if (instance == null || instance.isVanilla() || InstanceMods.packModsLocked(instance)) return false;
+        if (instance == null || instance.isVanillaLike() || InstanceMods.packModsLocked(instance)) return false;
         if (!(instance.isMrpack() || instance.isCopy() || instance.isBuiltIn())) return false;
         String[] l = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, instance);
         return l != null && l.length > 0 && ModrinthBrowse.gameVersionOf(instance) != null;

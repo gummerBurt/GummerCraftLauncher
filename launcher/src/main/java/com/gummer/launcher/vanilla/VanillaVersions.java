@@ -55,8 +55,8 @@ public final class VanillaVersions {
          */
         public final boolean snapshot;
         /**
-         * Чи показувати у списку Vanilla. Снапшоти лише новіші за останній реліз (зараз 26.4-snapshot-N після 26.3);
-         * старіші снапшоти тут лише для адреси JSON, якщо така версія вже встановлена чи з неї зроблено копію.
+         * Чи показувати у списку Vanilla. З 14.12.2026 усі версії, і старі снапшоти теж (у групі «Снапшоти», див.
+         * {@link #oldSnapshotTarget}); до того лише новіші за останній реліз.
          */
         public final boolean listed;
         /** 13.12.2026: першоквітнева жартівлива версія Mojang ({@link #APRIL}). */
@@ -108,7 +108,19 @@ public final class VanillaVersions {
      * вони стоять одразу під ним, від новішого до старішого.
      */
     private static volatile java.util.Map<String, Integer> snapshotOrder = java.util.Collections.emptyMap();
-    private static volatile String latestRelease;
+    /**
+     * 14.12.2026 (гаммер: «додай в список версій ванільної гри всі старі снапшоти на галочку ... в списку снапшотів зроби
+     * мінімальний порядок: рік виходу, напис до якої ті снапшоти версії»): усі снапшоти з маніфесту, а не лише новіші за
+     * останній реліз. Назва паку -> реліз, за яким снапшот стоїть у списку: для актуальних останній реліз (як і раніше),
+     * для старих той реліз, до якого вони вийшли (24w14a -> 1.20.5).
+     */
+    private static volatile java.util.Map<String, String> snapshotBases = java.util.Collections.emptyMap();
+    /** 14.12.2026: лише старі снапшоти (вийшли до релізу): назва паку -> реліз, до якого вони. Їх ховає група «Снапшоти». */
+    private static volatile java.util.Map<String, String> snapshotTargets = java.util.Collections.emptyMap();
+    /** 14.12.2026: реліз -> роки виходу його снапшотів («2024» чи «2023-2024»). */
+    private static volatile java.util.Map<String, String> snapshotYears = java.util.Collections.emptyMap();
+    /** 14.12.2026: id з пробілом («1.14 Pre-Release 5»): назва теки без пробілів (нижній регістр) -> id Mojang. */
+    private static volatile java.util.Map<String, String> spacedIds = java.util.Collections.emptyMap();
 
     private VanillaVersions() {
     }
@@ -139,16 +151,31 @@ public final class VanillaVersions {
         return isVanilla(instance) && isAprilFools(versionIdOf(instance));
     }
 
-    /** Місце снапшота серед новіших за останній реліз (0 найновіший) або -1. */
+    /** Місце снапшота серед усіх снапшотів маніфесту (0 найновіший) або -1. */
     public static int snapshotIndex(Instance instance) {
         if (!isVanilla(instance)) return -1;
         Integer i = snapshotOrder.get(instance.getKindName().toLowerCase(Locale.ROOT));
         return i != null ? i : -1;
     }
 
-    /** Для снапшота, новішого за останній реліз: сам цей реліз («26.3»), за ним снапшот стоїть у списку; інакше null. */
+    /**
+     * Реліз, за яким снапшот стоїть у списку: для новіших за останній реліз сам цей реліз («26.3»), для старих той, до
+     * якого вони вийшли (з 14.12.2026); не снапшот: null.
+     */
     public static String snapshotBase(Instance instance) {
-        return snapshotIndex(instance) >= 0 ? latestRelease : null;
+        if (!isVanilla(instance)) return null;
+        return snapshotBases.get(instance.getKindName().toLowerCase(Locale.ROOT));
+    }
+
+    /** 14.12.2026: для старого снапшота (вийшов до релізу) реліз, до якого він («1.20.5»); інакше null. */
+    public static String oldSnapshotTarget(Instance instance) {
+        if (!isVanilla(instance)) return null;
+        return snapshotTargets.get(instance.getKindName().toLowerCase(Locale.ROOT));
+    }
+
+    /** 14.12.2026: роки, коли виходили снапшоти до цього релізу («2024», «2023-2024»), або null. */
+    public static String snapshotYears(String release) {
+        return release == null ? null : snapshotYears.get(release);
     }
 
     public static boolean isVanilla(Instance instance) {
@@ -201,12 +228,14 @@ public final class VanillaVersions {
         String safe = instance.getKindName().substring(PREFIX.length());
         // 13.12.2026: назва теки першоквітневої версії без пробілів, id Mojang з ними
         for (String id : APRIL.keySet()) if (safeId(id).equalsIgnoreCase(safe)) return id;
-        return safe;
+        // 14.12.2026: старі пре-релізи з пробілом у id («1.14 Pre-Release 5», тека vanilla-1.14_Pre-Release_5)
+        String spaced = spacedIds.get(safe.toLowerCase(Locale.ROOT));
+        return spaced != null ? spaced : safe;
     }
 
     /**
-     * Релізи від новішого до старішого; снапшоти ({@link Release#snapshot}, у списку лише новіші за останній реліз,
-     * {@link Release#listed}); наприкінці «музей» ({@link Release#museum}). Список кешується в {@code <тека>/vanilla_versions.json}:
+     * Релізи від новішого до старішого; снапшоти ({@link Release#snapshot}, усі з 14.12.2026: новіші за останній реліз
+     * під ним, старші в групі «Снапшоти»); наприкінці «музей» ({@link Release#museum}). Список кешується в {@code <тека>/vanilla_versions.json}:
      * без інтернету показується останній збережений.
      */
     public static List<Release> releases(Launcher launcher) {
@@ -241,7 +270,13 @@ public final class VanillaVersions {
         java.util.Map<String, Integer> order = new java.util.HashMap<String, Integer>();
         java.util.Map<String, Integer> snaps = new java.util.HashMap<String, Integer>();
         java.util.Map<String, Integer> april = new java.util.HashMap<String, Integer>();
+        java.util.Map<String, String> bases = new java.util.HashMap<String, String>();
+        java.util.Map<String, String> targets = new java.util.HashMap<String, String>();
+        java.util.Map<String, int[]> yearSpan = new java.util.HashMap<String, int[]>();
+        java.util.Map<String, String> spaced = new java.util.HashMap<String, String>();
+        List<String> current = new ArrayList<String>();
         String latest = null;
+        String newerRelease = null; // реліз, що вийшов одразу після снапшотів, які йдуть далі в маніфесті
         // Mojang перелічує від новішої: усе, що до першого релізу, новіше за нього (снапшоти наступної версії)
         for (JsonNode v : root.path("versions")) {
             String id = v.path("id").asText(null);
@@ -257,13 +292,32 @@ public final class VanillaVersions {
                 out.add(new Release(id, url, false, true, true, true));
                 continue;
             }
-            if (!id.matches("[0-9A-Za-z._-]+")) continue; // стає назвою теки
+            if (!safeId(id).matches("[0-9A-Za-z._-]+")) continue; // стає назвою теки
+            if (id.indexOf(' ') >= 0) spaced.put(safeId(id).toLowerCase(Locale.ROOT), id);
             if (snapshot) {
-                boolean current = latest == null;
-                if (current) snaps.put(nameOf(id).toLowerCase(Locale.ROOT), snaps.size());
-                out.add(new Release(id, url, false, true, current));
+                // 14.12.2026: усі снапшоти в списку. Новіші за останній реліз стоять під ним, як і раніше; старші ховає
+                // група «Снапшоти» з підгрупами за релізом, до якого вони вийшли
+                String key = nameOf(id).toLowerCase(Locale.ROOT);
+                snaps.put(key, snaps.size());
+                if (latest == null) {
+                    current.add(key);
+                } else {
+                    bases.put(key, newerRelease);
+                    targets.put(key, newerRelease);
+                    if (time.length() >= 4 && time.substring(0, 4).matches("\\d{4}")) {
+                        int y = Integer.parseInt(time.substring(0, 4));
+                        int[] span = yearSpan.get(newerRelease);
+                        if (span == null) yearSpan.put(newerRelease, new int[]{y, y});
+                        else {
+                            span[0] = Math.min(span[0], y);
+                            span[1] = Math.max(span[1], y);
+                        }
+                    }
+                }
+                out.add(new Release(id, url, false, true, true));
                 continue;
             }
+            if (release) newerRelease = id;
             if (release && latest == null) latest = id;
             boolean museum = !release || time.compareTo(OLDEST_LOADER_TIME) < 0;
             if (museum) order.put(nameOf(id).toLowerCase(Locale.ROOT), order.size());
@@ -271,7 +325,16 @@ public final class VanillaVersions {
         }
         museumOrder = order;
         aprilOrder = april;
-        latestRelease = latest;
+        if (latest != null) for (String key : current) bases.put(key, latest);
+        java.util.Map<String, String> years = new java.util.HashMap<String, String>();
+        for (java.util.Map.Entry<String, int[]> e : yearSpan.entrySet()) {
+            int[] s = e.getValue();
+            years.put(e.getKey(), s[0] == s[1] ? String.valueOf(s[0]) : s[0] + "-" + s[1]);
+        }
+        spacedIds = spaced;
+        snapshotBases = bases;
+        snapshotTargets = targets;
+        snapshotYears = years;
         snapshotOrder = latest != null ? snaps : java.util.Collections.<String, Integer>emptyMap();
         return out;
     }
@@ -330,13 +393,20 @@ public final class VanillaVersions {
      * Копія пишеться в manifest.json паку, як для звичайного модпака.
      */
     public static Manifest buildManifest(Instance instance) throws IOException, InterruptedException {
+        return buildManifest(instance, versionIdOf(instance), null);
+    }
+
+    /**
+     * 14.12.2026: те саме для збірки з іншою назвою теки (розділ «Vanilla (Rust)», клієнт Horizon: тека horizon, гра
+     * версії id). title null: назва версії.
+     */
+    public static Manifest buildManifest(Instance instance, String id, String title) throws IOException, InterruptedException {
         URL url = instance.getManifestURL();
         if (url == null) {
             throw new IOException("No Mojang version URL for " + instance.getName());
         }
         byte[] body = VanillaVersions.versionJson(instance, url); // 11.12.2026 (тікет #182): з повтором
         VersionManifest version = MAPPER.readValue(body, VersionManifest.class);
-        String id = versionIdOf(instance);
 
         int java = 8;
         JsonNode jv = MAPPER.readTree(body).path("javaVersion").path("majorVersion");
@@ -344,7 +414,7 @@ public final class VanillaVersions {
 
         Manifest manifest = new Manifest();
         manifest.setName(instance.getName());
-        manifest.setTitle(titleOf(id));
+        manifest.setTitle(title != null ? title : titleOf(id));
         manifest.setVersion(id);
         manifest.setGameVersion(id);
         manifest.setJavaRuntime(String.valueOf(java));

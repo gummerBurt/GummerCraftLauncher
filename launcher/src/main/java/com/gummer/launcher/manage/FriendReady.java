@@ -129,12 +129,17 @@ public final class FriendReady {
 
     // ------------------------------------------------------------------ малювання
 
+    /** Діаметр значків на іконці («гра з другом», «є оновлення»). 14.12.2026 (гаммер: «зменшити разів в 1.5»): було 0,46. */
+    public static double badgeSize(double w, double h) {
+        return Math.max(8, Math.min(w, h) * 0.46 / 1.5);
+    }
+
     /** Значок у лівому нижньому куті іконки w x h: темне кільце, синє коло, жовті «дві людини». */
     public static void paintBadge(Graphics g, double x, double y, double w, double h) {
         Graphics2D g2 = (Graphics2D) g.create();
         try {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            double d = Math.max(11, Math.min(w, h) * 0.46), ring = Math.max(1.5, d * 0.12);
+            double d = badgeSize(w, h), ring = Math.max(1, d * 0.12);
             double bx = x, by = y + h - d;
             g2.setColor(new Color(16, 18, 22));
             g2.fill(new Ellipse2D.Double(bx - ring, by - ring, d + ring * 2, d + ring * 2));

@@ -46,7 +46,7 @@ public class SupportDialog extends JDialog {
     private final JTextArea textArea = new JTextArea(7, 40);
     private final JTextField contactField = new JTextField();
     private final JCheckBox logsCheck = new JCheckBox(tr("support.attachLogs"), true);
-    private final JLabel formError = new JLabel(" ");
+    private final JLabel formError = com.gummer.launcher.look.Loading.autoDots(new JLabel(" ")); // 14.12.2026 (гаммер: «три крапочки ... всюди, де це треба»): «...» у тексті стає крапками, що біжать
     private final JButton sendButton = new JButton(tr("support.send"));
     private final JButton toChatButton = new JButton();
 
@@ -62,9 +62,11 @@ public class SupportDialog extends JDialog {
     private final JEditorPane chatPane = new JEditorPane("text/html", "");
     private final JTextArea replyArea = new JTextArea(3, 40);
     private final JButton replyButton = new JButton(tr("support.reply"));
-    private final JLabel chatStatus = new JLabel(" ");
+    private final JLabel chatStatus = com.gummer.launcher.look.Loading.autoDots(new JLabel(" ")); // 14.12.2026 (гаммер: «три крапочки ... всюди, де це треба»): «...» у тексті стає крапками, що біжать
     private final Timer poll = new Timer(POLL_MS, e -> refreshChat());
     private boolean polling;
+    /** 14.12.2026: розмову вже показано хоч раз (до того порожній чат підписано «Завантажую розмову»). */
+    private boolean chatLoaded;
     private long shownMaxId = -1;
 
     /** 16.11.2026: для значка непрочитаних (SupportUnread): поки вікно відкрите, воно саме показує відповіді. */
@@ -402,6 +404,8 @@ public class SupportDialog extends JDialog {
     private void refreshChat() {
         if (polling) return;
         polling = true;
+        // 14.12.2026: перше відкриття чату показувало порожнє поле, поки розмова не прийде з сервера
+        if (!chatLoaded) chatStatus.setText(tr("support.chatLoading"));
         new SwingWorker<List<SupportMessage>, Void>() {
             @Override
             protected List<SupportMessage> doInBackground() throws Exception {
@@ -412,7 +416,10 @@ public class SupportDialog extends JDialog {
             protected void done() {
                 polling = false;
                 try {
-                    render(get());
+                    List<SupportMessage> got = get();
+                    if (!chatLoaded) chatStatus.setText(" ");
+                    chatLoaded = true;
+                    render(got);
                 } catch (InterruptedException | ExecutionException e) {
                     log.log(Level.INFO, "Support: could not load messages", e);
                     chatStatus.setText(tr("support.loadFailed"));

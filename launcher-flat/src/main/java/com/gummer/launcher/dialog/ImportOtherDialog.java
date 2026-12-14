@@ -134,7 +134,7 @@ public final class ImportOtherDialog {
         JProgressBar bar = new JProgressBar();
         bar.setIndeterminate(true);
         searching.add(bar, "h 8!");
-        JLabel sl = new JLabel(SharedLocale.tr("import.kid.searching"));
+        JLabel sl = com.gummer.launcher.look.Loading.autoDots(new JLabel(SharedLocale.tr("import.kid.searching"))); // 14.12.2026 (гаммер: «три крапочки ... всюди, де це треба»): «...» у тексті стає крапками, що біжать
         sl.setForeground(pal.text2);
         searching.add(sl);
         list.add(searching, "wmin 0");

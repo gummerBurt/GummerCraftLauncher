@@ -922,12 +922,13 @@ public final class ModrinthPage extends JPanel {
                     SwingHelper.openURL(url, ModrinthPage.this);
                 }
             });
-            JPanel metaRow = new JPanel(new MigLayout("insets 0, gap 10", "[][]", "[]"));
+            JPanel metaRow = new JPanel(new MigLayout("insets 0, gap 10", "[][][]", "[]"));
             metaRow.setOpaque(false);
             metaRow.add(meta, "wmin 0");
             metaRow.add(site);
             card.add(metaRow, "cell 1 1, wmin 0");
-            WrapText desc = new WrapText(h.description);
+            // 14.12.2026: опис українською, поки перекладу немає, три крапки
+            com.gummer.launcher.look.DescPane desc = com.gummer.launcher.look.DescPane.of(new WrapText(h.description), h.description, h.title, Integer.MAX_VALUE);
             card.add(desc, "cell 1 2, span 2, wmin 0");
             if ((cardKind == ModrinthBrowse.Kind.MOD || cardKind == ModrinthBrowse.Kind.RESOURCEPACK) && ModrinthBrowse.isXray(h)) {
                 card.add(InstanceManageDialog.xrayWarning(), "cell 1 3, span 2, wmin 0"); // 24.11.2026: червона позначка X-ray

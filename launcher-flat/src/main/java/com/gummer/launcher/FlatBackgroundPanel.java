@@ -977,6 +977,20 @@ public class FlatBackgroundPanel extends JPanel {
         Image image = scene.logo;
         if (image == null || alpha <= 0.0F) return;
         g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.min(1.0F, alpha)));
+        if (com.gummer.launcher.look.HorizonHero.wants(scene.layout)) {
+            // 14.12.2026: напис Horizon малює лаунчер, ліворуч угорі правої частини, завжди правіше за бічну панель
+            double ds = com.gummer.launcher.look.DevicePixels.scale(g2);
+            int left = sidebarW + 44, top = 40;
+            BufferedImage hero = com.gummer.launcher.look.HorizonHero.render(getWidth() - 190 - left, getHeight() - 150 - top, ds);
+            if (hero == null) return;
+            int w = (int) Math.round(hero.getWidth() / ds), h = (int) Math.round(hero.getHeight() / ds);
+            if (scene == current) {
+                logoBounds.setBounds(left, top, w, h);
+                logoImage = image;
+            }
+            com.gummer.launcher.look.DevicePixels.draw(g2, hero, left, top, w, h);
+            return;
+        }
         // вписати в зону LOGO_* зі збереженням пропорцій, по центру; logo.scale з налаштувань або редактора
         double scale = Math.min((double) LOGO_W / image.getWidth(null), (double) LOGO_H / image.getHeight(null)) * scene.logoScale();
         int w = (int) Math.round(image.getWidth(null) * scale);

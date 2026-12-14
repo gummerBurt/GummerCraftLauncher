@@ -82,6 +82,7 @@ public class InstanceTableModel extends AbstractTableModel {
     private final Icon staldayzIcon;
     private final Icon gummercraftIcon;
     private final Icon vanillaIcon;
+    private final Icon horizonIcon; // 14.12.2026: «Vanilla (Rust)»
     private final Icon fabricIcon;
     private final Icon forgeIcon;
     private final Icon quiltIcon;
@@ -388,9 +389,11 @@ public class InstanceTableModel extends AbstractTableModel {
         instanceIcon = CrispIcon.of(Launcher.class, "instance_icon.png", 32, 32);
         customInstanceIcon = instanceIcon;
         downloadIcon = CrispIcon.of(Launcher.class, "download_icon.png", 32, 32);
-        staldayzIcon = CrispIcon.of(Launcher.class, "icon_staldayz.png", 32, 32);
-        gummercraftIcon = CrispIcon.of(Launcher.class, "icon_gummercraft.png", 32, 32);
+        // 14.12.2026 (гаммер: «дуже сильно вшакалило»): 256x256 з оригіналів, раніше 64x64 стискались удруге
+        staldayzIcon = CrispIcon.sharp(Launcher.class, "icon_staldayz.png", 32, 32);
+        gummercraftIcon = CrispIcon.sharp(Launcher.class, "icon_gummercraft.png", 32, 32);
         vanillaIcon = CrispIcon.of(Launcher.class, "icon_vanilla.png", 32, 32);
+        horizonIcon = CrispIcon.of(Launcher.class, "icon_horizon.png", 32, 32);
         // icon_fabric.png: офіційна іконка FabricMC/fabric-loader (src/main/resources/assets/fabricloader/icon.png, Apache 2.0)
         fabricIcon = CrispIcon.of(Launcher.class, "icon_fabric.png", 32, 32);
         // icon_forge.png: ковадло з логотипа Forge (установник Forge, big_logo_dark_mode.png), 64x64
@@ -622,7 +625,7 @@ public class InstanceTableModel extends AbstractTableModel {
     }
 
     private static final java.util.Set<String> INSTALLED_SECTIONS = new java.util.HashSet<String>(java.util.Arrays.asList(
-            "vanilla", "fabric", "quilt", "forge", "neoforge"));
+            "vanilla", "horizon", "fabric", "quilt", "forge", "neoforge")); // horizon: «Vanilla (Rust)» з 14.12.2026
 
     /** 25.11.2026: вигляд уміє показати сторінку «Робочий стіл» (усі три вигляди вмикають). */
     private boolean desktopRow;
@@ -1293,14 +1296,14 @@ public class InstanceTableModel extends AbstractTableModel {
             try {
                 g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
                 g2.setRenderingHint(java.awt.RenderingHints.KEY_STROKE_CONTROL, java.awt.RenderingHints.VALUE_STROKE_PURE);
-                double d = Math.max(11, Math.min(w, h) * 0.46);
-                double bx = x + w - d, by = y + h - d, ring = Math.max(1.5, d * 0.12);
+                double d = com.gummer.launcher.manage.FriendReady.badgeSize(w, h);
+                double bx = x + w - d, by = y + h - d, ring = Math.max(1, d * 0.12);
                 g2.setColor(new java.awt.Color(16, 18, 22));
                 g2.fill(new java.awt.geom.Ellipse2D.Double(bx - ring, by - ring, d + ring * 2, d + ring * 2));
                 g2.setColor(new java.awt.Color(92, 196, 84));
                 g2.fill(new java.awt.geom.Ellipse2D.Double(bx, by, d, d));
                 g2.setColor(java.awt.Color.WHITE);
-                g2.setStroke(new java.awt.BasicStroke((float) Math.max(1.4, d * 0.13), java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+                g2.setStroke(new java.awt.BasicStroke((float) Math.max(1.2, d * 0.13), java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
                 double cx = bx + d / 2, top = by + d * 0.26, bottom = by + d * 0.74, arm = d * 0.2;
                 java.awt.geom.Path2D.Double arrow = new java.awt.geom.Path2D.Double();
                 arrow.moveTo(cx, bottom);
@@ -1386,6 +1389,9 @@ public class InstanceTableModel extends AbstractTableModel {
         if (instance.isVanilla()) {
             return vanillaIcon;
         }
+        if (instance.isHorizon()) {
+            return horizonIcon; // 14.12.2026: значок Horizon (гаммер)
+        }
         if (instance.isFabric()) {
             return fabricIcon;
         }
@@ -1423,6 +1429,8 @@ public class InstanceTableModel extends AbstractTableModel {
         switch (group) {
             case "vanilla":
                 return vanillaIcon;
+            case "horizon": // 14.12.2026: «Vanilla (Rust)», значок Horizon
+                return horizonIcon;
             case "fabric":
                 return fabricIcon;
             case "quilt":

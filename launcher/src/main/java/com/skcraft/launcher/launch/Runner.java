@@ -118,6 +118,9 @@ public class Runner implements Callable<Process>, ProgressObservable {
         // спитати до запуску, з вікном «Звільнити місце»; далі порожні конфіги модів (так їх лишає повний диск чи вимкнення
         // ПК): файли модпака докачати заново, чужі прибрати в .gummer/broken-config, мод створить нові
         if (!trial) com.gummer.launcher.crash.DiskCheck.beforeLaunch(launcher, instance);
+        // 14.12.2026, «Vanilla (Rust)»: не Java, а клієнт Horizon (com.gummer.launcher.horizon.Horizon); моди Java, аргументи
+        // JVM, квиток входу і «Гра з другом» йому не потрібні
+        if (instance.isHorizon()) return callHorizon();
         com.gummer.launcher.crash.ConfigRepair.beforeLaunch(instance);
 
         // 1.32.1: Vanilla одразу українською і з сервером GummerCraft у списку (лише перший раз, див. VanillaDefaults)
@@ -227,6 +230,31 @@ public class Runner implements Callable<Process>, ProgressObservable {
             }
             throw e;
         }
+    }
+
+    /**
+     * 14.12.2026: запуск «Vanilla (Rust)». Гра Vanilla тієї ж версії вже встановлена (Updater), Java береться та, яку
+     * поставив Updater (Horizon потрібна лише для підготовки ресурсів, не для гри).
+     */
+    private Process callHorizon() throws Exception {
+        versionManifest = mapper.readValue(instance.getVersionPath(), VersionManifest.class);
+        File javaHome = com.gummer.launcher.util.BundledJava.getJavaDir(launcher, instance.getJavaRuntime(),
+                Environment.getInstance().getMojangOs());
+        if (!com.gummer.launcher.util.BundledJava.hasJavaBinary(javaHome)) {
+            instance.setInstalled(false);
+            Persistence.commitAndForget(instance);
+            throw new LauncherException("No Java at " + javaHome, SharedLocale.tr("runner.updateRequired"));
+        }
+        // 14.12.2026 (гаммер: «українська одразу в українців і інглиш у всіх інших, так само як з іншими версіями»):
+        // перший запуск з мовою за системою і розміром інтерфейсу з останньої збірки, як у Vanilla
+        com.gummer.launcher.vanilla.VanillaDefaults.apply(instance);
+        // 14.12.2026 (гаммер: моди «з автоматичним додаванням туди нових»): моди з вікна «Моди» оновлюються до найновішої
+        // версії каталогу Horizon, знятий з каталогу прибирається; без мережі все лишається як є, гру це не зупиняє
+        String mods = com.gummer.launcher.horizon.HorizonMods.beforeLaunch(launcher.getBaseDir(), instance.getContentDir(),
+                com.gummer.launcher.horizon.Horizon.minecraft(launcher));
+        if (mods != null) log.info("Horizon mods before launch: " + mods);
+        checkInterrupted();
+        return com.gummer.launcher.horizon.Horizon.start(launcher, instance, session, versionManifest, javaHome, p -> progress = p);
     }
 
     /**

@@ -58,6 +58,25 @@ public class InstanceManageDialog extends JDialog {
     private static final int LAST = PERF;
     /** Порядок розділів у меню зліва. */
     private static final int[] NAV_ORDER = {GENERAL, PERF, IMPEX, MODS, RESOURCEPACKS, SHADERS, WORLDS, SCREENSHOTS};
+    /**
+     * 14.12.2026 (гаммер: «вивести функціонал з "налаштування збірки" в окрему кнопку та вікно (але з налаштування
+     * збірки не забирати - лише здублювати в тому ж стилі, що зараз ти зробив для раста)»): {@link #open} з цією
+     * «сторінкою» відкриває окреме вікно «Моди»: ті самі сторінки «Моди», «Шейдери», «Ресурспаки» (встановлене, пошук
+     * Modrinth і CurseForge), але з шапкою і вкладками-таблетками, як у вікні модів «Vanilla (Rust)».
+     */
+    public static final int MODS_WINDOW = 100;
+    /**
+     * Чи є в збірки окреме вікно «Моди»: «Vanilla (Rust)» (каталог Horizon) і збірки з модами Java (не Vanilla і не
+     * StalDayZ, де набір модів лише наш).
+     */
+    public static boolean hasModsWindow(Instance i) {
+        if (i == null) return false;
+        if (i.isHorizon()) return true;
+        return !i.isVanillaLike() && !InstanceMods.packModsLocked(i);
+    }
+
+    /** Розділи окремого вікна «Моди», порядок як у вікні Horizon. */
+    private static final int[] MODS_ORDER = {MODS, SHADERS, RESOURCEPACKS};
 
     /** Що вікно просить у головного вікна (воно в трьох варіантах). */
     public interface Host {
@@ -129,16 +148,31 @@ public class InstanceManageDialog extends JDialog {
     private final JPanel shotsGrid = new JPanel(new MigLayout("insets 0, wrap 3, gap 10 10", "[grow,fill][grow,fill][grow,fill]", ""));
     private SwingWorker<?, ?> shotsLoader;
 
+    /** Окреме вікно «Моди» ({@link #MODS_WINDOW}) замість повного «Налаштування збірки». */
+    private final boolean modsOnly;
+    private final List<JToggleButton> pills = new ArrayList<JToggleButton>();
+
     public InstanceManageDialog(Window owner, Launcher launcher, Instance instance, Host host) {
+        this(owner, launcher, instance, host, false);
+    }
+
+    private InstanceManageDialog(Window owner, Launcher launcher, Instance instance, Host host, boolean modsOnly) {
         super(owner);
         this.launcher = launcher;
         this.instance = instance;
         this.host = host;
-        setTitle(tr("manage.title"));
+        this.modsOnly = modsOnly;
+        // 14.12.2026 (гаммер: «назва вікна: Моди, шейдери та ресурспаки для "назва збірки"»)
+        setTitle(modsOnly ? tr("mmods.title", instance.getTitle()) : tr("manage.title"));
         setModalityType(DEFAULT_MODALITY_TYPE);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         build();
-        Dimension size = LookTheme.fitToScreen(this, 798, 580, 600, 420); // 24.11.2026: 780 -> 798, меню зліва ширше на 18
+        // 14.12.2026 (гаммер про вікно «Моди»: «зроби ось такої величини, щоб набори модів і кнопка "видалити моди
+        // мультиплеєра" були видні одразу та зникла кнопка скролу»): окреме вікно вище, 820 x 780 (на малому екрані менше;
+        // 720 було мало для сторінки «Продуктивність (ФПС)» у Quilt, гаммер: «видно полоску скролу»; потім 820 x 780 вийшло
+        // завеликим, гаммер: «зроби трохи меншим, тепер воно завелике і без контенту», за його знімком 800 x 700)
+        Dimension size = modsOnly ? LookTheme.fitToScreen(this, 800, 700, 600, 420)
+                : LookTheme.fitToScreen(this, 798, 580, 600, 420); // 24.11.2026: 780 -> 798, меню зліва ширше на 18
         setSize(size);
         setMinimumSize(new Dimension(Math.min(600, size.width), Math.min(420, size.height)));
         setResizable(true);
@@ -149,8 +183,9 @@ public class InstanceManageDialog extends JDialog {
     /** Відкрити на розділі page; після закриття, якщо щось змінилось, головне вікно перечитує список. */
     public static void open(Window owner, Launcher launcher, Instance instance, int page, Host host) {
         if (instance == null) return;
-        InstanceManageDialog d = new InstanceManageDialog(owner, launcher, instance, host);
-        d.select(page);
+        boolean mods = page == MODS_WINDOW;
+        InstanceManageDialog d = new InstanceManageDialog(owner, launcher, instance, host, mods);
+        d.select(mods ? MODS : page);
         d.setVisible(true);
         if (d.changed && host != null) host.instanceChanged();
     }
@@ -183,7 +218,7 @@ public class InstanceManageDialog extends JDialog {
                         com.skcraft.launcher.InstanceList list = launcher.getInstances();
                         for (int i = 0; i < list.size() && pick == null; i++) {
                             Instance x = list.get(i);
-                            if (x.isInstalled() && x.isLocal() && !x.isVanilla() && !InstanceMods.packModsLocked(x)
+                            if (x.isInstalled() && x.isLocal() && !x.isVanillaLike() && !InstanceMods.packModsLocked(x)
                                     && x.getContentDir() != null && InstanceMods.modsDir(x).isDirectory()) pick = x;
                         }
                         if (pick == null) {
@@ -248,16 +283,20 @@ public class InstanceManageDialog extends JDialog {
         String[] all = {tr("manage.nav.general"), tr("manage.nav.mods"), tr("manage.nav.packs"),
                 tr("manage.nav.shaders"), tr("manage.nav.worlds"), tr("manage.nav.screenshots"), tr("manage.nav.impex"), tr("manage.nav.perf")};
         navPages.clear();
-        for (int i : NAV_ORDER) {
+        for (int i : modsOnly ? MODS_ORDER : NAV_ORDER) {
             if (closedPack() && (i == MODS || i == RESOURCEPACKS || i == WORLDS)) continue;
             // 17.11.2026: Vanilla шейдерів не вміє взагалі, а ресурспаки в грі лише з 1.6 (rd-132211, альфа, бета їх не мають)
-            if (instance.isVanilla() && (i == SHADERS || i == RESOURCEPACKS && !vanillaHasResourcePacks())) continue;
+            if (instance.isVanillaLike() && (i == SHADERS || i == RESOURCEPACKS && !vanillaHasResourcePacks())) continue;
             navPages.add(i);
         }
         String[] labels = new String[navPages.size()];
         for (int i = 0; i < labels.length; i++) labels[i] = all[navPages.get(i)];
         nav = new LookUi.Nav(labels, i -> show(navPages.get(i)));
 
+        if (modsOnly) {
+            buildModsOnly(labels);
+            return;
+        }
         JPanel head = new JPanel(new MigLayout("insets 16 18 4 18, wrap 1, gap 0 2, fillx", "[grow,fill]", ""));
         head.setOpaque(false);
         headTitle.setFont(UIManager.getFont("Label.font").deriveFont(Font.BOLD, 19f));
@@ -320,7 +359,77 @@ public class InstanceManageDialog extends JDialog {
         setContentPane(root);
     }
 
+    /**
+     * Каркас окремого вікна «Моди» (14.12.2026): шапка з іконкою, вкладки-таблетки над сторінкою, без меню зліва. Сторінки,
+     * перетягування файлів, підвал з прогресом і «Закрити» ті самі, що в «Налаштуванні збірки».
+     */
+    private void buildModsOnly(String[] labels) {
+        JPanel root = new JPanel(new MigLayout("insets 20 22 0 22, wrap 1, gap 0 10, fill", "[grow,fill]", "[][][grow,fill][]"));
+        root.setBackground(pal.bg);
+        root.add(KidUi.header(FunIcon.Kind.BOX, tr("mmods.title", instance.getTitle()), tr("mmods.sub")), "wmin 0");
+
+        JPanel bar = new JPanel(new MigLayout("insets 0, gap 6", "", "[32!]"));
+        bar.setOpaque(false);
+        ButtonGroup g = new ButtonGroup();
+        for (int i = 0; i < labels.length; i++) {
+            final int page = navPages.get(i);
+            JToggleButton t = new JToggleButton(labels[i], i == 0);
+            t.putClientProperty("JButton.buttonType", "roundRect");
+            t.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            t.setFocusable(false);
+            t.addActionListener(e -> show(page));
+            g.add(t);
+            pills.add(t);
+            bar.add(t, "h 32!");
+        }
+        root.add(bar);
+        root.add(pageHost, "grow, wmin 0, hmin 200");
+
+        JButton close = LookUi.primary(new JButton(tr("manage.close")));
+        close.putClientProperty("FlatLaf.styleClass", null);
+        close.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        close.addActionListener(e -> dispose());
+        JPanel buttons = new JPanel(new MigLayout("insets 6 0 16 0, gap 8", "[]push[]", "[34!]"));
+        buttons.setOpaque(false);
+        JLabel drop = footerHint;
+        drop.setText(tr("manage.dropHint"));
+        footerIdleText = drop.getText();
+        drop.setForeground(pal.text3);
+        drop.setFont(drop.getFont().deriveFont(12f));
+        JPanel foot = new JPanel(new MigLayout("insets 0, gap 0, wrap 1, fillx", "[grow,fill]", "[][]"));
+        foot.setOpaque(false);
+        foot.add(drop, "wmin 0");
+        footerBar.setVisible(false);
+        footerBar.putClientProperty("JProgressBar.largeHeight", false);
+        footerBar.setPreferredSize(new Dimension(10, 4));
+        foot.add(footerBar, "wmin 0, h 4!, gaptop 4, hidemode 3");
+        buttons.add(foot, "wmin 0, growx, aligny center");
+        buttons.add(close, "w 140!");
+        root.add(buttons, "growx");
+        getRootPane().setDefaultButton(close);
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowOpened(java.awt.event.WindowEvent e) {
+                close.requestFocusInWindow();
+                show(current);
+                prefetchMods();
+                // перша сторінка будувалась до того, як вікно отримало ширину (тут немає меню зліва, тож сторінка
+                // ширша): тексти з переносом і назви модів розкласти ще раз уже з остаточною шириною (проба 14.12)
+                for (JPanel h : pageHolders) if (h != null && h.getComponentCount() > 0) relayoutLater(h.getComponent(0));
+            }
+        });
+        root.setTransferHandler(new DropFiles());
+        setContentPane(root);
+    }
+
     private void select(int page) {
+        if (modsOnly) {
+            int i = Math.max(0, navPages.indexOf(page));
+            if (pills.isEmpty()) return;
+            pills.get(i).setSelected(true);
+            show(navPages.get(i));
+            return;
+        }
         int i = navPages.indexOf(Math.max(GENERAL, Math.min(LAST, page)));
         nav.select(Math.max(0, i)); // схованого в цій збірці розділу немає: «Загальне»
     }
@@ -352,10 +461,10 @@ public class InstanceManageDialog extends JDialog {
 
     private final JPanel[] pageHolders = new JPanel[LAST + 1];
 
-    /** Побудувати сторінку, якщо її ще не будували. */
-    private void ensurePage(int page) {
+    /** Побудувати сторінку, якщо її ще не будували. true, якщо побудовано щойно. */
+    private boolean ensurePage(int page) {
         JPanel holder = pageHolders[page];
-        if (holder.getComponentCount() > 0) return;
+        if (holder.getComponentCount() > 0) return false;
         File content = instance.getContentDir();
         JPanel p;
         switch (page) {
@@ -368,7 +477,7 @@ public class InstanceManageDialog extends JDialog {
                 break;
             case SHADERS:
                 p = filesPage(SHADERS, new File(content, "shaderpacks"), shadersList, tr("manage.shaders.title"),
-                        instance.isVanilla() ? tr("manage.shaders.hintVanilla") : tr("manage.shaders.hint"), "zip");
+                        instance.isVanillaLike() ? tr("manage.shaders.hintVanilla") : tr("manage.shaders.hint"), "zip");
                 break;
             case WORLDS:
                 p = worldsPage();
@@ -388,11 +497,12 @@ public class InstanceManageDialog extends JDialog {
         holder.add(scroll(p), BorderLayout.CENTER);
         holder.revalidate();
         relayoutLater(p); // тексти з переносом розкласти ще раз, уже з остаточною шириною
+        return true;
     }
 
     private void show(int page) {
         current = page;
-        ensurePage(page);
+        boolean fresh = ensurePage(page);
         pages.show(pageHost, String.valueOf(page));
         // сторінка завжди з початку (інакше фокус у полі назви прокручував «Загальне» донизу)
         Component sp = pageHolders[page].getComponent(0);
@@ -407,6 +517,7 @@ public class InstanceManageDialog extends JDialog {
         if (subTabs[page] != null) subTabs[page].shown();
         if (page == WORLDS) fillWorlds();
         if (page == SCREENSHOTS) fillScreenshots();
+        if (fresh) settleNow(pageHolders[page].getComponent(0)); // 14.12.2026: без кадру з картками неправильної висоти
     }
 
     private String kindLine() {
@@ -555,7 +666,7 @@ public class InstanceManageDialog extends JDialog {
         grid.add(folderButton(tr("manage.folders.instance"), content), "wmin 0");
         grid.add(folderButton(tr("manage.folders.screenshots"), new File(content, "screenshots")), "wmin 0");
         if (closedPack()) grid.add(folderButton(tr("manage.folders.shaders"), new File(content, "shaderpacks")), "wmin 0");
-        else if (!instance.isVanilla() || vanillaHasResourcePacks()) grid.add(folderButton(tr("manage.folders.packs"), new File(content, "resourcepacks")), "wmin 0");
+        else if (!instance.isVanillaLike() || vanillaHasResourcePacks()) grid.add(folderButton(tr("manage.folders.packs"), new File(content, "resourcepacks")), "wmin 0");
         grid.add(folderButton(tr("manage.folders.crashes"), new File(content, "crash-reports")), "wmin 0");
         grid.add(folderButton(tr("manage.folders.logs"), new File(content, "logs")), "wmin 0");
         foldersCard.add(grid, "wmin 0, gaptop 6");
@@ -864,7 +975,7 @@ public class InstanceManageDialog extends JDialog {
             mods.setOpaque(false);
             c.add(LookUi.body(tr("fps.modsText"), true), "wmin 0, gaptop 8");
             c.add(mods, "gaptop 4");
-            final JButton add = LookUi.secondary(new JButton(tr("fps.addMods")));
+            final JButton add = com.gummer.launcher.look.Loading.autoDots(LookUi.secondary(new JButton(tr("fps.addMods")))); // 14.12.2026 (гаммер: «три крапочки ... всюди, де це треба»): «...» у тексті стає крапками, що біжать
             add.addActionListener(e -> {
                 if (!SwingHelper.confirmDialog(this, tr("fps.addConfirm", instance.getTitle(),
                         com.gummer.launcher.manage.FpsPresets.plannedTitles(instance)), tr("fps.title"))) return;
@@ -1592,7 +1703,7 @@ public class InstanceManageDialog extends JDialog {
 
     private JPanel modsPage() {
         JPanel p = sub();
-        if (instance.isVanilla()) {
+        if (instance.isVanillaLike()) {
             JPanel c = card();
             c.add(LookUi.title(tr("manage.mods.title"), 15f));
             c.add(LookUi.body(tr("manage.mods.vanilla"), true), "wmin 0");
@@ -1771,13 +1882,13 @@ public class InstanceManageDialog extends JDialog {
 
     /** Повернення на «Моди»: перебудувати список, лише якщо щось змінилось (див. {@link #show}). */
     private void fillModsIfChanged() {
-        if (instance.isVanilla()) return;
+        if (instance.isVanillaLike()) return;
         if (modsShown != null && modsShown.equals(modsSignature(InstanceMods.list(instance), InstanceMods.optionals(instance)))) return;
         fillMods();
     }
 
     private void fillMods() {
-        if (instance.isVanilla()) return;
+        if (instance.isVanillaLike()) return;
         optionalList.removeAll();
         List<InstanceMods.Optional> optionals = InstanceMods.optionals(instance);
         for (final InstanceMods.Optional o : optionals) {
@@ -1838,6 +1949,8 @@ public class InstanceManageDialog extends JDialog {
             }
             ready.add(new Object[]{m, info, icon == NO_ICON ? null : icon});
         }
+        // 14.12.2026: збережена попередня версія мода ще не прочитана: хай читає фон, а не рядок у потоці інтерфейсу
+        if (ready != null && !com.gummer.launcher.manage.ModRollback.warmed(mods.get(0).file.getParentFile())) ready = null;
         java.util.concurrent.CompletableFuture<List<Object[]>> read = modsPrefetch;
         boolean prefetchFits = read != null && modsShown.equals(modsPrefetchSig);
         // 01.12.2026: фонове читання ще шукає позначки (warmModLookups): краще мить почекати, ніж рядки, що скачуть
@@ -1893,6 +2006,7 @@ public class InstanceManageDialog extends JDialog {
             com.gummer.launcher.manage.ModInfo info = com.gummer.launcher.manage.ModInfo.of(m.file);
             return new Object[]{m, info, modIcon(m.file, info)};
         }).collect(java.util.stream.Collectors.toList());
+        if (!mods.isEmpty()) com.gummer.launcher.manage.ModRollback.warm(mods.get(0).file.getParentFile()); // 14.12.2026: «Повернути ...»
         java.util.logging.Logger.getLogger(InstanceManageDialog.class.getName()).info("Mods list: " + out.size()
                 + " jar read in " + (System.nanoTime() - t0) / 1000000 + " ms");
         return out;
@@ -1903,10 +2017,13 @@ public class InstanceManageDialog extends JDialog {
      * показуються одразу. Кеш ModInfo і іконок спільний, повторне читання того самого файлу нічого не коштує.
      */
     private void prefetchMods() {
-        if (instance.isVanilla() || closedPack() || modsPrefetch != null) return;
+        if (instance.isVanillaLike() || closedPack() || modsPrefetch != null) return;
         // 06.12.2026: плани «Наборів модів» (і картки «Хочеш шейдери?») теж з відкриттям вікна, а не з першим показом
         // «Моди» чи «Шейдери»: тоді плитки і картка будуються вже з написами, без очікування в потоці інтерфейсу
-        if (com.gummer.launcher.manage.ModSets.available(instance)) com.gummer.launcher.manage.ModSets.prefetch(instance);
+        if (com.gummer.launcher.manage.ModSets.available(instance)) {
+            com.gummer.launcher.manage.ModSets.prefetch(instance);
+            prefetchOptiFine();
+        }
         java.util.concurrent.CompletableFuture<List<Object[]>> f = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
             List<InstanceMods.Mod> mods = InstanceMods.list(instance);
             modsPrefetchSig = modsSignature(mods, InstanceMods.optionals(instance));
@@ -1915,6 +2032,32 @@ public class InstanceManageDialog extends JDialog {
             return rows;
         });
         modsPrefetch = f;
+    }
+
+    /**
+     * 14.12.2026 (замір: плитка OptiFine з'являлась через ~0,6 с після відкриття «Шейдери» і штовхала сторінку на 178 px):
+     * список OptiFine (одна сторінка, пам'ятається годину) теж з відкриттям вікна, лише якщо плитку буде показано.
+     */
+    private void prefetchOptiFine() {
+        final String mc = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
+        if (mc == null) return;
+        MOD_LOOKUPS.submit(() -> {
+            String loader = optiFineLoader(); // і модпаки на Forge (RLCraft), не лише чисті збірки Forge
+            if (loader == null) return null;
+            com.gummer.launcher.manage.ModSets.Group g = com.gummer.launcher.manage.ModSets.planAsync(instance,
+                    com.gummer.launcher.manage.ModSets.SHADERS).get().group("shaderMod");
+            if (g == null || g.state == com.gummer.launcher.manage.ModSets.State.HAVE) return null;
+            if (com.gummer.launcher.manage.OptiFineGet.present(instance)) return null;
+            return com.gummer.launcher.manage.OptiFineGet.find(mc, loader);
+        });
+    }
+
+    /** Завантажувач збірки для OptiFine («forge», «neoforge») або null. */
+    private String optiFineLoader() {
+        com.gummer.launcher.manage.LoaderVersion lv = com.gummer.launcher.manage.LoaderVersion.of(instance);
+        String loader = lv != null ? lv.loader : instance.isForgeLike()
+                ? (com.gummer.launcher.forge.ForgeVersions.kindOf(instance) == com.gummer.launcher.forge.ForgeVersions.Kind.FORGE ? "forge" : "neoforge") : null;
+        return "forge".equals(loader) || "neoforge".equals(loader) ? loader : null;
     }
 
     /** 01.12.2026: найдовше, скільки список модів чекає на позначки з мережі, перш ніж показатись без них. */
@@ -2001,6 +2144,7 @@ public class InstanceManageDialog extends JDialog {
         final Runnable[] step = new Runnable[1];
         step[0] = () -> {
             if (gen != modsGen) return;
+            final boolean firstChunk = at[0] == 0;
             int to = Math.min(rows.size(), at[0] + (at[0] == 0 ? MOD_ROWS_FIRST : MOD_ROWS_CHUNK));
             for (int k = at[0]; k < to; k++) {
                 Object[] r = rows.get(k);
@@ -2017,6 +2161,7 @@ public class InstanceManageDialog extends JDialog {
                 modsList.add(row, "wmin 0, hidemode 3"); // схований пошуком рядок не займає місця
             }
             at[0] = to;
+            if (firstChunk) settleNow(modsList); // 14.12.2026: видимі рядки одразу з остаточною висотою
             if (to < rows.size()) {
                 modsList.revalidate();
                 modsList.repaint();
@@ -2035,7 +2180,7 @@ public class InstanceManageDialog extends JDialog {
     }
 
     private SwingWorker<?, ?> sidesLoader;
-    private final JButton updateAll = new JButton();
+    private final JButton updateAll = com.gummer.launcher.look.Loading.autoDots(new JButton()); // 14.12.2026 (гаммер: «три крапочки ... всюди, де це треба»): «...» у тексті стає крапками, що біжать
     /** 13.12.2026: «Повернути оновлення від ДД.ММ» (набір з «Оновити все», {@link com.gummer.launcher.manage.ModRollback#batch}). */
     private final JButton batchBack = new JButton();
 
@@ -2737,12 +2882,14 @@ public class InstanceManageDialog extends JDialog {
             box.setEnabled(!mod.locked);
             add(box, "spany 3, aligny center, wrap");
 
+            com.gummer.launcher.look.DescPane desc = null; // 14.12.2026: опис українською
             if (info.description != null) {
                 // JTextArea переносить рядки за шириною картки (HTML у JLabel розтягнув би рядок на весь опис)
                 JTextArea d = LookUi.body(cut(info.description, 220), true);
                 d.setFont(d.getFont().deriveFont(12f));
                 d.setForeground(pal.text2);
-                add(d, "skip 1, wmin 0, wrap");
+                desc = com.gummer.launcher.look.DescPane.of(d, info.description, info.name, 220);
+                add(desc, "skip 1, wmin 0, wrap");
             }
             if (com.gummer.launcher.manage.ModrinthBrowse.isXray(info.name, info.description, mod.name)) {
                 add(xrayWarning(), "skip 1, wmin 0, wrap"); // 24.11.2026: червона позначка X-ray і в «Моїх модах»
@@ -2988,7 +3135,7 @@ public class InstanceManageDialog extends JDialog {
         final JTextArea hintText = LookUi.body(locked ? tr("manage.packs.hintLocked") : hint, true);
         c.add(hintText, "wmin 0");
         boolean hintKnown = false;
-        if (page == SHADERS && !instance.isVanilla() && com.gummer.launcher.manage.ModSets.available(instance)) {
+        if (page == SHADERS && !instance.isVanillaLike() && com.gummer.launcher.manage.ModSets.available(instance)) {
             // 06.12.2026 (проба: підказка мінялась на очах через ~50 мс): план «Шейдерів» уже порахований з відкриттям
             // вікна (prefetchMods), і там видно, чи мод для шейдерів уже стоїть
             java.util.concurrent.Future<com.gummer.launcher.manage.ModSets.Plan> f =
@@ -3005,7 +3152,7 @@ public class InstanceManageDialog extends JDialog {
                 }
             }
         }
-        if (page == SHADERS && !instance.isVanilla() && !hintKnown) {
+        if (page == SHADERS && !instance.isVanillaLike() && !hintKnown) {
             // 26.11.2026 (власник): мод для шейдерів уже стоїть - так і пишемо, а не «Шейдерам потрібен мод»
             new SwingWorker<Boolean, Void>() {
                 @Override
@@ -3081,7 +3228,7 @@ public class InstanceManageDialog extends JDialog {
         row.add(toFabric, "wmin 0, hidemode 3");
         c.add(row, "gaptop 8, wmin 0");
         toFabric.onClick(() -> moveToFabric(fabric, toFabric));
-        if (instance.isVanilla()) {
+        if (instance.isVanillaLike()) {
             text.setText(tr("shaders.helper.vanilla", mc == null ? "" : mc));
             toFabric.setVisible(fabric != null);
             c.setVisible(true);
@@ -3189,10 +3336,26 @@ public class InstanceManageDialog extends JDialog {
      */
     private void offerOptiFine(final JPanel c, final JPanel row, final String mc) {
         final com.gummer.launcher.manage.LoaderVersion lv = com.gummer.launcher.manage.LoaderVersion.of(instance);
-        final String loader = lv != null ? lv.loader : instance.isForgeLike()
-                ? (com.gummer.launcher.forge.ForgeVersions.kindOf(instance) == com.gummer.launcher.forge.ForgeVersions.Kind.FORGE ? "forge" : "neoforge") : null;
-        if (mc == null || !("forge".equals(loader) || "neoforge".equals(loader))) return;
+        final String loader = optiFineLoader();
+        if (mc == null || loader == null) return;
         if (com.gummer.launcher.manage.OptiFineGet.present(instance)) return;
+        // 14.12.2026: список уже в пам'яті (prefetchOptiFine): плитка одразу; ні: на її місці заглушка тієї ж висоти
+        java.util.Optional<com.gummer.launcher.manage.OptiFineGet.Build> known = com.gummer.launcher.manage.OptiFineGet.peek(mc, loader);
+        if (known != null) {
+            if (known.isPresent()) optiFineTile(c, row, mc, lv, known.get());
+            return;
+        }
+        final JComponent wait = new com.gummer.launcher.look.Loading.Skeleton(new KidUi.Tile(FunIcon.Kind.PALETTE,
+                tr("shaders.optifine.tile", mc), tr("shaders.optifine.tileSub", "OptiFine HD U G5", "Forge #2847"), 220).getPreferredSize().height, 48);
+        row.add(wait, "wmin 0");
+        // optifine.net часом відповідає довго: заглушка не висить без кінця (плитка, якщо прийде пізніше, стане, як раніше)
+        final javax.swing.Timer limit = new javax.swing.Timer(8000, e -> {
+            row.remove(wait);
+            c.revalidate();
+            c.repaint();
+        });
+        limit.setRepeats(false);
+        limit.start();
         new SwingWorker<com.gummer.launcher.manage.OptiFineGet.Build, Void>() {
             @Override
             protected com.gummer.launcher.manage.OptiFineGet.Build doInBackground() throws Exception {
@@ -3201,6 +3364,10 @@ public class InstanceManageDialog extends JDialog {
 
             @Override
             protected void done() {
+                limit.stop();
+                row.remove(wait);
+                c.revalidate();
+                c.repaint();
                 final com.gummer.launcher.manage.OptiFineGet.Build b;
                 try {
                     b = get();
@@ -3208,17 +3375,21 @@ public class InstanceManageDialog extends JDialog {
                     java.util.logging.Logger.getLogger(InstanceManageDialog.class.getName()).info("OptiFine list unavailable: " + e);
                     return;
                 }
-                if (b == null) return;
-                final KidUi.Tile tile = new KidUi.Tile(FunIcon.Kind.PALETTE, tr("shaders.optifine.tile", mc),
-                        tr(b.preview ? "shaders.optifine.tileSubPreview" : "shaders.optifine.tileSub", b.title, b.forge), 220);
-                tile.setToolTipText(tr("shaders.optifine.tip"));
-                row.add(tile, "wmin 0, hidemode 3");
-                tile.onClick(() -> getOptiFine(b, tile, lv));
-                c.setVisible(true);
-                c.revalidate();
-                c.repaint();
+                if (b != null) optiFineTile(c, row, mc, lv, b);
             }
         }.execute();
+    }
+
+    private void optiFineTile(JPanel c, JPanel row, String mc, final com.gummer.launcher.manage.LoaderVersion lv,
+                              final com.gummer.launcher.manage.OptiFineGet.Build b) {
+        final KidUi.Tile tile = new KidUi.Tile(FunIcon.Kind.PALETTE, tr("shaders.optifine.tile", mc),
+                tr(b.preview ? "shaders.optifine.tileSubPreview" : "shaders.optifine.tileSub", b.title, b.forge), 220);
+        tile.setToolTipText(tr("shaders.optifine.tip"));
+        row.add(tile, "wmin 0, hidemode 3");
+        tile.onClick(() -> getOptiFine(b, tile, lv));
+        c.setVisible(true);
+        c.revalidate();
+        c.repaint();
     }
 
     private javax.swing.Timer optiFineWatch;
@@ -3734,9 +3905,11 @@ public class InstanceManageDialog extends JDialog {
                         }
                         int to = Math.min(todo.size(), at[0] + HIT_ROWS_CHUNK);
                         for (int k = at[0]; k < to; k++) results.add(new HitRow(todo.get(k)), "wmin 0");
+                        final boolean firstChunk = at[0] == 0;
                         at[0] = to;
                         results.revalidate();
                         results.repaint();
+                        if (firstChunk) settleNow(results); // 14.12.2026: картки замість заглушок одразу з остаточною висотою
                         if (to < todo.size()) {
                             SwingUtilities.invokeLater(step[0]);
                             return;
@@ -3957,6 +4130,7 @@ public class InstanceManageDialog extends JDialog {
                     }
                     add(why, "skip 1, wmin 0, wrap");
                 }
+                com.gummer.launcher.look.DescPane desc = null; // 14.12.2026: опис українською
                 if (h.description != null && !h.description.isEmpty()) {
                     JTextArea d = LookUi.body(cut(h.description, 200), true);
                     if (d.getCaret() instanceof javax.swing.text.DefaultCaret) {
@@ -3964,7 +4138,8 @@ public class InstanceManageDialog extends JDialog {
                     }
                     d.setFont(d.getFont().deriveFont(12f));
                     d.setForeground(pal.text2);
-                    add(d, "skip 1, wmin 0, wrap");
+                    desc = com.gummer.launcher.look.DescPane.of(d, h.description, h.title, 200);
+                    add(desc, "skip 1, wmin 0, wrap");
                 }
                 if ((kind == com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD || kind == com.gummer.launcher.manage.ModrinthBrowse.Kind.RESOURCEPACK)
                         && com.gummer.launcher.manage.ModrinthBrowse.isXray(h)) {
@@ -4174,6 +4349,24 @@ public class InstanceManageDialog extends JDialog {
             root.revalidate();
             root.repaint();
         });
+    }
+
+    /**
+     * 14.12.2026 (гаммер: «щоб гравець не бачив як на очах шось виникає»; замір: картки після появи їхали на 15-160 px):
+     * те саме, що {@link #relayoutLater}, але обидва проходи одразу, до малювання, тож кадру з неправильними висотами
+     * немає. Поки сторінка ще не на екрані, ширини немає: тоді, як і раніше, наступною подією.
+     */
+    static void settleNow(Component c) {
+        JScrollPane sp = c instanceof JScrollPane ? (JScrollPane) c : (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, c);
+        Window w = sp == null ? null : SwingUtilities.getWindowAncestor(sp);
+        if (w == null || !sp.isShowing() || sp.getViewport().getView() == null) {
+            relayoutLater(c);
+            return;
+        }
+        w.validate();
+        invalidateTree(sp.getViewport().getView());
+        sp.validate();
+        sp.repaint();
     }
 
     private static void invalidateTree(Component c) {
@@ -4476,7 +4669,7 @@ public class InstanceManageDialog extends JDialog {
         final List<JLabel> cells = new ArrayList<JLabel>();
         for (int i = 0; i < n; i++) {
             final File f = files[i];
-            JLabel cell = new JLabel("…", SwingConstants.CENTER);
+            JLabel cell = com.gummer.launcher.look.Loading.waiting(new JLabel()); // 14.12.2026: крапки, що біжать, поки немає мініатюри
             cell.setForeground(pal.text3);
             cell.setOpaque(true);
             cell.setBackground(pal.surface2);
@@ -4507,12 +4700,15 @@ public class InstanceManageDialog extends JDialog {
                 for (int i = 0; i < n && !isCancelled(); i++) {
                     try {
                         BufferedImage img = ImageIO.read(files[i]);
-                        if (img == null) continue;
+                        if (img == null) {
+                            publish(new Object[]{i, null});
+                            continue;
+                        }
                         int w = 320, h = Math.max(1, img.getHeight() * w / Math.max(1, img.getWidth()));
                         BufferedImage thumb = com.gummer.launcher.look.DevicePixels.resize(img, w, h, false);
                         publish(new Object[]{i, thumb});
                     } catch (IOException | RuntimeException ignored) {
-                        // зіпсований файл: лишається «…»
+                        publish(new Object[]{i, null}); // зіпсований файл: «…» без руху
                     }
                 }
                 return null;
@@ -4522,6 +4718,11 @@ public class InstanceManageDialog extends JDialog {
             protected void process(List<Object[]> chunks) {
                 for (Object[] c : chunks) {
                     JLabel cell = cells.get((Integer) c[0]);
+                    if (c[1] == null) {
+                        cell.setIcon(null);
+                        cell.setText("…");
+                        continue;
+                    }
                     cell.setText(null);
                     cell.setIcon(new ThumbIcon((BufferedImage) c[1]));
                 }
@@ -4698,7 +4899,7 @@ public class InstanceManageDialog extends JDialog {
         @Override
         public boolean canImport(TransferSupport s) {
             return s.isDataFlavorSupported(DataFlavor.javaFileListFlavor)
-                    && (current == MODS && !instance.isVanilla() && !closedPack() || current == RESOURCEPACKS && !packsLocked() || current == SHADERS);
+                    && (current == MODS && !instance.isVanillaLike() && !closedPack() || current == RESOURCEPACKS && !packsLocked() || current == SHADERS);
         }
 
         @Override
@@ -4776,13 +4977,13 @@ public class InstanceManageDialog extends JDialog {
             JPanel grid = new JPanel(new MigLayout("insets 0, gap 10 10, fillx", "[grow,fill,sg s][grow,fill,sg s]", "[fill]"));
             grid.setOpaque(false);
             KidUi.Tile friend = new KidUi.Tile(FunIcon.Kind.FRIENDS, tr("manage.share.kid.friend"),
-                    tr(instance.isVanilla() ? "manage.share.kid.friendVanilla" : "manage.share.kid.friendSub"), 220)
+                    tr(instance.isVanillaLike() ? "manage.share.kid.friendVanilla" : "manage.share.kid.friendSub"), 220)
                     .onClick(() -> exportPack(packs.isSelected(), false));
             friend.setToolTipText(tr("manage.share.export"));
             grid.add(friend, "wmin 0");
             // 17.11.2026 (власник: «нехай гравці зможуть експортувати її і в зіпці»): усі моди всередині файлу.
             // 20.11.2026: у Vanilla модів немає, .zip був би тим самим файлом
-            if (!instance.isVanilla()) {
+            if (!instance.isVanillaLike()) {
                 KidUi.Tile own = new KidUi.Tile(FunIcon.Kind.COMPUTER, tr("manage.share.kid.ownPc"), tr("manage.share.kid.ownPcSub"), 220)
                         .onClick(() -> exportPack(packs.isSelected(), true));
                 own.setToolTipText(tr("manage.share.zipTip"));

@@ -22,6 +22,8 @@ public class CrispIcon implements Icon {
 
     private final BufferedImage source;
     private final int width, height;
+    /** 14.12.2026: після сильного стиснення трохи підгострити (малюнок з дрібними деталями: іконки GummerCraft і StalDayZ). */
+    private boolean sharpen;
     /**
      * Готові картинки за фізичним розміром. 28.11.2026 (власник: гальмує «швидке перемикання між модпаками»): був один
      * розмір, а та сама іконка малюється в кількох (рядок списку, вибрана картка, панель запуску), і кожен кадр
@@ -46,9 +48,18 @@ public class CrispIcon implements Icon {
         return image != null ? new CrispIcon(image, width, height) : SwingHelper.createIcon(clazz, name, width, height);
     }
 
+    /** {@link #of} з великого малюнка: стиснуте трохи підгострюється, щоб очі, вуса та написи не змивало. */
+    public static Icon sharp(Class<?> clazz, String name, int width, int height) {
+        Icon icon = of(clazz, name, width, height);
+        if (icon instanceof CrispIcon) ((CrispIcon) icon).sharpen = true;
+        return icon;
+    }
+
     /** Та сама картинка іншого логічного розміру (наприклад, велика іконка в панелі запуску). */
     public CrispIcon resized(int w, int h) {
-        return new CrispIcon(source, w, h);
+        CrispIcon icon = new CrispIcon(source, w, h);
+        icon.sharpen = sharpen;
+        return icon;
     }
 
     public BufferedImage getSource() {
@@ -98,6 +109,7 @@ public class CrispIcon implements Icon {
             out = source;
         } else if (pw < source.getWidth() || ph < source.getHeight()) {
             out = toBuffered(source.getScaledInstance(pw, ph, Image.SCALE_AREA_AVERAGING));
+            if (sharpen && source.getWidth() >= pw * 2) out = sharpened(out);
         } else {
             // 20.11.2026 (власник: «супер шакальна іконка»): піксель-арт на дробовому масштабі (125%) найближчим пікселем
             // виходив з пікселями різної ширини, а плавно розмитим. Тепер «гостро»: спершу найближчим пікселем у ціле
@@ -115,6 +127,36 @@ public class CrispIcon implements Icon {
             cached.put(key, out);
         }
         return out;
+    }
+
+    /** Легка нерізка маска (ядро 1-2-1 / 2-8-2 / 1-2-1, сила 0,6) у кольорах, помножених на прозорість; контур не міняється. */
+    private static BufferedImage sharpened(BufferedImage in) {
+        int w = in.getWidth(), h = in.getHeight();
+        int[] px = in.getRGB(0, 0, w, h, null, 0, w), out = new int[px.length];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int a = px[y * w + x] >>> 24, argb = a << 24;
+                if (a == 0) continue;
+                for (int shift = 16; shift >= 0; shift -= 8) {
+                    double sum = 0, own = 0;
+                    for (int dy = -1; dy <= 1; dy++) {
+                        for (int dx = -1; dx <= 1; dx++) {
+                            int nx = Math.min(w - 1, Math.max(0, x + dx)), ny = Math.min(h - 1, Math.max(0, y + dy));
+                            int p = px[ny * w + nx];
+                            double v = ((p >> shift) & 255) * (p >>> 24) / 255.0;
+                            if (dx == 0 && dy == 0) own = v;
+                            sum += v * (dx == 0 && dy == 0 ? 8 : dx == 0 || dy == 0 ? 2 : 1);
+                        }
+                    }
+                    double v = Math.max(0, Math.min(a, own + 0.6 * (own - sum / 20)));
+                    argb |= (int) Math.round(v * 255 / a) << shift;
+                }
+                out[y * w + x] = argb;
+            }
+        }
+        BufferedImage b = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        b.setRGB(0, 0, w, h, out, 0, w);
+        return b;
     }
 
     private static BufferedImage toBuffered(Image image) {

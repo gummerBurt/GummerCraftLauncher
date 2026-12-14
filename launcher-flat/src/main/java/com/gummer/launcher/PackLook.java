@@ -21,7 +21,7 @@ public final class PackLook {
     /** Ключ оформлення вибраної збірки: vanilla, fabric, quilt, forge, neoforge або назва збірки (staldayz, ...). */
     public static String lookOf(Instance instance) {
         if (instance == null) return null;
-        return instance.isVanilla() ? com.gummer.launcher.vanilla.VanillaVersions.GROUP
+        return instance.isVanilla() ? com.gummer.launcher.vanilla.VanillaVersions.GROUP : instance.isHorizon() ? com.gummer.launcher.horizon.Horizon.GROUP
                 : instance.isFabric() ? com.gummer.launcher.fabric.FabricVersions.GROUP
                 : instance.isQuilt() ? com.gummer.launcher.quilt.QuiltVersions.GROUP
                 : instance.isMrpack() ? com.gummer.launcher.manage.InstanceCopies.sectionOf(instance) // 17.11.2026: оформлення свого завантажувача
@@ -35,6 +35,7 @@ public final class PackLook {
         if (k.startsWith("staldayz") || k.startsWith("sdayz")) return "staldayz";
         switch (k) {
             case "vanilla":
+            case "horizon": // 14.12.2026: «Vanilla (Rust)»
             case "fabric":
             case "quilt":
             case "forge":
@@ -52,6 +53,8 @@ public final class PackLook {
                 return new Color(0xE3, 0xA4, 0x27);
             case "vanilla":
                 return new Color(0x6D, 0xBE, 0x45);
+            case "horizon":
+                return new Color(0xA9, 0x96, 0xFF); // бузковий зі значка Horizon
             case "fabric":
                 return new Color(0xDB, 0xD0, 0xB4);
             case "quilt":

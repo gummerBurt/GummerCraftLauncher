@@ -1751,6 +1751,20 @@ public class LauncherFrameFlat3 extends JFrame {
     }
 
     /** 17.11.2026: вікно «Керування збіркою» для збірки (кнопка «Збірка» біля «Грати» і меню збірки). */
+    /**
+     * 14.12.2026: кнопка і пункт меню «Моди». У «Vanilla (Rust)» каталог Horizon, в інших збірках окреме вікно «Моди».
+     * На рядку «Додати +» (шаблон, ще не встановлено) спершу вибір встановленої збірки цього типу або нова (CatalogInstall.openMods).
+     */
+    private void openModsWindow(Instance sel) {
+        if (sel == null || InstanceTableModel.isBrowser(sel) || !InstanceManageDialog.hasModsWindow(sel)) return;
+        boolean catalog = !instancesModel.isInstalledOnly() && (instancesModel.isFreshInstall(sel) || !(sel.isLocal() && sel.isInstalled()))
+                || !(sel.isLocal() && sel.isInstalled());
+        CatalogInstall.openMods(this, launcher, sel, catalog, target -> {
+            if (target.isHorizon()) HorizonModsDialog.open(this, launcher, target);
+            else openManage(target, InstanceManageDialog.MODS_WINDOW);
+        }, () -> CatalogInstall.install(this, launcher, sel, this::showNewBuild, this::afterCatalogInstall));
+    }
+
     private void openManage(Instance instance, int page) {
         if (InstanceTableModel.isBrowser(instance)) return;
         if (instance == null) return;
@@ -1846,6 +1860,13 @@ public class LauncherFrameFlat3 extends JFrame {
                 int problems = com.gummer.launcher.manage.BuildDoctor.Badges.of(selected);
                 menuItem = new JMenuItem(problems > 0 ? tr("helper.menuProblems", problems) : tr("helper.menu"), widgetIcon);
                 menuItem.addActionListener(e -> openHelper(selected));
+                popup.add(menuItem);
+            }
+            // 14.12.2026 (гаммер: кнопка «Моди» для «Vanilla (Rust)»): у Класиці і Бібліотеці слота немає, тут пункт меню
+            // 14.12.2026 (гаммер: «аналогічну кнопку та вікно і в модпаках інших лоадерів»): і окреме вікно «Моди» інших збірок
+            if (InstanceManageDialog.hasModsWindow(selected) && !com.skcraft.launcher.swing.InstanceTableModel.isBrowser(selected)) {
+                menuItem = new JMenuItem(tr("hmods.button"), widgetIcon);
+                menuItem.addActionListener(e -> openModsWindow(selected));
                 popup.add(menuItem);
             }
             // 17.11.2026 (власник: «пкм -> дублювати (зробити копію прямо там, швидко). Але не для сталдейзу»)

@@ -330,7 +330,7 @@ public class InstanceSettingsDialogFlat extends JDialog {
                     com.gummer.launcher.manage.MemoryAdvice.gb(com.gummer.launcher.manage.MemoryAdvice.totalMb())));
             memAdvice.setForeground(LookTheme.palette().warn);
         } else {
-            memAdvice.setText(adviceFor != null && !adviceFor.isVanilla() ? InstanceManageDialog.memoryAdvice(adviceFor) : " ");
+            memAdvice.setText(adviceFor != null && !adviceFor.isVanillaLike() ? InstanceManageDialog.memoryAdvice(adviceFor) : " ");
             memAdvice.setForeground(LookTheme.palette().text3);
         }
     }

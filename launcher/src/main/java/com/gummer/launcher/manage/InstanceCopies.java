@@ -57,7 +57,7 @@ public final class InstanceCopies {
 
     /** Чи можна зробити копію: збірки, які лаунчер складає сам, і встановлені модпаки GummerCraft на Fabric. */
     public static boolean canCopy(Instance instance) {
-        if (instance == null) return false;
+        if (instance == null || instance.isHorizon()) return false; // 14.12.2026: «Vanilla (Rust)» одна, без копій
         if (!instance.isBuiltIn()) return instance.isInstalled() && packBaseOf(instance) != null;
         return !instance.isMrpack() || com.gummer.launcher.modrinth.MrpackPacks.ENABLED;
     }
@@ -97,6 +97,7 @@ public final class InstanceCopies {
         if (instance.isQuilt()) return com.gummer.launcher.quilt.QuiltVersions.versionIdOf(instance);
         if (instance.isForgeLike()) return com.gummer.launcher.forge.ForgeVersions.versionIdOf(instance);
         if (instance.isVanilla()) return com.gummer.launcher.vanilla.VanillaVersions.versionIdOf(instance);
+        if (instance.isHorizon()) return instance.getVersion() != null ? instance.getVersion() : com.gummer.launcher.horizon.Horizon.DEFAULT_MINECRAFT;
         return null;
     }
 
@@ -134,13 +135,13 @@ public final class InstanceCopies {
         if (section == null) return -9;
         switch (section) {
             case "fabric":
-                return -1;
+                return -2; // 14.12.2026: -1 це «Vanilla (Rust)» одразу під Vanilla
             case "quilt":
-                return -2;
-            case "forge":
                 return -3;
-            case "neoforge":
+            case "forge":
                 return -4;
+            case "neoforge":
+                return -5;
             default:
                 return 0;
         }
@@ -152,6 +153,8 @@ public final class InstanceCopies {
         switch (section) {
             case "vanilla":
                 return "Vanilla";
+            case "horizon":
+                return com.gummer.launcher.horizon.Horizon.title();
             case "fabric":
                 return "Fabric";
             case "quilt":

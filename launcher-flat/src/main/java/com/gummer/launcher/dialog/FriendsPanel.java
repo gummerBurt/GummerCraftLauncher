@@ -56,13 +56,17 @@ final class FriendsPanel extends JPanel {
     private final Mode mode;
     private final Launcher launcher;
     private final JPanel list = new JPanel(new MigLayout("insets 0 0 4 0, wrap 1, fillx, gapy 8", "[0:0:,grow,fill]", ""));
-    private final JLabel status = new JLabel(" ");
+    private final JLabel status = com.gummer.launcher.look.Loading.autoDots(new JLabel(" ")); // 14.12.2026 (гаммер: «три крапочки ... всюди, де це треба»): «...» у тексті стає крапками, що біжать
     private final JTextField nick = AccountUi.field(new JTextField(16), tr("friends.nickHint"));
     private final JButton add = KidUi.iconButton(LookUi.primary(new JButton(tr("friends.add"))), FunIcon.Kind.FRIENDS);
     private final JToggleButton chipAll = chip(), chipOnline = chip();
-    /** 29.11.2026: «Хочу грати» і галочка «Показувати друзям, у що я граю». */
+    /** 29.11.2026: «Хочу грати». */
     private final JButton want = KidUi.iconButton(LookUi.secondary(new JButton(tr("friends.want.on"))), FunIcon.Kind.PARTY);
-    private final JCheckBox showPlaying = new JCheckBox(tr("friends.showPlaying"));
+    /** 14.12.2026: «Мій світ: усі друзі / обрані (N) / ніхто», відкриває вікно приватності. */
+    private final JButton privacy = KidUi.iconButton(LookUi.secondary(new JButton(" ")), FunIcon.Kind.SHIELD);
+    private final JPanel bar = new JPanel(new MigLayout("insets 0, gap 6 6, fillx, hidemode 3", "", ""));
+    private int barRows = -1;
+    private JComponent intro;
     private boolean onlineOnly;
     /** 29.11.2026: «Написати» в рядку друга відкриває вкладку «Повідомлення» з ним (null: кнопки немає). */
     private Consumer<String> onMessage;
@@ -76,43 +80,43 @@ final class FriendsPanel extends JPanel {
         this.launcher = launcher;
         if (mode == Mode.INVITES) add(note(FunIcon.Kind.GLOBE, tr("friends.relayNote")), "wmin 0");
         if (mode == Mode.FRIENDS) {
-            // дві колонки: іконка і все інше (довгий текст підказки під полем не розтягує колонку кнопки)
-            JPanel card = LookUi.card("insets 14 16 12 16, gap 12 6, fillx, wrap 2", "[][0:0:,grow,fill]", "");
-            card.add(FunIcon.label(FunIcon.Kind.HAND, 40), "spany 4, aligny top");
-            card.add(LookUi.title(tr("friends.kid.addTitle"), 15.5f));
-            card.add(nick, "h 36!, split 2, growx, wmin 0");
-            card.add(add, "h 36!, growx 0");
+            // 14.12.2026 (тестер Vemchik: «зменшити вікно "знайти друга" і збільшити список друзів»): пошук одним рядком,
+            // пояснення в підказці (повністю лише коли друзів ще немає), приватність світу за кнопкою зі станом
+            JPanel find = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 6, fillx, hidemode 3", "[0:0:,grow,fill]", ""));
+            find.setOpaque(false);
+            nick.setToolTipText(html(tr("friends.intro"), 340));
+            add.setToolTipText(nick.getToolTipText());
+            find.add(nick, "h 36!, split 2, growx, wmin 0"); // текст нижче в тій самій колонці: зі span він стискав поле до нуля
+            find.add(add, "h 36!, growx 0, gapleft 8");
             status.setFont(status.getFont().deriveFont(Font.BOLD, 12.5f));
-            card.add(status, "wmin 0, hidemode 3");
-            card.add(KidUi.text(tr("friends.intro"), 12.5f, true), "wmin 0");
+            find.add(status, "wmin 0");
             status.setVisible(false);
-            add(card, "wmin 0");
-            JPanel chips = new JPanel(new MigLayout("insets 0, gap 6 0", "", ""));
-            chips.setOpaque(false);
+            intro = KidUi.text(tr("friends.intro"), 12.5f, true);
+            intro.setVisible(false);
+            find.add(intro, "wmin 0");
+            add(find, "wmin 0");
             ButtonGroup g = new ButtonGroup();
             g.add(chipAll);
             g.add(chipOnline);
             chipAll.setSelected(true);
             chipAll.addActionListener(e -> filter(false));
             chipOnline.addActionListener(e -> filter(true));
-            chips.add(chipAll, "h 30!");
-            chips.add(chipOnline, "h 30!");
-            add(chips, "gaptop 4, hidemode 3");
-            // 29.11.2026: «Хочу грати» (друзі бачать мене вгорі списку годину) і приватність «у що я граю»
-            JPanel me = new JPanel(new MigLayout("insets 0, gap 10 0, fillx", "[][grow]", ""));
-            me.setOpaque(false);
+            // 29.11.2026: «Хочу грати» (друзі бачать мене вгорі списку годину)
             want.addActionListener(e -> toggleWant());
-            showPlaying.setOpaque(false);
-            showPlaying.setSelected(Friends.showPlaying());
-            showPlaying.addActionListener(e -> {
-                com.gummer.launcher.prefs.LauncherPrefs.set(Friends.SHOW_PLAYING, showPlaying.isSelected());
-                Friends.refreshNow();
+            privacy.addActionListener(e -> {
+                WorldWho.privacyDialog(this);
+                paintPrivacy();
             });
-            me.add(want, "h 32!");
-            me.add(showPlaying, "wmin 0");
-            add(me, "gaptop 2, wmin 0");
-            // 30.11.2026: хто з друзів бачить мій відкритий світ (усі чи лише обрані)
-            add(WorldWho.panel(), "gaptop 4, wmin 0");
+            paintPrivacy();
+            bar.setOpaque(false);
+            bar.addComponentListener(new java.awt.event.ComponentAdapter() {
+                @Override
+                public void componentResized(java.awt.event.ComponentEvent e) {
+                    arrangeBar();
+                }
+            });
+            arrangeBar();
+            add(bar, "wmin 0");
             add.addActionListener(e -> doAdd());
             nick.addActionListener(e -> doAdd());
         }
@@ -152,6 +156,34 @@ final class FriendsPanel extends JPanel {
     void setOnMessage(Consumer<String> onMessage) {
         this.onMessage = onMessage;
         rebuild();
+    }
+
+    /** Фільтри, «Хочу грати» і приватність одним рядком, а у вузькому вікні двома. */
+    private void arrangeBar() {
+        int gap = com.formdev.flatlaf.util.UIScale.scale(6);
+        int need = 4 * gap + want.getPreferredSize().width + privacy.getPreferredSize().width
+                + (chipAll.isVisible() ? chipAll.getPreferredSize().width + chipOnline.getPreferredSize().width : 0);
+        int rows = bar.getWidth() > 0 && need > bar.getWidth() ? 2 : 1;
+        if (!chipAll.isVisible()) rows = 0; // друзів ще немає: кнопки ліворуч
+        if (rows == barRows) return;
+        barRows = rows;
+        bar.removeAll();
+        if (rows > 0) {
+            bar.add(chipAll, "h 30!, split");
+            bar.add(chipOnline, rows == 2 ? "h 30!, wrap" : "h 30!");
+        }
+        bar.add(want, rows == 1 ? "h 30!, gapleft push" : "h 30!, split");
+        bar.add(privacy, "h 30!, wmin 0");
+        revalidate();
+        repaint();
+    }
+
+    private void paintPrivacy() {
+        boolean none = Friends.worldOnlyChosen() && WorldWho.chosenCount() == 0;
+        privacy.setText(none ? tr("friends.privacy.none") : Friends.worldOnlyChosen()
+                ? tr("friends.privacy.chosen", WorldWho.chosenCount()) : tr("friends.privacy.all"));
+        privacy.setToolTipText(html(tr(none ? "friends.privacy.noneText" : "friends.privacy.tip"), 340));
+        arrangeBar();
     }
 
     private void filter(boolean online) {
@@ -196,11 +228,15 @@ final class FriendsPanel extends JPanel {
         for (Friend f : s.friends) if (f.online) online++;
         chipAll.setText(tr("friends.kid.filterAll", s.friends.size()));
         chipOnline.setText(tr("friends.kid.filterOnline", online));
-        chipAll.getParent().setVisible(!s.friends.isEmpty());
+        chipAll.setVisible(!s.friends.isEmpty());
+        chipOnline.setVisible(!s.friends.isEmpty());
+        intro.setVisible(s.friends.isEmpty());
         // 30.11.2026 (власник: «"Хочу грати" нічого не робить»): текст кнопки ставився лише при друзях, а без друзів сервер
         // вмикав і знімав «Хочу грати», та кнопка цього не показувала
         boolean iWant = s.wantUntil > s.now;
         want.setText(iWant ? tr("friends.want.off", Math.max(1, (s.wantUntil - s.now + 59) / 60)) : tr("friends.want.on"));
+        want.setToolTipText(iWant ? tr("friends.want.offTip") : null);
+        paintPrivacy();
         if (s.friends.isEmpty()) {
             list.add(AccountUi.empty(FunIcon.Kind.FRIENDS, tr("friends.empty")));
             return;
@@ -578,6 +614,11 @@ final class FriendsPanel extends JPanel {
         r.add(FunIcon.label(icon, 24));
         r.add(KidUi.text(text, 12.5f, true), "growx, wmin 0, gaptop 2");
         return r;
+    }
+
+    /** Підказка з переносом на ширині {@code width}. */
+    private static String html(String s, int width) {
+        return "<html><body style='width:" + width + "px'>" + SwingHelper.htmlEscape(s) + "</body></html>";
     }
 
     private static String html(String s) {

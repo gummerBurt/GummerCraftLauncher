@@ -143,7 +143,7 @@ public final class MemoryAdvice {
                     from = FROM_LIST;
                 }
             }
-            if ((instance.isBuiltIn() || instance.isMrpack() || instance.isCopy()) && !instance.isVanilla()) {
+            if ((instance.isBuiltIn() || instance.isMrpack() || instance.isCopy()) && !instance.isVanillaLike()) {
                 int advice = recommended(instance);
                 if (advice > max) {
                     max = advice;
