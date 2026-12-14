@@ -37,6 +37,9 @@ public final class Minisign {
             v.initVerify(pub);
             v.update(message);
             return v.verify(signature);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            // Java старша за 15 (Mac чи Linux із системною Java 8, тікет #417): своя перевірка
+            return Ed25519Java.verify(raw, message, signature);
         } catch (Exception e) {
             return false;
         }

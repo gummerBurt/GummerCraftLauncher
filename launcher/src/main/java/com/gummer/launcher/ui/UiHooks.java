@@ -51,6 +51,10 @@ public final class UiHooks {
     public static volatile InstanceAction rollback;
     /** 19.11.2026: вікно «Збірка» на вкладці «Світи» (помічник при вильоті у світі: бекапи). */
     public static volatile InstanceAction openWorlds;
+    /** 14.12.2026 (тестер Vem): вікно «Збірка» на вкладці «Продуктивність (ФПС)», де картка «Графічний API». */
+    public static volatile InstanceAction openPerf;
+    /** 14.12.2026 (тікет #413): галочку «Одразу на сервер» змінено не з головного вікна: оновити її там. */
+    public static volatile Runnable quickJoinChanged;
 
     /** 26.11.2026: помічник «Гра з другом» (галочка у вікні вибору акаунта перед запуском), модальний. */
     public static volatile InstanceAction friendPlay;

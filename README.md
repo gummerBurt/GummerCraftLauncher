@@ -81,7 +81,15 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.45.2
+## What's new in 1.45.3
+
+**1.45.3 (hotfix):**
+
+- **"Vanilla (Rust)" on Mac and Linux with an old Java.** It no longer fails the signature check when the launcher runs on Java 8. On Windows 7 and 8.1, where Horizon cannot start, the section is hidden.
+- **The GummerCraft server** is in the "Vanilla (Rust)" server list, like in regular Vanilla.
+- **"Graphics API" in "Performance (FPS)"** for Minecraft 26.x (Vulkan or OpenGL), and a "Graphics settings" button in the Vulkan crash window.
+- **A clear message** when an older modded game joined the server before it finished loading, with a "Join through the menu" button.
+- **Ukrainian mod descriptions** no longer vanish until a restart; Mac text no longer overlaps; the "Classic" background no longer jumps.
 
 **1.45.2 (hotfix):** "Vanilla (Rust)" installs from scratch again. On December 14 Mojang updated the 26.3 version file, and the first install ended with an error. The launcher now picks the version file Horizon knows.
 

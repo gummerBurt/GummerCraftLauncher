@@ -547,6 +547,11 @@ public final class CrashDialog {
                 + "<span style=\"font-size: 15px\"><b>" + SwingHelper.htmlEscape(tr(hangKey != null ? hangKey + ".headline" : "crash.headline", instance.getTitle())) + "</b></span><br><br>"
                 + "<b>" + SwingHelper.htmlEscape(title(d, detail)) + "</b><br>"
                 + SwingHelper.htmlEscape(tr(adviceKey, args(d, detail))).replace("\n", "<br>")
+                // 14.12.2026 (тестер Vem: «на Лінуксі ця проблема МАЙЖЕ ЗАВЖДИ через оновлення системи, і через те, що
+                // юзер затикав ребутнути пк»): після оновлення драйвера чи ядра без перезавантаження Vulkan і OpenGL падають
+                + (("vulkan".equals(d.key) || "driver".equals(d.key))
+                        && com.skcraft.launcher.util.Environment.detectPlatform() == com.skcraft.launcher.util.Platform.LINUX
+                        ? "<br><br>" + SwingHelper.htmlEscape(tr("crash.gpu.linuxReboot")) : "")
                 + autoFixHtml(autoFixes)
                 + recentHtml(d)
                 + ("modClassMissing".equals(d.key) && d.depLocked
@@ -805,6 +810,29 @@ public final class CrashDialog {
                     } catch (java.io.IOException ex) {
                         SwingHelper.showErrorDialog(dialog, tr("crash.mipmapLowerFailed"), tr("errorTitle"), ex);
                     }
+                });
+                // 14.12.2026 (тестер Vem: «додати тут відразу кнопку "налаштування графіки"»): картка «Графічний API»
+                // у «Продуктивність (ФПС)», там і повернути Vulkan
+                if (UiHooks.openPerf != null) {
+                    JButton gfx = new JButton(tr("crash.action.graphicsSettings"));
+                    gfx.addActionListener(e -> {
+                        dialog.dispose();
+                        UiHooks.openPerf.run(owner, instance);
+                    });
+                    buttons.add(gfx);
+                }
+                break;
+            }
+            case NO_QUICK_JOIN: {
+                // 14.12.2026 (тікет #413): зняти «Одразу на сервер», гра відкриє меню, і на сервер через «Мультиплеєр»
+                primary = new JButton(tr("crash.action.noQuickJoin"));
+                primary.addActionListener(e -> {
+                    com.gummer.launcher.prefs.LauncherPrefs.set(com.gummer.launcher.prefs.LauncherPrefs.QUICK_JOIN, false);
+                    java.util.logging.Logger.getLogger(CrashDialog.class.getName()).info("Quick join turned off after an early join crash");
+                    Runnable r = UiHooks.quickJoinChanged;
+                    if (r != null) r.run();
+                    dialog.dispose();
+                    JOptionPane.showMessageDialog(owner, tr("crash.noQuickJoinSet"), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
                 });
                 break;
             }

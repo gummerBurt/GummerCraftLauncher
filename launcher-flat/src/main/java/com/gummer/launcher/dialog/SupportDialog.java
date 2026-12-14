@@ -365,6 +365,7 @@ public class SupportDialog extends JDialog {
         p.add(note, "gapbottom 4");
 
         chatPane.setEditable(false);
+        com.gummer.launcher.look.MacHtml.prepare(chatPane);
         chatPane.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
         chatPane.addHyperlinkListener(e -> {
             if (e.getEventType() == HyperlinkEvent.EventType.ACTIVATED && e.getURL() != null) {

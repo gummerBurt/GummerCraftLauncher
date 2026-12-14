@@ -1644,6 +1644,10 @@ public class LauncherFrameFlat3 extends JFrame {
         com.gummer.launcher.ui.UiHooks.friendPlay = (owner, instance) -> FriendPlayDialog.open(owner, launcher, instance,
                 () -> openManage(instance, InstanceManageDialog.IMPEX), null);
         com.gummer.launcher.ui.UiHooks.openWorlds = (owner, instance) -> openManage(instance, InstanceManageDialog.WORLDS);
+        com.gummer.launcher.ui.UiHooks.openPerf = (owner, instance) -> openManage(instance, InstanceManageDialog.PERF);
+        // 14.12.2026 (тікет #413): вікно вильоту зняло «Одразу на сервер»
+        com.gummer.launcher.ui.UiHooks.quickJoinChanged = () -> quickJoinBox.setSelected(
+                com.gummer.launcher.prefs.LauncherPrefs.getBoolean(com.gummer.launcher.prefs.LauncherPrefs.QUICK_JOIN, true));
         com.gummer.launcher.ui.UiHooks.rollback = (owner, instance) -> MrpackUpdateFlow.rollback(LauncherFrameFlat3.this, launcher, instance, null);
         com.gummer.launcher.crash.CrashDialog.driversHelpUrl = launcher.getProperties().getProperty("driversHelpUrl");
     }

@@ -83,6 +83,11 @@ public final class CrashAnalyzer {
         CLEAR_FABRIC_CACHE,
         /** 11.12.2026 (тікет #327): стара Intel HD падає без VBO: {@code useVbo:true} в {@code options.txt} (з копією файлу). */
         USE_VBO,
+        /**
+         * 14.12.2026 (тікет #413): гра з «Одразу на сервер» зайшла на сервер раніше, ніж завантажила текстури (до 1.20,
+         * {@code --server}): зняти галочку «Одразу на сервер» ({@link com.gummer.launcher.prefs.LauncherPrefs#QUICK_JOIN}).
+         */
+        NO_QUICK_JOIN,
         /** Без особливої дії: лише підтримка. */
         NONE
     }
@@ -315,6 +320,11 @@ public final class CrashAnalyzer {
         // 11.12.2026 (тікет #328): мод звернувся до гри, якої в цій версії немає (AppleSkin для 1.21.3 у грі 1.21.1)
         Diagnosis wrongGame = gameMemberMissing(instance, crashText, source);
         if (wrongGame != null) return withRecent(instance, wrongGame);
+        // 14.12.2026 (тікет #413): «Одразу на сервер» до 1.20 (--server) підключає гру паралельно з завантаженням
+        // ресурсів; на слабкому ПК вхід у світ приходить раніше за текстури, і падає вже сам вхід (Sodium FluidRenderer).
+        // Першим, бо далі в лозі десятки NPE, і будь-яке інше правило взяло б наслідок за причину
+        Diagnosis tooEarly = joinedTooEarly(latest.isFile() && latest.lastModified() >= startedAt - 5000 ? tail(latest) : console, source);
+        if (tooEarly != null) return tooEarly;
         Diagnosis d = match(t, source, crashText);
         // 11.12.2026 (тікети #347, #348, #352): кеш Fabric; скільки вільно на диску, щоб порадити і місце (кеш
         // недописаний, коли місце закінчилось), але головна кнопка прибирає кеш
@@ -2479,8 +2489,63 @@ public final class CrashAnalyzer {
 
     /** 07.12.2026 (тікет #284): «Графічний API» гри 26.x на OpenGL (рядок {@code preferredGraphicsBackend:"opengl"}). */
     public static void useOpenGl(File options) throws IOException {
-        setProp(options, "preferredGraphicsBackend", "\"opengl\"", ":");
+        setGraphicsApi(options, GRAPHICS_OPENGL);
     }
+
+    /** 14.12.2026: значення «Графічного API» гри 26.x ({@code PreferredGraphicsApi}: default, opengl, vulkan). */
+    public static final String GRAPHICS_DEFAULT = "default", GRAPHICS_OPENGL = "opengl", GRAPHICS_VULKAN = "vulkan";
+    private static final Pattern GRAPHICS_LINE = Pattern.compile("(?m)^[ \\t]*preferredGraphicsBackend[ \\t]*:[ \\t]*\"?([a-z]+)\"?");
+
+    /** 14.12.2026 (тестер Vem): «Графічний API» з {@code options.txt}; файлу чи рядка немає: {@link #GRAPHICS_DEFAULT}. */
+    public static String graphicsApi(File options) {
+        try {
+            if (!options.isFile()) return GRAPHICS_DEFAULT;
+            Matcher m = GRAPHICS_LINE.matcher(new String(java.nio.file.Files.readAllBytes(options.toPath()), StandardCharsets.UTF_8));
+            return m.find() ? m.group(1) : GRAPHICS_DEFAULT;
+        } catch (IOException e) {
+            return GRAPHICS_DEFAULT;
+        }
+    }
+
+    public static void setGraphicsApi(File options, String api) throws IOException {
+        setProp(options, "preferredGraphicsBackend", "\"" + api + "\"", ":");
+    }
+
+    /** 14.12.2026: вибір «Графічного API» є лише з Minecraft 26.1 (Vulkan); версія невідома: немає. */
+    public static boolean hasGraphicsApi(String gameVersion) {
+        if (gameVersion == null) return false;
+        Matcher m = Pattern.compile("^(\\d+)\\.").matcher(gameVersion.trim());
+        return m.find() && Integer.parseInt(m.group(1)) >= 26;
+    }
+
+    /** 14.12.2026 (тікет #413): рядок підключення до сервера (1.16 «[main/INFO]: Connecting to», Forge з назвою класу). */
+    private static final Pattern CONNECTING = Pattern.compile("(?m)^\\[[^\\r\\n]*\\]: Connecting to [^\\r\\n]+");
+    /** Атлас блоків готовий: гра дочитала текстури (кінець завантаження ресурсів). */
+    private static final String BLOCK_ATLAS = "textures/atlas/blocks.png-atlas";
+    private static final String CLIENT_TASK_ERROR = "Error executing task on Client";
+
+    /**
+     * 14.12.2026 (тікет #413, Fabric 1.16.5, Sodium, Intel HD 530): у лозі гри спершу «Connecting to», потім перша
+     * помилка обробки пакета сервера, і лише після неї атлас блоків. Тобто гра зайшла на сервер, поки ще вантажила
+     * текстури, і впала на вході в світ (у #413 Sodium {@code FluidRenderer.<init>} у вході, далі гравця немає і
+     * десятки NPE). Звичайний вхід через меню йде вже після атласу, тож він сюди не потрапляє.
+     */
+    static Diagnosis joinedTooEarly(String log, File source) {
+        if (log == null) return null;
+        Matcher c = CONNECTING.matcher(log);
+        if (!c.find()) return null;
+        int err = log.indexOf(CLIENT_TASK_ERROR, c.end());
+        if (err < 0) return null;
+        // початок завантаження ресурсів теж має бути в цьому шматку лога (довгий лог лаунчер читає з кінця)
+        int reload = log.lastIndexOf(RELOADING, err);
+        if (reload < 0) return null;
+        int from = Math.min(c.start(), reload);
+        int atlas = log.indexOf(BLOCK_ATLAS, from);
+        if (atlas >= 0 && atlas < err) return null;
+        return new Diagnosis("joinEarly", Action.NO_QUICK_JOIN, null, source);
+    }
+
+    private static final String RELOADING = "Reloading ResourceManager";
 
     /** 07.12.2026 (тікет #284): помилка Vulkan («VK_ERROR_OUT_OF_DEVICE_MEMORY»). */
     static final Pattern VK_ERROR = Pattern.compile("VK_ERROR_[A-Z_]{3,}");

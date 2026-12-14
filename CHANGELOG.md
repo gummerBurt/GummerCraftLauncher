@@ -4,6 +4,17 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.45.3
+
+- **Сервер GummerCraft у «Vanilla (Rust)».** Тепер сервер ГаммерКрафт одразу є у списку серверів, як у звичайній Vanilla. Так, на сервери ГаммерКрафту можна зайти і з майнкрафту на Расті.
+- **Mac: тексти більше не налазять один на одного.** У «Що нового» і в чаті підтримки звичайний текст закривав кінець жирного перед ним.
+- **«Класика»: фон більше не смикається.** Коли ти перемикав збірки, він у кінці переходу стрибав трохи вниз чи вбік, а над панеллю запуску проступала тонка смужка.
+- **Описи модів українською більше не зникають.** Коли сервер на якийсь час переставав перекладати нові описи, лаунчер до перезапуску показував англійською і ті, що вже були перекладені.
+- **«Графічний API» у налаштуваннях збірки.** У «Продуктивність (ФПС)» для Minecraft 26.x можна вибрати Vulkan чи OpenGL, а у вікні вильоту Vulkan є кнопка «Налаштування графіки». На Linux це вікно ще радить перезавантажити комп'ютер, якщо систему недавно оновлювали.
+- **Виліт одразу після входу на сервер на старіших версіях.** Якщо гра з «Одразу на сервер» заходила на сервер раніше, ніж завантажила текстури, лаунчер тепер так і пише, а кнопка «Заходити через меню» знімає цю галочку.
+- **Vanilla (Rust) на Windows 7 і 8.1.** Horizon запускається лише на Windows 10 і новіших, тому на старіших системах лаунчер більше не показує цей розділ, а на вже встановлену збірку пише про Windows 10 замість помилки про підпис.
+- **Vanilla (Rust) на Mac і Linux зі старою Java.** Якщо лаунчер працював на Java 8, Vanilla (Rust) і моди до неї не встановлювались через помилку перевірки підпису. Тепер лаунчер перевіряє підпис і на старій Java.
+
 ## 1.45.2
 
 - **«Vanilla (Rust)» знову встановлюється з нуля.** 14 грудня Mojang оновила файл версії 26.3, і перше встановлення закінчувалось помилкою «Не вдалося підготувати ресурси Horizon». Тепер лаунчер сам бере той файл версії, який знає Horizon.
@@ -735,6 +746,8 @@
 ---
 
 ## English changelog
+
+**1.45.3:** "Vanilla (Rust)" works on Mac and Linux with an old Java (the signature check no longer needs Java 15+) and is hidden on Windows 7 and 8.1, where Horizon cannot start. The GummerCraft server is in the "Vanilla (Rust)" server list. New "Graphics API" choice for Minecraft 26.x in "Performance (FPS)", a "Graphics settings" button in the Vulkan crash window and a reboot hint on Linux. A clear crash message with a "Join through the menu" button when an older modded game joined the server before it finished loading. Ukrainian mod descriptions no longer vanish until a restart. The mod loader card is now called "Build version". Mac: text no longer overlaps; "Classic": the background no longer jumps.
 
 **1.45.2:** "Vanilla (Rust)" installs from scratch again. On December 14 Mojang updated the 26.3 version file, and the first install ended with an error. The launcher now picks the version file Horizon knows.
 

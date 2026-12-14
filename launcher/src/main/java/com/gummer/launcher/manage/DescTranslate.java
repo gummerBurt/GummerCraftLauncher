@@ -44,7 +44,15 @@ public final class DescTranslate {
 
     private static volatile String url;
     private static volatile File file;
+    /**
+     * Сервер відповів {@code why} (зайнятий, DeepL не відповів чи щойно вичерпав місяць). До цього часу лаунчер питає
+     * лише вже перекладене ({@code "new": false}). 14.12.2026: раніше пауза вимикала переклад зовсім, і після першого ж
+     * «limit» навіть описи, які сервер давно знає, 10 хвилин ішли оригіналом (до перезапуску лаунчера). Дешеві відмови
+     * (денний ліміт, ключа немає) сервер тепер дає в полі {@code later}, на них лаунчер не зупиняється.
+     */
     private static volatile long pausedUntil;
+    /** Сервер недоступний (мережа, збій): до цього часу не питати зовсім, щоб картки не чекали даремно. */
+    private static volatile long offlineUntil;
 
     private static final Map<String, String> CACHE = new LinkedHashMap<String, String>(256, 0.75f, true) {
         @Override
@@ -106,9 +114,9 @@ public final class DescTranslate {
         }
     }
 
-    /** Чи є сенс чекати на переклад: українська мова лаунчера, опис не український, сервер недавно не відмовляв. */
+    /** Чи є сенс чекати на переклад: українська мова лаунчера, опис не український, сервер недавно був досяжний. */
     public static boolean wanted(String text) {
-        return url != null && text != null && System.currentTimeMillis() >= pausedUntil
+        return url != null && text != null && System.currentTimeMillis() >= offlineUntil
                 && LETTERS.matcher(text).find() && !UKRAINIAN.matcher(text).find();
     }
 
@@ -134,7 +142,8 @@ public final class DescTranslate {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } catch (IOException | RuntimeException e) {
-                pause(5 * 60_000L, e.toString());
+                offlineUntil = System.currentTimeMillis() + 5 * 60_000L;
+                log.info("Mod descriptions stay in the original language for 300 s: " + e);
             }
             final List<Ask> answered = part;
             SwingUtilities.invokeLater(() -> {
@@ -162,10 +171,12 @@ public final class DescTranslate {
             items.add(m);
             need.add(i);
         }
-        if (items.isEmpty() || System.currentTimeMillis() < pausedUntil) return;
+        if (items.isEmpty() || System.currentTimeMillis() < offlineUntil) return;
+        boolean paused = System.currentTimeMillis() < pausedUntil;
         Map<String, Object> body = new LinkedHashMap<String, Object>();
         body.put("lang", "uk");
         body.put("items", items);
+        if (paused) body.put("new", false); // лише те, що сервер уже переклав, без DeepL
         JsonNode r = MAPPER.readTree(HttpRequest.post(new URL(url)).bodyJson(body).execute()
                 .expectResponseCode(200).returnContent().asString("UTF-8"));
         boolean added = false;
@@ -180,13 +191,13 @@ public final class DescTranslate {
             added = true;
         }
         String why = r.path("why").asText("");
-        if (!why.isEmpty()) pause("busy".equals(why) ? 15_000L : 10 * 60_000L, why);
+        if (!why.isEmpty() && !paused) pause("busy".equals(why) ? 15_000L : 10 * 60_000L, why);
         if (added) save();
     }
 
     private static void pause(long ms, String why) {
         pausedUntil = System.currentTimeMillis() + ms;
-        log.info("Mod descriptions stay in the original language for " + ms / 1000 + " s: " + why);
+        log.info("Only already translated mod descriptions for " + ms / 1000 + " s: " + why);
     }
 
     private static void load() {

@@ -28,7 +28,7 @@ import java.util.logging.Logger;
  * 1.32.1: перший запуск версії Vanilla як у збірок GummerCraft. Гра одразу українською (лише коли
  * {@code options.txt} ще немає, тобто налаштування гравця не чіпаємо) і сервер GummerCraft першим у списку
  * мережевої гри (один раз на версію: якщо гравець його видалить, він не повернеться; з 1.40 лише чиста Vanilla, без
- * завантажувачів і модових збірок). Збірки GummerCraft
+ * завантажувачів і модових збірок, і «Vanilla (Rust)»). Збірки GummerCraft
  * мають те саме у своїх файлах ({@code options.txt}, {@code servers.dat}), тут лише Vanilla.
  * Будь-яка помилка лише пишеться в лог: запуск гри через це не зупиняється.
  */
@@ -38,6 +38,13 @@ public final class VanillaDefaults {
     public static final String SERVER_ADDRESS = "play.gummercraft.fun";
     /** Позначка «сервер уже додавали» в теці гри версії. */
     static final String SERVER_MARKER = ".gummercraft-server-added";
+    /**
+     * 14.12.2026, «Vanilla (Rust)»: Horizon один раз дописує свій сервер у servers.dat і лишає цю позначку з його адресою
+     * ({@code crates/horizon-official-servers}). Є позначка: не дописує, навіть якщо адреса потім зміниться.
+     */
+    static final String HORIZON_MARKER = "horizon_official_server.txt";
+    static final String HORIZON_NAME = "Horizon Official";
+    static final String HORIZON_ADDRESS = "play.playhorizon.dev";
     /** 1.36.1: мову і розмір інтерфейсу вже поставлено при першому запуску (далі options.txt лише гравця). */
     static final String FIRST_MARKER = ".gummercraft-first-settings";
 
@@ -73,9 +80,12 @@ public final class VanillaDefaults {
         // гравець все одно не приєднається»): сервер GummerCraft у «Гра в мережі» лише для чистої Vanilla. Збірки
         // Fabric, Quilt, Forge, NeoForge, Modrinth і CurseForge його більше не отримують (у кого вже додано, лишається:
         // servers.dat гравця не чіпаємо)
-        if (!instance.isVanilla()) return;
+        // 14.12.2026 (гаммер: «вирізати зі списку серверів хорайзон оцей і додати гаммеркрафт, як в інших версіях»):
+        // у «Vanilla (Rust)» так само, а сервер Horizon не додається
+        if (!instance.isVanilla() && !instance.isHorizon()) return;
         try {
-            applyServer(dir);
+            if (instance.isHorizon()) applyHorizonServer(dir);
+            else applyServer(dir);
         } catch (Exception e) {
             log.log(Level.WARNING, "Vanilla: could not add the GummerCraft server", e);
         }
@@ -219,7 +229,30 @@ public final class VanillaDefaults {
         return low.substring(0, u + 1) + low.substring(u + 1).toUpperCase(java.util.Locale.ROOT);
     }
 
+    /** «Vanilla (Rust)»: GummerCraft у списку, а Horizon свій сервер не дописує; уже дописаний прибирається один раз. */
+    static void applyHorizonServer(File dir) throws IOException {
+        File horizon = new File(dir, HORIZON_MARKER);
+        if (!horizon.exists()) {
+            dir.mkdirs();
+            java.nio.file.Files.write(horizon.toPath(), (HORIZON_ADDRESS + "\n").getBytes(StandardCharsets.UTF_8));
+        }
+        applyServer(dir, true);
+    }
+
     static void applyServer(File dir) throws IOException {
+        applyServer(dir, false);
+    }
+
+    /** Запис, який додав сам Horizon: його назва і адреса (перейменований гравцем лишається). */
+    private static boolean horizonOwn(Map<String, Tag> entry) {
+        Tag ip = entry.get("ip"), name = entry.get("name");
+        if (ip == null || ip.type != TAG_STRING || name == null || name.type != TAG_STRING) return false;
+        String a = ((String) ip.value).trim().toLowerCase(java.util.Locale.ROOT);
+        return HORIZON_NAME.equals(name.value) && (a.equals(HORIZON_ADDRESS) || a.equals(HORIZON_ADDRESS + ":25565"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void applyServer(File dir, boolean horizon) throws IOException {
         File marker = new File(dir, SERVER_MARKER);
         if (marker.exists()) return;
         dir.mkdirs();
@@ -246,9 +279,9 @@ public final class VanillaDefaults {
         if (lv.items.isEmpty()) lv.elementType = TAG_COMPOUND;
         if (lv.elementType != TAG_COMPOUND) throw new IOException("servers.dat: 'servers' has wrong element type");
 
+        boolean changed = horizon && lv.items.removeIf(o -> horizonOwn((Map<String, Tag>) o));
         boolean present = false;
         for (Object o : lv.items) {
-            @SuppressWarnings("unchecked")
             Tag ip = ((Map<String, Tag>) o).get("ip");
             if (ip != null && ip.type == TAG_STRING) {
                 String a = ((String) ip.value).trim().toLowerCase(java.util.Locale.ROOT);
@@ -260,7 +293,9 @@ public final class VanillaDefaults {
             entry.put("ip", new Tag(TAG_STRING, SERVER_ADDRESS));
             entry.put("name", new Tag(TAG_STRING, SERVER_NAME));
             lv.items.add(0, entry);
-
+            changed = true;
+        }
+        if (changed) {
             File tmp = new File(dir, "servers.dat.gummercraft-tmp");
             try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp)))) {
                 out.writeByte(TAG_COMPOUND);
@@ -272,7 +307,7 @@ public final class VanillaDefaults {
                 throw new IOException("servers.dat: could not replace");
             }
             if (!tmp.renameTo(servers)) throw new IOException("servers.dat: could not rename temp file");
-            log.info("Vanilla: GummerCraft server added to servers.dat");
+            log.info("Vanilla: servers.dat updated (GummerCraft server" + (horizon ? ", no Horizon Official)" : ")"));
         }
         new FileOutputStream(marker).close();
     }

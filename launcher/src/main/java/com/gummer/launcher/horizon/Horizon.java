@@ -109,7 +109,11 @@ public final class Horizon {
         return "Vanilla (Rust)";
     }
 
-    /** Чи є збірка Horizon під цю ОС (Windows x64 і ARM64, macOS, Linux x86_64). */
+    /**
+     * Чи є збірка Horizon під цю ОС (Windows 10+ x64 і ARM64, macOS, Linux x86_64). 14.12.2026, тікет #414: на Windows 7
+     * і 8.1 її exe не стартує (ProcessPrng, WaitOnAddress, combase: Windows 8+; Rust 1.78+ офіційно лише Windows 10+; на Windows малює лише Vulkan чи DX12).
+     * Підпис на Java 8 (без Ed25519) з 15.12 перевіряє {@link Ed25519Java}, тікет #417.
+     */
     public static boolean supported() {
         return asset() != null;
     }
@@ -120,6 +124,7 @@ public final class Horizon {
         Platform p = env.getPlatform();
         Architecture a = env.getArchitecture();
         if (p == Platform.WINDOWS) {
+            if (!com.gummer.launcher.install.SystemDlls.windows10Plus()) return null;
             return a == Architecture.ARM64 ? "horizon-windows-arm64.zip" : a == Architecture.AMD64 ? "horizon-windows-x64.zip" : null;
         }
         if (p == Platform.MAC_OS_X) return a == Architecture.ARM64 ? "horizon-macos-arm64.zip" : "horizon-macos-x64.zip";
@@ -294,9 +299,9 @@ public final class Horizon {
                     v.update(message);
                     if (v.verify(s)) return true;
                 } catch (java.security.NoSuchAlgorithmException e) {
-                    // Java старша за 15 не має Ed25519: лаунчер з власною Java 17 це не зачіпає
-                    log.warning("Ed25519 is not available in this Java (" + System.getProperty("java.version") + ")");
-                    return false;
+                    // Java старша за 15 не має Ed25519 (Mac чи Linux із системною Java 8, тікет #417): своя перевірка
+                    log.info("Ed25519 is not available in this Java (" + System.getProperty("java.version") + "), using the built-in check");
+                    if (Ed25519Java.verify(Base64.getDecoder().decode(k), message, s)) return true;
                 } catch (Exception e) {
                     log.log(Level.FINE, "Horizon signature check", e);
                 }

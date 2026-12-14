@@ -118,7 +118,9 @@ public final class WhatsNew {
     public static void show(Window owner, Launcher launcher, boolean afterUpdate) {
         List<Entry> entries = read("en".equals(tr("whatsNew.part")));
         final JDialog d = new JDialog(owner, tr("whatsNew.title"), Dialog.ModalityType.APPLICATION_MODAL);
-        JEditorPane pane = new JEditorPane("text/html", html(entries, launcher.getVersion(), afterUpdate));
+        JEditorPane pane = new JEditorPane("text/html", "");
+        com.gummer.launcher.look.MacHtml.prepare(pane); // до setText
+        pane.setText(html(entries, launcher.getVersion(), afterUpdate));
         pane.setEditable(false);
         pane.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
         pane.setFont(UIManager.getFont("Label.font"));

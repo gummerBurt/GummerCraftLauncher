@@ -844,7 +844,55 @@ public class InstanceManageDialog extends JDialog {
         // 19.11.2026 (власник: «Гра на вбудованій відеокарті ... в ідеалі перемикач в "збірка"»): лише на ПК з двома
         // відеокартами; список відеокарт у фоні (перший раз ~1 с), картка з'являється, коли він готовий
         p.add(gpuCard(), "hidemode 3");
+        // 14.12.2026 (тестер Vem: кнопка «налаштування графіки» у вікні вильоту Vulkan): «Графічний API» гри 26.x
+        JPanel api = graphicsApiCard();
+        if (api != null) p.add(api);
         return p;
+    }
+
+    /**
+     * 14.12.2026: «Графічний API» гри 26.x ({@code preferredGraphicsBackend} в {@code options.txt} збірки): як вирішить гра,
+     * Vulkan чи OpenGL. Те саме, що «Налаштування», «Графіка» в самій грі; сюди веде кнопка з вікна вильоту Vulkan.
+     * Гра переписує {@code options.txt}, коли закривається, тож вибір діє з наступного запуску закритої гри.
+     */
+    private JPanel graphicsApiCard() {
+        if (instance.isHorizon()) return null;
+        String game;
+        try {
+            game = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
+        } catch (RuntimeException e) {
+            game = null;
+        }
+        if (!com.gummer.launcher.crash.CrashAnalyzer.hasGraphicsApi(game)) return null;
+        final File options = new File(instance.getContentDir(), "options.txt");
+        final JPanel c = card();
+        c.add(LookUi.title(tr("manage.gfxApi.title"), 15f));
+        c.add(LookUi.body(tr("manage.gfxApi.pick"), true), "wmin 0");
+        final String current = com.gummer.launcher.crash.CrashAnalyzer.graphicsApi(options);
+        final ButtonGroup group = new ButtonGroup();
+        String[] values = {com.gummer.launcher.crash.CrashAnalyzer.GRAPHICS_DEFAULT,
+                com.gummer.launcher.crash.CrashAnalyzer.GRAPHICS_VULKAN, com.gummer.launcher.crash.CrashAnalyzer.GRAPHICS_OPENGL};
+        String[] labels = {tr("manage.gfxApi.default"), tr("manage.gfxApi.vulkan"), tr("manage.gfxApi.opengl")};
+        boolean known = java.util.Arrays.asList(values).contains(current);
+        for (int k = 0; k < values.length; k++) {
+            final String value = values[k];
+            final JRadioButton rb = radio(labels[k], value.equals(current) || !known && k == 0);
+            group.add(rb);
+            c.add(rb, (k == 0 ? "gaptop 6, " : "") + "wmin 0");
+            rb.addActionListener(e -> {
+                if (value.equals(com.gummer.launcher.crash.CrashAnalyzer.graphicsApi(options))) return;
+                try {
+                    com.gummer.launcher.crash.CrashAnalyzer.setGraphicsApi(options, value);
+                    java.util.logging.Logger.getLogger(InstanceManageDialog.class.getName())
+                            .info("preferredGraphicsBackend set to " + value + " in " + options);
+                    toast(tr("manage.gfxApi.saved"));
+                } catch (java.io.IOException ex) {
+                    SwingHelper.showErrorDialog(this, tr("manage.gfxApi.failed"), tr("errorTitle"), ex);
+                }
+            });
+        }
+        c.add(LookUi.body(tr("manage.gfxApi.how"), true), "wmin 0, gaptop 4");
+        return c;
     }
 
     private JPanel fpsCard() {

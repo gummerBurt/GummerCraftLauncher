@@ -31,7 +31,7 @@ public final class SystemDlls {
     }
 
     /** Windows 10 чи новіша ({@code os.version} 10.0 і вище; Windows 11 теж віддає 10.0). */
-    static boolean windows10Plus() {
+    public static boolean windows10Plus() {
         String os = System.getProperty("os.name", "");
         if (!os.startsWith("Windows")) return false;
         try {

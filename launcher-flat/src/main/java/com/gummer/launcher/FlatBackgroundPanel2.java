@@ -80,6 +80,8 @@ public class FlatBackgroundPanel2 extends JPanel {
     private Scene current;
     /** Перехід: кадр, що був на екрані, і кадр нової збірки (у фізичних пікселях); null - переходу немає. */
     private BufferedImage fromFrame, toFrame;
+    /** Фон, яким намальовано toFrame: тимчасовий, поки якісний рахується (DevicePixels.cachedQuick). */
+    private BufferedImage toBackground;
     private float fade = 1.0F;
     private long fadeStart;
     private final javax.swing.Timer fadeTimer;
@@ -109,6 +111,10 @@ public class FlatBackgroundPanel2 extends JPanel {
                 fromFrame = null;
                 toFrame = null;
                 ((javax.swing.Timer) e.getSource()).stop();
+            } else if (toFrame != null && frameBackground(current) != toBackground) {
+                // якісний фон уже готовий: взяти його в перехід, а не підміняти аж після останнього кадру
+                toFrame = renderFrame(current);
+                toBackground = frameBackground(current);
             }
             repaintScene();
         });
@@ -178,6 +184,7 @@ public class FlatBackgroundPanel2 extends JPanel {
         BufferedImage shown = fromFrame != null ? blend(fromFrame, toFrame, ease(fade)) : renderFrame(current);
         current = next;
         fromFrame = shown;
+        toBackground = frameBackground(next);
         toFrame = renderFrame(next);
         fade = 0.0F;
         fadeStart = System.currentTimeMillis();
@@ -286,8 +293,30 @@ public class FlatBackgroundPanel2 extends JPanel {
         return new Rectangle(x, 0, Math.max(1, getWidth() - x), Math.max(1, getHeight() - com.gummer.launcher.ui2.Ui.DOCK_H));
     }
 
+    /**
+     * 14.12.2026 (гаммер: у «Класиці» фон при перемиканні «їде» вниз чи вбік, а над панеллю запуску видно смужку): на
+     * 125% краї сцени припадають на частки пікселя. Тому фон і затемнення малюються на {@value #BLEED} px ширше за
+     * сцену з усіх боків (зайве відрізає clip), а кадр переходу і сцена після нього починаються з того самого цілого
+     * пікселя ({@link #snap}). Раніше вони округлялись по-різному, а затемнення закривало останній ряд лише частково.
+     */
+    private static final int BLEED = 2;
+
+    private static Rectangle bleed(Rectangle scene) {
+        return new Rectangle(scene.x - BLEED, scene.y - BLEED, scene.width + 2 * BLEED, scene.height + 2 * BLEED);
+    }
+
+    /** Зсунути малювання так, щоб кут сцени (з запасом) був у цілому пікселі екрана, як у кадрі переходу. */
+    private static void snap(Graphics2D g2, Rectangle area) {
+        java.awt.geom.AffineTransform at = g2.getTransform();
+        if (!com.gummer.launcher.look.DevicePixels.plain(at)) return;
+        double sx = at.getScaleX(), sy = at.getScaleY();
+        g2.setTransform(new java.awt.geom.AffineTransform(sx, 0, 0, sy,
+                Math.round(at.getTranslateX() + area.x * sx) - area.x * sx, Math.round(at.getTranslateY() + area.y * sy) - area.y * sy));
+    }
+
     /** Де лежить фон (може виходити за сцену, але ніколи не відкриває її край). Зсуви підрізаються до допустимих. */
-    private Rectangle bgRect(Rectangle scene, Scene s) {
+    private Rectangle bgRect(Rectangle visible, Scene s) {
+        Rectangle scene = bleed(visible);
         Image image = s.background;
         if (image == null) return new Rectangle(scene);
         int iw = image.getWidth(null), ih = image.getHeight(null);
@@ -347,10 +376,12 @@ public class FlatBackgroundPanel2 extends JPanel {
             g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
             if (fromFrame != null && toFrame != null) {
                 // кадри вже у фізичних пікселях: копіюються 1:1, без масштабування на кожному кроці (16.11.2026)
-                com.gummer.launcher.look.DevicePixels.draw(g2, fromFrame, scene.x, scene.y, scene.width, scene.height);
+                Rectangle area = bleed(scene);
+                com.gummer.launcher.look.DevicePixels.draw(g2, fromFrame, area.x, area.y, area.width, area.height);
                 g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, ease(fade)));
-                com.gummer.launcher.look.DevicePixels.draw(g2, toFrame, scene.x, scene.y, scene.width, scene.height);
+                com.gummer.launcher.look.DevicePixels.draw(g2, toFrame, area.x, area.y, area.width, area.height);
             } else {
+                snap(g2, bleed(scene));
                 paintContent(g2, scene, current, deviceScale(g2));
             }
         } finally {
@@ -365,14 +396,14 @@ public class FlatBackgroundPanel2 extends JPanel {
             com.gummer.launcher.look.DevicePixels.draw(g2, scaledBackground(s.background, b.width, b.height, ds), b.x, b.y, b.width, b.height);
         } else {
             g2.setColor(com.gummer.launcher.ui2.Ui.SURFACE);
-            g2.fillRect(scene.x, scene.y, scene.width, scene.height);
+            g2.fill(bleed(scene));
         }
         // затемнення згори під навігацією і знизу над панеллю запуску
         g2.setPaint(new GradientPaint(0, scene.y, new Color(0, 0, 0, 150), 0, scene.y + 120, new Color(0, 0, 0, 0)));
-        g2.fillRect(scene.x, scene.y, scene.width, 120);
+        g2.fillRect(scene.x - BLEED, scene.y - BLEED, scene.width + 2 * BLEED, 120 + BLEED);
         int bottom = scene.y + scene.height;
         g2.setPaint(new GradientPaint(0, bottom - 200, new Color(0, 0, 0, 0), 0, bottom, new Color(15, 16, 19, 220)));
-        g2.fillRect(scene.x, bottom - 200, scene.width, 200);
+        g2.fillRect(scene.x - BLEED, bottom - 200, scene.width + 2 * BLEED, 200 + BLEED);
 
         if (s.hero) {
             // 14.12.2026: напис Horizon ліворуч угорі сцени, цілим кроком пікселя (різкий на будь-якому масштабі)
@@ -403,6 +434,13 @@ public class FlatBackgroundPanel2 extends JPanel {
         return com.gummer.launcher.look.DevicePixels.cachedQuick(image, pw, ph, false, this);
     }
 
+    /** Фон сцени для кадру переходу, як його зараз віддає кеш. */
+    private BufferedImage frameBackground(Scene s) {
+        if (s.background == null) return null;
+        Rectangle b = bgRect(sceneRect(), s);
+        return scaledBackground(s.background, b.width, b.height, deviceScale());
+    }
+
     private static double deviceScale(Graphics2D g2) {
         double s = g2.getTransform().getScaleX();
         return s > 0 ? s : 1.0;
@@ -416,15 +454,15 @@ public class FlatBackgroundPanel2 extends JPanel {
 
     /** Готовий кадр сцени для переходу, у фізичних пікселях. */
     private BufferedImage renderFrame(Scene s) {
-        Rectangle scene = sceneRect();
+        Rectangle scene = sceneRect(), area = bleed(scene);
         double ds = deviceScale();
-        BufferedImage img = new BufferedImage(Math.max(1, (int) Math.ceil(scene.width * ds)), Math.max(1, (int) Math.ceil(scene.height * ds)), BufferedImage.TYPE_INT_RGB);
+        BufferedImage img = new BufferedImage(Math.max(1, (int) Math.ceil(area.width * ds)), Math.max(1, (int) Math.ceil(area.height * ds)), BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
         g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
         g.scale(ds, ds);
-        g.translate(-scene.x, -scene.y);
+        g.translate(-area.x, -area.y);
         paintContent(g, scene, s, ds);
         g.dispose();
         return img;
