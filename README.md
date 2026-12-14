@@ -81,7 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.45.1
+## What's new in 1.45.2
+
+**1.45.2 (hotfix):** "Vanilla (Rust)" installs from scratch again. On December 14 Mojang updated the 26.3 version file, and the first install ended with an error. The launcher now picks the version file Horizon knows.
 
 **1.45.1:**
 

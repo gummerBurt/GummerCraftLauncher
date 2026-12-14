@@ -361,6 +361,7 @@ public final class Horizon {
         if (!check(build, prepared)) {
             File versionJson = new File(instance.getDir(), "mojang-version.json");
             if (!versionJson.isFile()) throw new LauncherException("No " + versionJson, tr("runner.updateRequired"));
+            versionJson = knownVersionJson(launcher, build, versionJson, mc);
             File serverJar = serverJar(launcher, versionJson, mc, progress);
             File clientJar = launcher.getJarPath(version);
             List<String> cmd = new ArrayList<String>();
@@ -467,6 +468,22 @@ public final class Horizon {
         if (code != 0) {
             log.warning("horizon-prepare failed (" + code + "): " + error + "\n" + stderr);
             throw new LauncherException("horizon-prepare exit " + code + ": " + error, tr("horizon.prepareFailed", error != null ? error : stderr.trim()));
+        }
+    }
+
+    /** Файл версії, який знає ця збірка (Mojang перевипускає JSON тієї самої версії), див. {@link HorizonVersionJson}. */
+    private static File knownVersionJson(Launcher launcher, Build build, File current, String mc) throws Exception {
+        HorizonVersionJson.Fetch fetch = url ->
+                HttpRequest.get(new URL(url)).execute().expectResponseCode(200).returnContent().asBytes();
+        File lock = new File(build.exe("horizon-prepare").getParentFile(), "research-lock.json");
+        try {
+            File known = HorizonVersionJson.pick(current, lock, new File(root(launcher), "version-json"), mc, fetch);
+            if (!known.equals(current)) {
+                HorizonVersionJson.libraries(known, launcher.getLibrariesDir(), Environment.getInstance(), fetch);
+            }
+            return known;
+        } catch (IOException e) {
+            throw new LauncherException(e, tr("horizon.prepareFailed", String.valueOf(e.getMessage())));
         }
     }
 
