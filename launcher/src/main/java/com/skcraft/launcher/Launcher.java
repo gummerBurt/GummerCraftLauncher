@@ -516,6 +516,8 @@ public final class Launcher {
     public static void main(final String[] args) {
         SwingExtras.enforceMacDefaults(); // tune and enforce macos defaults
         setupLogger();
+        // 15.12.2026 (#420, #422, #431): запуск зі скачаного exe: до першого вікна відкритись як з ярлика (os error 448)
+        if (com.gummer.launcher.util.RedirectGuard.reopenIfNeeded()) System.exit(0);
         com.gummer.launcher.util.WinTaskbar.install(); // 06.12.2026: «Закріпити на панелі завдань» на Windows
 
         SwingUtilities.invokeLater(() -> {

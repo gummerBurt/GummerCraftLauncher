@@ -834,11 +834,12 @@ public final class CurseBrowse {
                 java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("CurseForge dependency " + id + " unavailable: " + e.getMessage());
                 continue;
             }
-            boolean here = ModrinthBrowse.looksInstalled(dir, id, dep.slug);
             if (!required) {
-                if (here) conflicts.add(dep.title);
+                // 15.12.2026: без самого мода (Embeddium дає id «rubidium»), див. ModrinthBrowse.conflictInstalled
+                if (ModrinthBrowse.conflictInstalled(dir, id, dep.slug, seen, java.util.Collections.<String>emptyList())) conflicts.add(dep.title);
                 continue;
             }
+            boolean here = ModrinthBrowse.looksInstalled(dir, id, dep.slug);
             seen.add(id);
             if (here || depth >= 3) continue;
             try {

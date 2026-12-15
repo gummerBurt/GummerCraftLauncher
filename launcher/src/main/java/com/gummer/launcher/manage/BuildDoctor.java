@@ -642,6 +642,9 @@ public final class BuildDoctor {
         }
     }
 
+    /** Звіт, новіший за кінець записаної гри на стільки, вже з наступної ({@link CrashAnalyzer} сам відступає на 5 с назад). */
+    private static final long NEXT_GAME_MS = 10_000;
+
     /** Розбір останнього вильоту, якщо після нього гра ще не закривалась без помилки; інакше null. */
     static CrashAnalyzer.Diagnosis lastCrash(Instance instance) {
         File f = new File(instance.getContentDir(), LAST_CRASH);
@@ -650,6 +653,13 @@ public final class BuildDoctor {
             JsonNode n = MAPPER.readTree(f);
             long started = n.path("started").asLong(0);
             int exit = n.path("exit").asInt(1);
+            // 15.12.2026 (тікет #434): після записаного вильоту (драйвер Intel, hs_err) гра впала ще раз, уже в моді TaCZ, а
+            // лаунчер тоді був закритий і не записав. Файли двох ігор змішувались, і помічник казав «драйвер». Є новіший
+            // звіт про збій: розбирати лише його, без файлів і консолі попередньої гри
+            long ended = n.path("ended").asLong(0);
+            if (ended > 0 && CrashAnalyzer.crashedAfter(instance, ended + NEXT_GAME_MS)) {
+                return CrashAnalyzer.analyze(instance, ended + NEXT_GAME_MS, "", 1);
+            }
             String console = "";
             File c = new File(instance.getDir(), com.skcraft.launcher.launch.LaunchProcessHandler.CONSOLE_FILE);
             if (c.isFile() && c.lastModified() >= started) console = new String(Files.readAllBytes(c.toPath()), StandardCharsets.UTF_8);
@@ -1388,7 +1398,7 @@ public final class BuildDoctor {
         try {
             n += PreLaunchCheck.find(i).size();
             n += ModVersionFix.find(i).size();
-            n += ConfigRepair.find(i).isEmpty() ? 0 : 1;
+            n += ConfigRepair.findFast(i).isEmpty() ? 0 : 1; // 15.12.2026: без повторного читання незмінених
             // 13.12.2026 (статистика: 63 тихі вильоти «пошкоджені файли» за тиждень): битий jar видно до запуску
             n += brokenJars(i, Collections.<String>emptyList()).size();
             if (blankFile(new File(i.getContentDir(), "options.txt"))) n++;

@@ -10,6 +10,7 @@ import com.skcraft.launcher.swing.SwingHelper;
 
 import javax.swing.*;
 import java.awt.*;
+import java.util.Arrays;
 
 import static com.skcraft.launcher.util.SharedLocale.tr;
 
@@ -475,6 +476,52 @@ public final class CrashDialog {
     }
 
     /** Показати з EDT. openConsole: що робить «Відкрити консоль» (може бути null). */
+    /** Кольори кнопок (фон, фон під мишею): помічник фіолетовий, підтримка синя, консоль сіра, «Закрити» червона. */
+    private static final String[] HELPER = {"#6B4FA8", "#7C5EBD"}, SUPPORT = {"#2F6DB5", "#3B7ECB"},
+            CONSOLE = {"#4A515C", "#59616E"}, CLOSE = {"#A93F3A", "#C04B45"};
+
+    private static JButton tint(JButton b, String[] c) {
+        b.putClientProperty("FlatLaf.style", "background: " + c[0] + "; foreground: #FFFFFF; hoverBackground: " + c[1] + "; pressedBackground: "
+                + c[0] + "; borderColor: " + c[0] + "; hoverBorderColor: " + c[1] + "; focusedBorderColor: #FFFFFF");
+        return b;
+    }
+
+    /**
+     * 15.12.2026 (гравець: «ух скільки кнопочок... додай їм кольори і хоча б в 2 стовпчики зроби, умовні помічник, підтримка
+     * і відкрити консоль разом постав, інше в іншу колонку, закрити точно виділи»): ліворуч дії з модами і збіркою, головна
+     * перша, праворуч допомога, «Закрити» окремим рядком на всю ширину. Одна група порожня: друга на всю ширину.
+     */
+    static JPanel layoutButtons(JPanel actions, java.util.List<JButton> help, JButton close) {
+        java.util.List<Component> left = new java.util.ArrayList<Component>(Arrays.asList(actions.getComponents()));
+        java.util.List<Component> right = new java.util.ArrayList<Component>(help);
+        JPanel grid = new JPanel(new GridBagLayout());
+        grid.setOpaque(false);
+        boolean two = !left.isEmpty() && !right.isEmpty();
+        column(grid, left, 0, two);
+        column(grid, right, two ? 1 : 0, two);
+        GridBagConstraints c = new GridBagConstraints();
+        c.gridx = 0;
+        c.gridy = Math.max(left.size(), right.size());
+        c.gridwidth = two ? 2 : 1;
+        c.weightx = 1;
+        c.fill = GridBagConstraints.HORIZONTAL;
+        c.insets = new Insets(c.gridy == 0 ? 0 : 8, 0, 0, 0);
+        grid.add(close, c);
+        return grid;
+    }
+
+    private static void column(JPanel grid, java.util.List<Component> list, int x, boolean two) {
+        for (int i = 0; i < list.size(); i++) {
+            GridBagConstraints c = new GridBagConstraints();
+            c.gridx = x;
+            c.gridy = i;
+            c.weightx = 1;
+            c.fill = GridBagConstraints.HORIZONTAL;
+            c.insets = new Insets(0, x == 0 ? 0 : 4, 6, two && x == 0 ? 4 : 0);
+            grid.add(list.get(i), c);
+        }
+    }
+
     public static void show(final Window owner, final Instance instance, final CrashAnalyzer.Diagnosis d, final Runnable openConsole) {
         // 04.12.2026 (тікети #204, #205): гра зависла під час виходу, світ збережено: не «закрилась з помилкою»
         final boolean hang = "exitHang".equals(d.key);
@@ -559,7 +606,8 @@ public final class CrashDialog {
                 + "</div></html>";
         p.add(new JLabel(html), BorderLayout.CENTER);
 
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        JPanel buttons = new JPanel(); // лише збирає кнопки дій; розкладає їх layoutButtons
+        final java.util.List<JButton> help = new java.util.ArrayList<JButton>(); // «Помічник», підтримка, консоль
         JButton primary = null;
         switch (d.action) {
             case MEMORY:
@@ -1135,13 +1183,12 @@ public final class CrashDialog {
                 dialog.dispose();
                 helper.run(owner, instance);
             });
-            if (primary == null) primary = b;
-            else buttons.add(b);
+            help.add(tint(b, HELPER));
         }
         if (openConsole != null) {
             JButton console = new JButton(tr("crash.action.console"));
             console.addActionListener(e -> openConsole.run());
-            buttons.add(console);
+            help.add(tint(console, CONSOLE));
         }
         final UiHooks.Support support = UiHooks.support;
         if (support != null && !hang) {
@@ -1151,17 +1198,16 @@ public final class CrashDialog {
                 String text = tr("crash.supportText", instance.getTitle(), title(d, detail));
                 support.open(owner, com.gummer.launcher.support.SupportService.defaultTopic(instance), text, instance);
             });
-            buttons.add(write);
+            help.add(Math.min(1, help.size()), tint(write, SUPPORT)); // одразу під «Помічником», консоль остання
         }
         if (primary != null) {
             primary.putClientProperty("JButton.buttonType", "default");
-            buttons.add(primary);
+            buttons.add(primary, 0); // головна дія перша в своїй колонці
             dialog.getRootPane().setDefaultButton(primary);
         }
         JButton close = new JButton(tr("crash.action.close"));
         close.addActionListener(e -> dialog.dispose());
-        buttons.add(close);
-        p.add(buttons, BorderLayout.SOUTH);
+        p.add(layoutButtons(buttons, help, tint(close, CLOSE)), BorderLayout.SOUTH);
 
         dialog.setContentPane(p);
         dialog.pack();

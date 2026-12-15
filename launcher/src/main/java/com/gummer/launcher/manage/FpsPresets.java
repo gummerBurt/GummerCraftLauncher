@@ -404,6 +404,7 @@ public final class FpsPresets {
         if (optifine) r.skipped.add("ImmediatelyFast: " + com.skcraft.launcher.util.SharedLocale.tr("fps.mods.hasOptifine"));
         else slugs.add("immediatelyfast");
         List<String> added = readAdded(instance);
+        java.util.Set<String> problems = SetCheck.problems(instance);
         for (String slug : slugs) {
             // id мода в jar не завжди як slug на Modrinth (ferrite-core -> ferritecore)
             if (have.contains(slug.replace("-", "")) || have.contains(slug) || ModrinthBrowse.looksInstalled(dir, null, slug)) continue;
@@ -432,6 +433,32 @@ public final class FpsPresets {
                 r.skipped.add(h.title() + ": " + (conflicts.isEmpty() ? com.skcraft.launcher.util.SharedLocale.tr("fps.mods.noDeps")
                         : com.skcraft.launcher.util.SharedLocale.tr("fps.mods.conflict", String.join(", ", conflicts))));
                 continue;
+            }
+            // 15.12.2026 (тікети #425, #426): Sodium у модпак з SP-Backrooms Revamped, який сам оголосив його несумісним; в
+            // інших наборах ця перевірка є з #329 (ModSets), тут її не було
+            ModClash.Clash clash = null;
+            try {
+                if (!got.isEmpty()) clash = ModClash.find(instance, new java.util.HashSet<String>(got));
+            } catch (RuntimeException e) {
+                log.info("FPS mods: incompatibility check failed: " + e);
+            }
+            if (clash != null) {
+                for (String f : got) new File(dir, f).delete();
+                log.info("FPS mods: " + clash.mod + " is incompatible with " + clash.other + " " + clash.version + ", not installed");
+                r.skipped.add(h.title() + ": " + com.skcraft.launcher.util.SharedLocale.tr("sets.incompatible", clash.mod, clash.other, clash.version));
+                continue;
+            }
+            // 15.12.2026: після кожного мода та сама перевірка, що перед запуском (SetCheck)
+            if (!got.isEmpty()) {
+                java.util.Set<String> all = names(dir);
+                String broken = SetCheck.settle(instance, problems, null);
+                for (String f : names(dir)) if (!all.contains(f)) got.add(f);
+                if (broken != null) {
+                    for (String f : got) new File(dir, f).delete();
+                    log.info("FPS mods: " + h.title() + " would break the build: " + broken + ", not installed");
+                    r.skipped.add(h.title() + ": " + com.skcraft.launcher.util.SharedLocale.tr("sets.wouldBreak"));
+                    continue;
+                }
             }
             r.installed.addAll(got);
             if (!got.isEmpty()) r.titles.add(h.title());

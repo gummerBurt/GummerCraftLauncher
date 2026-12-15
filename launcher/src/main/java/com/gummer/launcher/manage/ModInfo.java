@@ -232,7 +232,8 @@ public final class ModInfo implements java.io.Serializable {
         // 2 (07.12.2026, тікет #300): змінився розбір вкладених модів, а будова класу ні, тож старий кеш треба скинути тут
         // 3 (13.12.2026, тікет #399): залежності з чужих блоків «[[dependencies.examplemod]]» більше не читаються
         // 4 (13.12.2026): незаповнений шаблон neoforge.mods.toml більше не основний опис
-        private static final int FORMAT = 4;
+        // 5 (15.12.2026, тікети #425, #426): вкладене в неописаний jar мода Fabric більше не рахується
+        private static final int FORMAT = 5;
         private static final java.util.Set<String> ALLOWED = new java.util.HashSet<String>(java.util.Arrays.asList(
                 ModInfo.class.getName(), String.class.getName(), java.util.TreeSet.class.getName(), java.util.TreeMap.class.getName(),
                 java.util.ArrayList.class.getName(), java.util.HashSet.class.getName(), java.util.HashMap.class.getName(),
@@ -570,13 +571,20 @@ public final class ModInfo implements java.io.Serializable {
      * по-своєму), і вкладені у вкладених. Лише з описом мода (mods.toml, fabric.mod.json...): без назви файлу як id, бо
      * всередині модів лежать і чужі бібліотеки («fabric-mixin.jar» дав би id fabric). Мод з цього проходу може лише
      * додати id: у гіршому разі пропуск справжньої тривоги, хибної тривоги він не дає
+     *
+     * 15.12.2026 (тікети #425, #426): Fabric і Quilt вантажать лише jar зі списку {@code jars}. Essential 1.5.2 несе
+     * fabric-language-kotlin у essential-*.jar, якого в списку немає, тож гра Kotlin не бачить, а лаунчер вважав, що він є:
+     * набір «Зручність» поставив Inventory Profiles Next без Kotlin, і «Помічник» мовчав. Для мода лише Fabric чи Quilt
+     * з неописаного jar береться тільки його власний id (essential), а не те, що всередині нього
      */
     private static void allNested(ZipFile zip, ModInfo m) {
+        boolean listedOnly = (zip.getEntry("fabric.mod.json") != null || zip.getEntry("quilt.mod.json") != null)
+                && zip.getEntry("META-INF/mods.toml") == null && zip.getEntry("META-INF/neoforge.mods.toml") == null;
         java.util.Enumeration<? extends ZipEntry> en = zip.entries();
         while (en.hasMoreElements()) {
             ZipEntry e = en.nextElement();
             if (!e.isDirectory() && e.getName().toLowerCase(Locale.ROOT).endsWith(".jar") && !m.nestedSeen.contains(e.getName())) {
-                nested(zip, e.getName(), m, false);
+                nested(zip, e.getName(), m, false, listedOnly ? NESTED_DEPTH : 0);
             }
         }
     }
@@ -596,13 +604,21 @@ public final class ModInfo implements java.io.Serializable {
      * {@code stem}: jar без опису дає id з назви файлу (лише для jar, які сам опис мода назвав вкладеними).
      */
     private static void nested(ZipFile zip, String path, ModInfo m, boolean stem) {
+        nested(zip, path, m, stem, 0);
+    }
+
+    /** Скільки рівнів вкладених jar читає {@link #scanNested}. */
+    private static final int NESTED_DEPTH = 2;
+
+    /** {@code depth}: з якого рівня рахувати; {@link #NESTED_DEPTH} = лише опис самого jar, без його вкладених. */
+    private static void nested(ZipFile zip, String path, ModInfo m, boolean stem, int depth) {
         if (path == null) return;
         String name = path.startsWith("/") ? path.substring(1) : path;
         if (!m.nestedSeen.add(name)) return;
         ZipEntry e = zip.getEntry(name);
         if (e == null || e.getSize() > 64L * 1024 * 1024) return;
         try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(zip.getInputStream(e))) {
-            if (scanNested(in, path, m, 0)) return;
+            if (scanNested(in, path, m, depth)) return;
             if (!stem) return;
             // 17.11.2026 ~23:30: вкладена бібліотека без опису: Fabric дає їй id сам. Impactor вимагає «cloud», а несе
             // cloud-annotations-2.0.0.jar та інші: id з назви файлу без версії і перше слово
@@ -645,7 +661,7 @@ public final class ModInfo implements java.io.Serializable {
                 found = true;
                 JsonNode deeper = n.startsWith("fabric") ? j.path("jars") : j.path("quilt_loader").path("jars");
                 if (deeper.size() == 0) return true;
-            } else if (depth < 2 && !x.isDirectory() && n.toLowerCase(Locale.ROOT).endsWith(".jar")) {
+            } else if (depth < NESTED_DEPTH && !x.isDirectory() && n.toLowerCase(Locale.ROOT).endsWith(".jar")) {
                 // вкладений у вкладеному (Fabric API всередині мода, бібліотеки бібліотек): без закриття зовнішнього потоку
                 java.util.zip.ZipInputStream inner = new java.util.zip.ZipInputStream(new java.io.FilterInputStream(in) {
                     @Override

@@ -195,6 +195,16 @@ public final class PreLaunchCheck {
                         want = tag;
                     }
                 }
+                // 15.12.2026 (тікет #418): у збірку 1.12.2 скопійовано сім модів для 1.20.1 і 1.20.6, «Помічник» назвав лише
+                // FallingTree. Старий Forge нового опису (mods.toml) не читає, тож для гри до 1.13 досить цього опису і версії
+                // гри в назві файлу
+                if (!Boolean.FALSE.equals(ok) && forgeLike) {
+                    String tag = modernTag(e.getKey().name, game);
+                    if (tag != null && hasModsToml(e.getKey().file)) {
+                        ok = Boolean.FALSE;
+                        want = tag;
+                    }
+                }
                 if (ok == null || ok) continue;
                 Issue is = new Issue(Kind.WRONG_GAME, mi.name, want);
                 is.extra = game;
@@ -361,6 +371,32 @@ public final class PreLaunchCheck {
             if (!r.trim().matches("[\\[(][^,]*,\\s*\\)")) return false;
         }
         return true;
+    }
+
+    /**
+     * Версія гри 1.13 чи новіша з назви файлу мода, коли гра старіша за 1.13 (інший Forge, інші назви класів, разом не
+     * працюють ніколи); null, якщо такої немає або в назві є і лінійка самої гри («1.12.2»).
+     */
+    public static String modernTag(String fileName, String game) {
+        int[] g = McRange.parse(game), line = {1, 13};
+        if (g == null || g.length < 2 || McRange.cmp(g, line) >= 0) return null;
+        String found = null;
+        for (String tag : com.gummer.launcher.crash.CrashAnalyzer.fileGameTags(fileName)) {
+            int[] t = McRange.parse(tag);
+            if (t == null || t.length < 2) continue;
+            if (t[0] == g[0] && t[1] == g[1]) return null;
+            if (found == null && McRange.cmp(t, line) >= 0) found = tag;
+        }
+        return found;
+    }
+
+    /** Чи є в jar опис нового Forge (1.13+). */
+    private static boolean hasModsToml(File jar) {
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar)) {
+            return zip.getEntry("META-INF/mods.toml") != null;
+        } catch (java.io.IOException | RuntimeException e) {
+            return false;
+        }
     }
 
     /** 11.12.2026: {@code tag} новіша за {@code game} у тій самій лінійці («1.21.3» і «1.21.1», «26.4.1» і «26.4»). */

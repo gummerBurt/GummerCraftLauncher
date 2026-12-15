@@ -257,6 +257,27 @@ public final class ModrinthBrowse {
      * ({@code fabric-api-0.92.jar}, {@code sodium-fabric-0.5.jar}), а не інше слово ({@code sodium-extra-...} не є Sodium).
      */
     public static boolean looksInstalled(File dir, String projectId, String slug) {
+        return looksInstalled(dir, projectId, slug, java.util.Collections.<String>emptySet());
+    }
+
+    /**
+     * 15.12.2026 (аудит наборів модів): чи є в теці мод, з яким щойно поставлений несумісний. Сам поставлений мод (і його
+     * залежності, {@code seen}) не рахується: Embeddium для Forge дає грі ще й id «rubidium», тож «несумісний з Rubidium»
+     * знаходило його самого, і «Шейдери» та «ФПС» на Forge 1.16.5-1.20.1 не ставили його ніколи.
+     *
+     * @param files файли самого мода (назви), можна порожнє
+     */
+    public static boolean conflictInstalled(File dir, String projectId, String slug, java.util.Collection<String> seen,
+                                            java.util.Collection<String> files) {
+        java.util.Set<String> own = new java.util.HashSet<String>(files);
+        for (String id : seen) {
+            String f = recordedFile(dir, id);
+            if (f != null) own.add(f);
+        }
+        return looksInstalled(dir, projectId, slug, own);
+    }
+
+    private static boolean looksInstalled(File dir, String projectId, String slug, java.util.Set<String> skip) {
         String recorded = projectId != null ? readIndex(dir).path(dir.getName() + "/" + projectId).asText(null) : null;
         if (recorded != null && (new File(dir, recorded).exists() || new File(dir, recorded + ".disabled").exists())) return true;
         if (slug == null || slug.length() < 3) return false;
@@ -271,15 +292,16 @@ public final class ModrinthBrowse {
         // модів він збігається зі slug на Modrinth (fabric-api, sodium, iris); ModInfo кешується, тож це дешево
         if ("mods".equalsIgnoreCase(dir.getName())) {
             String s = slug.toLowerCase(Locale.ROOT);
-            if (providerOf(dir, s) != null || s.indexOf('-') >= 0 && providerOf(dir, s.replace('-', '_')) != null) return true;
+            if (providerOf(dir, s, skip) != null || s.indexOf('-') >= 0 && providerOf(dir, s.replace('-', '_'), skip) != null) return true;
             // 18.11.2026 (власник: збірка GummerCraft пропонувала поставити Architectury API і Better Advancements, які в
             // ній уже є): id мода часто інший, ніж slug. Спершу дешеві варіанти з опису мода (betteradvancements,
             // architectury), потім, не в потоці інтерфейсу, за хешем файлу на Modrinth (точно, навіть для fap.jar)
-            if (s.indexOf('-') >= 0 && providerOf(dir, s.replace("-", "")) != null) return true;
+            if (s.indexOf('-') >= 0 && providerOf(dir, s.replace("-", ""), skip) != null) return true;
             for (String tail : new String[]{"-api", "-mod", "-lib", "-library"}) {
                 if (s.endsWith(tail) && s.length() > tail.length() + 2) {
                     String base = s.substring(0, s.length() - tail.length());
-                    if (providerOf(dir, base) != null || providerOf(dir, base.replace("-", "")) != null || providerOf(dir, base.replace('-', '_')) != null) return true;
+                    if (providerOf(dir, base, skip) != null || providerOf(dir, base.replace("-", ""), skip) != null
+                            || providerOf(dir, base.replace('-', '_'), skip) != null) return true;
                 }
             }
             if (projectId != null && !javax.swing.SwingUtilities.isEventDispatchThread()) return projectIdsIn(dir).contains(projectId);
@@ -354,6 +376,10 @@ public final class ModrinthBrowse {
 
     /** Мод у теці (увімкнений чи вимкнений), який дає грі цей id, або null. */
     static File providerOf(File dir, String modId) {
+        return providerOf(dir, modId, java.util.Collections.<String>emptySet());
+    }
+
+    private static File providerOf(File dir, String modId, java.util.Set<String> skip) {
         if (modId == null || modId.trim().isEmpty()) return null;
         String id = modId.trim().toLowerCase(Locale.ROOT);
         File[] files = dir.listFiles();
@@ -361,6 +387,7 @@ public final class ModrinthBrowse {
         for (File f : files) {
             String n = f.getName().toLowerCase(Locale.ROOT);
             if (n.startsWith(".") || !(n.endsWith(".jar") || n.endsWith(".jar" + InstanceMods.DISABLED))) continue;
+            if (skip.contains(f.getName())) continue;
             if (ModInfo.of(f).provides.contains(id)) return f;
         }
         return null;
@@ -884,11 +911,11 @@ public final class ModrinthBrowse {
             d.id = pid;
             d.slug = proj.path("slug").asText(null);
             d.title = proj.path("title").asText(pid);
-            boolean here = looksInstalled(dir, pid, d.slug);
             if ("incompatible".equals(type)) {
-                if (here && conflicts != null) conflicts.add(d.title);
+                if (conflicts != null && conflictInstalled(dir, pid, d.slug, seen, fileNames(version))) conflicts.add(d.title);
                 continue;
             }
+            boolean here = looksInstalled(dir, pid, d.slug);
             seen.add(pid);
             if (!"mod".equals(proj.path("project_type").asText("mod")) || here || depth >= 3) continue;
             try {
@@ -911,6 +938,12 @@ public final class ModrinthBrowse {
                         conflicts, seen, depth + 1) == null && missing != null) missing.add(d.title);
             }
         }
+    }
+
+    private static List<String> fileNames(JsonNode version) {
+        List<String> out = new ArrayList<String>();
+        for (JsonNode f : version.path("files")) out.add(f.path("filename").asText(""));
+        return out;
     }
 
     /**
@@ -1373,8 +1406,23 @@ public final class ModrinthBrowse {
     }
 
     static JsonNode getJson(String url) throws IOException, InterruptedException {
-        String body = HttpRequest.get(new URL(url)).execute().expectResponseCode(200).returnContent().asString("UTF-8");
-        return MAPPER.readTree(body);
+        // 15.12.2026 (аудит наборів модів): «забагато запитів» (429) чи збій Modrinth на мить не означає, що мода немає
+        for (int wait = 2000; ; wait *= 3) {
+            try {
+                String body = HttpRequest.get(new URL(url)).execute().expectResponseCode(200).returnContent().asString("UTF-8");
+                return MAPPER.readTree(body);
+            } catch (IOException e) {
+                if (wait > 20_000 || !busy(e) || javax.swing.SwingUtilities.isEventDispatchThread()) throw e;
+                log.info("Modrinth is busy, retrying in " + wait + " ms: " + e.getMessage());
+                Thread.sleep(wait);
+            }
+        }
+    }
+
+    /** Сервер просить зачекати (429) чи тимчасово не працює (502, 503, 504). */
+    static boolean busy(IOException e) {
+        String m = String.valueOf(e.getMessage());
+        return m.contains("got 429") || m.contains("got 502") || m.contains("got 503") || m.contains("got 504");
     }
 
     static String enc(String s) {

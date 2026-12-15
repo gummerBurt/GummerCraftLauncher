@@ -120,6 +120,12 @@ public final class ModSources {
         }
         try {
             Found f = findNow(slug, kind, game, loaders);
+            if (f == UNKNOWN) {
+                // 15.12.2026: сайт не відповів: «немає» не записувати (раніше набір ще 6 годин писав «немає під цю гру»)
+                failedAt = System.currentTimeMillis();
+                mine.complete(null);
+                return null;
+            }
             CACHE.put(key, f == null ? NONE : f);
             toDisk(key, f);
             mine.complete(f);
@@ -132,12 +138,27 @@ public final class ModSources {
         }
     }
 
+    /** Сайти не відповіли: є мод чи немає, невідомо. Назовні не виходить ({@link #find} дає null). */
+    private static final Found UNKNOWN = new Found(null, false);
+    private static volatile long failedAt;
+
+    /** Чи не відповідав хтось із сайтів від {@code since}: тоді «немає» ненадійне. */
+    static boolean failedSince(long since) {
+        return failedAt >= since;
+    }
+
+    /** Відповідь сайту «такого немає» (404), а не збій мережі. */
+    static boolean notThere(IOException e) {
+        return String.valueOf(e.getMessage()).contains("got 404");
+    }
+
     /** Застарілу відповідь з диска перевірити наново у фоні; нова замінить її для наступних планів. */
     private static void refresh(final String key, final String slug, final ModrinthBrowse.Kind kind, final String game, final String[] loaders) {
         if (!REFRESHING.add(key)) return;
         POOL.submit(() -> {
             try {
                 Found f = findNow(slug, kind, game, loaders);
+                if (f == UNKNOWN) return;
                 CACHE.put(key, f == null ? NONE : f);
                 toDisk(key, f);
             } catch (Exception e) {
@@ -316,12 +337,13 @@ public final class ModSources {
     private static Found findNow(String slug, ModrinthBrowse.Kind kind, String game, String[] loaders) throws InterruptedException {
         ModrinthBrowse.Hit mr = null;
         String cfName = null;
+        boolean failed = false;
         if (slug.startsWith("cf:")) {
             cfName = slug.substring(3).trim();
         } else {
             try {
                 JsonNode p = PROJECTS.get(lower(slug));
-                if (p == MISSING) throw new IOException("not in the projects lookup");
+                if (p == MISSING) throw new IOException("not in the projects lookup (got 404)");
                 if (p == null) p = ModrinthBrowse.getJson(API + "project/" + ModrinthBrowse.enc(slug));
                 mr = new ModrinthBrowse.Hit();
                 mr.id = p.path("id").asText(slug);
@@ -331,36 +353,37 @@ public final class ModSources {
                 mr.iconUrl = p.hasNonNull("icon_url") ? p.path("icon_url").asText(null) : null;
                 if (hasModrinthVersion(mr.id, kind, game, loaders)) return new Found(mr, false);
             } catch (IOException e) {
-                log.info("Mod source: " + slug + " is not on Modrinth: " + e.getMessage());
+                failed = !notThere(e);
+                log.info("Mod source: " + slug + (failed ? ", Modrinth did not answer: " : " is not on Modrinth: ") + e.getMessage());
             }
         }
         // запасне джерело: той самий мод на CurseForge
         Launcher l = CurseBrowse.shared();
-        if (l == null) return null;
+        if (l == null) return failed ? UNKNOWN : null;
         ModrinthBrowse.Hit want = mr;
         if (want == null) {
             want = new ModrinthBrowse.Hit();
             want.title = cfName;
         }
-        if (want.title == null || want.title.trim().isEmpty()) return null;
+        if (want.title == null || want.title.trim().isEmpty()) return failed ? UNKNOWN : null;
         try {
             String loader = kind == ModrinthBrowse.Kind.MOD && loaders != null && loaders.length > 0 ? loaders[loaders.length - 1] : null;
             String query = want.title.replaceAll("[^\\p{L}\\p{Nd}' ]+", " ").trim();
             ModrinthBrowse.Hit same = strictSame(want, CurseBrowse.search(l, kind, query, game, loader, null, CurseBrowse.Sort.BEST, 0).hits);
             if (same == null) {
                 log.info("Mod source: " + slug + " for " + game + " " + Arrays.toString(loaders) + " is not on CurseForge either");
-                return null;
+                return failed ? UNKNOWN : null;
             }
             String[] tries = kind == ModrinthBrowse.Kind.MOD ? loaders : null;
             if (CurseBrowse.fileChoices(l, kind, same, game, tries).isEmpty()) {
                 log.info("Mod source: " + same.title + " on CurseForge has no file for " + game + " " + Arrays.toString(loaders));
-                return null;
+                return failed ? UNKNOWN : null;
             }
             log.info("Mod source: " + slug + " for " + game + " " + Arrays.toString(loaders) + " from CurseForge (" + same.slug + ")");
             return new Found(same, true);
         } catch (IOException e) {
             log.info("Mod source: CurseForge unavailable for " + slug + ": " + e.getMessage());
-            return null;
+            return UNKNOWN;
         }
     }
 

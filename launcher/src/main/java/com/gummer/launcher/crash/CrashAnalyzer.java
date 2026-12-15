@@ -265,6 +265,10 @@ public final class CrashAnalyzer {
                 java.util.regex.Matcher m = java.util.regex.Pattern.compile("Horizon: crash report saved to (.+)").matcher(console);
                 while (m.find()) report = new File(m.group(1).trim());
             }
+            if (untrustedMount(console)) return new Diagnosis("horizonMount", Action.NONE, null, report != null && report.isFile() ? report : null);
+            if (horizonGlHang(console)) return new Diagnosis("horizonGl", Action.NONE, null, report != null && report.isFile() ? report : null);
+            // 15.12.2026 (тікет #436): не виліт, а зависання (після переходу на весь екран), Windows закрила вікно
+            if (exitCode == KILLED_HUNG && report == null) return new Diagnosis("horizonHang", Action.NONE, null, null);
             String why = exitCode == 2 ? "2 (option)" : exitCode == 101 ? "101 (panic)" : String.valueOf(exitCode);
             return new Diagnosis("horizon", Action.NONE, why, report != null && report.isFile() ? report : null);
         }
@@ -320,6 +324,9 @@ public final class CrashAnalyzer {
         // 11.12.2026 (тікет #328): мод звернувся до гри, якої в цій версії немає (AppleSkin для 1.21.3 у грі 1.21.1)
         Diagnosis wrongGame = gameMemberMissing(instance, crashText, source);
         if (wrongGame != null) return withRecent(instance, wrongGame);
+        // 15.12.2026 (тікет #418): мод для новішої гри у збірці 1.12.2
+        Diagnosis newMixin = mixinJavaLevel(instance, t, source);
+        if (newMixin != null) return withRecent(instance, newMixin);
         // 14.12.2026 (тікет #413): «Одразу на сервер» до 1.20 (--server) підключає гру паралельно з завантаженням
         // ресурсів; на слабкому ПК вхід у світ приходить раніше за текстури, і падає вже сам вхід (Sodium FluidRenderer).
         // Першим, бо далі в лозі десятки NPE, і будь-яке інше правило взяло б наслідок за причину
@@ -510,6 +517,12 @@ public final class CrashAnalyzer {
     private static final Pattern CLIENT_TICKS = Pattern.compile("Client ticks: (\\d+) ticks");
     /** Менше 30 с роботи після старту: гра ще вантажиться (у #300 було 11 тіків за 143 с). */
     private static final int LOADING_TICKS = 600;
+
+    /** Чи є справжній звіт про збій (не «закрито хрестиком»), новіший за {@code since}. */
+    public static boolean crashedAfter(Instance instance, long since) {
+        File dir = instance.getContentDir();
+        return dir != null && newestCrash(dir, since, false) != null;
+    }
 
     /** Найновіший звіт про збій цього запуску: лише «закрито хрестиком» (windowClose) або лише справжній. */
     private static File newestCrash(File dir, long since, boolean windowClose) {
@@ -2033,9 +2046,66 @@ public final class CrashAnalyzer {
         return d;
     }
 
+    /**
+     * 15.12.2026 (тікети #420, #422): «The path cannot be traversed because it contains an untrusted mount point. (os error
+     * 448)». Horizon складає вміст модів через NTFS junction, а наш exe це Inno Setup 6.7+, який вмикає собі RedirectionGuard:
+     * лаунчер і гра, запущені з нього, успадковують заборону читати такі посилання. Запуск з ярлика (одразу app/GummerCraft.exe)
+     * заборони не має. Номер помилки, бо текст Windows перекладає.
+     */
+    static boolean untrustedMount(String console) {
+        return console != null && console.contains("(os error 448)");
+    }
+
+    /**
+     * 15.12.2026 (тікет #433, GeForce GTX 560 Ti, драйвер 391.35): Horizon не знайшов ні Vulkan, ні DirectX 12, перейшов на
+     * OpenGL, і за кілька секунд гри wgpu завис: «Could not lock adapter context. This is most-likely a deadlock.»
+     */
+    static boolean horizonGlHang(String console) {
+        return console != null && console.contains("Could not lock adapter context");
+    }
+
+    private static final Pattern MIXIN_JAVA_LEVEL = Pattern.compile("The requested compatibility level JAVA_[0-9]+ could not be set");
+    private static final Pattern MIXIN_CONFIG_INIT = Pattern.compile("Error initialising mixin config ([A-Za-z0-9_.\\-]+\\.json)");
+
+    /**
+     * 15.12.2026 (тікет #418, MouseTweaks для 1.20.6 у Forge 1.12.2): «MixinInitialisationError: Error initialising mixin config
+     * mousetweaks.mixins.json», причина «The requested compatibility level JAVA_17 could not be set». Мод під новішу гру:
+     * старий Mixin такої Java не знає. Було «Причину визначити не вдалося». Мод шукаємо за файлом міксинів у корені jar.
+     */
+    static Diagnosis mixinJavaLevel(Instance instance, String t, File source) {
+        if (t == null || !MIXIN_JAVA_LEVEL.matcher(t).find()) return null;
+        Matcher m = MIXIN_CONFIG_INIT.matcher(t);
+        if (!m.find()) return null;
+        for (com.gummer.launcher.manage.InstanceMods.Mod mod : com.gummer.launcher.manage.InstanceMods.list(instance)) {
+            if (!mod.enabled) continue;
+            try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(mod.file)) {
+                if (zip.getEntry(m.group(1)) == null) continue;
+            } catch (IOException | RuntimeException e) {
+                continue;
+            }
+            com.gummer.launcher.manage.ModInfo mi = com.gummer.launcher.manage.ModInfo.of(mod.file);
+            Diagnosis d = new Diagnosis("modWrongGame", Action.DISABLE_MOD, mi.name, source, mod.file);
+            d.gameVersion = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
+            String tag = com.gummer.launcher.manage.PreLaunchCheck.modernTag(mod.file.getName(), d.gameVersion);
+            if (tag == null) tag = fileGameTag(mod.file.getName());
+            d.modFor = tag != null ? tag : mcTag(mi.version);
+            return d;
+        }
+        return null;
+    }
+
     /** Версія гри в назві файлу мода: «mc1.21.3», «-1.21.1-», «_1.20.1», «+26.4». Кілька різних чи жодної: null. */
     private static final Pattern FILE_GAME_TAG = Pattern.compile(
             "(?i)(?:mc|(?<=[-_+]))(1\\.[0-9]{1,2}(?:\\.[0-9]{1,2})?|2[6-9]\\.[0-9]{1,2}(?:\\.[0-9]{1,2})?)(?=[-_+]|\\.jar|\\.disabled|$)");
+
+    /** 15.12.2026 (тікет #418): усі схожі на версію гри числа з назви («NaturesCompass-1.20.6-1.11.6»: 1.20.6 і 1.11.6). */
+    public static java.util.List<String> fileGameTags(String fileName) {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        if (fileName == null) return out;
+        Matcher m = FILE_GAME_TAG.matcher(fileName);
+        while (m.find()) out.add(m.group(1));
+        return out;
+    }
 
     public static String fileGameTag(String fileName) {
         if (fileName == null) return null;

@@ -84,37 +84,74 @@ public class LaunchSupervisor {
      * на HDD, з антивірусом чи холодним диском і сотнями модів набирається секунди. Тепер вона йде у фоні, а вікно тим
      * часом живе (SecondaryLoop: події малювання і миші обробляються далі), курсор «очікування», тривалість у лозі.
      */
-    private int fixableInBackground(final Window window, final Instance instance) {
-        final int[] result = new int[1];
-        final java.awt.SecondaryLoop loop = java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().createSecondaryLoop();
+    private Check startCheck(final Instance instance) {
+        final Check check = new Check();
         final long start = System.nanoTime();
         Thread t = new Thread(() -> {
             try {
-                result[0] = com.gummer.launcher.manage.BuildDoctor.fixableBeforeLaunch(launcher, instance);
+                check.fixable = com.gummer.launcher.manage.BuildDoctor.fixableBeforeLaunch(launcher, instance);
             } catch (RuntimeException e) {
                 log.log(Level.FINE, "Pre-launch helper check failed", e);
             } finally {
-                loop.exit();
+                check.done.countDown();
+                log.info("Launch of " + instance.getName() + ": pre-launch helper check took " + (System.nanoTime() - start) / 1000000
+                        + " ms, fixable " + check.fixable);
             }
         }, "pre-launch-check");
         t.setDaemon(true);
+        t.start();
+        return check;
+    }
+
+    /**
+     * 15.12.2026 (той самий гравець: вікно вже не зависає, але до вибору акаунта ~15 с): перевірка йде у фоні, вибір
+     * акаунта чекає її не довше {@link #BEFORE_LOGIN_MS}, а після вибору ще до {@link #AFTER_LOGIN_MS}. Не встигла і
+     * тоді: гра запускається без «Помічника», а порожні конфіги і моди однаково перевіряє Runner.
+     */
+    private static final class Check {
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        volatile int fixable;
+    }
+
+    private static final long BEFORE_LOGIN_MS = 700, AFTER_LOGIN_MS = 4000;
+
+    /** Дочекатись перевірки не довше {@code ms}, не зупиняючи вікна; true, якщо вона скінчилась. */
+    static boolean await(final Window window, final java.util.concurrent.CountDownLatch done, final long ms) {
+        if (done.getCount() == 0) return true;
         java.awt.Cursor before = window != null ? window.getCursor() : null;
         if (window != null) window.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.WAIT_CURSOR));
         try {
+            if (!javax.swing.SwingUtilities.isEventDispatchThread()) return done.await(ms, java.util.concurrent.TimeUnit.MILLISECONDS);
+            final java.awt.SecondaryLoop loop = java.awt.Toolkit.getDefaultToolkit().getSystemEventQueue().createSecondaryLoop();
+            Thread t = new Thread(() -> {
+                try {
+                    done.await(ms, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    // exit() до enter() нічого не робить (false), і цикл лишився б назавжди: повторювати, доки не вийде
+                    while (!loop.exit()) Thread.sleep(5);
+                } catch (InterruptedException e) {
+                    loop.exit();
+                }
+            }, "pre-launch-wait");
+            t.setDaemon(true);
             t.start();
-            if (javax.swing.SwingUtilities.isEventDispatchThread()) {
-                loop.enter();
-            } else {
-                t.join();
-            }
+            loop.enter();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
             if (window != null) window.setCursor(before);
         }
-        log.info("Launch of " + instance.getName() + ": pre-launch helper check took " + (System.nanoTime() - start) / 1000000
-                + " ms, fixable " + result[0]);
-        return result[0];
+        return done.getCount() == 0;
+    }
+
+    /** «Помічник» перед запуском; false: гравець закрив його хрестиком, запуск скасовано. */
+    private static boolean askHelper(com.gummer.launcher.ui.UiHooks.LaunchHelper lh, Window window, Instance instance) {
+        log.info("Launch of " + instance.getName() + ": fixable problems found, opening the helper first");
+        if (!lh.ask(window, instance)) {
+            com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
+            return false;
+        }
+        com.gummer.launcher.manage.PreLaunchDialog.skipOnce(instance);
+        return true;
     }
 
     public void launch(LaunchOptions options) {
@@ -184,14 +221,11 @@ public class LaunchSupervisor {
             // збірці є те, що помічник лагодить сам, тож «Запуск» спершу відкриває «Помічника». «Не треба, грати» запускає
             // далі без вікна перевірки модів (гравець уже бачив усе разом), хрестик скасовує запуск
             com.gummer.launcher.ui.UiHooks.LaunchHelper lh = com.gummer.launcher.ui.UiHooks.launchHelper;
-            if (lh != null && options.getSession() == null && com.gummer.launcher.manage.BuildDoctor.supported(instance)
-                    && fixableInBackground(window, instance) > 0) {
-                log.info("Launch of " + instance.getName() + ": fixable problems found, opening the helper first");
-                if (!lh.ask(window, instance)) {
-                    com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
-                    return;
-                }
-                com.gummer.launcher.manage.PreLaunchDialog.skipOnce(instance);
+            Check check = lh != null && options.getSession() == null && com.gummer.launcher.manage.BuildDoctor.supported(instance)
+                    ? startCheck(instance) : null;
+            if (check != null && await(window, check.done, BEFORE_LOGIN_MS)) {
+                if (check.fixable > 0 && !askHelper(lh, window, instance)) return;
+                check = null;
             }
 
             // Perform login
@@ -206,6 +240,14 @@ public class LaunchSupervisor {
                     // 01.12.2026: хрестик у виборі акаунта: вікно хоста «Граємо з другом» закривається (LaunchAbort)
                     com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
                     return;
+                }
+                // 15.12.2026: перевірка не встигла до вибору акаунта: «Помічник» після нього
+                if (check != null) {
+                    if (!await(window, check.done, AFTER_LOGIN_MS)) {
+                        log.info("Launch of " + instance.getName() + ": the helper check is still running, launching without it");
+                    } else if (check.fixable > 0 && !askHelper(lh, window, instance)) {
+                        return;
+                    }
                 }
                 // 26.11.2026: галочка «Грати з другом»: помічник ставить і налаштовує мод, далі звичайний запуск
                 com.gummer.launcher.ui.UiHooks.InstanceAction fp = com.gummer.launcher.ui.UiHooks.friendPlay;

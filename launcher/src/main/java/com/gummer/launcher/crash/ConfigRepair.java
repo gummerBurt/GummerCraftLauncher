@@ -74,7 +74,7 @@ public final class ConfigRepair {
     /** Перед запуском: полагодити все, що знайдено. Ніколи не кидає (не має заважати запуску). */
     public static List<Fix> beforeLaunch(Instance instance) {
         try {
-            List<Fix> fixes = repair(instance);
+            List<Fix> fixes = repair(instance, findFast(instance));
             for (Fix f : fixes) {
                 log.info("Empty config " + f.path + (f.restored ? " restored from the modpack" : " moved to .gummer/broken-config"));
             }
@@ -87,10 +87,27 @@ public final class ConfigRepair {
 
     /** Порожні конфіги збірки (шляхи від теки гри), без змін. */
     public static List<String> find(Instance instance) {
+        return find(instance, null);
+    }
+
+    /**
+     * 15.12.2026 (гравець з 300+ модами: ~15 с від «Запуску» до вибору акаунта, а вдруге одразу): те саме, що
+     * {@link #find}, але конфіг, уже перевірений з тим самим розміром і часом зміни, не відкривається. Раніше кожен
+     * запуск відкривав усі малі конфіги збірки (їх тисячі), і на холодному диску з антивірусом це секунди. Розмір і час
+     * беруться з переліку теки, без окремого звернення до файлу. Для перевірки перед запуском; розбір вильоту, «Помічник»
+     * і підтримка читають файли насправді ({@link #find}).
+     */
+    public static List<String> findFast(Instance instance) {
+        Seen seen = new Seen(instance.getContentDir());
+        List<String> out = find(instance, seen);
+        seen.save();
+        return out;
+    }
+
+    private static List<String> find(Instance instance, Seen known) {
         File root = instance.getContentDir();
         List<String> out = new ArrayList<String>();
-        int[] seen = {0};
-        scan(root, new File(root, "config"), 0, seen, out);
+        scan(root, new File(root, "config"), known, out);
         if (out.isEmpty()) return out;
         // 05.12.2026 (тікет #236, Biomes O' Plenty у BMC6): лаунчер уже прибирав цей файл, а мод знову створив його
         // порожнім. Отже, порожній це його нормальний стан, а не пошкодження: не називати причиною вильоту і не прибирати
@@ -137,7 +154,10 @@ public final class ConfigRepair {
 
     /** Полагодити всі порожні конфіги збірки. Що не вдалось ні докачати, ні перенести, пропускається з записом у лог. */
     public static List<Fix> repair(Instance instance) {
-        List<String> empty = find(instance);
+        return repair(instance, find(instance));
+    }
+
+    private static List<Fix> repair(Instance instance, List<String> empty) {
         if (empty.isEmpty()) return Collections.emptyList();
         Map<String, Entry> manifest = manifest(instance);
         File root = instance.getContentDir();
@@ -173,15 +193,102 @@ public final class ConfigRepair {
         return fixes;
     }
 
-    private static void scan(File root, File dir, int depth, int[] seen, List<String> out) {
-        File[] files = dir.listFiles();
-        if (files == null || depth > MAX_DEPTH) return;
-        for (File f : files) {
-            if (++seen[0] > MAX_FILES) return;
-            if (f.isDirectory()) {
-                scan(root, f, depth + 1, seen, out);
-            } else if (f.isFile() && EXT.contains(ext(f.getName())) && blank(f)) {
-                out.add(relative(root, f));
+    private static void scan(final File root, File dir, final Seen known, final List<String> out) {
+        if (!dir.isDirectory()) return;
+        final int[] seen = {0};
+        try {
+            // FOLLOW_LINKS: тека config, яку гравець переніс посиланням, перевіряється, як і раніше
+            Files.walkFileTree(dir.toPath(), java.util.EnumSet.of(java.nio.file.FileVisitOption.FOLLOW_LINKS), MAX_DEPTH + 1,
+                    new java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                @Override
+                public java.nio.file.FileVisitResult visitFile(java.nio.file.Path p, java.nio.file.attribute.BasicFileAttributes a) {
+                    if (++seen[0] > MAX_FILES) return java.nio.file.FileVisitResult.TERMINATE;
+                    if (!a.isRegularFile() || !EXT.contains(ext(p.getFileName().toString()))) return java.nio.file.FileVisitResult.CONTINUE;
+                    File f = p.toFile();
+                    String path = relative(root, f);
+                    if (known != null && known.good(path, a.size(), a.lastModifiedTime().toMillis())) return java.nio.file.FileVisitResult.CONTINUE;
+                    if (blank(f)) out.add(path);
+                    else if (known != null) known.add(path, a.size(), a.lastModifiedTime().toMillis());
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public java.nio.file.FileVisitResult visitFileFailed(java.nio.file.Path p, IOException e) {
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public java.nio.file.FileVisitResult postVisitDirectory(java.nio.file.Path p, IOException e) {
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException e) {
+            log.log(Level.FINE, "Could not walk " + dir, e);
+        }
+    }
+
+    /**
+     * 15.12.2026: конфіги збірки, які вже прочитано і вони не порожні: шлях, розмір, час зміни. Лежить у
+     * {@code .gummer/config-seen.txt}. Щойно записані файли (до {@link #FRESH_MS}) не запам'ятовуються: якщо комп'ютер
+     * вимкнеться, поки Windows не дописала дані на диск, у такому файлі лишаться нулі з тим самим розміром і часом.
+     */
+    static final class Seen {
+        static final String NAME = "config-seen.txt";
+        private static final String HEADER = "gummer-config-seen 1";
+        private static final long FRESH_MS = 2 * 60 * 1000;
+
+        private final File file;
+        private final Map<String, String> before = new HashMap<String, String>();
+        private final Map<String, String> now = new java.util.TreeMap<String, String>();
+        private final long start = System.currentTimeMillis();
+        int read;
+
+        Seen(File root) {
+            file = new File(new File(root, ".gummer"), NAME);
+            if (!file.isFile()) return;
+            try {
+                List<String> lines = Files.readAllLines(file.toPath(), java.nio.charset.StandardCharsets.UTF_8);
+                if (lines.isEmpty() || !HEADER.equals(lines.get(0))) return;
+                for (String line : lines.subList(1, lines.size())) {
+                    int tab = line.indexOf('\t');
+                    if (tab > 0) before.put(line.substring(tab + 1), line.substring(0, tab));
+                }
+            } catch (IOException | RuntimeException e) {
+                before.clear(); // битий файл: просто перечитати конфіги
+            }
+        }
+
+        boolean good(String path, long size, long time) {
+            String mark = size + ":" + time;
+            if (!mark.equals(before.get(path))) {
+                read++;
+                return false;
+            }
+            now.put(path, mark);
+            return true;
+        }
+
+        void add(String path, long size, long time) {
+            if (time <= start - FRESH_MS) now.put(path, size + ":" + time);
+        }
+
+        /** Записати, якщо щось змінилось. Не вдалось: наступного разу конфіги просто прочитаються ще раз. */
+        void save() {
+            if (now.equals(before)) return;
+            File tmp = null;
+            try {
+                File dir = file.getParentFile();
+                if (!dir.isDirectory() && !dir.mkdirs()) return;
+                List<String> lines = new ArrayList<String>(now.size() + 1);
+                lines.add(HEADER);
+                for (Map.Entry<String, String> e : now.entrySet()) lines.add(e.getValue() + "\t" + e.getKey());
+                // своя назва: список збірок і «Запуск» можуть перевіряти ту саму збірку одночасно
+                tmp = File.createTempFile("config-seen", ".tmp", dir);
+                Files.write(tmp.toPath(), lines, java.nio.charset.StandardCharsets.UTF_8);
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException | RuntimeException e) {
+                log.log(Level.FINE, "Could not save " + file, e);
+                if (tmp != null) tmp.delete();
             }
         }
     }

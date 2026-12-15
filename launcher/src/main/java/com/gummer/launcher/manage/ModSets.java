@@ -189,7 +189,7 @@ public final class ModSets {
             @SuppressWarnings("unchecked")
             java.util.concurrent.Future<Plan> f = (java.util.concurrent.Future<Plan>) c[2];
             // збій (мережа) не тримаємо: наступного разу ще раз
-            if (!f.isDone() || !failed(f)) return f;
+            if (!f.isDone() || !failed(f) && !offline(f)) return f;
         }
         java.util.concurrent.Future<Plan> f = PLANNER.submit(() -> plan(instance, setId));
         PLANS.put(key, new Object[]{stamp, System.currentTimeMillis(), f});
@@ -214,6 +214,14 @@ public final class ModSets {
         long s = modsStamp(instance);
         STAMPS.put(dir, new long[]{s, now});
         return s;
+    }
+
+    private static boolean offline(java.util.concurrent.Future<Plan> f) {
+        try {
+            return f.get().offline;
+        } catch (Exception e) {
+            return true;
+        }
     }
 
     private static boolean failed(java.util.concurrent.Future<?> f) {
@@ -291,6 +299,7 @@ public final class ModSets {
     /** Порахувати план (мережа: Modrinth, CurseForge). Не з потоку інтерфейсу. */
     public static Plan plan(Instance instance, String setId) throws InterruptedException {
         Plan p = new Plan(setId);
+        long started = System.currentTimeMillis();
         JsonNode set = setOf(setId);
         if (set == null) return p;
         String game = ModrinthBrowse.gameVersionOf(instance);
@@ -363,15 +372,30 @@ public final class ModSets {
                 break;
             }
         }
+        p.offline = ModSources.failedSince(started);
         log.info("Mod set " + setId + " for " + instance.getName() + ": ready " + p.count(State.READY) + ", have " + p.count(State.HAVE)
                 + ", none " + p.count(State.NONE) + (p.pack != null ? ", pack " + p.pack.title() : ""));
         return p;
+    }
+
+    /**
+     * 15.12.2026 (аудит наборів): Oculus для Forge 1.16.5-1.19.2 на Modrinth вимагає Rubidium, і поставлений першим тягнув
+     * його, а Embeddium з Rubidium несумісний. Embeddium дає і id «rubidium», тож поставлений першим він цю залежність
+     * закриває. Iris і Sodium лишаються як були: Iris вимагає певну версію Sodium.
+     */
+    static List<ModSources.Found> rendererFirst(List<ModSources.Found> group) {
+        List<ModSources.Found> out = new ArrayList<ModSources.Found>(group);
+        out.sort(java.util.Comparator.comparingInt(f -> f.hit != null && "embeddium".equalsIgnoreCase(f.hit.slug) ? 0 : 1));
+        return out;
     }
 
     /** Варіант не ставить другий рушій чи шейдерний мод і не йде проти OptiFine. */
     private static boolean allowed(List<String> slugs, Set<String> have, boolean optifine, Set<String> notWithOptifine) {
         for (String slug : slugs) {
             String id = slug.replace("-", "");
+            // 15.12.2026: ця частина вже стоїть (Embeddium з «ФПС», а він дає і id «rubidium»): ставити її не будемо, тож і
+            // «другого рушія» від неї не буде. Інакше після «ФПС» набір «Шейдери» на Forge писав «немає під цю гру»
+            if (has(have, slug)) continue;
             if (optifine && (notWithOptifine.contains(slug) || notWithOptifine.contains(id))) return false;
             for (JsonNode ex : config().path("exclusive")) {
                 Set<String> e = strings(ex);
@@ -431,12 +455,13 @@ public final class ModSets {
         File dir = InstanceMods.modsDir(instance);
         dir.mkdirs();
         List<String> added = readAdded(instance, plan.id);
+        Set<String> problems = SetCheck.problems(instance);
         for (Group g : plan.groups) {
             if (g.state != State.READY || groupIds != null && !groupIds.contains(g.id)) continue;
             Set<String> before = names(dir);
             List<String> missing = new ArrayList<String>(), conflicts = new ArrayList<String>(), titles = new ArrayList<String>();
             String failed = null;
-            for (ModSources.Found f : g.install) {
+            for (ModSources.Found f : rendererFirst(g.install)) {
                 try {
                     if (ModrinthBrowse.looksInstalled(dir, f.hit.id, f.hit.slug)) continue;
                     if (now != null) now.accept(f.title());
@@ -465,6 +490,12 @@ public final class ModSets {
                     have.addAll(need);
                 }
             }
+            // 15.12.2026 (тікети #425, #426): та сама перевірка, що перед запуском: чи не стало після групи нових проблем.
+            // Чого бракує, докачати; не вийшло: групу не ставити, ніж зламати збірку
+            String broken = null;
+            if (failed == null && conflicts.isEmpty() && missing.isEmpty()) {
+                if (!before.equals(names(dir))) broken = SetCheck.settle(instance, problems, titles);
+            }
             List<String> got = new ArrayList<String>();
             for (String f : names(dir)) if (!before.contains(f)) got.add(f);
             // 11.12.2026 (тікет #329): Sodium з набору в збірці з Sable, що несе всередині Veil 4.3.2, а Sodium з ним
@@ -484,6 +515,10 @@ public final class ModSets {
                 } catch (RuntimeException e) {
                     log.info("Mod set " + plan.id + ": incompatibility check failed: " + e);
                 }
+            }
+            if (failed == null && broken != null) {
+                log.info("Mod set " + plan.id + ": group " + g.id + " would break the build: " + broken + ", not installed");
+                failed = String.join(", ", titles) + ": " + SharedLocale.tr("sets.wouldBreak");
             }
             if (failed == null && (!conflicts.isEmpty() || !missing.isEmpty())) {
                 failed = String.join(", ", titles) + ": " + (conflicts.isEmpty() ? SharedLocale.tr("fps.mods.noDeps")

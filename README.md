@@ -81,7 +81,15 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.45.3
+## What's new in 1.45.4
+
+**1.45.4 (hotfix):**
+
+- **"Vanilla (Rust)" with mods.** When the launcher was opened from the downloaded file, Windows did not let the game read its mods. The launcher now reopens itself once, and the mods work.
+- **Mod sets no longer break a build.** After each set the launcher checks that the build will start, downloads missing libraries and skips a mod that does not fit. "Shaders" and "FPS" on Forge 1.16.5-1.20.1 install Embeddium and Oculus again.
+- **Crash window.** Buttons are in two columns with colors, and "Close" is separate.
+- **Clearer crash help** when Windows blocks "Vanilla (Rust)", when it freezes or the graphics card is too old for it, when mods are made for a newer game, and when the game crashed twice in a row.
+- **Faster start of big builds.** The account window no longer waits for the check of the whole build.
 
 **1.45.3 (hotfix):**
 

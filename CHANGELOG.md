@@ -4,6 +4,20 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.45.4
+
+- **Vanilla (Rust) з модами.** Якщо лаунчер було відкрито зі скачаного файлу, Windows не давала грі прочитати моди, і вона закривалась з помилкою. Тепер після такого запуску лаунчер один раз перевідкривається, і моди працюватимуть.
+- **Набір «Зручність» і Essential.** У збірках з Essential набір встановлював Inventory Profiles Next без Fabric Language Kotlin, і гра не запускалась. Тепер лаунчер довантажує і його, а помічник бачить, що його бракує.
+- **Набори модів більше не ламають збірку.** Після кожного набору лаунчер перевіряє, чи збірка запуститься, та довантажує потрібні бібліотеки. Мод, котрий не підходить іншим модам збірки, він не додає і пише чому.
+- **«Шейдери» і «ФПС» на Forge 1.16.5-1.20.1.** Лаунчер помилково вважав Embeddium несумісним з Rubidium і не встановлював ні його, ні Oculus. Тепер вони встановлюються.
+- **«Немає під цю гру» через збій інтернету.** Коли Modrinth чи CurseForge не відповідали, набори ще кілька годин писали, що мода немає. Тепер лаунчер завжди перепитує.
+- **Моди для нових версій гри в збірці 1.12.2.** Помічник тепер називає кожен такий мод, а вікно вильоту пояснює, через який з них гра закрилась.
+- **Вікно вильоту.** Кнопки тепер у двох колонках і з кольорами: ліворуч дії з модами та збіркою, праворуч «Помічник», підтримка і консоль. «Закрити» окремо внизу.
+- **Швидший запуск великих збірок.** Вікно вибору акаунта більше не чекає, поки лаунчер перевірить усю збірку, а налаштування модів, котрі не змінились, вдруге не перечитуються.
+- **Windows блокує Horizon.** Якщо Vanilla (Rust) не пускає Smart App Control, захист на робочому комп'ютері чи антивірус, лаунчер пише, що саме її заблокувало. Vanilla (Rust) більше не завантажується заново під час кожної спроби і не зупиняється, коли стару теку зайняв OneDrive.
+- **Vanilla (Rust) на старих відеокартах.** Якщо відеокарта не має Vulkan і DirectX 12, і гра через це зависла, вікно вильоту тепер так і пише.
+- **Два вильоти поспіль.** Якщо гра впала вдруге, коли лаунчер було закрито, помічник називав причину попереднього вильоту. Тепер він розбирає останній.
+
 ## 1.45.3
 
 - **Сервер GummerCraft у «Vanilla (Rust)».** Тепер сервер ГаммерКрафт одразу є у списку серверів, як у звичайній Vanilla. Так, на сервери ГаммерКрафту можна зайти і з майнкрафту на Расті.
@@ -746,6 +760,8 @@
 ---
 
 ## English changelog
+
+**1.45.4:** When the launcher was opened from the downloaded file, Windows did not let Vanilla (Rust) read its mods; the launcher now reopens itself once and the mods work. The Comfort set installs Fabric Language Kotlin in builds with Essential, and the helper sees when it is missing. The FPS set no longer adds Sodium next to mods that do not work with it. In 1.12.2 builds the helper names every mod made for a newer game version. If Windows blocks Horizon, the launcher says so in plain words. Crash window buttons are in two columns with colors, and Close is separate. The account window no longer waits for the check of a big build, and mod configs that did not change are not read again. After each mod set the launcher checks that the build will start, downloads missing libraries and skips a mod that does not fit. The Shaders and FPS sets on Forge 1.16.5-1.20.1 install Embeddium and Oculus again (Embeddium was wrongly seen as incompatible with Rubidium). A short Modrinth or CurseForge outage no longer shows "not available for this game" for hours. Vanilla (Rust) is not downloaded again on every attempt when Windows blocks it, and a folder held by OneDrive no longer stops the install. When a graphics card has neither Vulkan nor DirectX 12 and Vanilla (Rust) freezes, crash help says so. If the game crashes again while the launcher is closed, the helper now explains the latest crash, not the one before it.
 
 **1.45.3:** "Vanilla (Rust)" works on Mac and Linux with an old Java (the signature check no longer needs Java 15+) and is hidden on Windows 7 and 8.1, where Horizon cannot start. The GummerCraft server is in the "Vanilla (Rust)" server list. New "Graphics API" choice for Minecraft 26.x in "Performance (FPS)", a "Graphics settings" button in the Vulkan crash window and a reboot hint on Linux. A clear crash message with a "Join through the menu" button when an older modded game joined the server before it finished loading. Ukrainian mod descriptions no longer vanish until a restart. The mod loader card is now called "Build version". Mac: text no longer overlaps; "Classic": the background no longer jumps.
 

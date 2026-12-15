@@ -26,6 +26,10 @@ AppPublisherURL=https://gummercraft.fun/
 AppSupportURL=https://gummercraft.fun/contact
 DefaultDirName={localappdata}\GummerCraft\app
 PrivilegesRequired=lowest
+; 15.12.2026 (тікети #420, #422): Inno Setup 6.7+ вмикає собі RedirectionGuard, а без прав адміністратора запущені з нього
+; лаунчер і гра успадковують заборону читати NTFS junction (Vanilla (Rust) з модами: os error 448). Прав адміністратора цей
+; файл не має, тож захищати тут нічого
+RedirectionGuard=no
 DisableWelcomePage=yes
 DisableDirPage=yes
 DisableProgramGroupPage=yes

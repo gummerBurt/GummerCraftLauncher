@@ -231,6 +231,10 @@ public final class Horizon {
         root(launcher).mkdirs();
         touch(checked);
         if (have != null && have.sha256.equals(sha)) return have;
+        File dir = new File(root(launcher), "builds/" + sha.substring(0, 16));
+        // 15.12.2026 (тікет #430): Windows заблокувала horizon-prepare, тож збірка так і не стала поточною, і кожен запуск
+        // качав її ще раз та стирав попередню. Розпаковане повністю береться як є
+        if (complete(dir, sha)) return adopt(launcher, new Build(dir, sha, "?"), have);
 
         // завантаження архіву
         File tmp = new File(root(launcher), asset + ".part");
@@ -243,7 +247,6 @@ public final class Horizon {
             throw new LauncherException("Horizon: " + asset + " SHA-256 " + got + " != " + sha, tr("horizon.badSignature"));
         }
         progress.accept(new DefaultProgress(-1, tr("horizon.unpacking")));
-        File dir = new File(root(launcher), "builds/" + sha.substring(0, 16));
         File staging = new File(root(launcher), "builds/" + sha.substring(0, 16) + ".part");
         deleteTree(staging);
         staging.mkdirs();
@@ -255,9 +258,64 @@ public final class Horizon {
             File f = b.exe(exe);
             if (f.isFile()) f.setExecutable(true);
         }
-        deleteTree(dir);
-        if (!staging.renameTo(dir)) throw new IOException("Could not move " + staging + " to " + dir);
-        b = new Build(dir, sha, "?");
+        place(staging, dir);
+        Files.write(new File(dir, COMPLETE).toPath(), sha.getBytes(StandardCharsets.UTF_8));
+        return adopt(launcher, new Build(dir, sha, "?"), have);
+    }
+
+    /** Відмітка в теці збірки: архів перевірено і розпаковано повністю (у ній sha256 архіву). */
+    static final String COMPLETE = "gummer-complete.txt";
+
+    static boolean complete(File dir, String sha) {
+        File f = new File(dir, COMPLETE);
+        try {
+            Build b = new Build(dir, sha, "?");
+            return f.isFile() && sha.equals(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim())
+                    && b.exe("horizon-client").isFile() && b.exe("horizon-prepare").isFile();
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /**
+     * 15.12.2026 (тікет #430: AccessDeniedException на теці старої збірки в OneDrive): поставити розпаковане на місце
+     * {@code dir}. Стара тека не видаляється (її тримає OneDrive чи антивірус): спершу відсунути її вбік (прибере
+     * {@link #cleanOldBuilds}), не вийшло: скопіювати нові файли поверх.
+     */
+    static void place(File staging, File dir) throws IOException {
+        if (dir.exists()) {
+            try {
+                deleteTree(dir);
+            } catch (IOException e) {
+                File aside = new File(dir.getParentFile(), dir.getName() + ".old-" + System.currentTimeMillis());
+                boolean moved = dir.renameTo(aside);
+                log.info("Old Horizon build " + dir + " could not be removed (" + e + "), moved aside: " + moved);
+            }
+        }
+        if (!dir.exists() && staging.renameTo(dir)) return;
+        copyOver(staging, dir);
+        try {
+            deleteTree(staging);
+        } catch (IOException e) {
+            log.log(Level.FINE, "Could not remove " + staging, e);
+        }
+    }
+
+    private static void copyOver(File from, File to) throws IOException {
+        File[] kids = from.listFiles();
+        if (kids == null) {
+            Files.copy(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.COPY_ATTRIBUTES);
+            return;
+        }
+        if (!to.isDirectory() && !to.mkdirs()) throw new IOException("Could not create " + to);
+        for (File k : kids) copyOver(k, new File(to, k.getName()));
+    }
+
+    /** Розпаковану збірку зробити поточною: версії, {@code current.txt}, прибирання старих. */
+    private static Build adopt(Launcher launcher, Build b, Build have) throws Exception {
+        File dir = b.dir;
+        String sha = b.sha256;
         // що вміє збірка (Launch API), версія Horizon і Minecraft
         JsonNode prep = launchApi(b.exe("horizon-prepare"));
         String version = prep.path("horizon").asText("?");
@@ -511,9 +569,39 @@ public final class Horizon {
         return f;
     }
 
+    /** Windows заборонила запуск файлу: 4551 керування застосунками (Smart App Control, WDAC), 1260 групова політика. */
+    static boolean blockedByPolicy(IOException e) {
+        String m = String.valueOf(e.getMessage());
+        return m.contains("error=4551,") || m.contains("error=1260,");
+    }
+
+    /**
+     * 15.12.2026 (тікети #427, #430): чи ввімкнено Smart App Control (Windows 11). Він блокує непідписані програми, а
+     * Horizon не підписано; інакше запуск забороняє політика комп'ютера чи інший захист, і порада там інша.
+     */
+    static boolean smartAppControl() {
+        try {
+            return com.sun.jna.platform.win32.Advapi32Util.registryGetIntValue(com.sun.jna.platform.win32.WinReg.HKEY_LOCAL_MACHINE,
+                    "SYSTEM\\CurrentControlSet\\Control\\CI\\Policy", "VerifiedAndReputablePolicyState") == 1;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** {@code --launch-api}: JSON з версією, Minecraft і опціями. */
     static JsonNode launchApi(File exe) throws Exception {
-        Process p = new ProcessBuilder(exe.getAbsolutePath(), "--launch-api").start();
+        Process p;
+        try {
+            p = new ProcessBuilder(exe.getAbsolutePath(), "--launch-api").start();
+        } catch (IOException e) {
+            // 15.12.2026 (тікет #427): «CreateProcess error=4551, An Application Control policy has blocked this file»
+            if (blockedByPolicy(e)) {
+                boolean sac = smartAppControl();
+                log.warning("Windows blocked " + exe.getName() + ", Smart App Control on: " + sac);
+                throw new LauncherException(e, tr(sac ? "horizon.blockedSac" : "horizon.blocked"));
+            }
+            throw e;
+        }
         p.getOutputStream().close();
         String out = readAll(p.getInputStream());
         int code = p.waitFor();
@@ -595,7 +683,18 @@ public final class Horizon {
         if (!f.exists()) return;
         File[] kids = f.listFiles();
         if (kids != null && !Files.isSymbolicLink(f.toPath())) for (File k : kids) deleteTree(k);
-        Files.deleteIfExists(f.toPath());
+        try {
+            Files.deleteIfExists(f.toPath());
+        } catch (java.nio.file.AccessDeniedException e) {
+            // «лише читання» (так позначає файли OneDrive) чи щойно зайнята тека: зняти позначку і ще раз
+            f.setWritable(true);
+            try {
+                Thread.sleep(150);
+            } catch (InterruptedException x) {
+                Thread.currentThread().interrupt();
+            }
+            Files.deleteIfExists(f.toPath());
+        }
     }
 
     /** Прогрес завантаження з нашим підписом замість адреси. */
