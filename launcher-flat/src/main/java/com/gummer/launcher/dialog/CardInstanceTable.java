@@ -27,6 +27,8 @@ public class CardInstanceTable extends InstanceTable {
     private static final int BASE_ROW_H = 46;
     private static final int BASE_CAPTION_H = 22;
     private static final int BASE_GAP = 3;
+    /** Місце під зірочку праворуч (paintStars), поверх 6 px, які текст і так лишає до краю. */
+    private static final int STAR_RESERVE = 13;
     /** 17.11.2026: розміри з множником (розгорнуте скло, setZoom). */
     private double zoom = 1.0;
     private int ROW_H = BASE_ROW_H;
@@ -70,17 +72,38 @@ public class CardInstanceTable extends InstanceTable {
         repaint();
     }
 
-    /**
-     * 16.11.2026: окрема мітка на кожен текст рядка (назва збірки в HTML). Спільна мітка розбирала HTML заново для
-     * кожного рядка на кожній перемальовці (і ще раз при зміні кольору вибраного), тепер лише коли текст змінився.
-     */
-    private final java.util.Map<Object, javax.swing.table.DefaultTableCellRenderer> htmlLabels =
-            new java.util.LinkedHashMap<Object, javax.swing.table.DefaultTableCellRenderer>(32, 0.75F, true) {
-                @Override
-                protected boolean removeEldestEntry(java.util.Map.Entry<Object, javax.swing.table.DefaultTableCellRenderer> eldest) {
-                    return size() > 64;
-                }
-            };
+    /** 20.12.2026 (1.46.1): назва і підпис малюються напряму ({@link com.gummer.launcher.swing.RowText}), без HTML. */
+    private final TextCell textCell = new TextCell();
+
+    private static final class TextCell extends javax.swing.table.DefaultTableCellRenderer {
+        private final java.util.Map<String, com.gummer.launcher.swing.RowText> parsed =
+                new java.util.LinkedHashMap<String, com.gummer.launcher.swing.RowText>(32, 0.75F, true) {
+                    @Override
+                    protected boolean removeEldestEntry(java.util.Map.Entry<String, com.gummer.launcher.swing.RowText> eldest) {
+                        return size() > 64;
+                    }
+                };
+        private com.gummer.launcher.swing.RowText row;
+
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value, boolean sel, boolean focus, int r, int c) {
+            setFont(table.getFont());
+            final int size = getFont().getSize();
+            row = parsed.computeIfAbsent(size + "|" + value, k -> com.gummer.launcher.swing.RowText.parse((String) value, size));
+            setText(row.plain()); // не малюється, для екранних читачів
+            return this; // колір і рамку ставить prepareRenderer
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            if (row == null) return;
+            Graphics2D g2 = (Graphics2D) g.create();
+            com.gummer.launcher.look.TextAA.apply(g2);
+            Insets in = getInsets();
+            row.paint(g2, getFont(), getForeground(), in.left, in.top, getHeight() - in.top - in.bottom);
+            g2.dispose();
+        }
+    }
 
     public CardInstanceTable() {
         setRowHeight(ROW_H);
@@ -133,6 +156,7 @@ public class CardInstanceTable extends InstanceTable {
         super.doLayout();
         if (getModel() instanceof InstanceTableModel && getColumnCount() > 1) {
             int w = getColumnModel().getColumn(1).getWidth() - 6;
+            ((InstanceTableModel) getModel()).setStarReserve((int) Math.round(STAR_RESERVE * zoom));
             if (((InstanceTableModel) getModel()).setTextArea(getFont(), w)) repaint();
         }
     }
@@ -168,17 +192,7 @@ public class CardInstanceTable extends InstanceTable {
     @Override
     public TableCellRenderer getCellRenderer(int row, int column) {
         Object value = getValueAt(row, column);
-        if (value instanceof String && ((String) value).startsWith("<html")) {
-            return htmlLabels.computeIfAbsent(value, v -> new com.gummer.launcher.swing.StableHtmlRenderer() { // 28.11.2026: без розбору HTML на кожному кадрі
-                @Override
-                public Component getTableCellRendererComponent(JTable table, Object v2, boolean sel, boolean focus, int r, int c) {
-                    // колір і рамку ставить prepareRenderer; текст той самий, тож HTML не розбирається
-                    setFont(table.getFont());
-                    setValue(v2);
-                    return this;
-                }
-            });
-        }
+        if (value instanceof String && ((String) value).startsWith("<html")) return textCell;
         return super.getCellRenderer(row, column);
     }
 
@@ -236,9 +250,6 @@ public class CardInstanceTable extends InstanceTable {
             jc.setOpaque(false);
             // картка ширша за клітинку на GAP згори і знизу: текст по центру картки
             jc.setBorder(stubAt(row) ? STUB_BORDER : BORDERS[captionFor(row) != null ? 1 : 0][column == 0 ? 1 : 0]);
-            // 18.12.2026: місце під зірочку (paintStars), щоб довга назва під неї не заходила
-            if (column != 0 && !stubAt(row) && getModel() instanceof InstanceTableModel && ((InstanceTableModel) getModel()).isStarred(instanceAt(row)))
-                jc.setBorder(BorderFactory.createCompoundBorder(jc.getBorder(), BorderFactory.createEmptyBorder(0, 0, 0, (int) Math.round(20 * zoom))));
         }
         c.setForeground(isRowSelected(row) ? Color.WHITE : TEXT);
         return c;
@@ -319,7 +330,7 @@ public class CardInstanceTable extends InstanceTable {
                 if (clip != null && (r.y > clip.y + clip.height || r.y + r.height < clip.y)) continue;
                 if (stubAt(row) || !m.isStarred(instanceAt(row))) continue;
                 int top = r.y + (captionFor(row) != null ? CAPTION_H : 0);
-                double cx = getWidth() - 2 - Math.round(10 * zoom), cy = top + GAP / 2 + (ROW_H - GAP) / 2.0, ri = ro * 0.45;
+                double cx = getWidth() - 2 - Math.round(10 * zoom), cy = top + ROW_H / 2.0 + 8 * zoom, ri = ro * 0.45; // 20.12.2026: на рівні другого рядка, щоб назва з онлайном влазила
                 java.awt.geom.Path2D.Double star = new java.awt.geom.Path2D.Double();
                 for (int k = 0; k < 10; k++) {
                     double a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 == 0 ? ro : ri;

@@ -33,6 +33,28 @@ public final class Still {
     private int imgW, imgH;
     /** Частка пікселя, з якою компонент намальовано в картинці. */
     private double offX, offY;
+    /**
+     * 20.12.2026 (тест гаммера, 175: «в віконному кожен клац по будь-якій збірці спричиняє стрибки сірого тексту під
+     * назвами збірок», на весь екран усе добре): частка пікселя з живого малювання компонента ({@link #fraction}).
+     * Формула {@link #part} рахує її від кореневої панелі з поправкою, заміряною в розгорнутому вікні; у звичайному
+     * вікні рамка Windows зсуває вміст на іншу частку, і картинка переходу лягала на піксель інакше, ніж живий текст.
+     */
+    private double liveX = Double.NaN, liveY = Double.NaN;
+    /** Малюється картинка: живе малювання тут не записувати. */
+    static boolean rendering;
+
+    /** Частка пікселя, з якою Swing щойно малював компонент на екрані (NaN: не відомо, тоді за формулою). */
+    public void fraction(double x, double y) {
+        liveX = x;
+        liveY = y;
+    }
+
+    /** Частка пікселя з перетворення живого малювання; null, якщо це не екран. */
+    public static double[] fractionOf(Graphics g) {
+        if (rendering || !(g instanceof Graphics2D)) return null;
+        AffineTransform t = ((Graphics2D) g).getTransform();
+        return new double[]{t.getTranslateX() - Math.floor(t.getTranslateX() + 1e-6), t.getTranslateY() - Math.floor(t.getTranslateY() + 1e-6)};
+    }
 
     public boolean ready() {
         return img != null;
@@ -69,9 +91,9 @@ public final class Still {
                 }
                 img = v;
                 pixels = null;
-                render(c, at, real, v, w, h, sx, sy, null);
-                offX = part(at.x, sx);
-                offY = part(at.y, sy);
+                offX = Double.isNaN(liveX) ? part(at.x, sx) : liveX;
+                offY = Double.isNaN(liveY) ? part(at.y, sy) : liveY;
+                render(c, offX, offY, real, v, w, h, sx, sy, null);
                 if (!v.contentsLost()) return true;
             }
         } catch (RuntimeException e) {
@@ -91,7 +113,7 @@ public final class Still {
         if (v == null || gc == null || v.validate(gc) != VolatileImage.IMAGE_OK) return false;
         pixels = null;
         try {
-            render(c, at, real, v, imgW, imgH, gc.getDefaultTransform().getScaleX(), gc.getDefaultTransform().getScaleY(), only);
+            render(c, offX, offY, real, v, imgW, imgH, gc.getDefaultTransform().getScaleX(), gc.getDefaultTransform().getScaleY(), only);
         } catch (RuntimeException e) {
             log.log(Level.FINE, "Picture for motion failed", e);
             return false;
@@ -109,7 +131,7 @@ public final class Still {
         return p - Math.floor(p + 1e-6) - (scale != Math.rint(scale) ? 0.25 : 0);
     }
 
-    private static void render(JComponent c, Point at, Real real, VolatileImage v, int w, int h, double sx, double sy, Rectangle only) {
+    private static void render(JComponent c, double fx, double fy, Real real, VolatileImage v, int w, int h, double sx, double sy, Rectangle only) {
         Graphics2D g = v.createGraphics();
         RepaintManager rm = RepaintManager.currentManager(c);
         boolean buffered = rm.isDoubleBufferingEnabled();
@@ -119,14 +141,16 @@ public final class Still {
                 g.fillRect(0, 0, w, h);
             }
             // дробова частина місця: літери лягають на ті самі частки пікселя, що і наживо
-            g.translate(part(at.x, sx) / sx, part(at.y, sy) / sy);
+            g.translate(fx / sx, fy / sy);
             g.clipRect(0, 0, c.getWidth(), c.getHeight());
             if (only != null) g.clipRect(only.x, only.y, only.width, only.height);
             g.setFont(c.getFont());
             g.setColor(c.getForeground());
             rm.setDoubleBufferingEnabled(false);
+            rendering = true;
             real.paint(g);
         } finally {
+            rendering = false;
             rm.setDoubleBufferingEnabled(buffered);
             g.dispose();
         }
@@ -230,7 +254,7 @@ public final class Still {
         for (int k = 0; k < 2; k++) {
             VolatileImage v = gc.createCompatibleVolatileImage(w, h, Transparency.OPAQUE);
             v.validate(gc);
-            render(c, at, k == 0 ? one : two, v, w, h, sx, sy, null);
+            render(c, part(at.x, sx), part(at.y, sy), k == 0 ? one : two, v, w, h, sx, sy, null);
             BufferedImage out = new BufferedImage(pw, ph, BufferedImage.TYPE_INT_RGB);
             Graphics2D g = out.createGraphics();
             g.drawImage(v, 0, 0, pw, ph, null);

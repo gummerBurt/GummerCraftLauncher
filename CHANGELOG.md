@@ -4,6 +4,18 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.46.1
+
+- **Онлайн та проведений час у збірках.** У збірках із зірочкою лічильник онлайну більше не з'їжджає на інший рядок, а проведений у збірці час видно повністю. У GummerCraft під назвою показано зіграний час, а не версію Minecraft.
+- **Список збірок більше не мерехтить.** Коли клацаєш по збірці, її назва та підпис залишаються на своєму місці. У «Класиці» назва збірки більше не стає вужчою, коли ти обираєш іншу збірку.
+- **«Перевірити оновлення» у звичайних збірках.** Пункт в меню правої кнопки миші «Перевірити оновлення» шукає оновлення твоїх модів та модпаків і завжди показує результат. Якщо оновлення знайдено, лаунчер запропонує відкрити вікно «Моди» з кнопкою «Оновити все».
+- **Емодзі більше не розсувають рядки.** У повідомленні з емодзі відстань між рядками така ж, як у звичайному.
+- **Плавне згортання чату.** Якщо клацнути по «Робочому столу» чи іншій збірці, коли відкрита панель «Спільнота», вона заїжджає плавно, без ривків.
+- **Картка друга зі списку друзів.** У «Мій акаунт», у вкладках «Друзі» та «Заявки в друзі», клацнувши по другу, ти відкриєш його картку, як у вкладці «Онлайн».
+- **Меню правої кнопки миші на «Робочому столі».** Права кнопка по порожньому місці столу відкриває «Нова папка...» та всі налаштування з палітри: розмір плиток, фон і непрозорість плиток.
+- **Палітра столу закривається повторним кліком.** Другий клік по кнопці з палітрою закриває меню, а не відкриває його наново. Це виправлено і для кнопок «Фон», «Логотип» та «Іконка збірки» в редакторі інтерфейсу, а також для його меню правої кнопки миші.
+- **Порядок у списку «Онлайн».** Спершу в списку йде Творець ГаммерКрафту, далі модератори, донатери та решта гравців. У розділі «Друзі» порядок такий же.
+
 ## 1.46
 
 - **Спільнота: чат та список користувачів лаунчера онлайн.** Справа у вікні лаунчера ми додали панель «Спільнота». В ній ти знайдеш інформацію про те, скільки користувачів лаунчера зараз онлайн, скільки з них у грі, а також загальний чат та ніки гравців онлайн. Писати в чат можна з акаунтом GummerCraft, а читати чат можуть всі. Клацни по ніку, щоб відкрити картку гравця - там можна додати його до друзів, написати другу, поскаржитись або сховати для себе його повідомлення в чаті (ігнор). Посилання в чаті можна надсилати лише на сайти GummerCraft і StalDayZ, Modrinth та CurseForge, та адресу світу для «Гри з другом». Панель згортається кнопкою " » " або кліком будь-де поза нею. Своє повідомлення в загальному чаті можна видалити (права кнопка миші). Чат спільний з Discord-каналом #чат-лаунчера сервера GummerCraft: повідомлення з Discord у лаунчері мають позначку «Discord». У списку онлайн користувачів себе можна сховати. Відповідай на повідомлення з цитатою та згадуй гравців через @нік: повідомлення, де згадали тебе, підсвічене, і лаунчер про нього сповіщає. Реакції 👍❤️😂 (права кнопка миші) видно і в Discord. Згори чату буває закріплене повідомлення адміністрації: події, вайпи, новини. Прокрути чат вгору, щоб побачити старші повідомлення. На конвертику та на друзях угорі панелі видно, скільки в тебе нових листів і заявок у друзі.
@@ -858,6 +870,18 @@
 ---
 
 ## English changelog
+
+**1.46.1:**
+
+- **Players online and time spent in builds.** For builds with a star the online counter no longer slips to another line, and the time spent in the build is shown in full. GummerCraft shows the play time under its name, not the Minecraft version.
+- **The build list no longer flickers.** When you click a build, its name and subtitle stay in place. In Classic a build's name no longer gets narrower when you pick another build.
+- **"Check for updates" in regular builds.** The "Check for updates" item in the right-click menu looks for updates of your mods and modpacks and always shows the result. If updates are found, the launcher offers to open the Mods window with the "Update all" button.
+- **Emoji no longer push lines apart.** A message with emoji has the same line spacing as a regular one.
+- **Smooth chat closing.** When you click "Desktop" or another build while the "Community" panel is open, it slides away smoothly, without stutter.
+- **A friend's card from the friends list.** In "My account", on the "Friends" and "Friend requests" tabs, a click on a friend opens their card, the same as on the "Online" tab.
+- **Right-click menu on the Desktop.** A right click on an empty spot of the Desktop opens "New folder..." and all the settings from the palette: tile size, background and tile opacity.
+- **The Desktop palette closes on a second click.** A second click on the palette button closes the menu instead of opening it again. The "Background", "Logo" and "Build icon" buttons in the interface editor and its right-click menus work the same way.
+- **Order of the "Online" list.** The GummerCraft creator comes first, then moderators, supporters and the rest of the players. The "Friends" section is sorted the same way.
 
 **1.46:**
 

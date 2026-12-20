@@ -1024,7 +1024,6 @@ public class InstanceTableModel extends AbstractTableModel {
     private Font fitFont;
     private int fitWidth;
     private boolean fitOff;
-    private javax.swing.JLabel measure;
     private final Map<String, String> fitCache = new java.util.LinkedHashMap<String, String>(64, 0.75F, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
@@ -1042,10 +1041,22 @@ public class InstanceTableModel extends AbstractTableModel {
     }
 
     private int widthOf(String html) {
-        if (measure == null) measure = new javax.swing.JLabel();
-        measure.setFont(fitFont);
-        measure.setText("<html>" + html + "</html>");
-        return measure.getPreferredSize().width;
+        // 20.12.2026 (1.46.1): міряє те саме, що й малює рядок (CardInstanceTable), а не HTML-мітка
+        return com.gummer.launcher.swing.RowText.parse(html, fitFont.getSize()).width(fitFont);
+    }
+
+    /**
+     * 20.12.2026 (гаммер: «в сталдейз з'їхав лічильник онлайну»): місце під зірочку праворуч у картці. Доки текст
+     * скорочувався під повну ширину, в збірки із зірочкою він не влазив і переносився.
+     */
+    private int starReserve;
+    /** Ширина другого рядка: без місця під зірочку, якщо вона є. */
+    private int rowWidth;
+
+    public void setStarReserve(int px) {
+        if (px == starReserve) return;
+        starReserve = px;
+        fitCache.clear();
     }
 
     private boolean fitting() {
@@ -1053,17 +1064,17 @@ public class InstanceTableModel extends AbstractTableModel {
     }
 
     /**
-     * Перший крок, що влазить у fitWidth (ширина з кроками лише зменшується), або останній, якщо не влазить жоден.
+     * Перший крок, що влазить у width (ширина з кроками лише зменшується), або останній, якщо не влазить жоден.
      * Те саме, що перевіряти кроки по черзі, але ~log2(n) вимірів замість n.
      */
-    private int firstFit(java.util.List<String> steps) {
+    private int firstFit(java.util.List<String> steps, int width) {
         int last = steps.size() - 1;
-        if (widthOf(steps.get(0)) <= fitWidth || last == 0) return 0;
-        if (widthOf(steps.get(last)) > fitWidth) return last;
+        if (widthOf(steps.get(0)) <= width || last == 0) return 0;
+        if (widthOf(steps.get(last)) > width) return last;
         int lo = 0, hi = last; // lo не влазить, hi влазить
         while (hi - lo > 1) {
             int mid = (lo + hi) >>> 1;
-            if (widthOf(steps.get(mid)) <= fitWidth) hi = mid;
+            if (widthOf(steps.get(mid)) <= width) hi = mid;
             else lo = mid;
         }
         return hi;
@@ -1092,7 +1103,7 @@ public class InstanceTableModel extends AbstractTableModel {
             t = shorter(t);
             steps.add("<span style=\"font-size:" + fs(13) + "\">&nbsp;" + SwingHelper.htmlEscape(t) + "</span>" + badge);
         }
-        String out = steps.get(firstFit(steps));
+        String out = steps.get(firstFit(steps, fitWidth)); // зірочка стоїть біля другого рядка, назві вся ширина
         fitCache.put(key, out);
         return out;
     }
@@ -1100,11 +1111,11 @@ public class InstanceTableModel extends AbstractTableModel {
     /** Другий рядок: частини через сіру крапку, шрифт 11; якщо не влазить, скорочується найдовша частина. */
     private String line(String[]... parts) {
         java.util.List<String[]> list = new ArrayList<String[]>();
-        for (String[] p : parts) if (p != null && p[1] != null && !p[1].isEmpty()) list.add(new String[]{p[0], p[1]});
+        for (String[] p : parts) if (p != null && p[1] != null && !p[1].isEmpty()) list.add(p.clone());
         if (list.isEmpty()) return "";
         String body = lineBody(list);
         if (fitting()) {
-            String key = "l|" + fitWidth + "|" + body;
+            String key = "l|" + rowWidth + "|" + body;
             String cached = fitCache.get(key);
             if (cached != null) {
                 body = cached;
@@ -1112,14 +1123,20 @@ public class InstanceTableModel extends AbstractTableModel {
                 // 18.11.2026: кроки ті самі (найдовша частина на символ), вимір двійковим пошуком (див. titleLine)
                 java.util.List<String> steps = new ArrayList<String>();
                 steps.add(body);
+                // 20.12.2026 (гаммер: «в гаммеркрафт збірці обрубало скільки зіграно»): не влазить: спершу «2 год 5 хв» без
+                // слова «Зіграно», і лише потім скорочуються інші частини; сам час не обрізається
+                for (String[] p : list) if (p.length > 2) {
+                    p[1] = p[2];
+                    steps.add(lineBody(list));
+                }
                 while (steps.size() < 400) {
                     String[] longest = null;
-                    for (String[] p : list) if (longest == null || p[1].length() > longest[1].length()) longest = p;
+                    for (String[] p : list) if (p.length < 3 && (longest == null || p[1].length() > longest[1].length())) longest = p;
                     if (longest == null || longest[1].length() <= 2) break;
                     longest[1] = shorter(longest[1]);
                     steps.add(lineBody(list));
                 }
-                body = steps.get(firstFit(steps));
+                body = steps.get(firstFit(steps, rowWidth));
                 fitCache.put(key, body);
             }
         }
@@ -1177,14 +1194,23 @@ public class InstanceTableModel extends AbstractTableModel {
         if (isNamedHere(instance)) {
             // копія, збірка Modrinth чи перейменована версія: її назва, поруч сіра версія гри
             String v = derivedVersionOf(instance);
-            return line(part("#d6d8dc", pickerTitleOf(instance)), part(GREY, v), part(GREY, groupPlayTime(instance)));
+            return line(part("#d6d8dc", pickerTitleOf(instance)), part(GREY, v), groupPlayTime(instance));
         }
-        return line(part(GREY, pickerTitleOf(instance)), part(GREY, groupPlayTime(instance)));
+        // 20.12.2026 (гаммер: «нашо там інфа про Minecraft 26»): версію видно у виборі версії, тут награний час; версія
+        // лишається, доки часу ще немає, щоб рядок не був порожній
+        String[] played = groupPlayTime(instance);
+        return played != null ? line(played) : line(part(GREY, pickerTitleOf(instance)));
+    }
+
+    /** «Зіграно 2 год 5 хв», а третім те саме без слова «Зіграно», коли місця мало; null: ще не грали. */
+    private static String[] playedPart(long seconds) {
+        String full = com.gummer.launcher.util.PlayTime.label(seconds);
+        return full.isEmpty() ? null : new String[]{GREY, full, com.gummer.launcher.util.PlayTime.duration(seconds)};
     }
 
     /** 29.11.2026: «Награно 12 год» за всі версії групи (Main, StalDayZ, Vanilla одним рядком). */
-    private String groupPlayTime(Instance instance) {
-        return com.gummer.launcher.util.PlayTime.label(com.gummer.launcher.util.PlayTime.sum(getGroupMembers(instance)));
+    private String[] groupPlayTime(Instance instance) {
+        return playedPart(com.gummer.launcher.util.PlayTime.sum(getGroupMembers(instance)));
     }
 
     /** Підпис версії під назвою групи: «Main 1.21» у групі «Main» -> «1.21». */
@@ -1469,7 +1495,7 @@ public class InstanceTableModel extends AbstractTableModel {
                 return iconOf(getInstanceAt(rowIndex));
             case 1:
                 instance = getInstanceAt(rowIndex);
-                //return instance.getTitle();
+                rowWidth = Math.max(1, fitWidth - (installedOnly && starReserve > 0 && !isBrowser(instance) && isStarred(instance) ? starReserve : 0));
                 String groupTitle = groupTitleFor(instance);
                 if (groupTitle != null) {
                     // рядок групи: назва групи, під нею вибрана версія і її стан
@@ -1649,7 +1675,7 @@ public class InstanceTableModel extends AbstractTableModel {
         // 30.11.2026 (власник: «це не буде заважати повідомленням про апдейти?»): у вузькому списку line() скорочує
         // найдовшу частину, тож поруч з «(доступне оновлення)» награний час міг обрізати саме стан. Коли є стан
         // (оновлення, не встановлено до кінця), час не показуємо: він важливіший лише за версію.
-        String[] played = installedOnly && state == null ? part(GREY, com.gummer.launcher.util.PlayTime.label(instance.getPlaySeconds())) : null;
+        String[] played = installedOnly && state == null ? playedPart(instance.getPlaySeconds()) : null;
         if (where != null && state != null) return line(state, played);
         return line(part(GREY, where), state, played);
     }

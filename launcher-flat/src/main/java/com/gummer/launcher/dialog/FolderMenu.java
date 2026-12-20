@@ -325,7 +325,7 @@ final class FolderMenu {
         p.show(invoker, x, y);
     }
 
-    /** Меню порожнього місця «Робочого столу». */
+    /** Меню порожнього місця «Робочого столу» (з 20.12.2026 DesktopPage.emptyMenu з пунктами палітри, тут лише нова папка). */
     static void showEmpty(final Component invoker, int x, int y, final Runnable changed) {
         JPopupMenu p = new JPopupMenu();
         JMenuItem fresh = new JMenuItem(tr("folders.newMenu"));

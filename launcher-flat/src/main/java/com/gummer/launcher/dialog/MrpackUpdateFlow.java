@@ -91,6 +91,50 @@ public final class MrpackUpdateFlow {
         }, SwingExecutor.INSTANCE);
     }
 
+    /**
+     * 20.12.2026 (гаммер, AcceleratedMcWarfare на проді: «тисну перевірити оновлення - воно перевіряє і зникає, навіть
+     * не пише нічого»): «Перевірити оновлення» звичайної збірки (не модпака) лише перечитувало список збірок. Тепер
+     * питає сайти про свої моди гравця (як значок оновлень, але без кешу) і завжди відповідає: є оновлення, тоді
+     * пропонує відкрити «Моди» з кнопкою «Оновити все»; немає, тоді сповіщення. Спільне для трьох виглядів.
+     *
+     * @param openMods відкрити вікно «Моди» цієї збірки
+     */
+    public static void checkMods(final Frame owner, final Launcher launcher, final Instance inst, final Runnable badges,
+                                 final Consumer<Instance> openMods) {
+        final String title = inst.getTitle();
+        if (!com.gummer.launcher.manage.UpdateBadges.canCheck(inst)) {
+            showNotification(owner, owner.getClass(), Notification.Type.SUCCESS, tr("mods.check.nothing", title));
+            return;
+        }
+        final com.google.common.util.concurrent.ListenableFuture<com.gummer.launcher.manage.UpdateBadges.Info> task =
+                launcher.getExecutor().submit(() -> com.gummer.launcher.manage.UpdateBadges.checkNow(inst));
+        ObservableFuture<com.gummer.launcher.manage.UpdateBadges.Info> future = new ObservableFuture<com.gummer.launcher.manage.UpdateBadges.Info>(
+                task, new com.skcraft.concurrency.SettableProgress(tr("mods.check.status"), -1));
+        ProgressDialog.showProgress(owner, future, tr("mrpack.check.title"), tr("mods.check.status"));
+        future.addListener(() -> {
+            com.gummer.launcher.manage.UpdateBadges.Info info;
+            try {
+                info = task.get();
+            } catch (Exception e) {
+                info = null;
+                log.log(Level.WARNING, "Mod update check failed: " + inst.getName(), e.getCause() != null ? e.getCause() : e);
+            }
+            if (badges != null) badges.run();
+            if (info == null) {
+                SwingHelper.showErrorDialog(owner, tr("mrpack.check.failed", title), tr("mrpack.check.title"));
+                return;
+            }
+            log.info("Mod update check for " + inst.getName() + ": " + info.mods + " mods to update");
+            if (info.mods > 0) {
+                if (SwingHelper.confirmDialog(owner, tr("mods.check.found", title, info.mods), tr("mrpack.check.title"))) {
+                    openMods.accept(inst);
+                }
+            } else {
+                showNotification(owner, owner.getClass(), Notification.Type.SUCCESS, tr("mods.check.latest", title));
+            }
+        }, SwingExecutor.INSTANCE);
+    }
+
     /** Оновити збірку до {@code target}. {@code done} отримує збірку після успіху (вікно доставляє гру і завантажувач). */
     public static void start(final Window owner, final Launcher launcher, final Instance instance,
                              final ModrinthBrowse.PackVersion target, final Consumer<Instance> done) {

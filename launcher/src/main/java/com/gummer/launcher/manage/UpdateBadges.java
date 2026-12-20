@@ -184,6 +184,24 @@ public final class UpdateBadges {
         });
     }
 
+    /** 20.12.2026: чи є в збірці що перевіряти (свої моди з відомою версією гри і завантажувачем, або модпак). */
+    public static boolean canCheck(Instance instance) {
+        return eligible(instance);
+    }
+
+    /**
+     * 20.12.2026 (гаммер, AcceleratedMcWarfare: «тисну перевірити оновлення, воно перевіряє і зникає, навіть не пише
+     * нічого»): перевірити одну збірку зараз, у потоці виклику, без кешу; null: не вдалось.
+     */
+    public static Info checkNow(Instance instance) {
+        if (!eligible(instance)) return null;
+        MrpackUpdate.forget(instance);
+        ModUpdates.forgetAll();
+        Info now = compute(instance);
+        if (now != null) store(instance, now);
+        return now;
+    }
+
     private static boolean eq(String a, String b) {
         return a == null ? b == null : a.equals(b);
     }

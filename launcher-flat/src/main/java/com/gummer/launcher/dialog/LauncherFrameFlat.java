@@ -1968,7 +1968,10 @@ public class LauncherFrameFlat extends JFrame {
                         public void actionPerformed(ActionEvent e) {
                             // 19.12.2026 (тест 156): модпак питає сайт про нову версію і пропонує оновитись, як у «Бібліотеці»
                             if (selected.isMrpack()) MrpackUpdateFlow.checkNow(LauncherFrameFlat.this, launcher, selected, LauncherFrameFlat.this::badgesChanged, LauncherFrameFlat.this::refreshInstancesQuietly);
-                            else loadInstances();
+                            // 20.12.2026 (гаммер: «перевірити оновлення - воно перевіряє і зникає, навіть не пише нічого»): звичайна
+                            // збірка питає сайти про свої моди і завжди відповідає (MrpackUpdateFlow.checkMods)
+                            else MrpackUpdateFlow.checkMods(LauncherFrameFlat.this, launcher, selected, LauncherFrameFlat.this::badgesChanged,
+                                    i -> openModsPage(i, InstanceManageDialog.MODS_WINDOW));
                         }
                     });
                     popup.add(menuItem);

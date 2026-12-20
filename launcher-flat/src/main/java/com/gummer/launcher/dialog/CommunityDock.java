@@ -694,6 +694,11 @@ public final class CommunityDock extends JPanel {
     private final AWTEventListener outside = this::onOutside;
 
     private void onOutside(AWTEvent ev) {
+        if (ev.getID() == MouseEvent.MOUSE_RELEASED && closeOnRelease) {
+            closeOnRelease = false;
+            closeAfterPage();
+            return;
+        }
         if (ev.getID() != MouseEvent.MOUSE_PRESSED || !open || !overlay) return;
         Component c = ((MouseEvent) ev).getComponent();
         if (c == null || (c != frame && SwingUtilities.getWindowAncestor(c) != frame)) return;
@@ -717,7 +722,41 @@ public final class CommunityDock extends JPanel {
         List<JComponent> chips = new ArrayList<JComponent>();
         collect(frame.getContentPane(), chips);
         for (JComponent k : chips) if (SwingUtilities.isDescendingFrom(c, k)) return;
-        setOpen(false, true);
+        closeOnRelease = true;
+    }
+
+    /** Натискання поза панеллю було: згорнути, коли кнопку миші відпустять (тоді ж список міняє сторінку). */
+    private boolean closeOnRelease;
+
+    /*
+     * 20.12.2026 (гаммер: «якщо відкрити боковий чат, і перейти на робочий стіл, боковий чат закривається в 3 фпс по
+     * відчуттях»). Лог з його ПК: таке згортання 18-20 кадрів за ~490 мс замість 48 за 300. Той самий клік міняв
+     * сторінку (чи фон збірки), а список міняє її, коли кнопку миші відпускають: перехід знімав вікно в картинки
+     * (25-60 мс, і на перших кадрах ще раз) вже посеред руху панелі. Тепер панель згортається на відпусканні і рушає,
+     * коли картинки переходу встоялись (look.Stills.afterTaken); без переходу одразу. Найдовше чекання 350 мс.
+     */
+    private void closeAfterPage() {
+        SwingUtilities.invokeLater(() -> {
+            if (!open) return;
+            com.gummer.launcher.look.Stills s = com.gummer.launcher.look.Stills.of(frame.getContentPane());
+            if (s == null) {
+                setOpen(false, true);
+                return;
+            }
+            final boolean[] went = {false};
+            final Runnable go = () -> {
+                if (went[0]) return;
+                went[0] = true;
+                if (open) setOpen(false, true);
+            };
+            Timer late = new Timer(350, e -> go.run());
+            late.setRepeats(false);
+            late.start();
+            s.afterTaken(() -> {
+                late.stop();
+                SwingUtilities.invokeLater(go); // не в кадрі переходу, а окремою подією одразу після нього
+            });
+        });
     }
 
     private static boolean inside(Component k, Point screen) {
@@ -2618,6 +2657,11 @@ public final class CommunityDock extends JPanel {
                 if (Community.isIgnored(pl.nick)) continue;
                 (relation(st, pl.nick) == Rel.FRIEND ? friends : rest).add(pl);
             }
+            // 20.12.2026 (гаммер: «Гаммер, потім модератори, потім донатери, потім всі інші»): у кожному розділі
+            // (друзі, гравці); сортування стабільне, тож усередині рівня порядок сервера як був
+            java.util.Comparator<Community.Player> rank = java.util.Comparator.comparingInt(pl -> rank(pl.badges));
+            friends.sort(rank);
+            rest.sort(rank);
             Community.Counts c = Community.counts();
             int anon = c == null ? 0 : Math.max(0, c.launcher - last.size());
             // раз на 20 с приходить майже той самий список: однаковий не перебудовувати (блимання, підсвітка під мишею)
@@ -2652,6 +2696,15 @@ public final class CommunityDock extends JPanel {
             list.revalidate();
             list.repaint();
         }
+    }
+
+    /** Місце в списку онлайн за значками: творець, модератор, донатер, решта. */
+    static int rank(List<String> badges) {
+        if (badges == null) return 3;
+        if (badges.contains("creator")) return 0;
+        if (badges.contains("mod")) return 1;
+        if (badges.contains("donor")) return 2;
+        return 3;
     }
 
     /** Рядок пошуку: голова, нік, онлайн чи ні, «Додати до друзів» (чи стан заявки). Клік по рядку: картка. */

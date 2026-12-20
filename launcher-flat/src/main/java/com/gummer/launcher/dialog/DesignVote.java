@@ -183,6 +183,11 @@ public final class DesignVote extends JPanel {
                 }
 
                 @Override
+                public void mousePressed(MouseEvent e) {
+                    pressedAt = System.currentTimeMillis();
+                }
+
+                @Override
                 public void mouseReleased(MouseEvent e) {
                     // 18.11.2026 (власник: «інколи в повноекранному режимі, коли клацаєш по кнопці зміни дизайну, вона не
                     // спрацьовує»): mouseClicked Swing не шле, якщо миша між натисканням і відпусканням зсунулась хоч на піксель.
@@ -192,6 +197,9 @@ public final class DesignVote extends JPanel {
                 }
             });
         }
+
+        /** Коли натиснули на плашку (меню, відкрите нею, закривається на цьому ж натисканні). */
+        long pressedAt;
 
         abstract void clicked();
 
@@ -302,7 +310,8 @@ public final class DesignVote extends JPanel {
 
         @Override
         void clicked() {
-            if (System.currentTimeMillis() - menuClosedAt < 400) return; // цей клік щойно закрив меню
+            // 20.12.2026: меню закрилось саме цим натисканням (раніше 400 мс до відпускання: неквапливий клік відкривав знову)
+            if (Math.abs(pressedAt - menuClosedAt) < 250) return;
             JPopupMenu menu = new JPopupMenu();
             menu.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
                 @Override

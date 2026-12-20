@@ -287,7 +287,12 @@ public final class DesktopPage extends JPanel {
         JButton style = LookUi.secondary(new JButton(new FunIcon(FunIcon.Kind.PALETTE, 18)));
         style.putClientProperty("FlatLaf.styleClass", null);
         style.setToolTipText(tr("desktop.style"));
-        style.addActionListener(e -> styleMenu(style));
+        // 20.12.2026 (гаммер: «якшо ще раз по палітрі клацнути, вона не закриває меню, а закриває і відкриває його
+        // заново»): той самий механізм, що в смайликів і «Поділитись збіркою» (Emoji.toggleable)
+        Emoji.toggleable(style);
+        style.addActionListener(e -> {
+            if (!Emoji.skipToggle(style)) styleMenu(style);
+        });
         head.setLayout(new MigLayout("insets 18 24 10 24, gap 0, fillx", "[]12[]push[]8[]8[]8[]8[]", "[36!]"));
         head.removeAll();
         // 19.12.2026 ~23:55 (тест 1.46: «в робочому столі обрізаний текст "Пошук у збірках"»): за іменами, а не за
@@ -303,8 +308,31 @@ public final class DesktopPage extends JPanel {
     }
 
     /** 16.12.2026: меню «Оформлення столу»: розмір плиток, свій фон, плитка «Нещодавні». */
-    private void styleMenu(JComponent at) {
+    private void styleMenu(AbstractButton at) {
         JPopupMenu m = new JPopupMenu();
+        Emoji.watch(at, m);
+        fillStyle(m);
+        m.show(at, 0, at.getHeight() + 4);
+    }
+
+    /**
+     * 20.12.2026 (гаммер: «ПКМ по робочому столу - нова папка + все з палітри робочого столу»): права кнопка миші по
+     * порожньому місцю столу. «Нова папка» лише на самому столі (у папці нову не створити), далі пункти палітри.
+     */
+    private void emptyMenu(Component invoker, int x, int y) {
+        JPopupMenu m = new JPopupMenu();
+        if (foldersChanged != null && opened == null) {
+            JMenuItem fresh = new JMenuItem(tr("folders.newMenu"));
+            fresh.addActionListener(e -> FolderMenu.create(invoker, Collections.<String>emptyList(), foldersChanged));
+            m.add(fresh);
+            m.addSeparator();
+        }
+        fillStyle(m);
+        m.show(invoker, x, y);
+    }
+
+    /** Пункти «Оформлення столу»: розмір плиток, фон, як він лягає, темніші плитки, «Нещодавні». */
+    private void fillStyle(JPopupMenu m) {
         ButtonGroup g = new ButtonGroup();
         for (final String s : TILES) {
             JRadioButtonMenuItem x = new JRadioButtonMenuItem(tr("desktop.tiles." + s), s.equals(tiles));
@@ -374,7 +402,6 @@ public final class DesktopPage extends JPanel {
             refresh();
         });
         m.add(recent);
-        m.show(at, 0, at.getHeight() + 4);
     }
 
     /** Файл свого фону столу (у теці лаунчера). */
@@ -928,7 +955,6 @@ public final class DesktopPage extends JPanel {
 
         Board() {
             setOpaque(false);
-            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             setFocusable(true);
             keys();
             MouseAdapter m = new MouseAdapter() {
@@ -996,8 +1022,10 @@ public final class DesktopPage extends JPanel {
                     ToolTipManager.sharedInstance().setEnabled(true);
                     setToolTipText(null);
                     int i = indexAt(e.getPoint());
-                    if (foldersChanged != null && i < 0 && opened == null) FolderMenu.showEmpty(Board.this, e.getX(), e.getY(), foldersChanged);
-                    if (i < 0) return;
+                    if (i < 0) {
+                        emptyMenu(Board.this, e.getX(), e.getY());
+                        return;
+                    }
                     if (items.get(i).folder != null) FolderMenu.show(Board.this, e.getX(), e.getY(), items.get(i).folder, foldersChanged);
                     if (items.get(i).instance == null) return;
                     hover = i;
@@ -1124,6 +1152,9 @@ public final class DesktopPage extends JPanel {
 
         private void track(Point p) {
             int i = indexAt(p);
+            // 20.12.2026 (гаммер: «замість пальця стрілка у вільних місцях»): палець лише над плиткою чи папкою
+            Cursor want = Cursor.getPredefinedCursor(i >= 0 ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR);
+            if (getCursor() != want) setCursor(want);
             boolean real = i >= 0 && items.get(i).instance != null;
             boolean pl = real && onPlay(i, p);
             boolean st = real && onStar(i, p);
@@ -1409,7 +1440,11 @@ public final class DesktopPage extends JPanel {
 
         @Override
         public boolean getScrollableTracksViewportHeight() {
-            return false;
+            // 20.12.2026 (гаммер: «ПКМ по робочому столу спрацьовує лише в прямокутнику зі збірками, нижче не працює»):
+            // плиток менше, ніж на висоту вікна: стіл тягнеться до низу видимої частини, щоб порожнє місце під плитками
+            // теж було столом (права кнопка, клік поза плитками)
+            Container p = getParent();
+            return p instanceof JViewport && getPreferredSize().height < p.getHeight();
         }
     }
 }

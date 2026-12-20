@@ -43,6 +43,12 @@ public final class PackList {
     private PackList() {
     }
 
+    /** Колір c з прозорістю a поверх bg, уже змішаний (непрозорий, щоб текст лишався з ClearType). */
+    static Color opaque(Color c, int a, Color bg) {
+        int b = 255 - a;
+        return new Color((c.getRed() * a + bg.getRed() * b) / 255, (c.getGreen() * a + bg.getGreen() * b) / 255, (c.getBlue() * a + bg.getBlue() * b) / 255);
+    }
+
     /** Підключити вигляд до таблиці: rows(r) дає вміст рядка r (індекс моделі). */
     public static void install(final JTable table, final IntFunction<Row> rows) {
         table.setShowGrid(false);
@@ -193,7 +199,10 @@ public final class PackList {
                 int blockH = ft.getAscent() + (sub ? 2 + fs.getAscent() : 0);
                 int ty = ry + (rh - blockH) / 2 + ft.getAscent();
                 g2.setFont(titleFont);
-                g2.setColor(selected ? Ui.TEXT : Ui.alpha(Ui.TEXT, 235));
+                // 20.12.2026 (тест гаммера: «кліки по модпаках трішки звужують або роблять ширшими назви збірок»): колір з
+                // прозорістю Java малює без ClearType (сірим згладжуванням, літери тонші), тож невибрана назва була вужчою
+                // за вибрану. Той самий відтінок, але непрозорий: змішаний з фоном рядка
+                g2.setColor(selected ? Ui.TEXT : opaque(Ui.TEXT, 235, hovered ? Ui.SURFACE_2 : Ui.SURFACE));
                 g2.drawString(Ui.fit(row.title, ft, right - tx), tx, ty);
                 if (sub) {
                     g2.setFont(subFont);

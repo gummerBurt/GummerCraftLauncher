@@ -155,6 +155,7 @@ public final class Emoji {
                 return true;
             }
         };
+        p.setEditorKit(new EvenKit());
         p.setEditable(false);
         p.setOpaque(false);
         p.setBorder(null);
@@ -164,6 +165,85 @@ public final class Emoji {
         p.setText(text);
         decorate(p.getStyledDocument(), Math.max(16, Math.round(font.getSize2D() * 1.35f)));
         return p;
+    }
+
+    /*
+     * 20.12.2026 (гаммер: «коли ставиш емодзі, між рядками тексту стає більша відстань»). Проба (Segoe UI 13,5):
+     * JTextArea без емодзі дає рядки по 19 px, а цей JTextPane по 20 px (висота шрифту дробова і округлюється вгору),
+     * рядок з картинкою 22 px (картинка 18 px стоїть на базовій лінії і вилазить над літерами). Тепер кожен рядок
+     * рівно висоти шрифту, як у JTextArea, а картинка по центру рядка.
+     */
+    private static final class EvenKit extends StyledEditorKit {
+        private final ViewFactory views = new ViewFactory() {
+            private final ViewFactory base = EvenKit.super.getViewFactory();
+
+            @Override
+            public View create(Element e) {
+                String kind = e.getName();
+                if (AbstractDocument.ContentElementName.equals(kind)) return new EvenLabel(e);
+                if (StyleConstants.IconElementName.equals(kind)) return new EvenIcon(e);
+                return base.create(e);
+            }
+        };
+
+        @Override
+        public ViewFactory getViewFactory() {
+            return views;
+        }
+    }
+
+    private static FontMetrics lineMetrics(View v, Font f) {
+        Container c = v.getContainer();
+        return c != null ? c.getFontMetrics(f) : Toolkit.getDefaultToolkit().getFontMetrics(f);
+    }
+
+    private static final class EvenLabel extends LabelView {
+        EvenLabel(Element e) {
+            super(e);
+        }
+
+        @Override
+        public float getPreferredSpan(int axis) {
+            return axis == Y_AXIS ? lineMetrics(this, getFont()).getHeight() : super.getPreferredSpan(axis);
+        }
+
+        @Override
+        public float getAlignment(int axis) {
+            if (axis != Y_AXIS) return super.getAlignment(axis);
+            FontMetrics fm = lineMetrics(this, getFont());
+            return fm.getAscent() / (float) fm.getHeight();
+        }
+    }
+
+    private static final class EvenIcon extends IconView {
+        EvenIcon(Element e) {
+            super(e);
+        }
+
+        private FontMetrics fm() {
+            Container c = getContainer();
+            return lineMetrics(this, c != null ? c.getFont() : UIManager.getFont("Label.font"));
+        }
+
+        @Override
+        public float getPreferredSpan(int axis) {
+            return axis == Y_AXIS ? fm().getHeight() : super.getPreferredSpan(axis);
+        }
+
+        @Override
+        public float getAlignment(int axis) {
+            if (axis != Y_AXIS) return super.getAlignment(axis);
+            FontMetrics fm = fm();
+            return fm.getAscent() / (float) fm.getHeight();
+        }
+
+        @Override
+        public void paint(Graphics g, Shape a) {
+            Icon icon = StyleConstants.getIcon(getAttributes());
+            if (icon == null) return;
+            Rectangle r = a instanceof Rectangle ? (Rectangle) a : a.getBounds();
+            icon.paintIcon(getContainer(), g, r.x, r.y + (r.height - icon.getIconHeight()) / 2);
+        }
     }
 
     /** Чи є в тексті щось для картинок (щоб звичайні повідомлення лишались легкими JTextArea). */
@@ -225,7 +305,7 @@ public final class Emoji {
      */
     private static final String POP_CLOSED = "gc.popClosed", POP_SKIP = "gc.popSkip";
 
-    static void toggleable(final AbstractButton b) {
+    public static void toggleable(final AbstractButton b) {
         b.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override
             public void mousePressed(java.awt.event.MouseEvent e) {
@@ -236,13 +316,13 @@ public final class Emoji {
         });
     }
 
-    static boolean skipToggle(AbstractButton b) {
+    public static boolean skipToggle(AbstractButton b) {
         boolean skip = b.getClientProperty(POP_SKIP) != null;
         b.putClientProperty(POP_SKIP, null);
         return skip;
     }
 
-    static void watch(final AbstractButton b, JPopupMenu pop) {
+    public static void watch(final AbstractButton b, JPopupMenu pop) {
         pop.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
             @Override
             public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {

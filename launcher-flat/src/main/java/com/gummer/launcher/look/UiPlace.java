@@ -1750,6 +1750,9 @@ public final class UiPlace {
                 tools.add(b);
             }
             addPic.addActionListener(e -> addPicture());
+            // 20.12.2026 (як палітра столу, гаммер: «якшо ще раз клацнути, вона не закриває меню, а закриває і відкриває
+            // його заново»): повторний клік по кнопці меню закриває (dialog.Emoji.toggleable)
+            for (JButton b : new JButton[]{bgBtn, logoBtn, iconBtn}) com.gummer.launcher.dialog.Emoji.toggleable(b);
             bgBtn.addActionListener(e -> artMenu(bgBtn, ART_BG));
             logoBtn.addActionListener(e -> artMenu(logoBtn, ART_LOGO));
             iconBtn.addActionListener(e -> artMenu(iconBtn, ART_ICON));
@@ -2451,11 +2454,27 @@ public final class UiPlace {
         /** Чиє меню закрилось останнім і коли: клік по тій самій кнопці закриває меню, а не відкриває знову. */
         private JComponent dropClosedBy;
         private long dropClosedAt;
+        private static final String PRESS_AT = "gc.dropPressAt";
 
         private void drop(final JComponent anchor, java.util.function.Consumer<JPopupMenu> fill) {
             // 16.12.2026 (гаммер: «Другий клік на будь-яку з цих кнопок має відміняти клік, а він "клікає" знову»):
             // натиск миші спершу закриває відкрите меню, а потім кнопка відкривала його ще раз
-            if (dropClosedBy == anchor && System.currentTimeMillis() - dropClosedAt < 350) {
+            // 20.12.2026 (повторний тест гаммера: «Логотип збірки», «Колір», «Розмір» закривали і відразу знову відкривали
+            // меню, «Прапори раз через раз»): 350 мс рахувались до дії кнопки, а вона приходить на відпусканні, тож
+            // неквапливий клік (миша натиснута ~0,4 с) відкривав меню наново. Тепер важить, чи меню закрилось саме цим
+            // натисканням (час натискання кнопки поруч з часом закриття), скільки б кнопку не тримали.
+            Object pressed = anchor.getClientProperty(PRESS_AT);
+            if (pressed == null) {
+                anchor.putClientProperty(PRESS_AT, 0L);
+                anchor.addMouseListener(new MouseAdapter() {
+                    @Override
+                    public void mousePressed(MouseEvent e) {
+                        anchor.putClientProperty(PRESS_AT, System.currentTimeMillis());
+                    }
+                });
+            }
+            long at = pressed instanceof Long ? (Long) pressed : 0L;
+            if (dropClosedBy == anchor && Math.abs(at - dropClosedAt) < 250) {
                 dropClosedBy = null;
                 return;
             }
@@ -3711,10 +3730,37 @@ public final class UiPlace {
 
         // ---------------------------------------------------------- меню правої кнопки
 
+        /** Для чого меню сцени закрилось останнім і коли (повторна права кнопка по тому самому закриває). */
+        private Object sceneMenuFor;
+        private long sceneMenuAt;
+
         private void menu(Point p) {
             String k = kindAt(p);
             Object what = "block".equals(k) ? slotAt(p) : "decor".equals(k) ? decorAt(p) : "logo".equals(k) ? LOGO : null;
+            // 20.12.2026 (тест гаммера, 177: «на деяких повторний клік не закриває нічого, а закриває і знову відкриває
+            // (логотип збірки)», «Запуск» закривався лише з кількох кліків): натиск, що закрив меню, доходив і сюди та
+            // відкривав його знову. Те саме, що в кнопок смуги ({@link #drop}).
+            final Object key = what != null ? what : k;
+            if (key != null && key.equals(sceneMenuFor) && System.currentTimeMillis() - sceneMenuAt < 350) {
+                sceneMenuFor = null;
+                return;
+            }
             JPopupMenu m = new JPopupMenu();
+            m.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
+                @Override
+                public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
+                }
+
+                @Override
+                public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) {
+                    sceneMenuFor = key;
+                    sceneMenuAt = System.currentTimeMillis();
+                }
+
+                @Override
+                public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) {
+                }
+            });
             if ("splash".equals(k)) {
                 // 16.12.2026 ~19:00 (гаммер: «міняти пульсуючий текст або видаляти його взагалі»)
                 sel = SPLASH;
@@ -3901,7 +3947,9 @@ public final class UiPlace {
 
         /** Кнопки «Фон», «Логотип», «Іконка збірки» на панелі редактора. */
         private void artMenu(JButton anchor, int kind) {
+            if (com.gummer.launcher.dialog.Emoji.skipToggle(anchor)) return;
             JPopupMenu m = new JPopupMenu();
+            com.gummer.launcher.dialog.Emoji.watch(anchor, m);
             artItems(m, kind);
             showMenu(m, anchor, 0, anchor.getHeight());
         }

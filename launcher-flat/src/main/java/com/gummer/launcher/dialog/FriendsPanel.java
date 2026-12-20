@@ -249,7 +249,7 @@ final class FriendsPanel extends JPanel {
         for (Friend f : sorted) {
             if (onlineOnly && !f.online) continue;
             shown++;
-            JPanel row = row();
+            JPanel row = cardRow(f.nick);
             row.add(new JLabel(new AccountUi.Avatar(f, 44, f.online, false)), "spany 2, aligny center");
             row.add(LookUi.title(f.nick, 15f), "growx, wmin 0");
             JButton invite;
@@ -298,7 +298,7 @@ final class FriendsPanel extends JPanel {
         if (!s.incoming.isEmpty()) {
             list.add(AccountUi.section(tr("friends.requestsIn"), s.incoming.size()));
             for (Request r : s.incoming) {
-                JPanel row = row();
+                JPanel row = cardRow(r.nick);
                 row.add(new JLabel(new AccountUi.Avatar(r.nick, 44, null, false)), "spany 2, aligny center");
                 row.add(LookUi.title(r.nick, 15f), "growx, wmin 0");
                 JButton yes = KidUi.iconButton(LookUi.primary(new JButton(tr("friends.accept"))), FunIcon.Kind.CHECK);
@@ -314,7 +314,7 @@ final class FriendsPanel extends JPanel {
         if (!s.outgoing.isEmpty()) {
             list.add(AccountUi.section(tr("friends.requestsOut"), s.outgoing.size()), "gaptop 8");
             for (Request r : s.outgoing) {
-                JPanel row = row();
+                JPanel row = cardRow(r.nick);
                 row.add(new JLabel(new AccountUi.Avatar(r.nick, 36, null, true)), "spany 2, aligny center");
                 JLabel name = LookUi.title(r.nick, 14f);
                 name.setForeground(LookTheme.palette().text2);
@@ -596,6 +596,37 @@ final class FriendsPanel extends JPanel {
     /** Картка рядка: аватар, нік і статус, кнопки праворуч. */
     private static JPanel row() {
         return LookUi.card("insets 10 12 10 12, gap 12 2, fillx", "[][0:0:,grow,fill][]", "");
+    }
+
+    /**
+     * 20.12.2026 (гаммер: «щоб зі списку друзів можна було так само клацнути на друга та побачити його картку, як якщо
+     * клікнути на гравця в списку "онлайн"»): клік по рядку (аватар, нік, стан) відкриває картку гравця. Кнопки рядка
+     * мають свої слухачі миші, тож натискання на них сюди не доходить.
+     */
+    private JPanel cardRow(final String who) {
+        final JPanel row = row();
+        row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        final java.awt.event.MouseAdapter click = new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseReleased(java.awt.event.MouseEvent e) {
+                Component c = e.getComponent();
+                if (SwingUtilities.isLeftMouseButton(e) && c.contains(e.getPoint())) {
+                    PlayerCard.open(SwingUtilities.getWindowAncestor(FriendsPanel.this), who);
+                }
+            }
+        };
+        row.addMouseListener(click);
+        // написи з підказкою (стан, «Хоче грати») ловлять мишу самі: їм той самий клік, кнопкам ні
+        row.addContainerListener(new java.awt.event.ContainerAdapter() {
+            @Override
+            public void componentAdded(java.awt.event.ContainerEvent e) {
+                Component c = e.getChild();
+                if (c instanceof AbstractButton) return;
+                c.addMouseListener(click);
+                c.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            }
+        });
+        return row;
     }
 
     /** Фільтр-«таблетка» над списком друзів. */

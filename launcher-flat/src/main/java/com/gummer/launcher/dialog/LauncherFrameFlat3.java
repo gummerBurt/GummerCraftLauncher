@@ -431,10 +431,17 @@ public class LauncherFrameFlat3 extends JFrame {
         actions.add(versionPanel, "hidemode 3");
         moreButton.setToolTipText(tr("ui3.more"));
         moreButton.getAccessibleContext().setAccessibleName(tr("ui3.more"));
+        moreButton.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mousePressed(java.awt.event.MouseEvent e) {
+                morePressedAt = System.currentTimeMillis();
+            }
+        });
         moreButton.addActionListener(e -> {
             // відкрите меню закривається вже на натисканні, а дія кнопки приходить після відпускання і відкривала
             // його знову: другий клац по «⋯» не закривав меню (16.11.2026, як «Вигляд» у DesignVote)
-            if (System.currentTimeMillis() - instanceMenuClosedAt < 400) return;
+            // 20.12.2026: важить, чи меню закрилось саме цим натисканням (400 мс до відпускання не ловили неквапливий клік)
+            if (Math.abs(morePressedAt - instanceMenuClosedAt) < 250) return;
             Instance sel = getSelectedInstance();
             if (sel != null) popupInstanceMenu(moreButton, 0, moreButton.getHeight() + 4, sel);
         });
@@ -1765,7 +1772,7 @@ public class LauncherFrameFlat3 extends JFrame {
      * @param selected the selected instance, possibly null
      */
     /** Коли меню збірки востаннє закрилось (для кнопки «⋯»). */
-    private long instanceMenuClosedAt;
+    private long instanceMenuClosedAt, morePressedAt;
 
     /** 26.11.2026: «Гра з другом» зробила копію ванільної збірки на Fabric: вибрати її. */
     // ------------------------------------------------------------------ 26.11.2026: реклама «Гри з другом»
@@ -1990,7 +1997,10 @@ public class LauncherFrameFlat3 extends JFrame {
                             // 19.12.2026 (гаммер: «пкм і перевірення оновлення не оновлює»): для модпака одразу питаємо
                             // сайт про нову версію і пропонуємо оновитись, а не лише перечитуємо список збірок
                             if (selected.isMrpack()) MrpackUpdateFlow.checkNow(LauncherFrameFlat3.this, launcher, selected, LauncherFrameFlat3.this::badgesChanged, LauncherFrameFlat3.this::refreshInstancesQuietly);
-                            else loadInstances();
+                            // 20.12.2026 (гаммер: «перевірити оновлення - воно перевіряє і зникає, навіть не пише нічого»): звичайна
+                            // збірка питає сайти про свої моди і завжди відповідає (MrpackUpdateFlow.checkMods)
+                            else MrpackUpdateFlow.checkMods(LauncherFrameFlat3.this, launcher, selected, LauncherFrameFlat3.this::badgesChanged,
+                                    i -> openModsPage(i, InstanceManageDialog.MODS_WINDOW));
                         }
                     });
                     popup.add(menuItem);
