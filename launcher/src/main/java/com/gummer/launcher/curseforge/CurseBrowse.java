@@ -157,7 +157,7 @@ public final class CurseBrowse {
                 break;
             }
             if (file != null) {
-                dependencies(launcher, file, game, loaders, dir, null, missing, conflicts, seen, 0);
+                dependencies(launcher, file, target, game, loaders, dir, null, missing, conflicts, seen, 0);
                 break;
             }
         }
@@ -181,7 +181,7 @@ public final class CurseBrowse {
             for (String loader : loaders) {
                 for (JsonNode f : projectFiles(l, hitId, game, loader).path("files")) {
                     if (f.path("id").asInt() == hit[0]) {
-                        dependencies(l, f, game, loaders, dir, installed, missing, null, seen, 0);
+                        dependencies(l, f, modFile, game, loaders, dir, installed, missing, null, seen, 0);
                         return;
                     }
                 }
@@ -335,8 +335,14 @@ public final class CurseBrowse {
      * з CurseForge за sha1, коли на Modrinth його немає (файл модпака, повернення копії збірки). Мод відомий
      * ({@code modId} з запису модпака) або шукається за назвою файлу ({@code fileName}, до 5 збігів). Береться лише файл
      * з тим самим sha1, тож чужого не буде. Повертає приховану «.назва.part» у {@code dir} або null.
+     * <p>16.12.2026 (гаммер: «Якшо на курсфорджі є, але автор забороняє качати прямо в лаунчер, гравцю пропонується скачка
+     * з курсфорджа в папку завантажені»): файл, який автор дозволяє лише з сайту, раніше тихо пропускався. Тепер з
+     * {@code later} він відкладається, щоб показати одне вікно «Скачай з CurseForge» на всі такі файли
+     * ({@link SiteLater#resolve}); без {@code later}, але з {@code title} вікно одразу на цей файл; без обох як раніше.
+     * Не з потоку інтерфейсу (вікно чекає гравця).</p>
      */
-    public static File fetchBySha1(int modId, String sha1, String fileName, String game, File dir) throws InterruptedException {
+    public static File fetchBySha1(int modId, String sha1, String fileName, String game, File dir, String title, SiteLater later)
+            throws InterruptedException {
         Launcher l = shared;
         if (l == null || sha1 == null || !sha1.matches("[0-9a-fA-F]{40}")) return null;
         List<Integer> ids = new java.util.ArrayList<Integer>();
@@ -356,21 +362,90 @@ public final class CurseBrowse {
             }
         }
         for (int id : ids) {
-            for (String g : new String[]{game, null}) {
+            // 17.12.2026 (тест 1.46 (8), сц. 33): проксі віддає файли мода лише під конкретну версію гри, без неї список
+            // порожній. Тому раніше пошук без версії (повернення копії, файли модпака) на CurseForge не знаходив нічого.
+            // Тепер: версія збірки, далі кожна версія гри з останніх файлів мода (latestFilesIndexes), до 12
+            java.util.LinkedHashSet<String> games = new java.util.LinkedHashSet<String>();
+            if (game != null && !game.isEmpty()) games.add(game);
+            try {
+                for (JsonNode x : projectFiles(l, ID_PREFIX + id, null, null).path("latest")) {
+                    String gv = x.path("game").asText("");
+                    if (gv.matches("[0-9]+([.][0-9]+)+") && games.size() < 12) games.add(gv);
+                }
+            } catch (IOException e) {
+                java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("CurseForge " + id + " versions: " + e.getMessage());
+            }
+            for (String g : games) {
                 try {
                     for (Pick p : files(id, g, null)) {
                         if (!sha1.equalsIgnoreCase(p.sha1)) continue;
-                        File part = fetchQuiet(p, dir);
+                        File part;
+                        try {
+                            part = fetchQuiet(p, dir);
+                        } catch (IOException e) {
+                            if (!NOT_DOWNLOADED.equals(e.getMessage())) throw e;
+                            // автор дозволяє лише з сайту: «Скачай з CurseForge» (зараз або одним вікном потім)
+                            if (later != null) {
+                                later.add(sha1, p);
+                                java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("File " + fileName + " is site-only on CurseForge (" + p.fileName + "), asked later");
+                                return null;
+                            }
+                            if (title == null) throw e;
+                            File got = fetchFromSite(Collections.singletonList(p), dir, title).get(p);
+                            if (got == null) return null;
+                            part = got;
+                        }
                         java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("File " + fileName + " taken from CurseForge (" + p.fileName + ", same sha1)");
                         return part;
                     }
                 } catch (IOException e) {
                     java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("CurseForge " + id + " for " + fileName + ": " + e.getMessage());
                 }
-                if (g == null) break;
             }
         }
         return null;
+    }
+
+    /**
+     * 16.12.2026: файли «лише з сайту», знайдені {@link #fetchBySha1} за sha1, щоб попросити їх одним вікном «Скачай з
+     * CurseForge» наприкінці, а не окремим вікном на кожен файл (повернення копії збірки, файли модпака). Потокобезпечний.
+     */
+    public static final class SiteLater {
+        private final Map<String, Pick> bySha = Collections.synchronizedMap(new java.util.LinkedHashMap<String, Pick>());
+
+        void add(String sha1, Pick p) {
+            bySha.put(sha1.toLowerCase(java.util.Locale.ROOT), p);
+        }
+
+        /** Чи файл з цим sha1 чекає на вікно. */
+        public boolean has(String sha1) {
+            return sha1 != null && bySha.containsKey(sha1.toLowerCase(java.util.Locale.ROOT));
+        }
+
+        public boolean isEmpty() {
+            return bySha.isEmpty();
+        }
+
+        /**
+         * Одне вікно «Скачай з CurseForge» на всі відкладені файли. Повертає sha1 (малими) -> прихована «.назва.part» у
+         * {@code dir} (звірена за sha1); чого гравець не скачав, того немає. Не з потоку інтерфейсу.
+         */
+        public Map<String, File> resolve(File dir, String title) throws InterruptedException {
+            Map<String, File> out = new java.util.HashMap<String, File>();
+            List<Pick> picks;
+            synchronized (bySha) {
+                picks = new ArrayList<Pick>(bySha.values());
+            }
+            if (picks.isEmpty()) return out;
+            Map<Pick, File> got = fetchFromSite(picks, dir, title);
+            synchronized (bySha) {
+                for (Map.Entry<String, Pick> e : bySha.entrySet()) {
+                    File f = got.get(e.getValue());
+                    if (f != null) out.put(e.getKey(), f);
+                }
+            }
+            return out;
+        }
     }
 
     /** Назва для пошуку з назви файлу: «twilightforest-1.20.1-4.3.2508-universal.jar» → «twilightforest». */
@@ -785,7 +860,7 @@ public final class CurseBrowse {
         java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("Installed CurseForge " + kind.projectType + " " + hit.slug + " -> " + target);
         if (installed != null) installed.add(hit.title);
         if (kind == ModrinthBrowse.Kind.MOD) {
-            dependencies(launcher, chosen, game, loaders, dir, installed, missing, conflicts, seen, depth);
+            dependencies(launcher, chosen, target, game, loaders, dir, installed, missing, conflicts, seen, depth);
         }
         return fileName;
     }
@@ -815,10 +890,17 @@ public final class CurseBrowse {
         }
     }
 
-    /** Обов'язкові залежності файлу ставляться, несумісні, що вже є в теці, йдуть у {@code conflicts}. */
-    private static void dependencies(Launcher launcher, JsonNode file, String game, String[] loaders, File dir,
+    /**
+     * Обов'язкові залежності файлу ставляться, несумісні, що вже є в теці, йдуть у {@code conflicts}.
+     * 16.12.2026 (тікет #452, TaCZ Tactical Breaching на Forge 1.20.1): автор записав на CurseForge обов'язковими і TaCZ, і
+     * його порт під NeoForge. TaCZ встановлено, а гравцю було «не знайдено TaCZ NeoForge Port, без нього мод не працює,
+     * вимкни його». Тепер те, чого не знайшлось, звіряється з самим jar ({@code owner}): усе, що він вимагає, вже є в
+     * теці, то й повідомляти нема про що.
+     */
+    private static void dependencies(Launcher launcher, JsonNode file, File owner, String game, String[] loaders, File dir,
                                      List<String> installed, List<String> missing, List<String> conflicts,
                                      java.util.Set<String> seen, int depth) throws InterruptedException {
+        List<String> mine = new java.util.ArrayList<String>();
         for (JsonNode d : file.path("deps")) {
             String id = ID_PREFIX + d.path("modId").asInt();
             boolean required = "required".equals(d.path("type").asText(""));
@@ -847,9 +929,15 @@ public final class CurseBrowse {
             } catch (IOException e) {
                 java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("CurseForge dependency " + dep.slug + " not installed: " + e.getMessage());
                 // 24.11.2026: тоді той самий мод з Modrinth, і лише якщо там теж немає, попередження
-                if (ModrinthBrowse.installSameAs(dep, game, loaders, dir, installed, missing, conflicts, seen, depth + 1) == null
-                        && missing != null) missing.add(dep.title);
+                if (ModrinthBrowse.installSameAs(dep, game, loaders, dir, installed, missing, conflicts, seen, depth + 1) == null) mine.add(dep.title);
             }
+        }
+        if (mine.isEmpty() || missing == null) return;
+        if (com.gummer.launcher.manage.DepFetch.satisfied(owner, dir, loaders, game)) {
+            java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("CurseForge lists " + mine + " for " + owner.getName()
+                    + ", but the mod itself already has everything it requires");
+        } else {
+            missing.addAll(mine);
         }
     }
 
@@ -904,6 +992,11 @@ public final class CurseBrowse {
     }
 
     private static final Map<String, Object[]> VERSIONS = new java.util.concurrent.ConcurrentHashMap<String, Object[]>();
+
+    /** 19.12.2026: «Перевірити оновлення» модпака питає версії заново. */
+    public static void forgetVersions(String projectId) {
+        if (projectId != null) VERSIONS.remove(projectId);
+    }
 
     /** Версії модпака, які лаунчер уміє поставити (відомий завантажувач і версія гри), від новішої; з пам'яті 10 хв. */
     public static List<ModrinthBrowse.PackVersion> versions(Launcher launcher, ModrinthBrowse.Hit hit)

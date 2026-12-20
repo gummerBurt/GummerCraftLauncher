@@ -3,6 +3,7 @@
  */
 package com.gummer.launcher.account;
 
+import com.gummer.launcher.util.LauncherUa;
 import com.gummer.launcher.account.ServerAccount.Login;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.auth.AuthenticationException;
@@ -103,7 +104,7 @@ public final class MicrosoftGc {
             c.setInstanceFollowRedirects(false);
             c.setRequestMethod("POST");
             c.setDoOutput(true);
-            c.setRequestProperty("User-Agent", Toolbox.USER_AGENT);
+            c.setRequestProperty("User-Agent", LauncherUa.USER_AGENT);
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             try (OutputStream os = c.getOutputStream()) {
                 os.write(body.getBytes(StandardCharsets.UTF_8));

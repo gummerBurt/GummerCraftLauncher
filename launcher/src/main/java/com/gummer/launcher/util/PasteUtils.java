@@ -37,7 +37,7 @@ public class PasteUtils {
         try {
             connection = (HttpURLConnection) new URL(pasteURL + "documents").openConnection();
             connection.setRequestMethod("POST");
-            connection.setRequestProperty("User-Agent", Toolbox.USER_AGENT);
+            connection.setRequestProperty("User-Agent", LauncherUa.USER_AGENT);
             connection.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
             connection.setConnectTimeout(10000);
             connection.setReadTimeout(30000);

@@ -53,6 +53,15 @@ public class Instance implements Comparable<Instance> {
     @JsonIgnore private boolean local;
     /** Пак є на диску, але його вже немає в успішно завантаженому списку модпаків CDN (з 1.32). */
     @JsonIgnore private boolean orphaned;
+    /**
+     * 17.12.2026 (тест 1.46, гаммер: в «instances» з'явилась «збірка» copy-mxrthjul лише з порожньою «minecraft»): тека
+     * збірки переїхала під іншу назву (зміна версії Minecraft, «Повернутись»). Цей об'єкт ще живе у вікнах і фонових
+     * задачах, і {@link #getDir()} / {@link #getContentDir()} відтворювали стару теку. Тепер, коли теки вже немає, вони її
+     * не створюють.
+     */
+    @JsonIgnore private volatile boolean dirGone;
+    /** Нова назва теки, коли {@link #dirGone}: папки збірок шукають стару збірку за нею, доки список не перечитано. */
+    @JsonIgnore private volatile String dirNowNamed;
     /** Зі списку v2 (1.32+): група паків (наприклад "main"), або null. */
     @JsonIgnore private String group;
     /**
@@ -76,6 +85,11 @@ public class Instance implements Comparable<Instance> {
      * forge-1.16.5): тип, версія гри і завантажувач беруться з неї, а не з назви теки копії (copy-...). null: не копія.
      */
     private String copyOf;
+    /**
+     * 15.12.2026: не копія, а сама збірка гравця, переведена на іншу версію Minecraft (manage.GameMigrate): технічно теж
+     * тека copy-... з {@link #copyOf}, але слова «копія» і «оригінал залишиться» для неї неправда.
+     */
+    private boolean moved;
     /**
      * 29.11.2026: скільки секунд гра цієї збірки працювала (лаунчер рахує від запуску до закриття процесу). Рахується
      * лише з цієї версії лаунчера: старий час не відновлюється. Копія збірки починає з нуля.
@@ -159,7 +173,9 @@ public class Instance implements Comparable<Instance> {
      */
     @JsonIgnore
     public boolean isVanillaLike() {
-        return isVanilla() || isHorizon();
+        // 17.12.2026 (тест 1.46, гаммер: «дві ваніли поводяться як модовані збірки»): ваніль, імпортована з іншого
+        // лаунчера, це збірка .mrpack без завантажувача; без цього в неї були «Моди» і вікно модів
+        return isVanilla() || isHorizon() || com.gummer.launcher.modrinth.MrpackPacks.isPlainVanilla(this);
     }
 
     /** Версія, яку лаунчер збирає сам з Mojang (Vanilla, Vanilla (Rust), завантажувачі, збірки .mrpack), а не модпак з нашого CDN. */
@@ -212,13 +228,27 @@ public class Instance implements Comparable<Instance> {
         // 28.11.2026 (власник: «прокрутка списків, швидке перемикання між модпаками» гальмують): тека вже є, тож без
         // createParentDirs (канонізує шлях) і mkdir; замір: список 236x716 малювався 34 мс на кадр, з них більше
         // половини тут (FriendReady, значки рядків). Один stat замість кількох звертань
-        if (dir.isDirectory()) return dir;
+        if (dir.isDirectory() || dirGone) return dir;
         try {
             Files.createParentDirs(dir);
             dir.mkdir();
         } catch (IOException ignored) {
         }
         return dir;
+    }
+
+    /** Тека цієї збірки переїхала під іншу назву: старої теки більше не створювати (див. {@link #dirGone}). */
+    @JsonIgnore
+    public void markDirGone(String now) {
+        dirNowNamed = now;
+        dirGone = true;
+    }
+
+    /** Назва, під якою ця збірка лежить зараз: нова назва теки після переїзду, інакше своя. */
+    @JsonIgnore
+    public String currentName() {
+        String n = dirNowNamed;
+        return n != null ? n : getName();
     }
 
     /**
@@ -230,7 +260,7 @@ public class Instance implements Comparable<Instance> {
     @JsonIgnore
     public File getContentDir() {
         File dir = new File(this.dir, "minecraft");
-        if (this.dir == null || dir.isDirectory()) return dir; // 29.11.2026: рядок без теки (Modrinth): не створювати «minecraft» у робочій теці
+        if (this.dir == null || dir.isDirectory() || dirGone) return dir; // 29.11.2026: рядок без теки (Modrinth): не створювати «minecraft» у робочій теці
  // 28.11.2026: як getDir, без звертань до диска, коли тека вже є
         try {
             Files.createParentDirs(dir);

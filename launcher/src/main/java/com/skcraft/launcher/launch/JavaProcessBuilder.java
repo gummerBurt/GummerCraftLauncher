@@ -127,12 +127,40 @@ public class JavaProcessBuilder {
      * @return the split args
      */
     public static List<String> splitArgs(String str) {
-        Matcher matcher = argsPattern.matcher(str);
+        Matcher matcher = argsPattern.matcher(str.trim());
         List<String> parts = new ArrayList<String>();
         while (matcher.find()) {
-            parts.add(matcher.group(1));
+            parts.add(matcher.group(1) != null ? matcher.group(1) : matcher.group(2)); // у лапках: група 2
         }
         return parts;
+    }
+
+    /** Параметри Java, значення яких іде окремим словом. */
+    private static final java.util.Set<String> WITH_VALUE = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "-cp", "-classpath", "--class-path", "-p", "--module-path", "--upgrade-module-path", "--add-modules",
+            "--limit-modules", "--add-opens", "--add-exports", "--add-reads", "--patch-module", "--enable-native-access"));
+
+    /**
+     * 15.12.2026 (тікет #438): у «Опції JVM» вписано число, Java взяла його за назву програми («Could not find or load
+     * main class»), і гра не стартувала. Слово без «-» на початку, яке не є значенням попереднього параметра, з грою не
+     * запускається ніколи, тож пропускається. Сам рядок у налаштуваннях лишається як є, у лозі лише кількість (там
+     * міг бути і пароль).
+     */
+    public static List<String> onlyOptions(List<String> parts) {
+        List<String> out = new ArrayList<String>();
+        int skipped = 0;
+        boolean value = false;
+        for (String p : parts) {
+            if (value || p.startsWith("-") || p.startsWith("@")) {
+                out.add(p);
+                value = !value && WITH_VALUE.contains(p);
+            } else {
+                skipped++;
+            }
+        }
+        if (skipped > 0) java.util.logging.Logger.getLogger(JavaProcessBuilder.class.getName())
+                .warning("JVM options: " + skipped + " word(s) without '-' skipped, Java would take them for the main class");
+        return out;
     }
 
 }

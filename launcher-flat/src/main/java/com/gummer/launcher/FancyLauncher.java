@@ -36,6 +36,7 @@ public class FancyLauncher {
         // com.formdev.flatlaf.util.SystemInfo, тож flatlaf.nativeLibraryPath має бути виставлений раніше (інакше DLL іде в %TEMP%).
         useNativesFromLauncherDir(args);
         UiScaleFit.applySaved(baseDirFromArgs(args)); // теж до AWT: збережений масштаб для малого екрана (1.32)
+        com.gummer.launcher.util.JavaSecurity.applyScreens(baseDirFromArgs(args)); // теж до AWT: кілька моніторів (1.46)
         SwingExtras.enforceMacDefaults(); // tune and enforce macos defaults
         Launcher.setupLogger();
         // 06.12.2026 (прохання гравця): «Закріпити на панелі завдань» на Windows, до першого вікна
@@ -44,6 +45,10 @@ public class FancyLauncher {
         // файл на диску: розпаковувач WebP читав його дрібними шматками, 20 іконок їли 1.6 с процесора, у 6 потоках
         // на мить усі ядра (вікно підвисало, шумів вентилятор). З пам'яті 46 мс
         javax.imageio.ImageIO.setUseCache(false);
+        if (!java.awt.GraphicsEnvironment.isHeadless() && !com.gummer.launcher.look.ScreenGuard.install()) {
+            com.gummer.launcher.util.JavaSecurity.launcherD3dForScreens(
+                    java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices().length, baseDirFromArgs(args));
+        }
         UiScaleFit.fitOrRelaunch(baseDirFromArgs(args)); // вікно не влазить у екран: інший масштаб і перезапуск
         // 08.12.2026 (гаммер: «ці 2-3 секунди виглядають як глюк»): заставка з рядком стану стає на місце картинки launch4j
         // (з новим exe вона вже показана завантажувачем, тоді це лише наступний етап)
@@ -93,10 +98,16 @@ public class FancyLauncher {
                     com.gummer.launcher.account.FriendHeads.start(launcher.getProperties(), launcher.getBaseDir());
                     // 29.11.2026: друзі (зелений кружечок у друзів, поки лаунчер відкритий), лише з акаунтом GummerCraft
                     com.gummer.launcher.account.Friends.start(launcher.getProperties(), launcher.getBaseDir());
+                    // 18.12.2026: спільнота (онлайн у лаунчері, загальний чат), і без акаунта: анонімний сигнал раз на хвилину
+                    com.gummer.launcher.account.Community.start(launcher.getProperties());
+                    // 19.12.2026: постійне з'єднання з підказками «чат змінився», «щось нове в мене» замість частих опитувань
+                    com.gummer.launcher.account.Push.start(launcher.getProperties());
                     // 29.11.2026: дані вікна «Акаунт ГК» (профіль, скіни, розмови) наперед у фоні, щоб воно відкривалось заповненим
                     com.gummer.launcher.account.AccountCache.start(launcher.getProperties(), launcher.getBaseDir());
                     // 29.11.2026: сповіщення про друзів (поверх гри, зі звуком) і відповіді підтримки під час гри
                     com.gummer.launcher.dialog.FriendNotices.start(launcher);
+                    // 18.12.2026: згадки і відповіді в загальному чаті (картка або сповіщення Windows)
+                    com.gummer.launcher.dialog.ChatNotices.start();
                     com.gummer.launcher.dialog.GameSupportWatch.start(launcher);
                     // і класи вікна «Акаунт ГК» у фоні через 3 с після старту: перше відкриття на ~130 мс швидше (проба 29.11)
                     Thread warm = new Thread(() -> {
@@ -155,6 +166,10 @@ public class FancyLauncher {
                     com.gummer.launcher.look.EscCloses.install(); // 20.11.2026: Esc закриває вікна-діалоги, як хрестик
                     com.gummer.launcher.look.FocusVisible.install(); // 20.11.2026: рамка фокусу лише після Tab і стрілок
                     com.gummer.launcher.look.PadNav.install(); // 21.11.2026: стрілки між кнопками, Enter натискає (геймпад Steam Deck)
+                    com.gummer.launcher.look.PadNav.installZones(); // 18.12.2026: Tab між зонами головного вікна, Ctrl+Tab «Встановлені / Додати +»
+                    // 18.12.2026 (тест 1.46 (9), 101): Enter після стрілок у боковому меню вмикає те саме в головному вікні
+                    com.skcraft.launcher.swing.InstanceTable.keyboardEnter = com.gummer.launcher.look.PadNav::keyboard;
+                    com.skcraft.launcher.swing.InstanceTable.keyboardTop = com.gummer.launcher.look.PadNav::above;
                     // 20.11.2026 (власник: «всюди "скасувати"»): стандартні кнопки вікон підтвердження Java теж з мови
                     // лаунчера (українського перекладу в самій Java немає, і там були англійські Cancel, Yes, No)
                     UIManager.put("OptionPane.cancelButtonText", tr("button.cancel"));
@@ -169,13 +184,16 @@ public class FancyLauncher {
                     // Бібліотеки) і показується вже готовим, через два проходи черги подій (без помітної затримки)
                     Window first = launcher.getMainWindowSupplier().get();
                     first.validate();
-                    // 06.12.2026 (власник: «Чому гра просто не може довше побути на цьому екрані завантаження щоб
-                    // підвантажити якомога більше»): заставка закривається з показом вікна, тож вікно показується після
-                    // прогріву значків і описів модів (StartupWarm, не довше 8 с). Чекає окремий потік, потік інтерфейсу
-                    // тим часом доробляє вікно
+                    // 06.12.2026: вікно показувалось лише після прогріву значків і описів модів (StartupWarm, до 8 с).
+                    // 19.12.2026 (тікет #499, гаммер: «те, що не буде збільшувати запуск через більшу кількість збірок»):
+                    // заставка прогріву більше не чекає. Значки першого кадру з минулого запуску (BadgeStore), прогрів і
+                    // перерахунок ідуть у фоні після показу
                     com.gummer.launcher.manage.StartupWarm.start(launcher);
                     Thread show = new Thread(() -> {
-                        com.gummer.launcher.manage.StartupWarm.await();
+                        // 15.12.2026: старі копії «попередня версія» після переходу на іншу версію Minecraft
+                        Thread old = new Thread(() -> com.gummer.launcher.manage.GamePrevious.purge(launcher), "GummerCraft previous versions");
+                        old.setDaemon(true);
+                        old.start();
                         com.gummer.launcher.shared.StartSplash.status(tr("startSplash.open"), 1.0);
                         SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> {
                             // 08.12.2026 (гаммер: «вікно загрузки закрилось --> лаунчер відкрився»): заставка закривається до показу вікна.
@@ -184,6 +202,9 @@ public class FancyLauncher {
                             prepaint(first);
                             com.gummer.launcher.shared.StartSplash.close();
                             first.setVisible(true);
+                            SwingUtilities.invokeLater(() -> log.info("Main window shown at " + ((RootPaneContainer) first).getRootPane().getWidth() + "x"
+                                    + ((RootPaneContainer) first).getRootPane().getHeight() + ", " + (System.currentTimeMillis()
+                                    - java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime()) + " ms after JVM start"));
                             // 09.12.2026 (гаммер: «якщо відкрите вікно, скажімо телеграм, і запустити лаунчер, він лишається під
                             // телеграмом»): Windows не дає вікну, що з'явилось через кілька секунд після запуску, стати поверх
                             // активної програми (захист від крадіжки фокусу), а заставка до того вже закрилась. На мить робимо
@@ -252,18 +273,39 @@ public class FancyLauncher {
             long t0 = System.nanoTime();
             JRootPane root = ((RootPaneContainer) w).getRootPane();
             if (root.getWidth() <= 0 || root.getHeight() <= 0) return;
-            java.awt.geom.AffineTransform at = w.getGraphicsConfiguration().getDefaultTransform();
-            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage((int) Math.ceil(root.getWidth() * at.getScaleX()),
-                    (int) Math.ceil(root.getHeight() * at.getScaleY()), java.awt.image.BufferedImage.TYPE_INT_RGB);
-            Graphics2D g = img.createGraphics();
+            GraphicsConfiguration gc = w.getGraphicsConfiguration();
+            java.awt.geom.AffineTransform at = gc.getDefaultTransform();
+            int pw = (int) Math.ceil(root.getWidth() * at.getScaleX()), ph = (int) Math.ceil(root.getHeight() * at.getScaleY());
+            /*
+             * 19.12.2026 (гаммер: «завантаження на початку, коли ми бачимо зелене "з України з любов'ю"»): малюється у
+             * прискорену картинку, як екран, і двічі. У звичайну картинку малювання йшло програмно, і великий фон потрапляв у
+             * відеопам'ять лише на першому малюванні вже на екрані (сторож EdtWatch: 190-220 мс завмирання одразу після
+             * заставки, FlatBackgroundPanel3.paintScene). Картинка копіюється у відеопам'ять після кількох малювань туди.
+             */
+            java.awt.image.VolatileImage v = null;
             try {
-                g.scale(at.getScaleX(), at.getScaleY());
-                root.paint(g);
-            } finally {
-                g.dispose();
+                // 19.12.2026: логічний розмір, масштаб екрана така картинка має сама (раніше він множився двічі, і під
+                // заставкою готувались фон і літери розміром 156% замість 125%)
+                v = gc.createCompatibleVolatileImage(root.getWidth(), root.getHeight(), Transparency.OPAQUE);
+            } catch (RuntimeException e) {
+                v = null;
             }
-            img.flush();
-            log.info("Main window prepainted in " + (System.nanoTime() - t0) / 1000000 + " ms");
+            for (int pass = 0; pass < (v != null ? 2 : 1); pass++) {
+                Image img = v != null ? v : new java.awt.image.BufferedImage(pw, ph, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                if (v != null) v.validate(gc);
+                Graphics2D g = (Graphics2D) img.getGraphics();
+                try {
+                    if (v == null) g.scale(at.getScaleX(), at.getScaleY());
+                    root.paint(g);
+                } finally {
+                    g.dispose();
+                }
+                if (v == null) img.flush();
+            }
+            if (v != null) v.flush();
+            log.info("Main window prepainted in " + (System.nanoTime() - t0) / 1000000 + " ms at " + root.getWidth() + "x" + root.getHeight()
+                    + (v != null ? " (accelerated)" : ""));
+            com.gummer.launcher.dialog.CommunityDock.prepare(w);
         } catch (Throwable e) {
             log.fine("Main window not prepainted: " + e); // лише прискорення: вікно намалюється саме, як раніше
         }
@@ -304,9 +346,11 @@ public class FancyLauncher {
             // 16.11.2026: свій стиль вікон і сповіщень для кожного вигляду (look.LookTheme, look.Toast)
             com.gummer.launcher.look.LookTheme.apply(look);
             com.gummer.launcher.ui.UiHooks.toast = com.gummer.launcher.look.Toast::show;
-            if (LOOK_CLASSIC.equals(look)) return new FlatLauncherFrame2(launcher);
-            if (LOOK_LIBRARY.equals(look)) return new FlatLauncherFrame3(launcher);
-            return new FlatLauncherFrame(launcher);
+            JFrame frame = LOOK_CLASSIC.equals(look) ? new FlatLauncherFrame2(launcher)
+                    : LOOK_LIBRARY.equals(look) ? new FlatLauncherFrame3(launcher) : new FlatLauncherFrame(launcher);
+            // 18.12.2026: колонка «Спільнота» (чат і онлайн) справа, однаково в усіх трьох виглядах
+            com.gummer.launcher.dialog.CommunityDock.install(frame, launcher);
+            return frame;
         }
     }
 
@@ -470,6 +514,12 @@ public class FancyLauncher {
         if( SystemInfo.isLinux && !com.gummer.launcher.look.LookTheme.LITE ) {
             JFrame.setDefaultLookAndFeelDecorated( true );
             JDialog.setDefaultLookAndFeelDecorated( true );
+        } else if( SystemInfo.isLinux && !com.gummer.launcher.look.PadNav.wanted() ) {
+            // 16.12.2026 (тестер на Linux: «у кожному вікні є кнопки згорнути, розгорнути, закрити, але функціонує тільки
+            // одна»): системна рамка малює всі три й діалогам, де працює лише «закрити». Діалогам рамка FlatLaf: у неї
+            // там лише «закрити». Головне вікно лишається з системною (його перемальовувати при перетягуванні дорого),
+            // у Steam (gamescope) все як було
+            JDialog.setDefaultLookAndFeelDecorated( true );
         }
         // 20.11.2026: на Windows згладжування як у системі (ClearType). Примусове сіре ("on") разом з масштабом 125%
         // стискало Segoe UI 12.5-13 px і робило нерівні відступи між літерами. На Linux без цього тексту згладжування
@@ -482,6 +532,11 @@ public class FancyLauncher {
     public static void enforceUIManagerDefaults() {
         UIManager.getDefaults().put("SplitPane.border", BorderFactory.createEmptyBorder());
         com.gummer.launcher.look.TextFit.install(); // 22.11.2026: написи не обрізаються з масштабом Windows 125-150%
+        // 19.12.2026 (тест 1.46, 61, гаммер: підказки «працює лише коли лаунчер в фокусі. Якщо в фокусі скажімо браузер -
+        // не працює»): FlatLaf ставить ToolTipManager.enableToolTipMode = activeApplication, і Swing показує підказки лише
+        // у вікні з фокусом. Як у звичайних програмах Windows: підказка й тоді, коли лаунчер позаду іншого вікна.
+        UIManager.getDefaults().put("ToolTipManager.enableToolTipMode", "allWindows");
+        com.gummer.launcher.look.TipGuard.install(); // 19.12.2026 (тест 160): підказка, з якої вийшли, не висить
 
         // 01.12.2026 (власник, знімок «Керування збіркою»: список «За назвою / Спершу нові / Є оновлення» інколи
         // відкривається зліва вгорі поза вікном): FlatLaf 3.5.4 на Linux заради тіні робить УСІ спливні вікна (списки,

@@ -61,6 +61,13 @@ public class FlatBackgroundPanel2 extends JPanel {
         int bgX, bgY, bgScale = 100;
         /** 14.12.2026: напис Horizon замість лого (look.HorizonHero, hero=horizon). */
         boolean hero;
+        /** 16.12.2026: логотип і фон з редактора інтерфейсу гравця (UiLayout.Look.scene): частки сцени і множники. */
+        double[] user = com.gummer.launcher.prefs.UiLayout.plainScene();
+        /** 16.12.2026: свій фон «Робочого столу» на всю сцену: як лягає (FlatBackgroundPanel.fitRect), null: звичайний. */
+        String fit;
+
+        double logoAngle() { return user.length > com.gummer.launcher.prefs.UiLayout.LOGO_ANGLE ? user[com.gummer.launcher.prefs.UiLayout.LOGO_ANGLE] : 0; }
+        boolean logoHidden() { return user.length > com.gummer.launcher.prefs.UiLayout.LOGO_HIDDEN && user[com.gummer.launcher.prefs.UiLayout.LOGO_HIDDEN] >= 0.5; }
 
         Scene(String key, Image background, Image logo) {
             this.key = key;
@@ -70,7 +77,21 @@ public class FlatBackgroundPanel2 extends JPanel {
 
         boolean looksSame(Scene o) {
             return o != null && background == o.background && logo == o.logo && logoX == o.logoX && logoY == o.logoY
-                    && logoScale == o.logoScale && bgX == o.bgX && bgY == o.bgY && bgScale == o.bgScale;
+                    && logoScale == o.logoScale && bgX == o.bgX && bgY == o.bgY && bgScale == o.bgScale
+                    && java.util.Arrays.equals(user, o.user) && java.util.Objects.equals(fit, o.fit);
+        }
+    }
+
+    /** Як лягає фон «Робочого столу» (наступна сцена showDesktop). */
+    private String nextFit;
+
+    /** 16.12.2026: «Робочий стіл». bg не null: свій фон столу на всю сцену разом з панеллю внизу, fit як він лягає. */
+    public void showDesktop(Image bg, String fit, boolean animate) {
+        nextFit = bg != null ? fit : null;
+        try {
+            showPack(FlatBackgroundPanel.DESKTOP_LOOK, animate, bg);
+        } finally {
+            nextFit = null;
         }
     }
 
@@ -106,16 +127,7 @@ public class FlatBackgroundPanel2 extends JPanel {
         com.gummer.launcher.look.PackPrewarm.hook(this, this::prewarmBackgrounds);
 
         fadeTimer = new javax.swing.Timer(15, e -> {
-            fade = Math.min(1.0F, (System.currentTimeMillis() - fadeStart) / (float) FADE_MS);
-            if (fade >= 1.0F) {
-                fromFrame = null;
-                toFrame = null;
-                ((javax.swing.Timer) e.getSource()).stop();
-            } else if (toFrame != null && frameBackground(current) != toBackground) {
-                // якісний фон уже готовий: взяти його в перехід, а не підміняти аж після останнього кадру
-                toFrame = renderFrame(current);
-                toBackground = frameBackground(current);
-            }
+            if (!fadeStep()) ((javax.swing.Timer) e.getSource()).stop();
             repaintScene();
         });
         saveTimer = new javax.swing.Timer(400, e -> saveEdits());
@@ -142,6 +154,16 @@ public class FlatBackgroundPanel2 extends JPanel {
 
     /** 17.11.2026: customBackground - свій фон копії збірки (InstanceArt), замість фону типу збірки; null - звичайний. */
     public void showPack(String packName, boolean animate, Image customBackground) {
+        showPack(packName, animate, customBackground, null);
+    }
+
+    /** 16.12.2026: user - логотип і фон з редактора інтерфейсу для цієї збірки (UiLayout.Look.scene), null - звичайні. */
+    public void showPack(String packName, boolean animate, Image customBackground, double[] user) {
+        showPack(packName, animate, customBackground, user, null);
+    }
+
+    /** 16.12.2026: customLogo - свій логотип збірки (InstanceArt.logo) замість логотипа її типу; null - звичайний. */
+    public void showPack(String packName, boolean animate, Image customBackground, double[] user, Image customLogo) {
         Image background = null;
         Image logo = null;
         String key = null;
@@ -164,9 +186,11 @@ public class FlatBackgroundPanel2 extends JPanel {
         currentLayout = layout;
         // 17.11.2026: сторінка Modrinth без лого збірки
         Scene next = new Scene(key, background != null ? background : defaultBackground,
-                FlatBackgroundPanel.isBrowserLook(key) ? FlatBackgroundPanel.NO_LOGO : logo != null ? logo : defaultLogo);
+                FlatBackgroundPanel.isBrowserLook(key) ? FlatBackgroundPanel.NO_LOGO : customLogo != null ? customLogo : logo != null ? logo : defaultLogo);
         applyValues(next);
-        next.hero = com.gummer.launcher.look.HorizonHero.wants(layout);
+        next.hero = customLogo == null && com.gummer.launcher.look.HorizonHero.wants(layout);
+        if (user != null && user.length >= 6 && !FlatBackgroundPanel.isBrowserLook(key)) next.user = com.gummer.launcher.prefs.UiLayout.fullScene(user);
+        next.fit = FlatBackgroundPanel.DESKTOP_LOOK.equals(key) ? nextFit : null;
         if (next.looksSame(current)) {
             current = next;
             return;
@@ -174,6 +198,8 @@ public class FlatBackgroundPanel2 extends JPanel {
         boolean canAnimate = animate && !com.gummer.launcher.look.LookTheme.LITE && isShowing() && getWidth() > 0 && getHeight() > 0;
         if (!canAnimate) {
             fadeTimer.stop();
+            com.gummer.launcher.look.Pacer.stop(this);
+            stills.end();
             fromFrame = toFrame = null;
             current = next;
             fade = 1.0F;
@@ -186,9 +212,11 @@ public class FlatBackgroundPanel2 extends JPanel {
         fromFrame = shown;
         toBackground = frameBackground(next);
         toFrame = renderFrame(next);
+        stills.next();
+        fadeNew = true;
         fade = 0.0F;
         fadeStart = System.currentTimeMillis();
-        fadeTimer.restart();
+        com.gummer.launcher.look.Pacer.start("classic-bg", this, this::fadeStep, this::fadeArea);
         repaintScene();
     }
 
@@ -288,8 +316,17 @@ public class FlatBackgroundPanel2 extends JPanel {
 
     // ------------------------------------------------------------------ геометрія
 
+    /** 16.12.2026: ширина рейки (редактор інтерфейсу гравця може її змінити). */
+    private int railW = com.gummer.launcher.ui2.Ui.RAIL_W;
+
+    public void setRailWidth(int w) {
+        if (w == railW || w <= 0) return;
+        railW = w;
+        repaint();
+    }
+
     Rectangle sceneRect() {
-        int x = com.gummer.launcher.ui2.Ui.RAIL_W;
+        int x = railW;
         return new Rectangle(x, 0, Math.max(1, getWidth() - x), Math.max(1, getHeight() - com.gummer.launcher.ui2.Ui.DOCK_H));
     }
 
@@ -321,11 +358,13 @@ public class FlatBackgroundPanel2 extends JPanel {
         if (image == null) return new Rectangle(scene);
         int iw = image.getWidth(null), ih = image.getHeight(null);
         if (iw <= 0 || ih <= 0) return new Rectangle(scene);
-        double k = Math.max(scene.width / (double) iw, scene.height / (double) ih) * s.bgScale / 100.0;
+        if (s.fit != null) return FlatBackgroundPanel.fitRect(s.fit, iw, ih, scene); // свій фон столу
+        double k = Math.max(scene.width / (double) iw, scene.height / (double) ih) * s.bgScale / 100.0 * s.user[5];
         int w = (int) Math.ceil(iw * k), h = (int) Math.ceil(ih * k);
         int maxX = (w - scene.width) / 2, maxY = (h - scene.height) / 2;
-        int x = scene.x + (scene.width - w) / 2 + clamp(s.bgX, -maxX, maxX);
-        int y = scene.y + (scene.height - h) / 2 + clamp(s.bgY, -maxY, maxY);
+        int ux = (int) Math.round(s.user[3] * scene.width), uy = (int) Math.round(s.user[4] * scene.height); // 16.12.2026: зсув гравця
+        int x = scene.x + (scene.width - w) / 2 + clamp(s.bgX + ux, -maxX, maxX);
+        int y = scene.y + (scene.height - h) / 2 + clamp(s.bgY + uy, -maxY, maxY);
         return new Rectangle(x, y, w, h);
     }
 
@@ -337,12 +376,12 @@ public class FlatBackgroundPanel2 extends JPanel {
         int maxW = Math.min(LOGO_MAX_W, scene.width - 2 * com.gummer.launcher.ui2.Ui.S6);
         int maxH = Math.min(LOGO_MAX_H, scene.height / 4);
         if (maxW <= 0 || maxH <= 0) return null;
-        double k = Math.min(1.0, Math.min(maxW / (double) r.width, maxH / (double) r.height)) * s.logoScale / 100.0;
+        double k = Math.min(1.0, Math.min(maxW / (double) r.width, maxH / (double) r.height)) * s.logoScale / 100.0 * s.user[2];
         int w = Math.max(1, (int) Math.round(r.width * k)), h = Math.max(1, (int) Math.round(r.height * k));
-        int cx = scene.x + scene.width / 2 + s.logoX;
+        int cx = scene.x + scene.width / 2 + s.logoX + (int) Math.round(s.user[0] * scene.width);
         // 17.11.2026 (власник: «в класиці проблеми тільки з логотипами - їх треба в повноекранці попіднімати»): у
         // найменшому вікні центр лого ~150 px від верху сцени; вище вікно лого вже не опускає
-        int cy = scene.y + (int) Math.min(Math.round(scene.height * LOGO_CENTER_Y), 150) + s.logoY;
+        int cy = scene.y + (int) Math.min(Math.round(scene.height * LOGO_CENTER_Y), 150) + s.logoY + (int) Math.round(s.user[1] * scene.height);
         return new Rectangle(cx - w / 2, cy - h / 2, w, h);
     }
 
@@ -357,6 +396,74 @@ public class FlatBackgroundPanel2 extends JPanel {
         }
         super.paintChildren(g);
     }
+
+    /** 19.12.2026: у кадрах переходу і під рухом панелі чатів фон з усім на ньому малюється з готових картинок (look.Stills). */
+    private final com.gummer.launcher.look.Stills stills = new com.gummer.launcher.look.Stills(this, g -> super.paint(g));
+
+    @Override
+    public void paint(Graphics g) {
+        if (stills == null || !stills.paint(g)) super.paint(g);
+    }
+
+    /** Перехід щойно почато, картинок ще немає. */
+    private boolean fadeNew;
+
+    /** 19.12.2026: сторінка вікна зараз зміниться: тримати на екрані знімок, зроблений до змін (look.Stills.freeze). */
+    public void freezePage() {
+        stills.freeze();
+    }
+
+    /** Сторінка змінилась. Якщо фон лишився той самий (перехід не почато), перетекти саму сторінку. */
+    public void startPage() {
+        if (!stills.frozen() || fadeNew) return;
+        fadeNew = true;
+        fade = 0.0F;
+        fadeStart = System.currentTimeMillis();
+        com.gummer.launcher.look.Pacer.start("classic-bg", this, this::fadeStep, this::fadeArea);
+    }
+
+    // 19.12.2026 (гаммер: «плавність як на айфоні»): кадри переходу з окремого потоку (look.Pacer), а не з таймера
+    // Swing, який на Windows тикає раз на ~15,6 мс з пропусками (~55 fps на переході)
+    private boolean fadeStep() {
+        if (fadeNew) {
+            // якісний фон, якщо його ще немає, рахується у фоні 20-40 мс: перехід починається вже з ним
+            if (com.gummer.launcher.look.DevicePixels.waiting(this) && System.currentTimeMillis() - fadeStart < 200) return true;
+            if (toFrame != null && frameBackground(current) != toBackground) {
+                toFrame = renderFrame(current);
+                toBackground = frameBackground(current);
+            }
+            pageMoved = stills.frozen();
+            fadeNew = false; // 19.12.2026: картинки «як було» і «як буде» з кнопками і чатом, далі відлік часу
+            final float[] now = {0.0F};
+            stills.begin(() -> {
+                now[0] = fade;
+                fade = 0.0F;
+            }, () -> fade = 1.0F, () -> fade = now[0], true);
+            fadeStart = System.currentTimeMillis();
+        }
+        fade = Math.min(1.0F, (System.currentTimeMillis() - fadeStart) / (float) FADE_MS);
+        if (fade < 1.0F) stills.alpha(ease(fade));
+        if (fade >= 1.0F) {
+            stills.end();
+            fromFrame = null;
+            toFrame = null;
+        } else if (toFrame != null && frameBackground(current) != toBackground) {
+            // якісний фон уже готовий: взяти його в перехід, а не підміняти аж після останнього кадру
+            toFrame = renderFrame(current);
+            toBackground = frameBackground(current);
+            stills.refresh();
+        }
+        if (editor != null && editor.isVisible()) editor.repaint();
+        return fade < 1.0F;
+    }
+
+    /** Що малює кадр переходу: сцену, а коли змінюється сторінка, то і рейку та панель запуску. */
+    private Rectangle fadeArea() {
+        return stills.swapping() || pageMoved ? new Rectangle(0, 0, getWidth(), getHeight()) : sceneRect();
+    }
+
+    /** Йде перехід сторінки: останній кадр (картинок уже немає) теж на все вікно. */
+    private boolean pageMoved;
 
     private void repaintScene() {
         Rectangle r = sceneRect();
@@ -384,14 +491,31 @@ public class FlatBackgroundPanel2 extends JPanel {
                 snap(g2, bleed(scene));
                 paintContent(g2, scene, current, deviceScale(g2));
             }
+            // 16.12.2026: свої картинки гравця з редактора інтерфейсу, над фоном і логотипом, під усіма кнопками
+            if (decorPainter != null) {
+                g2.setComposite(AlphaComposite.SrcOver);
+                decorPainter.accept(g2, this);
+            }
         } finally {
             g2.dispose();
         }
     }
 
+    /** 16.12.2026: малює свої картинки гравця (look.UiPlace.paintDecor), null: немає редактора інтерфейсу. */
+    private java.util.function.BiConsumer<Graphics2D, Component> decorPainter;
+
+    public void setDecorPainter(java.util.function.BiConsumer<Graphics2D, Component> p) {
+        decorPainter = p;
+        repaint();
+    }
+
     /** Фон, затемнення під текстом і логотип однієї збірки. */
     private void paintContent(Graphics2D g2, Rectangle scene, Scene s, double ds) {
         Rectangle b = bgRect(scene, s);
+        if (s.fit != null && !b.contains(bleed(scene))) {
+            g2.setColor(new Color(12, 13, 16)); // «Вписати», «По центру»: поля темні
+            g2.fill(bleed(scene));
+        }
         if (s.background != null) {
             com.gummer.launcher.look.DevicePixels.draw(g2, scaledBackground(s.background, b.width, b.height, ds), b.x, b.y, b.width, b.height);
         } else {
@@ -417,13 +541,19 @@ public class FlatBackgroundPanel2 extends JPanel {
             }
             return;
         }
-        Rectangle l = logoRect(scene, s);
+        Rectangle l = s.logoHidden() ? null : logoRect(scene, s); // 16.12.2026: логотип можна прибрати в редакторі
         if (l != null) {
             // 16.11.2026: логотип масштабується один раз під розмір і масштаб екрана, кадр переходу лише копіює пікселі
             Rectangle r = logoBounds.get(s.logo);
             int lw = com.gummer.launcher.look.DevicePixels.px(l.width, ds), lh = com.gummer.launcher.look.DevicePixels.px(l.height, ds);
             BufferedImage li = com.gummer.launcher.look.DevicePixels.cached(s.logo, r.x, r.y, r.width, r.height, lw, lh, true);
-            com.gummer.launcher.look.DevicePixels.draw(g2, li, l.x, l.y, l.width, l.height);
+            Graphics2D lg = (Graphics2D) g2.create();
+            try {
+                if (s.logoAngle() != 0) lg.rotate(Math.toRadians(s.logoAngle()), l.getCenterX(), l.getCenterY());
+                com.gummer.launcher.look.DevicePixels.draw(lg, li, l.x, l.y, l.width, l.height);
+            } finally {
+                lg.dispose();
+            }
         }
     }
 
@@ -627,6 +757,79 @@ public class FlatBackgroundPanel2 extends JPanel {
         repaintScene();
     }
 
+    // ------------------------------------------------------------------ 16.12.2026: редактор інтерфейсу гравця (look.UiPlace)
+
+    /** Логотип і фон збірки, яку видно, для редактора інтерфейсу гравця. */
+    public com.gummer.launcher.look.UiPlace.Scenery scenery() {
+        return new com.gummer.launcher.look.UiPlace.Scenery() {
+            @Override
+            public Rectangle logoBounds(Component in) {
+                if (current.hero || current.logo == null || current.logo == FlatBackgroundPanel.NO_LOGO || current.logoHidden()) return null;
+                Rectangle l = logoRect(sceneRect(), current);
+                if (l == null) return null;
+                l = com.gummer.launcher.look.UiPlace.turned(l, current.logoAngle(), l.getCenterX(), l.getCenterY());
+                return SwingUtilities.convertRectangle(FlatBackgroundPanel2.this, l, in);
+            }
+
+            @Override
+            public void moveLogo(int dx, int dy) {
+                stopFade();
+                Rectangle scene = sceneRect();
+                double[] u = current.user;
+                u[0] = clampD(u[0] + dx / (double) scene.width, -1, 1);
+                u[1] = clampD(u[1] + dy / (double) scene.height, -1, 1);
+                repaintScene();
+            }
+
+            @Override
+            public void scaleLogo(double factor) {
+                stopFade();
+                double[] u = current.user;
+                u[2] = clampD(u[2] * factor, com.gummer.launcher.prefs.UiLayout.LOGO_MIN, com.gummer.launcher.prefs.UiLayout.LOGO_MAX);
+                repaintScene();
+            }
+
+            @Override
+            public void moveBackground(int dx, int dy) {
+                stopFade();
+                Rectangle scene = sceneRect();
+                double[] u = current.user;
+                Rectangle before = bgRect(scene, current);
+                u[3] = clampD(u[3] + dx / (double) scene.width, -1, 1);
+                u[4] = clampD(u[4] + dy / (double) scene.height, -1, 1);
+                // фон упирається в край: не копити зсув, який нічого не міняє
+                Rectangle after = bgRect(scene, current);
+                if (after.x - before.x != dx) u[3] -= (dx - (after.x - before.x)) / (double) scene.width;
+                if (after.y - before.y != dy) u[4] -= (dy - (after.y - before.y)) / (double) scene.height;
+                repaintScene();
+            }
+
+            @Override
+            public void scaleBackground(double factor) {
+                stopFade();
+                double[] u = current.user;
+                u[5] = clampD(u[5] * factor, 1.0, com.gummer.launcher.prefs.UiLayout.BG_MAX);
+                repaintScene();
+            }
+
+            @Override
+            public double[] values() {
+                return current.user.clone();
+            }
+
+            @Override
+            public void setValues(double[] v) {
+                stopFade();
+                current.user = v != null && v.length >= 6 ? com.gummer.launcher.prefs.UiLayout.fullScene(v) : com.gummer.launcher.prefs.UiLayout.plainScene();
+                repaintScene();
+            }
+        };
+    }
+
+    private static double clampD(double v, double min, double max) {
+        return Math.max(min, Math.min(max, v));
+    }
+
     /** Поточні значення збірки одним рядком для підказки редактора. */
     String editSummary() {
         Scene s = current;
@@ -678,6 +881,8 @@ public class FlatBackgroundPanel2 extends JPanel {
     private void stopFade() {
         if (fromFrame != null) {
             fadeTimer.stop();
+            com.gummer.launcher.look.Pacer.stop(this);
+            stills.end();
             fromFrame = toFrame = null;
             fade = 1.0F;
         }

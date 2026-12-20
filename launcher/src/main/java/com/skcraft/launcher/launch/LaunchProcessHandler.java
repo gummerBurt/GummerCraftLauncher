@@ -210,6 +210,11 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
             log.info("Game exited with code 0 after it saved a crash report: treated as a crash");
             exit = 1;
         }
+        // 18.12.2026 (тікет #485): Windows закрила процес помилкою вже після звичайного виходу з гри
+        if (instance != null && com.gummer.launcher.crash.CrashAnalyzer.diedAfterQuit(instance, startedAt, console, exit)) {
+            log.info("Game exited with code " + exit + " after a normal quit (Stopping!), no crash report: not a crash");
+            exit = 0;
+        }
         final int exitCode = exit;
         // 25.11.2026 (тікет #111): гра, що падає до старту свого логу (код 1, без logs/latest.log і crash-report),
         // лишала звернення без тексту помилки: він був лише у вікні «Консоль». Хвіст консолі цього запуску кладемо в теку
@@ -223,6 +228,21 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         // 0. Раніше це вважалось чистим закриттям: відмітку вильоту прибирало, і «Помічник» казав «все добре»
         final boolean modFail = exitCode == 0 && instance != null && diagnosis == null && stuckOnModErrors(console);
         if (modFail) log.info("Game closed from the mod loading error screen: counted as a failed launch");
+        // 19.12.2026 (тест 66, гаммер: «вікна вильоту не було»): після екрана помилок модів і «Вийти з гри» причину ніхто не
+        // розбирав, хоча вона та сама, що при вильоті (мод прибитий до версії модлоадера, битий файл мода). Розбираємо, і
+        // якщо причина конкретна, показуємо те саме вікно з кнопками «Вимкнути» та «Оновити»
+        if (modFail) {
+            try {
+                com.gummer.launcher.crash.CrashAnalyzer.Diagnosis d = com.gummer.launcher.crash.CrashAnalyzer.analyze(instance, startedAt, console, 1);
+                if (d != null && !"unknown".equals(d.key)) {
+                    com.gummer.launcher.crash.CrashAnalyzer.lookForUpdate(instance, d);
+                    diagnosis = d;
+                    log.info("Mod loading error screen, diagnosis: " + d.key);
+                }
+            } catch (RuntimeException e) {
+                log.log(Level.WARNING, "Crash analysis of the mod loading error screen failed", e);
+            }
+        }
         if (exitCode == 0 && instance != null && diagnosis == null && !modFail) com.gummer.launcher.crash.RecentMods.markOk(instance, startedAt);
         if (exitCode != 0 && instance != null) {
             try {
@@ -243,6 +263,23 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                 crash != null ? crash.key : modFail ? "modfail" : null);
         // 02.12.2026: анонімна статистика «що казала перевірка перед запуском і чим скінчилась гра» (HelperStats)
         com.gummer.launcher.stats.HelperStats.gameEnded(launcher, instance, startedAt, exitCode, console, crash);
+
+        // 16.12.2026 (тікет #453): Horizon оновлюється сам, і після цього частина модів може не завантажитись
+        if (instance != null && instance.isHorizon()) {
+            try {
+                final java.util.List<String> lost = com.gummer.launcher.horizon.HorizonCompat.afterGame(launcher.getBaseDir(), instance.getContentDir());
+                if (!lost.isEmpty()) {
+                    log.info("Horizon mods this build refuses: " + lost);
+                    final javax.swing.Timer later = new javax.swing.Timer(1500, e -> com.gummer.launcher.popup.ShowNotification.showNotification(null,
+                            LaunchProcessHandler.class, com.gummer.launcher.popup.Notification.Type.WARNING,
+                            com.skcraft.launcher.util.SharedLocale.tr("hmods.lostToast", String.join(", ", lost))));
+                    later.setRepeats(false);
+                    later.start();
+                }
+            } catch (RuntimeException e) {
+                log.log(Level.WARNING, "Horizon mod check after the game failed", e);
+            }
+        }
 
         // Restore the launcher
         SwingUtilities.invokeLater(new Runnable() {
@@ -323,6 +360,8 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
     private long portLogPos = -1;
     /** 09.12.2026 (тікет #315): у цьому запуску було підключення до світу в локальній мережі. */
     private boolean lanSeen;
+    /** 20.12.2026 (тікети #524-#527): вікно про регістр ніка в цьому запуску вже показано. */
+    private volatile boolean nickCaseShown;
 
     /**
      * 30.11.2026 (тікет #174): гравець ввів у «Пряме підключення» лише порт з чату (54778) без адреси, гра пише «Невідомий
@@ -360,6 +399,21 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                             JOptionPane.INFORMATION_MESSAGE);
                 }
             });
+        }
+        // 20.12.2026 (тікети #524-#527): сервер не пустив нік через великі літери: запропонувати «Перейменувати»
+        if (!nickCaseShown && offlineNick != null) {
+            final com.gummer.launcher.support.DisconnectReport kick =
+                    com.gummer.launcher.support.DisconnectReport.wrongCaseInLog(instance.getContentDir(), text, offlineNick);
+            if (kick != null) {
+                nickCaseShown = true;
+                log.info("The server refused the nickname because of its letter case: " + kick);
+                SwingUtilities.invokeLater(new Runnable() {
+                    @Override
+                    public void run() {
+                        showWrongCaseNick(kick, kick.wrongCaseNick());
+                    }
+                });
+            }
         }
         final String port = com.gummer.launcher.support.DisconnectReport.portOnlyConnect(chunk.substring(0, nl + 1));
         if (port == null) {
@@ -447,7 +501,9 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                 break;
             }
         }
-        com.gummer.launcher.ui.UiHooks.Support support = com.gummer.launcher.ui.UiHooks.support;
+        // чужий сервер: наша підтримка там нічого не змінить
+        com.gummer.launcher.ui.UiHooks.Support support = report.isOurServer() ? com.gummer.launcher.ui.UiHooks.support : null;
+        if (local == null && !report.isOurServer()) return;
         String text = tr(local != null ? "disconnect.nickCase.textLocal" : "disconnect.nickCase.text", right, wrong);
         String renameLabel = tr("disconnect.nickCase.rename", right), supportLabel = tr("disconnect.nickCase.support");
         java.util.List<Object> options = new java.util.ArrayList<>();
@@ -532,6 +588,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                 com.gummer.launcher.ui.UiHooks.Support support = com.gummer.launcher.ui.UiHooks.support;
                 String[] nicks = report.wrongCaseNick();
                 if (nicks != null) {
+                    nickCaseShown = true;
                     showWrongCaseNick(report, nicks);
                 } else if (com.gummer.launcher.support.DisconnectReport.isPortOnly(report.server)) {
                     showPortOnlyHint(report.server.replace(":25565", ""));

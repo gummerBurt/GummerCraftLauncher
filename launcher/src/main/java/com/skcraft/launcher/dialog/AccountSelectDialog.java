@@ -106,10 +106,7 @@ public class AccountSelectDialog extends JDialog {
         String sub = subColor != null ? String.format("#%06X", subColor.getRGB() & 0xFFFFFF) : "#9A9A9A";
         addMicrosoftButton.setText("<html><div style='text-align:center'>" + SharedLocale.tr("accounts.addMicrosoft")
                 + "<br><span style='font-size:85%;color:" + sub + "'>" + SharedLocale.tr("accounts.addMicrosoftSub") + "</span></div></html>");
-        Dimension tall = new Dimension(minButtonWidth, minButtonHeight + 16);
-        addMicrosoftButton.setPreferredSize(tall);
-        addMicrosoftButton.setMinimumSize(tall);
-        addMicrosoftButton.setMaximumSize(new Dimension(Integer.MAX_VALUE, tall.height));
+        setButtonSize(addMicrosoftButton, minButtonHeight + 16);
 
         // --- Account List Panel ---
         JScrollPane accountPane = new JScrollPane(accountList);
@@ -502,9 +499,19 @@ public class AccountSelectDialog extends JDialog {
 
     // helper method to set uniform size
     private void setButtonSize(JButton button) {
-        Dimension size = new Dimension(minButtonWidth, minButtonHeight);
+        setButtonSize(button, minButtonHeight);
+    }
+
+    /**
+     * 16.12.2026 (тестер на Linux: «Додати локальний а...»): розмір не менший за сам текст. Було рівно 230x35, а шрифт
+     * Linux ширший і вищий за Segoe UI, тож підписи обрізались. Запас 24 px: до показу вікна текст міряється трохи вужчим.
+     */
+    private void setButtonSize(JButton button, int minHeight) {
+        button.setPreferredSize(null);
+        Dimension own = button.getPreferredSize();
+        Dimension size = new Dimension(Math.max(minButtonWidth, own.width + 24), Math.max(minHeight, own.height));
         button.setPreferredSize(size);
         button.setMinimumSize(size);
-        button.setMaximumSize(new Dimension(Integer.MAX_VALUE, minButtonHeight)); // Allows expansion only horizontally
+        button.setMaximumSize(new Dimension(Integer.MAX_VALUE, size.height)); // Allows expansion only horizontally
     }
 }

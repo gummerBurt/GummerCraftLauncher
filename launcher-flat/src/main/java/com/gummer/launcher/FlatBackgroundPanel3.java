@@ -80,13 +80,76 @@ public class FlatBackgroundPanel3 extends JPanel {
         com.gummer.launcher.look.PackPrewarm.hook(this, this::prewarmBackgrounds);
 
         fadeTimer = new Timer(16, e -> {
-            fade = Math.min(1.0F, (System.currentTimeMillis() - fadeStart) / (float) FADE_MS);
-            if (fade >= 1.0F) {
-                previous = null;
-                ((Timer) e.getSource()).stop();
-            }
+            if (!fadeStep()) ((Timer) e.getSource()).stop();
             repaint();
         });
+    }
+
+    /** 19.12.2026: сторінка вікна зараз зміниться: тримати на екрані знімок, зроблений до змін (look.Stills.freeze). */
+    public void freezePage() {
+        stills.freeze();
+    }
+
+    /** Сторінка змінилась. Якщо фон лишився той самий (перехід не почато), перетекти саму сторінку. */
+    public void startPage() {
+        if (!stills.frozen() || fadeNew) return;
+        fadeNew = true;
+        kicked = false;
+        fade = 0.0F;
+        fadeStart = System.currentTimeMillis();
+        com.gummer.launcher.look.Pacer.start("library-bg", this, this::fadeStep);
+    }
+
+    // 19.12.2026 (гаммер: «плавність як на айфоні»): кадри переходу з окремого потоку (look.Pacer), а не з таймера
+    // Swing, який на Windows тикає раз на ~15,6 мс з пропусками (~55 fps на переході)
+    private boolean fadeStep() {
+        if (fadeNew) {
+            if (!kicked) {
+                // якісний фон під розмір вікна, якщо його ще немає, рахується у фоні 20-40 мс: перехід починається з ним,
+                // інакше посеред руху чіткий фон заміняв би тимчасовий і картинки знімались би двічі
+                kicked = true;
+                Graphics2D k = new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_RGB).createGraphics();
+                if (getGraphicsConfiguration() != null) k.setTransform(getGraphicsConfiguration().getDefaultTransform());
+                paintScene(k, current, 1.0F);
+                k.dispose();
+            }
+            if (com.gummer.launcher.look.DevicePixels.waiting(this) && System.currentTimeMillis() - fadeStart < 200) return true;
+            kicked = false;
+            fadeNew = false; // 19.12.2026: картинки «як було» і «як буде», далі відлік часу (як у FlatBackgroundPanel)
+            final Scene was = previous;
+            final float[] now = {0.0F}; // знімок може повторитись посеред переходу: частку повернути, яка була
+            stills.begin(() -> {
+                now[0] = fade;
+                previous = was;
+                fade = 0.0F;
+            }, () -> {
+                previous = null;
+                fade = 1.0F;
+            }, () -> {
+                previous = was;
+                fade = now[0];
+            }, true);
+            fadeStart = System.currentTimeMillis();
+        }
+        fade = Math.min(1.0F, (System.currentTimeMillis() - fadeStart) / (float) FADE_MS);
+        if (fade >= 1.0F) {
+            previous = null;
+            stills.end();
+            return false;
+        }
+        stills.alpha(fade);
+        return true;
+    }
+
+    /** Перехід щойно почато, картинок ще немає. */
+    private boolean fadeNew, kicked;
+
+    /** 19.12.2026: у кадрах переходу і під рухом панелі чатів фон з усім на ньому малюється з готових картинок (look.Stills). */
+    private final com.gummer.launcher.look.Stills stills = new com.gummer.launcher.look.Stills(this, g -> super.paint(g));
+
+    @Override
+    public void paint(Graphics g) {
+        if (stills == null || !stills.paint(g)) super.paint(g);
     }
 
     private static Image read(String path) {
@@ -136,17 +199,22 @@ public class FlatBackgroundPanel3 extends JPanel {
 
         if (!animate || com.gummer.launcher.look.LookTheme.LITE) {
             fadeTimer.stop();
+            com.gummer.launcher.look.Pacer.stop(this);
+            stills.end();
             previous = null;
             current = next;
             fade = 1.0F;
             repaint();
             return;
         }
+        stills.next();
         previous = current;
         current = next;
+        fadeNew = true;
+        kicked = false;
         fade = 0.0F;
         fadeStart = System.currentTimeMillis();
-        fadeTimer.restart();
+        com.gummer.launcher.look.Pacer.start("library-bg", this, this::fadeStep);
         repaint();
     }
 
@@ -260,7 +328,7 @@ public class FlatBackgroundPanel3 extends JPanel {
         double k = Math.max(W / (double) iw, H / (double) ih);
         int w = (int) Math.ceil(iw * k), h = (int) Math.ceil(ih * k);
         // 16.11.2026: кроки навпіл + бікубічний замість getScaledInstance (той стояв у потоці інтерфейсу), спільний кеш
-        java.awt.image.BufferedImage img = com.gummer.launcher.look.DevicePixels.cachedQuick(image, w, h, false, this);
+        java.awt.image.BufferedImage img = com.gummer.launcher.look.DevicePixels.cachedQuick(image, w, h, false, com.gummer.launcher.look.DevicePixels.target(this, sx));
         double kl = k / sx; // зсув фону з frame_*.properties задано в пікселях картинки
         int x = (W - w) / 2 + (int) Math.round(s.backgroundDx * kl * sx);
         int y = (H - h) / 2 + (int) Math.round(s.backgroundDy * kl * sy);
@@ -302,6 +370,11 @@ public class FlatBackgroundPanel3 extends JPanel {
     private void paintLogo3(Graphics2D g2, Scene s, float alpha) {
         Image image = s.logo;
         if (image == null || alpha <= 0.0F || logoSlot == null) return;
+        if (stills.taking()) { // логотипи двох збірок перетікають не так, як фон: їхнє місце наживо
+            Rectangle zone = new Rectangle(logoSlot);
+            zone.grow(3, 3);
+            stills.live(zone);
+        }
         if (s.hero) {
             // 14.12.2026: напис Horizon у слоті героя, притиснутий до лівого нижнього кута, цілим кроком пікселя
             double hds = com.gummer.launcher.look.DevicePixels.scale(g2);

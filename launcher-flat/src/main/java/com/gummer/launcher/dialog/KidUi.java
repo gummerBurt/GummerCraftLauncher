@@ -45,6 +45,9 @@ final class KidUi {
 
     static final int W = 540;
 
+    /** 16.12.2026 (гаммер: «зроби картки нижчими трохи ... шоб скролити було легше»): нижчі картки «Налаштувань збірки». */
+    static final boolean LOW = false; // 16.12.2026 гаммер: «Поверни розмір карток як були»
+
     static JTextArea text(String s, float size, boolean dim) {
         JTextArea a = LookUi.body(s, dim);
         a.setFont(a.getFont().deriveFont(size));
@@ -111,9 +114,7 @@ final class KidUi {
                 } else if (i == current) {
                     FunIcon.number(i + 1, d).paintIcon(this, g, cx - d / 2, cy - d / 2);
                 } else {
-                    g.setColor(pal.line);
-                    g.setStroke(new BasicStroke(2f));
-                    g.drawOval(cx - d / 2 + 1, cy - d / 2 + 1, d - 2, d - 2);
+                    com.gummer.launcher.look.Edge.pill(g, cx - d / 2, cy - d / 2, d, d, d, null, pal.line, 2.0);
                     g.setColor(pal.text3);
                     FunIcon.centerText(g, getFont().deriveFont(Font.BOLD, 13f), String.valueOf(i + 1), cx, cy);
                 }
@@ -139,11 +140,8 @@ final class KidUi {
                 LookTheme.Palette pal = LookTheme.palette();
                 boolean on = hover[0] || (hover[1] && isFocusOwner());
                 // фокус клавіатури лише рамкою: заливка на першій картці виглядала як уже зроблений вибір
-                g.setColor(hover[0] ? blend(pal.surface, pal.accent, .16f) : pal.surface);
-                g.fillRoundRect(1, 1, getWidth() - 3, getHeight() - 3, 22, 22);
-                g.setColor(on ? pal.accent : pal.line);
-                g.setStroke(new BasicStroke(on ? 2.5f : 1.5f));
-                g.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3, 22, 22);
+                com.gummer.launcher.look.Edge.pill(g, 0, 0, getWidth(), getHeight(), 24,
+                        hover[0] ? blend(pal.surface, pal.accent, .16f) : pal.surface, on ? pal.accent : pal.line, on ? 2.5 : 1.5);
                 g.dispose();
             }
         };
@@ -221,6 +219,92 @@ final class KidUi {
             }
         });
         return r;
+    }
+
+    /**
+     * 16.12.2026 (гаммер: «дай можливість ЧЕРВОНИМ ПЕРЕМИКАЧЕМ ... шоб юзер знав, шо це небезпечно»): рядок з червоною
+     * рамкою і червоним перемикачем. {@code width}: ширина тексту.
+     */
+    static JPanel dangerRow(String title, String sub, final JCheckBox box, int width) {
+        final Color red = LookTheme.palette().danger;
+        JPanel r = new JPanel(new MigLayout("insets 10 14 10 14, gap 14 2, fillx", "[grow,fill][]", "[]0[]")) {
+            @Override
+            protected void paintComponent(Graphics g0) {
+                Graphics2D g = (Graphics2D) g0.create();
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                com.gummer.launcher.look.Edge.pill(g, 0, 0, getWidth(), getHeight(), 20,
+                        LookTheme.alpha(red, box.isSelected() ? 60 : 24), red, box.isSelected() ? 2.5 : 1.5);
+                g.dispose();
+            }
+        };
+        r.setOpaque(false);
+        JLabel t = LookUi.title(title, 14f);
+        t.setForeground(red);
+        r.add(t, "wmin 0");
+        box.setOpaque(false);
+        box.setText(null);
+        box.setIcon(new SwitchIcon(red));
+        box.setSelectedIcon(box.getIcon());
+        box.getAccessibleContext().setAccessibleName(title);
+        r.add(box, "spany 2, aligny center, wrap");
+        r.add(text(sub, 13f, false), "w " + width + "!, wmin 0");
+        box.addItemListener(e -> r.repaint());
+        java.awt.event.MouseAdapter click = new java.awt.event.MouseAdapter() {
+            @Override
+            public void mousePressed(java.awt.event.MouseEvent e) {
+                box.doClick(0);
+            }
+        };
+        r.addMouseListener(click);
+        for (Component c : r.getComponents()) {
+            if (c == box) continue;
+            c.addMouseListener(click);
+            c.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        }
+        box.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        r.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return r;
+    }
+
+    /** 16.12.2026: вибір з двох плиток поруч, спершу вибрано першу. */
+    static JPanel choice(Tile first, Tile second) {
+        Tile.radio(java.util.Arrays.asList(first, second), 0);
+        JPanel p = new JPanel(new MigLayout("insets 0, gap 10 0, fillx", "[grow,fill,sg c][grow,fill,sg c]", "[fill]"));
+        p.setOpaque(false);
+        p.add(first, "wmin 0");
+        p.add(second, "wmin 0");
+        return p;
+    }
+
+    /** Перемикач: сірий, коли вимкнено, кольоровий, коли ввімкнено. */
+    private static final class SwitchIcon implements Icon {
+        private final Color on;
+
+        SwitchIcon(Color on) {
+            this.on = on;
+        }
+
+        @Override
+        public void paintIcon(Component c, Graphics g0, int x, int y) {
+            boolean sel = ((AbstractButton) c).isSelected();
+            Graphics2D g = (Graphics2D) g0.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(sel ? on : new Color(0x5A5F69));
+            g.fillRoundRect(x, y, 46, 26, 26, 26);
+            g.setColor(Color.WHITE);
+            g.fillOval(sel ? x + 23 : x + 3, y + 3, 20, 20);
+            g.dispose();
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 46;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 26;
+        }
     }
 
     /** Крок у грі: кольорова цифра, іконка і одне-два речення. */
@@ -372,6 +456,26 @@ final class KidUi {
             });
         }
 
+        /** Нижча плитка для сторінок «Налаштувань збірки» ({@link #LOW}). */
+        static Tile low(FunIcon.Kind icon, String title, String sub, int width) {
+            return LOW ? small(icon, title, sub, width) : new Tile(icon, title, sub, width);
+        }
+
+        /** Завжди нижча: вибір з двох плиток у вікнах ({@link #choice}). */
+        static Tile small(FunIcon.Kind icon, String title, String sub, int width) {
+            return squeeze(new Tile(FunIcon.label(icon, 36), title, sub, width));
+        }
+
+        private static Tile squeeze(Tile t) {
+            ((MigLayout) t.getLayout()).setLayoutConstraints("insets 8 10 7 10, wrap 1, gap 0 1, align center top");
+            return t;
+        }
+
+        static Tile low(JComponent picture, String title, String sub, int width) {
+            Tile t = new Tile(picture, title, sub, width);
+            return LOW ? squeeze(t) : t;
+        }
+
         /** Плитка-галочка: клік вибирає і знімає вибір. */
         Tile selectable(boolean on) {
             selectable = true;
@@ -459,11 +563,8 @@ final class KidUi {
             LookTheme.Palette pal = LookTheme.palette();
             boolean on = isEnabled() && (hover || (keyFocus && isFocusOwner()));
             Color fill = selected ? blend(pal.surface, pal.accent, hover ? .24f : .16f) : hover && isEnabled() ? blend(pal.surface, pal.accent, .1f) : pal.surface;
-            g.setColor(fill);
-            g.fillRoundRect(1, 1, getWidth() - 3, getHeight() - 3, 22, 22);
-            g.setColor(selected || on ? pal.accent : pal.line);
-            g.setStroke(new BasicStroke(selected ? 2.5f : on ? 2f : 1.5f));
-            g.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3, 22, 22);
+            com.gummer.launcher.look.Edge.pill(g, 0, 0, getWidth(), getHeight(), 24, fill,
+                    selected || on ? pal.accent : pal.line, selected ? 2.5 : on ? 2 : 1.5);
             g.dispose();
         }
 
@@ -492,9 +593,7 @@ final class KidUi {
             if (selected) {
                 new FunIcon(FunIcon.Kind.CHECK, d).paintIcon(this, g, x, y);
             } else {
-                g.setColor(LookTheme.palette().line);
-                g.setStroke(new BasicStroke(2f));
-                g.drawOval(x + 1, y + 1, d - 2, d - 2);
+                com.gummer.launcher.look.Edge.pill(g, x, y, d, d, d, null, LookTheme.palette().line, 2.0);
             }
             g.dispose();
         }

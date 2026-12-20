@@ -339,9 +339,8 @@ public class LaunchSupervisor {
                 ProgressDialog.showProgress(window, future, SharedLocale.tr("launcher.updatingTitle"), tr("launcher.updatingStatus", instance.getTitle()));
                 // встановлена збірка + помилка мережі: замість помилки питання «грати встановлену?» (див. onFailure нижче)
                 final boolean installed = instance.isInstalled();
-                if (!installed) {
-                    SwingHelper.addErrorDialogCallback(window, future);
-                }
+                // 19.12.2026: помилка першого встановлення теж іде у вікно з кнопками (installError нижче), а не в
+                // загальне addErrorDialogCallback без кнопок
 
                 // Update the list of instances after updating
                 future.addListener(new Runnable() {
@@ -369,8 +368,13 @@ public class LaunchSupervisor {
 
                     @Override
                     public void onFailure(Throwable t) {
-                        if (!installed || t instanceof InterruptedException || t instanceof CancellationException) {
+                        if (t instanceof InterruptedException || t instanceof CancellationException) {
                             com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
+                            return;
+                        }
+                        if (!installed) {
+                            com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
+                            installError(window, instance, session, listener, options, t);
                             return;
                         }
                         // 1.32: оновлення впало через мережу, а збірка вже встановлена - можна грати її (без інтернету)
@@ -405,11 +409,8 @@ public class LaunchSupervisor {
                             }
                             return;
                         }
-                        String message = t.getLocalizedMessage() != null ? t.getLocalizedMessage() : tr("errors.genericError");
-                        log.log(Level.WARNING, "Task failed", t);
                         com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
-                        SwingHelper.showErrorDialog(window, message, tr("errorTitle"),
-                                t instanceof com.skcraft.launcher.LauncherException && t.getCause() != null ? t.getCause() : t);
+                        installError(window, instance, session, listener, options, t);
                     }
                 }, SwingExecutor.INSTANCE);
             } else {
@@ -423,6 +424,32 @@ public class LaunchSupervisor {
 
     /** 07.12.2026 (тікет #300): гравець уже погодився на другу копію цієї збірки на початку цього запуску. Лише EDT. */
     private String secondCopyAllowed;
+    /** Збірки Vanilla (Rust), які вже раз запущено повторно після оновлення під нову версію Minecraft (див. Horizon.NewMinecraft). */
+    private final java.util.Set<String> horizonRelaunched = java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+
+    /**
+     * 19.12.2026 (гаммер: помилки встановлення й оновлення збірки «не доходять до вікна вильоту і Помічника», «кнопки там
+     * немає»): вікно помилки з поясненням причини (ErrorExplainer) і кнопками: «Спробувати ще раз» (встановлення заново з тими
+     * самими налаштуваннями), «Звільнити місце», якщо закінчилось місце, «Помічник», якщо збірка вже встановлена.
+     */
+    private void installError(final Window window, final Instance instance, final Session session, final LaunchListener listener,
+                              final LaunchOptions options, Throwable t) {
+        String message = t.getLocalizedMessage() != null ? t.getLocalizedMessage() : tr("errors.genericError");
+        log.log(Level.WARNING, "Task failed", t);
+        SwingHelper.ErrorFix fix = new SwingHelper.ErrorFix();
+        fix.retry = () -> {
+            log.info("Install failed: retrying " + instance.getName());
+            launchNow(new LaunchOptions.Builder().setWindow(window).setInstance(instance).setSession(session)
+                    .setUpdatePolicy(options.getUpdatePolicy()).setListener(listener).build());
+        };
+        fix.freeSpace = w -> com.gummer.launcher.crash.DiskCheck.showCleanup(w, launcher, instance.getContentDir());
+        final com.gummer.launcher.ui.UiHooks.InstanceAction helper = com.gummer.launcher.ui.UiHooks.openHelper;
+        if (helper != null && instance.isInstalled() && com.gummer.launcher.manage.BuildDoctor.supported(instance)) {
+            fix.helper = () -> helper.run(window, instance);
+        }
+        SwingHelper.showErrorDialog(window, message, tr("errorTitle"),
+                t instanceof com.skcraft.launcher.LauncherException && t.getCause() != null ? t.getCause() : t, fix);
+    }
 
     private void launch(Window window, Instance instance, Session session, final LaunchListener listener) {
         // 07.12.2026 (тікет #300): перевірка «вже запущено» на початку launch(options) не бачить запуску, який почався вже
@@ -457,6 +484,7 @@ public class LaunchSupervisor {
         Futures.addCallback(processFuture, new FutureCallback<Process>() {
             @Override
             public void onSuccess(Process result) {
+                horizonRelaunched.remove(instance.getName());
                 // 1.33.1: анонімна подія «гру запущено» (яка збірка), див. com.gummer.launcher.stats.LaunchStats
                 com.gummer.launcher.stats.LaunchStats.gameStarted(launcher, instance);
                 SwingUtilities.invokeLater(listener::gameStarted);
@@ -465,6 +493,21 @@ public class LaunchSupervisor {
             @Override
             public void onFailure(Throwable t) {
                 if (claimed) com.gummer.launcher.util.Uninstall.RUNNING_BUILDS.remove(instance.getName());
+                // 18.12.2026: нова збірка Horizon хоче іншу версію Minecraft: збірку вже позначено на оновлення, тож
+                // «Запуск» ще раз сам (оновлення, потім гра). Лише один раз за натискання, щоб не крутитись по колу
+                if (t instanceof com.gummer.launcher.horizon.Horizon.NewMinecraft) {
+                    String mc = ((com.gummer.launcher.horizon.Horizon.NewMinecraft) t).minecraft;
+                    if (horizonRelaunched.add(instance.getName())) {
+                        log.info("Launch of " + instance.getName() + ": installing Minecraft " + mc + " for the new Horizon build and launching again");
+                        SwingUtilities.invokeLater(() -> launch(new LaunchOptions.Builder().setWindow(window).setInstance(instance)
+                                .setSession(session).setUpdatePolicy(UpdatePolicy.UPDATE_IF_SESSION_ONLINE).setListener(listener).build()));
+                        return;
+                    }
+                    horizonRelaunched.remove(instance.getName());
+                    com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
+                    SwingHelper.showErrorDialog(window, tr("horizon.newMinecraft", mc), tr("errorTitle"));
+                    return;
+                }
                 // 01.12.2026: процес гри не запустився (скасовано перевірку модів чи Java, помилка): LaunchAbort
                 com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
             }

@@ -51,7 +51,7 @@ public final class ModrinthBrowse {
      * 17.11.2026: свої фонові потоки для пошуку й іконок Modrinth. Спільний пул SwingWorker (10 потоків) ділять усі
      * вікна лаунчера, і пошук з іконками стояли в черзі за іншими задачами.
      */
-    public static final java.util.concurrent.ExecutorService POOL = java.util.concurrent.Executors.newFixedThreadPool(6, r -> {
+    public static final java.util.concurrent.ExecutorService POOL = com.gummer.launcher.util.IdlePool.of(6, r -> {
         Thread t = new Thread(r, "modrinth-" + System.nanoTime());
         t.setDaemon(true);
         return t;
@@ -649,6 +649,33 @@ public final class ModrinthBrowse {
             }
             if (primary == null && v.path("files").size() > 0) primary = v.path("files").get(0);
             if (primary == null) continue;
+            // 16.12.2026 (тікети #455, #456): проект кількох видів (guns_plus_plus, gamingbarns-guns: мод .jar і ресурспак
+            // .zip) у вкладці ресурспаків чи шейдерів давав версію мода, і встановлення падало «Unexpected file name:
+            // guns_plus_plus-5.9.6.jar». Береться файл свого виду, версія без такого файлу пропускається
+            if (kind != Kind.MOD && !primary.path("filename").asText("").toLowerCase(Locale.ROOT).endsWith(kind.extension)) {
+                primary = null;
+                for (JsonNode f : v.path("files")) {
+                    if (f.path("filename").asText("").toLowerCase(Locale.ROOT).endsWith(kind.extension)) {
+                        primary = f;
+                        break;
+                    }
+                }
+                if (primary == null) continue;
+            }
+            if (kind == Kind.RESOURCEPACK) {
+                // датапак і ресурспак в одній версії (guns_plus_plus 5.9.6: основний guns26-3v0.zip датапак, а
+                // guns26-3v0-rp.zip ресурспак): у теку ресурспаків іде додатковий .zip
+                boolean datapack = false;
+                for (JsonNode l : v.path("loaders")) datapack |= "datapack".equals(l.asText(""));
+                if (datapack) {
+                    for (JsonNode f : v.path("files")) {
+                        if (!f.path("primary").asBoolean(false) && f.path("filename").asText("").toLowerCase(Locale.ROOT).endsWith(kind.extension)) {
+                            primary = f;
+                            break;
+                        }
+                    }
+                }
+            }
             // 05.12.2026 (тікет #249): версія, яка на цій грі точно не запускається, хоч і заявлена сумісною
             if (kind == Kind.MOD && KnownBadVersions.bad(hit.slug, v.path("version_number").asText(""), gameVersion, shaderLoaders[0])) {
                 log.info("Modrinth " + hit.slug + " " + v.path("version_number").asText("") + ": known not to work on " + gameVersion + ", skipped");
@@ -921,15 +948,15 @@ public final class ModrinthBrowse {
             try {
                 install(Kind.MOD, d, gameVersion, loaders, dir, installed, missing, conflicts, seen, depth + 1, pins.get(pid), false);
             } catch (DepRanges.NoFit e) {
-                // 03.12.2026 (тікет #199): жодна версія не підходить модам збірки; з CurseForge теж не беремо (там була
-                // б та сама версія), гравцю пояснення, яка пара не сходиться
+                // 03.12.2026 (тікет #199): жодна версія з Modrinth не підходить модам збірки. 20.12.2026: на CurseForge може
+                // бути інша, перевіряється по jar; немає і там: гравцю пояснення, яка пара не сходиться
                 log.info("Modrinth dependency " + d.slug + " not installed: " + e.getMessage());
-                if (missing != null) missing.add(e.explain());
+                if (CurseFit.install(d, gameVersion, loaders, dir, installed, missing) == null && missing != null) missing.add(e.explain());
             } catch (ModUpdates.LoaderTooOld e) {
-                // 25.11.2026 (тікет #122): жодна версія залежності не йде під завантажувач збірки; з CurseForge теж не
-                // беремо (там вимоги до завантажувача не звіряються), гравця попередить вікно
+                // 25.11.2026 (тікет #122): жодна версія залежності не йде під завантажувач збірки. 20.12.2026: з CurseForge
+                // лише та, що йде (вимога звіряється по jar); немає і там: гравця попередить вікно
                 log.info("Modrinth dependency " + d.slug + " not installed: " + e.getMessage());
-                if (missing != null) missing.add(d.title);
+                if (CurseFit.install(d, gameVersion, loaders, dir, installed, missing) == null && missing != null) missing.add(d.title);
             } catch (IOException e) {
                 // залежності під цю гру немає чи не скачалась: 24.11.2026 той самий мод з CurseForge, а якщо і там
                 // немає, мод уже поставлено, гравця попередить вікно
@@ -977,6 +1004,11 @@ public final class ModrinthBrowse {
     static final java.util.Set<String> SUPPORTED_PACK_LOADERS = new java.util.HashSet<String>(
             java.util.Arrays.asList("fabric", "quilt", "forge", "neoforge"));
     private static final Map<String, Object[]> PACK_VERSIONS = new java.util.concurrent.ConcurrentHashMap<String, Object[]>();
+
+    /** 19.12.2026: «Перевірити оновлення» модпака питає версії заново. */
+    public static void forgetPackVersions(String projectId) {
+        if (projectId != null) PACK_VERSIONS.remove(projectId);
+    }
 
     /**
      * 17.11.2026: усі версії модпака, які лаунчер може поставити (з файлом .mrpack і відомим завантажувачем), від
@@ -1279,6 +1311,40 @@ public final class ModrinthBrowse {
             InstanceArt.writeBackground(src, target);
         } catch (Exception e) {
             Logger.getLogger(ModrinthBrowse.class.getName()).log(java.util.logging.Level.FINE, "Pack background not saved", e);
+        }
+    }
+
+    /** Окремі потоки для {@link #preloadIcons}: виклик іде з POOL, тож чекати на сам POOL не можна (взаємне очікування). */
+    private static final java.util.concurrent.ExecutorService ICON_POOL = com.gummer.launcher.util.IdlePool.of(8, r -> {
+        Thread t = new Thread(r, "Modrinth icons");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /**
+     * 19.12.2026 (тест 1.46, 62, гаммер: «навіть попри присутність "трьох крапочок" я бачу підгрузку картинок
+     * ресурспаків на власних очах»): іконки сторінки результатів вантажаться паралельно, поки видно крапки, і список
+     * з'являється вже з ними. Чекаємо не довше waitMs: що не встигло, рядок довантажить сам, як раніше.
+     * Викликати не з потоку інтерфейсу.
+     */
+    public static void preloadIcons(List<Hit> hits, long waitMs) {
+        if (hits == null || hits.isEmpty()) return;
+        List<java.util.concurrent.Future<?>> jobs = new ArrayList<java.util.concurrent.Future<?>>();
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        for (Hit h : hits) {
+            final String url = h.iconUrl;
+            if (url == null || ICONS.containsKey(url) || !seen.add(url)) continue;
+            jobs.add(ICON_POOL.submit(() -> icon(url)));
+        }
+        long until = System.currentTimeMillis() + waitMs;
+        for (java.util.concurrent.Future<?> f : jobs) {
+            long left = until - System.currentTimeMillis();
+            if (left <= 0) break;
+            try {
+                f.get(left, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (Exception ignored) {
+                // не встигла чи не прочиталась: рядок покаже її, коли довантажиться
+            }
         }
     }
 

@@ -33,7 +33,8 @@ import java.util.logging.Logger;
  *     <li>якщо жодна назва не збіглась з запитом, ще кілька запитів (CurseForge до 2, Modrinth до 4, бо наш cf.php
  *     пускає 60 запитів на хвилину з адреси): злите слово, розбите за великими літерами («IBEEditor» → «IBE Editor»),
  *     кілька слів разом («journey map» → «journeymap») і виправлення помилок за словником (слова з назв і описів 500
- *     найпопулярніших проєктів Modrinth цього виду плюс усього вже знайденого): ціла назва («jorneymap» → «JourneyMap»),
+ *     найпопулярніших проєктів Modrinth цього виду, з 16.12.2026 ще 200 найпопулярніших CurseForge, плюс усього вже
+ *     знайденого): ціла назва («jorneymap» → «JourneyMap»),
  *     злите слово на два відомі («ibeeditor» → «ibe editor»), слово з помилкою («editr» → «editor»), початок слова;</li>
  *     <li>усе разом сортується: спершу назва точно та, далі назва починається з запиту чи містить усі його слова, далі
  *     назва схожа з помилкою в 1-2 літери, і лише під ними решта (збіг у описі, тобто ключові слова), кожна група в
@@ -450,6 +451,8 @@ public final class SmartSearch {
 
     private static final Map<ModrinthBrowse.Kind, Object[]> VOCABS = new java.util.concurrent.ConcurrentHashMap<ModrinthBrowse.Kind, Object[]>();
     private static final int VOCAB_SIZE = 500;
+    /** 16.12.2026: скільки найпопулярніших проєктів CurseForge додати в словник (10 запитів по 20). */
+    private static final int CF_VOCAB_SIZE = 200;
 
     /** Словник виду: раз за роботу лаунчера (невдача: знову через 5 хв), у фоні. */
     static Future<Vocab> vocab(ModrinthBrowse.Kind kind) {
@@ -481,16 +484,41 @@ public final class SmartSearch {
                         + java.net.URLEncoder.encode("[[\"project_type:" + kind.projectType + "\"]]", "UTF-8");
                 parts.add(EXTRA.submit(() -> ModrinthBrowse.getJson(url)));
             }
-            for (Future<JsonNode> p : parts) {
-                for (JsonNode n : p.get().path("hits")) {
-                    ModrinthBrowse.Hit h = new ModrinthBrowse.Hit();
-                    h.title = n.path("title").asText("");
-                    h.slug = n.path("slug").asText("");
-                    h.description = n.path("description").asText("");
-                    v.add(h, true);
+            Exception modrinthFailed = null;
+            try {
+                for (Future<JsonNode> p : parts) {
+                    for (JsonNode n : p.get().path("hits")) {
+                        ModrinthBrowse.Hit h = new ModrinthBrowse.Hit();
+                        h.title = n.path("title").asText("");
+                        h.slug = n.path("slug").asText("");
+                        h.description = n.path("description").asText("");
+                        v.add(h, true);
+                    }
+                }
+            } catch (java.util.concurrent.ExecutionException e) {
+                modrinthFailed = e; // Modrinth недоступний: словник з CurseForge нижче, а не жодного
+            }
+            int fromModrinth = v.titles.size();
+            // 16.12.2026 (гаммер: «де щось шукається на модрінті, і якщо на модрінті не знайшлось, має шукатись на
+            // курсфорджі»): і найпопулярніші проєкти CurseForge, щоб помилка в назві мода, якого немає на Modrinth, теж
+            // виправлялась. По 20 за запит, один за одним (наш cf.php пускає 60 запитів на хвилину), раз за роботу
+            // лаунчера; невдача CurseForge не ламає словник з Modrinth.
+            com.skcraft.launcher.Launcher l = com.gummer.launcher.curseforge.CurseBrowse.shared();
+            if (l != null) {
+                try {
+                    for (int off = 0; off < CF_VOCAB_SIZE; off += ModrinthBrowse.PAGE) {
+                        List<ModrinthBrowse.Hit> hits = com.gummer.launcher.curseforge.CurseBrowse.search(l, kind, "", null, null, null,
+                                com.gummer.launcher.curseforge.CurseBrowse.Sort.BEST, off).hits;
+                        for (ModrinthBrowse.Hit h : hits) v.add(h, true);
+                        if (hits.size() < ModrinthBrowse.PAGE) break;
+                    }
+                } catch (IOException e) {
+                    log.info("Search vocabulary " + kind + ": CurseForge part failed: " + e.getMessage());
                 }
             }
-            log.info("Search vocabulary " + kind + ": " + v.words.size() + " words, " + v.titles.size() + " titles");
+            if (v.titles.isEmpty() && modrinthFailed != null) throw modrinthFailed;
+            log.info("Search vocabulary " + kind + ": " + v.words.size() + " words, " + v.titles.size() + " titles ("
+                    + fromModrinth + " from Modrinth" + (modrinthFailed != null ? ", Modrinth failed" : "") + ")");
             return v;
         }
     }

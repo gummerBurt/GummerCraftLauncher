@@ -81,7 +81,21 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.45.4
+## What's new in 1.46
+
+**1.46:**
+
+- **Community right in the launcher.** The new "Community" panel on the right has a general chat, who is online and who is in the game, friends and private messages. You can send emoji or your build to the chat, and other players install it with one click. The chat is shared with a channel in our Discord. Everyone can read it, and writing needs a GummerCraft account.
+- **The Minecraft version of a build can be changed.** The new "Minecraft version" card in "Build settings" converts the build to another version together with its mods, settings, resource packs, shaders and worlds. Before that you can see which mods already support the new version, and one button takes you back to the old one.
+- **Your own launcher design.** Open the editor with the palette in the corner of the build page or the F8 key and move the buttons, change their size, color, icons and font, add your own pictures, background and logo. The Neon, Pixels, Minimal and Dark themes turn on with one click, and your look can be saved as a preset or sent to a friend as a code or a file.
+- **Folders for builds.** Create your own folders on the "Desktop", give them a color and an icon and drag builds into them. Builds can be arranged in your own order and can have a short note under the name.
+- **A cozier "Desktop".** Your own background across the whole window, large or compact tiles and a "Recent" tile with the last launched builds. Builds you do not need now can be hidden, and the "Search builds" field finds a build by name, mod loader or game version.
+- **Screenshots right in the launcher.** Flip through them with the arrow keys or the mouse wheel, copy one and send it to a friend in Discord or Telegram.
+- **A world without its build.** Move a world from another launcher, a folder or a .zip archive. The launcher shows its version and suggests a build that can open it. All world backups from all builds are in one window, and each one can be restored into another build.
+- **Import for those with many builds.** Search, filters and sorting, and builds you have moved before are marked "Already moved". The "latest release" build of SKlauncher and the official launcher can be moved too.
+- **Simpler build settings.** RAM and the graphics card are picked with tiles, the icon and background are visible right away, and Java and JVM arguments are under "Advanced".
+- **A smarter crash helper.** It sees two Xaero minimaps at once, RealTrainMod without NGTLib and Immersive Railroading without MixinBooter, and looks for a replacement for a problem mod on both Modrinth and CurseForge.
+- **Mods for Vanilla (Rust).** The "Mods" window shows under every mod whether it works with your Horizon version. If a mod needs another mod, the launcher installs both.
 
 **1.45.4 (hotfix):**
 

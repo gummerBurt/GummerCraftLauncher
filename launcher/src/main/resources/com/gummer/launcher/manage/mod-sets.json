@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "comment": "Набори модів лаунчера GummerCraft. Запасна копія в jar, свіжа на CDN (modSetsUrl). pick: варіанти по черзі, перший, у якому всі slug є під цю гру і завантажувач (Modrinth, інакше CurseForge); same: id модів у jar, з якими група вже є; exclusive: моди, що не стоять разом.",
+  "comment": "Набори модів лаунчера GummerCraft. Запасна копія в jar, свіжа на CDN (modSetsUrl). pick: варіанти по черзі, перший, у якому всі slug є під цю гру і завантажувач (Modrinth, інакше CurseForge); same: id модів у jar, з якими група вже є; exclusive: моди, що не стоять разом; badFiles: файл мода, що падає на цих версіях гри, не ставити.",
   "sets": [
     {"id": "comfort", "groups": [
       {"id": "recipes", "pick": [["jei"], ["rei"]], "same": ["jei", "roughlyenoughitems", "emi", "nei", "notenoughitems"]},
@@ -8,7 +8,7 @@
       {"id": "food", "pick": [["appleskin"]], "same": ["appleskin"]},
       {"id": "mouse", "pick": [["mouse-tweaks"]], "same": ["mousetweaks"]},
       {"id": "sort", "pick": [["inventory-profiles-next"]], "same": ["inventoryprofilesnext", "inventorytweaks", "invtweaks", "inventorysorter"]},
-      {"id": "keys", "pick": [["controlling"]], "same": ["controlling"]}
+      {"id": "keys", "pick": [["controlling"]], "same": ["controlling", "additionz"]}
     ]},
     {"id": "map", "groups": [
       {"id": "map", "pick": [["xaeros-minimap", "xaeros-world-map"], ["journeymap"]], "same": ["xaerominimap", "xaerominimapfair", "xaeroworldmap", "journeymap", "voxelmap"]}
@@ -24,5 +24,10 @@
     ]}
   ],
   "exclusive": [["sodium", "embeddium", "rubidium", "magnesium"], ["iris", "oculus"]],
+  "badFiles": {
+    "MouseTweaks-forge-mc26.4-2.32.jar": {"games": ["26.4", "26.4.1"], "why": "Forge 67.0.6 removed MinecraftForge.registerConfigScreen, tickets 492 and 509"},
+    "InventoryProfilesNext-forge-26.4-2.3.9.jar": {"games": ["26.4", "26.4.1"], "why": "Forge 67.0.6 removed MinecraftForge.EVENT_BUS, ticket 509"},
+    "libIPN-forge-26.4-6.10.0.jar": {"games": ["26.4", "26.4.1"], "why": "Forge 67.0.6 removed MinecraftForge.EVENT_BUS, ticket 509"}
+  },
   "notWithOptifine": ["iris", "oculus", "sodium", "embeddium", "rubidium", "magnesium"]
 }

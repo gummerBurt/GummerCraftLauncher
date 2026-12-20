@@ -101,6 +101,7 @@ final class FriendsPanel extends JPanel {
             chipAll.setSelected(true);
             chipAll.addActionListener(e -> filter(false));
             chipOnline.addActionListener(e -> filter(true));
+            com.gummer.launcher.look.GroupKeys.install(g);
             // 29.11.2026: «Хочу грати» (друзі бачать мене вгорі списку годину)
             want.addActionListener(e -> toggleWant());
             privacy.addActionListener(e -> {
@@ -656,10 +657,7 @@ final class FriendsPanel extends JPanel {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             int d = getIconWidth();
-            g2.setColor(color);
-            g2.fillOval(x, y, d, d);
-            g2.setColor(color.darker());
-            g2.drawOval(x, y, d - 1, d - 1);
+            com.gummer.launcher.look.Edge.pill(g2, x, y, d, d, d, color, color.darker());
             g2.dispose();
         }
 

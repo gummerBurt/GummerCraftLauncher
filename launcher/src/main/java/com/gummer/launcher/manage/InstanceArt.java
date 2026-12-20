@@ -111,16 +111,30 @@ public final class InstanceArt {
 
     /** Поставити іконку з будь-якої картинки: середина обрізається до квадрата і зменшується до 128x128. */
     public static void setIcon(Instance instance, File source) throws IOException {
+        instance.getDir(); // тека збірки має бути (iconFile її не створює)
+        writeIcon(source, iconFile(instance));
+    }
+
+    /** Будь-яка картинка в квадратну іконку 128x128 у файл target (16.12.2026: ще й значки папок збірок). */
+    public static void writeIcon(File source, File target) throws IOException {
         BufferedImage src = read(source);
         int s = Math.min(src.getWidth(), src.getHeight());
         BufferedImage square = src.getSubimage((src.getWidth() - s) / 2, (src.getHeight() - s) / 2, s, s);
         BufferedImage out = scale(square, Math.min(ICON_SIZE, s), Math.min(ICON_SIZE, s), true);
-        instance.getDir(); // тека збірки має бути (iconFile її не створює)
-        File target = iconFile(instance);
         File tmp = new File(target.getPath() + ".tmp");
         if (!ImageIO.write(out, "png", tmp)) throw new IOException("PNG");
         Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
         CHECKED.remove(target.getAbsolutePath());
+    }
+
+    /** Картинка з файлу з тим самим кешем, що іконки збірок (можна кликати з малювання), або null. */
+    public static BufferedImage image(File f) {
+        return f == null ? null : load(f);
+    }
+
+    /** Будь-яка картинка у фон (до 2560x1440, JPG) у файл target. */
+    public static void writeBackground(File source, File target) throws IOException {
+        writeBackground(read(source), target);
     }
 
     /** Поставити фон: більший за 2560x1440 зменшується зі збереженням пропорцій, зберігається як JPG. */
@@ -138,6 +152,46 @@ public final class InstanceArt {
         writeJpeg(out, tmp, 0.9f);
         Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
         CHECKED.remove(target.getAbsolutePath());
+    }
+
+    /**
+     * 16.12.2026 (гаммер: «заміняти картинку "фордж/неофордж/квілт" ітд на свою»): свій логотип над сценою збірки, з
+     * редактора інтерфейсу. PNG з прозорістю, не більший за 1024 px по довшому боці.
+     */
+    public static final String LOGO = "copy-logo.png";
+    private static final int LOGO_MAX = 1024;
+
+    public static File logoFile(Instance instance) {
+        return new File(instance.peekDir(), LOGO);
+    }
+
+    /** Свій логотип збірки або null. */
+    public static BufferedImage logo(Instance instance) {
+        return supported(instance) ? load(logoFile(instance)) : null;
+    }
+
+    public static void setLogo(Instance instance, File source) throws IOException {
+        instance.getDir();
+        writePicture(source, logoFile(instance), LOGO_MAX);
+    }
+
+    /** Будь-яка картинка в PNG з прозорістю, не більший за max px по довшому боці (свої картинки редактора теж). */
+    public static void writePicture(File source, File target, int max) throws IOException {
+        BufferedImage src = read(source);
+        double k = Math.min(1.0, max / (double) Math.max(src.getWidth(), src.getHeight()));
+        int w = Math.max(1, (int) Math.round(src.getWidth() * k)), h = Math.max(1, (int) Math.round(src.getHeight() * k));
+        BufferedImage out = scale(src, w, h, true);
+        File dir = target.getParentFile();
+        if (dir != null) dir.mkdirs();
+        File tmp = new File(target.getPath() + ".tmp");
+        if (!ImageIO.write(out, "png", tmp)) throw new IOException("PNG");
+        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        CHECKED.remove(target.getAbsolutePath());
+    }
+
+    /** Файл змінили в обхід setIcon і подібних (редактор повернув копію): перечитати при наступному показі. */
+    public static void forget(File f) {
+        if (f != null) CHECKED.remove(f.getAbsolutePath());
     }
 
     /** Прибрати свою іконку чи фон (повернеться оформлення типу збірки). */

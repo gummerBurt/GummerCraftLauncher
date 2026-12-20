@@ -217,6 +217,7 @@ public class CardInstanceTable extends InstanceTable {
         // збірки будуть під одною категорією "модпаки одним кліком", хз навіщо той чат додав окрему, таку ж категорію»):
         // рядок CurseForge теж; у Бібліотеці і Класиці це вже було, у Склі забули
         if (InstanceTableModel.isImportRow(inst) || InstanceTableModel.isCurseRow(inst)) return null;
+        if (InstanceTableModel.isFolderRow(inst)) return inst.getTitle(); // 16.12.2026: порожня папка
         if (InstanceTableModel.isDesktopRow(inst)) return null; // 25.11.2026: «Робочий стіл» угорі «Встановлених» без підпису
         if (InstanceTableModel.isBrowser(inst) && !InstanceTableModel.isAddRow(inst)) return tr("launcher.section.modrinth");
         Instance prev = row > 0 ? instanceAt(row - 1) : null;
@@ -235,6 +236,9 @@ public class CardInstanceTable extends InstanceTable {
             jc.setOpaque(false);
             // картка ширша за клітинку на GAP згори і знизу: текст по центру картки
             jc.setBorder(stubAt(row) ? STUB_BORDER : BORDERS[captionFor(row) != null ? 1 : 0][column == 0 ? 1 : 0]);
+            // 18.12.2026: місце під зірочку (paintStars), щоб довга назва під неї не заходила
+            if (column != 0 && !stubAt(row) && getModel() instanceof InstanceTableModel && ((InstanceTableModel) getModel()).isStarred(instanceAt(row)))
+                jc.setBorder(BorderFactory.createCompoundBorder(jc.getBorder(), BorderFactory.createEmptyBorder(0, 0, 0, (int) Math.round(20 * zoom))));
         }
         c.setForeground(isRowSelected(row) ? Color.WHITE : TEXT);
         return c;
@@ -265,6 +269,11 @@ public class CardInstanceTable extends InstanceTable {
                         caret(g2, cx + 1, cb, (int) Math.round(6 * zoom), m.isCollapsedStubAt(mrow));
                         cx += (int) Math.round(12 * zoom);
                     }
+                    if (m.folderAt(mrow) != null) {
+                        int fw = (int) Math.round(11 * zoom);
+                        FolderMenu.glyph(g2, cx, cb, fw, m.folderAt(mrow));
+                        cx += fw + (int) Math.round(5 * zoom);
+                    }
                     g2.drawString(caption, cx, cb);
                 }
                 if (stubAt(row)) continue; // згорнутий розділ: лише підпис
@@ -286,5 +295,43 @@ public class CardInstanceTable extends InstanceTable {
             g2.dispose();
         }
         super.paintComponent(g);
+        paintStars(g);
+    }
+
+    /**
+     * 18.12.2026 (тест 1.46 (10), 41, гаммер: «нехай було як було, але позначка зірочки нехай буде і в боковому меню. Тоді
+     * буде ясно, якого хріна модпак тільки на першому місці стоїть»): збірка із зірочкою «Робочого столу» стоїть у своєму
+     * розділі першою, тож у меню біля неї та сама жовта зірочка, праворуч у картці.
+     */
+    private void paintStars(Graphics g) {
+        if (!(getModel() instanceof InstanceTableModel)) return;
+        InstanceTableModel m = (InstanceTableModel) getModel();
+        // 19.12.2026 (гаммер: «Нашо у "Додати+" показувати зірочки на модпаках? ... Це не має сенсу»): зірочка пояснює
+        // порядок встановлених збірок, а в «Додати +» (список «Усі») її немає
+        if (!m.isInstalledOnly()) return;
+        Graphics2D g2 = (Graphics2D) g.create();
+        try {
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            Rectangle clip = g2.getClipBounds();
+            int ro = (int) Math.round(5 * zoom);
+            for (int row = 0; row < getRowCount(); row++) {
+                Rectangle r = getCellRect(row, 0, true);
+                if (clip != null && (r.y > clip.y + clip.height || r.y + r.height < clip.y)) continue;
+                if (stubAt(row) || !m.isStarred(instanceAt(row))) continue;
+                int top = r.y + (captionFor(row) != null ? CAPTION_H : 0);
+                double cx = getWidth() - 2 - Math.round(10 * zoom), cy = top + GAP / 2 + (ROW_H - GAP) / 2.0, ri = ro * 0.45;
+                java.awt.geom.Path2D.Double star = new java.awt.geom.Path2D.Double();
+                for (int k = 0; k < 10; k++) {
+                    double a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 == 0 ? ro : ri;
+                    if (k == 0) star.moveTo(cx + rr * Math.cos(a), cy + rr * Math.sin(a));
+                    else star.lineTo(cx + rr * Math.cos(a), cy + rr * Math.sin(a));
+                }
+                star.closePath();
+                g2.setColor(new Color(0xF5, 0xC5, 0x42)); // як зірочка на «Робочому столі»
+                g2.fill(star);
+            }
+        } finally {
+            g2.dispose();
+        }
     }
 }

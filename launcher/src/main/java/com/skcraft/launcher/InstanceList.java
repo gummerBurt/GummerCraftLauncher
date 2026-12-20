@@ -717,13 +717,16 @@ public class InstanceList {
     }
 
     /** Тека, у якій немає нічого, крім порожніх тек і updates-check.json (див. виклик у переліку збірок). */
-    static boolean isPhantom(File dir) {
+    public static boolean isPhantom(File dir) {
         File[] fs = dir.listFiles();
         if (fs == null) return false;
         for (File f : fs) {
             if (f.isDirectory()) {
                 if (!isPhantom(f)) return false;
-            } else if (!com.gummer.launcher.manage.UpdateBadges.FILE.equals(f.getName())) {
+            } else if (!com.gummer.launcher.manage.UpdateBadges.FILE.equals(f.getName())
+                    // 17.12.2026 (тест 1.46: «збірка» copy-mxrthjul лише з minecraft/gummer-hashes.json): кеш хешів модів
+                    // теж не робить теку збіркою
+                    && !com.gummer.launcher.manage.ModSides.HASH_FILE.equals(f.getName())) {
                 return false;
             }
         }

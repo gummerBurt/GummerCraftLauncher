@@ -32,8 +32,13 @@ public final class NotifyPrefs {
     /** Тиха картка на старті: що прийшло від друзів, поки лаунчер був закритий (30.11.2026). */
     public static final String AWAY = "notify.away";
 
+    /** 18.12.2026: згадка @мене чи відповідь мені в загальному чаті ({@link ChatNotices}). */
+    public static final String MENTION = "notify.mention";
+    /** 18.12.2026: сповіщення Windows замість картки, коли лаунчер згорнутий чи йде гра (особисті і згадки). */
+    public static final String WINDOWS = "notify.windows";
+
     /** Усі вимикані, у порядку вкладки. */
-    public static final String[] ALL = {REQUEST, INVITE, MESSAGE, WORLD, WANT, JOIN_ASK, JOIN_MINE, AWAY};
+    public static final String[] ALL = {REQUEST, INVITE, MESSAGE, MENTION, WORLD, WANT, JOIN_ASK, JOIN_MINE, AWAY, WINDOWS};
 
     private NotifyPrefs() {
     }

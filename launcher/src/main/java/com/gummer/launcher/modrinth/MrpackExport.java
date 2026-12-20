@@ -46,8 +46,9 @@ import java.util.zip.ZipOutputStream;
  * формату, але всі моди лежать у самому файлі ({@code overrides/mods}), без посилань на Modrinth. Його відкриває наш
  * лаунчер («Відкрити файл збірки») і Prism.</p>
  *
- * <p>Копія модпаку GummerCraft ({@value #FROM_PACK} у теці збірки): моди поза Modrinth не експортуються (це файли
- * наших модпаків), вони йдуть у {@link #skipped}.</p>
+ * <p>Копія модпаку GummerCraft ({@value #FROM_PACK} у теці збірки): самі файли модів у файл не кладуться (це файли
+ * наших модпаків). З 16.12.2026 мод, якого немає на Modrinth, але є на CurseForge тим самим файлом, іде посиланням
+ * CurseForge; чого немає ніде, іде в {@link #skipped}.</p>
  *
  * <p>25.11.2026 (власник: «чи можемо ми зробити якийсь такий експорт ... шоб він важив там кілька кілобайт/мегабайт і
  * містив лише інфу "що лаунчер має скачати"», «тоді роби»): моди, яких немає на Modrinth, шукаються на CurseForge за
@@ -107,7 +108,9 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
      * лише версія гри і за вибором ресурспаки; раніше її відсікало, а вікно писало «натисни Грати хоча б раз».
      */
     public static boolean canExport(Instance instance) {
-        if (instance == null || !instance.isInstalled()) return false;
+        // 17.12.2026 (тест 1.46, сценарій 36): і копія, що ще чекає першого запуску (щойно «Дублювати»): моди і версія
+        // завантажувача в неї вже є
+        if (!InstanceCopies.ready(instance)) return false;
         if (!(instance.isBuiltIn() || instance.isCopy())) return false;
         return instance.isVanilla() || loader(instance) != null;
     }
@@ -201,7 +204,10 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
         ArrayNode files = index.putArray("files");
         List<File[]> overrides = new ArrayList<File[]>(); // {файл, шлях у zip}
         // 2б. 25.11.2026: решту шукаємо на CurseForge (не для .zip «усе всередині» і не для копій наших модпаків)
-        Map<File, com.gummer.launcher.curseforge.CurseForge.FileInfo> curse = selfContained || fromPack
+        // 16.12.2026 (гаммер: «де щось шукається на модрінті, і якщо на модрінті не знайшлось, має шукатись на
+        // курсфорджі»): і для копій наших модпаків. Раніше мод, якого немає на Modrinth, просто випадав з файлу, хоча
+        // на CurseForge він є; тепер він іде посиланням CurseForge, а випадає лише те, чого немає ніде
+        Map<File, com.gummer.launcher.curseforge.CurseForge.FileInfo> curse = selfContained
                 ? new HashMap<File, com.gummer.launcher.curseforge.CurseForge.FileInfo>()
                 : curseForgeOf(byHash, known);
         ArrayNode cfFiles = MAPPER.createArrayNode();

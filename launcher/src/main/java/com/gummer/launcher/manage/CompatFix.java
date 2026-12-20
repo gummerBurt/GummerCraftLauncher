@@ -175,7 +175,14 @@ public final class CompatFix {
             JsonNode primary = ModUpdates.primaryFile(c.version);
             if (primary == null || !primary.path("filename").asText("").toLowerCase(Locale.ROOT).endsWith(".jar")) continue;
             downloads++;
-            File part = ModUpdates.fetch(primary, dir);
+            File part;
+            try {
+                part = ModUpdates.fetch(primary, dir);
+            } catch (IOException e) {
+                // 20.12.2026: один файл не скачався: далі інші версії і CurseForge, а не кінець пошуку
+                log.info("Compat fix: " + primary.path("filename").asText("") + " not downloaded: " + e.getMessage());
+                continue;
+            }
             boolean used = false;
             try {
                 ModInfo ci = ModInfo.of(part);
@@ -254,7 +261,10 @@ public final class CompatFix {
             log.info("Compat fix: CurseForge unavailable: " + e.getMessage());
             return null;
         }
+        // 20.12.2026: файл з Modrinth на CurseForge часто зібраний окремо: тоді той самий мод за назвою (CurseFit)
         int[] mBy = match.get(fpBy), mT = match.get(fpT);
+        if (mBy == null || mBy[1] <= 0) mBy = CurseFit.locate(by.file, game, loaders);
+        if (mT == null || mT[1] <= 0) mT = CurseFit.locate(target.file, game, loaders);
         if ((mBy == null || mBy[1] <= 0) && (mT == null || mT[1] <= 0)) {
             log.info("Compat fix: neither " + by.name + " nor " + target.name + " is on CurseForge");
             return null;

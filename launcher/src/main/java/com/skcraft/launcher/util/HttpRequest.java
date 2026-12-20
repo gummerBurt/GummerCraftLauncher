@@ -7,6 +7,7 @@
 
 package com.skcraft.launcher.util;
 
+import com.gummer.launcher.util.LauncherUa;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.skcraft.concurrency.ProgressObservable;
@@ -187,7 +188,7 @@ public class HttpRequest implements Closeable, ProgressObservable {
 
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         //HttpURLConnection conn = (HttpURLConnection) reformat(url).openConnection();
-        conn.setRequestProperty("User-Agent", Toolbox.USER_AGENT);
+        conn.setRequestProperty("User-Agent", LauncherUa.USER_AGENT);
         conn.setInstanceFollowRedirects(false);
 
         if (body != null) {

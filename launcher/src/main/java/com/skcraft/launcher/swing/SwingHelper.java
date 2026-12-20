@@ -85,6 +85,7 @@ public final class SwingHelper {
 
     public static void browseDir(File file, Component component) {
         try {
+            com.gummer.launcher.util.ForegroundGrant.allowAny(); // 16.12.2026: тека над лаунчером, а не під ним
             Desktop.getDesktop().open(file);
         } catch (IOException e) {
             JOptionPane.showMessageDialog(component, tr("errors.openDirError", file.getAbsolutePath()),
@@ -198,7 +199,7 @@ public final class SwingHelper {
      * @param why «access» чи «cloud» (як у {@code ErrorExplainer})
      */
     public static void showAccessProblem(Component parent, String why, String text, String technical) {
-        Runnable r = () -> showFriendlyError(parent, technical, tr("errorTitle"), technical, why, text);
+        Runnable r = () -> showFriendlyError(parent, technical, tr("errorTitle"), technical, why, text, null);
         if (SwingUtilities.isEventDispatchThread()) r.run();
         else SwingUtilities.invokeLater(r);
     }
@@ -221,6 +222,25 @@ public final class SwingHelper {
      */
     public static void showErrorDialog(Component parentComponent, @NonNull String message,
                                        @NonNull String title, Throwable throwable) {
+        showErrorDialog(parentComponent, message, title, throwable, null);
+    }
+
+    /**
+     * 19.12.2026 (гаммер про помилки встановлення: «кнопки там немає, і решта помилок встановлення так само без пояснень»):
+     * що вікно помилки може зробити кнопкою, коли не вдалось встановити чи оновити збірку. Порожні поля: кнопки немає.
+     */
+    public static final class ErrorFix {
+        /** «Спробувати ще раз»: вікно закривається і встановлення починається знову. */
+        public Runnable retry;
+        /** «Звільнити місце» (вікно {@code DiskCheck.showCleanup}), вікно помилки залишається відкритим. */
+        public java.util.function.Consumer<Window> freeSpace;
+        /** «Помічник» збірки, вікно помилки закривається. */
+        public Runnable helper;
+    }
+
+    /** Те саме вікно помилки, але з кнопками {@code fix} (null: як звичайне вікно помилки). */
+    public static void showErrorDialog(Component parentComponent, @NonNull String message,
+                                       @NonNull String title, Throwable throwable, final ErrorFix fix) {
         String detailsText = null;
 
         // Get a string version of the exception and use that for
@@ -236,10 +256,10 @@ public final class SwingHelper {
         final String whyText = why != null ? com.gummer.launcher.crash.ErrorExplainer.text(why, throwable) : null;
         final String details = detailsText;
         if (SwingUtilities.isEventDispatchThread()) {
-            showFriendlyError(parentComponent, message, title, details, why, whyText);
+            showFriendlyError(parentComponent, message, title, details, why, whyText, fix);
         } else {
             try {
-                SwingUtilities.invokeAndWait(() -> showFriendlyError(parentComponent, message, title, details, why, whyText));
+                SwingUtilities.invokeAndWait(() -> showFriendlyError(parentComponent, message, title, details, why, whyText, fix));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } catch (InvocationTargetException e) {
@@ -268,7 +288,7 @@ public final class SwingHelper {
      * (деталі вже вписано в текст звернення). Раніше тут була велика стіна стеку і порада зробити скріншот.
      */
     private static void showFriendlyError(Component parent, String message, String title, String details, String why,
-                                          String whyText) {
+                                          String whyText, ErrorFix fix) {
         final JPanel panel = new JPanel(new BorderLayout(0, 12));
         StringBuilder html = new StringBuilder("<html><div style=\"width: 440px\">");
         if (why != null) {
@@ -292,8 +312,9 @@ public final class SwingHelper {
 
         // 27.11.2026 (тікети #134, #138, власник: «Зрозуміле вікно з кнопками»): Windows не дає доступу до файлів:
         // кнопки, що відкривають потрібне самі, а не лише текст поради
-        final JPanel fixes = com.gummer.launcher.crash.ErrorExplainer.isAccess(why) ? accessButtons(parent, why)
+        final JPanel access = com.gummer.launcher.crash.ErrorExplainer.isAccess(why) ? accessButtons(parent, why)
                 : "runBlocked".equals(why) ? runBlockedPanel() : null;
+        final JPanel fixes = fix != null ? fixButtons(panel, why, fix, access) : access;
         // 08.12.2026: що саме лаунчер пояснив гравцю (видно в лозі звернення)
         if (why != null) log.info("Error explained to the player: " + why);
 
@@ -320,6 +341,13 @@ public final class SwingHelper {
             });
             JButton copy = new JButton(SharedLocale.trOr("errors.copyDetails", "Скопіювати деталі"));
             copy.addActionListener(e -> setClipboard(message + "\n\n" + fullDetails));
+            // 19.12.2026: у вікні з кнопками дій деталі та підтримка тихі (без фону), щоб кольоровою була одна кнопка
+            if (fix != null) {
+                toggle.putClientProperty("JButton.buttonType", "borderless");
+                toggle.setForeground(new Color(0xA9, 0xAB, 0xB2));
+                copy.putClientProperty("JButton.buttonType", "borderless");
+                copy.setForeground(new Color(0xA9, 0xAB, 0xB2));
+            }
             buttons.add(toggle);
             buttons.add(Box.createHorizontalStrut(8));
             buttons.add(copy);
@@ -334,6 +362,10 @@ public final class SwingHelper {
                     support.open(parent instanceof Window ? (Window) parent : null, "Лаунчер", text);
                 });
                 buttons.add(Box.createHorizontalStrut(8));
+                if (fix != null) {
+                    write.putClientProperty("JButton.buttonType", "borderless");
+                    write.setForeground(new Color(0xA9, 0xAB, 0xB2));
+                }
                 buttons.add(write);
             }
             JPanel center = new JPanel(new BorderLayout(0, 8));
@@ -359,7 +391,74 @@ public final class SwingHelper {
             panel.add(south, BorderLayout.SOUTH);
         }
 
-        JOptionPane.showMessageDialog(parent, panel, title, JOptionPane.ERROR_MESSAGE);
+        Object primary = fixes != null ? fixes.getClientProperty("gc.primary") : null;
+        if (fix == null || !(primary instanceof JButton)) {
+            JOptionPane.showMessageDialog(parent, panel, title, JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        // 19.12.2026: замість «OK» (його FlatLaf фарбує як головну) звичайна «Закрити»; головна та, що лагодить
+        JOptionPane pane = new JOptionPane(panel, JOptionPane.ERROR_MESSAGE, JOptionPane.DEFAULT_OPTION, null,
+                new Object[]{tr("crash.action.close")});
+        JDialog dialog = pane.createDialog(parent, title);
+        dialog.getRootPane().setDefaultButton((JButton) primary);
+        dialog.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowOpened(java.awt.event.WindowEvent e) {
+                ((JButton) primary).requestFocusInWindow();
+            }
+        });
+        dialog.setVisible(true);
+        dialog.dispose();
+    }
+
+    /**
+     * 19.12.2026: кнопки вікна помилки встановлення. Одна кольорова (те, що допоможе першим): «Звільнити місце», якщо
+     * закінчилось місце, інакше «Спробувати ще раз». Кнопки доступу (захист Windows, перенесення) залишаються над ними.
+     */
+    private static JPanel fixButtons(final JPanel panel, String why, final ErrorFix fix, JPanel access) {
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        row.setOpaque(false);
+        JButton first = null;
+        if (fix.freeSpace != null && com.gummer.launcher.crash.ErrorExplainer.isDisk(why)) {
+            JButton clean = new JButton(tr("disk.action.clean"));
+            clean.addActionListener(e -> fix.freeSpace.accept(SwingUtilities.getWindowAncestor(panel)));
+            row.add(clean);
+            first = clean;
+        }
+        if (fix.retry != null) {
+            JButton retry = new JButton(tr("launcher.updateFailedServer.retry"));
+            retry.addActionListener(e -> {
+                Window w = SwingUtilities.getWindowAncestor(panel);
+                if (w != null) w.dispose();
+                fix.retry.run();
+            });
+            if (row.getComponentCount() > 0) row.add(Box.createHorizontalStrut(8));
+            row.add(retry);
+            if (first == null && com.gummer.launcher.crash.ErrorExplainer.retryHelps(why)) first = retry;
+        }
+        if (fix.helper != null) {
+            JButton helper = new JButton(tr("crash.action.helper"));
+            helper.addActionListener(e -> {
+                Window w = SwingUtilities.getWindowAncestor(panel);
+                if (w != null) w.dispose();
+                fix.helper.run();
+            });
+            if (row.getComponentCount() > 0) row.add(Box.createHorizontalStrut(8));
+            row.add(helper);
+        }
+        if (first != null) {
+            row.putClientProperty("gc.primary", first);
+            first.putClientProperty("FlatLaf.style", "background: $Button.default.background; foreground: $Button.default.foreground;"
+                    + " borderColor: $Button.default.borderColor; hoverBackground: $Button.default.hoverBackground");
+        }
+        if (row.getComponentCount() == 0) return access;
+        if (access == null) return row;
+        JPanel box = new JPanel(new BorderLayout(0, 8));
+        box.putClientProperty("gc.primary", row.getClientProperty("gc.primary"));
+        box.setOpaque(false);
+        box.add(access, BorderLayout.NORTH);
+        box.add(row, BorderLayout.SOUTH);
+        return box;
     }
 
     /**

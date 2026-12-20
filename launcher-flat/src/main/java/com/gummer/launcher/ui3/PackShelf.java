@@ -119,8 +119,7 @@ public final class PackShelf extends JComponent implements Scrollable {
         bind("shift F10", this::keyMenu);
     }
 
-    private void popup(int i, MouseEvent e) {
-        listener.select(i);
+    private void popup(int i, MouseEvent e) { // 17.12.2026: правий клік лише відкриває меню, вибір не міняє
         listener.menu(i, this, e.getX(), e.getY());
     }
 
@@ -171,7 +170,8 @@ public final class PackShelf extends JComponent implements Scrollable {
         repaint();
     }
 
-    private int indexAt(Point p) {
+    /** Плитка під точкою (номер = рядок списку збірок) або -1. */
+    public int indexAt(Point p) {
         for (int i = 0; i < rects.size(); i++) {
             Rectangle r = rects.get(i);
             if (p.x >= r.x - GAP / 2 && p.x < r.x + r.width + GAP / 2 && p.y >= r.y - Ui.S2 && p.y < r.y + r.height + Ui.S2) return i;
@@ -355,12 +355,9 @@ public final class PackShelf extends JComponent implements Scrollable {
             }
         }
         if (sel) {
-            g.setStroke(new BasicStroke(2f));
-            g.setColor(Color.WHITE);
-            g.drawRoundRect(r.x - 4, r.y - 4, r.width + 7, r.height + 7, arc + 6, arc + 6);
+            com.gummer.launcher.look.Edge.pill(g, r.x - 4, r.y - 4, r.width + 8, r.height + 8, arc + 8, null, Color.WHITE, 2.0);
             if (isFocusOwner() && com.gummer.launcher.look.FocusVisible.on()) {
-                g.setColor(Ui.FOCUS);
-                g.drawRoundRect(r.x - 7, r.y - 7, r.width + 13, r.height + 13, arc + 10, arc + 10);
+                com.gummer.launcher.look.Edge.pill(g, r.x - 7, r.y - 7, r.width + 14, r.height + 14, arc + 12, null, Ui.FOCUS, 2.0);
             }
         }
     }

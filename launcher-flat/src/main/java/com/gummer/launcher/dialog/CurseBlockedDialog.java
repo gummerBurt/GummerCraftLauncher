@@ -118,10 +118,15 @@ public final class CurseBlockedDialog {
             }
             if (nextToOpen[0] >= files.size()) nextToOpen[0] = 0;
         });
-        final List<File> dirs = CurseForge.downloadDirs();
-        folder.setEnabled(!dirs.isEmpty());
+        // 18.12.2026 (тест 1.46 (10), гаммер: «навмисне скачав в документи - не спрацювало»): теки перечитуються раз на
+        // 5 секунд, бо нову теку «Зберегти як» браузер записує у свої налаштування вже після збереження файлу
+        final java.util.concurrent.atomic.AtomicReference<List<File>> dirs =
+                new java.util.concurrent.atomic.AtomicReference<List<File>>(CurseForge.downloadDirs());
+        final int[] tick = {0};
+        folder.setEnabled(!dirs.get().isEmpty());
         folder.addActionListener(e -> {
-            if (!dirs.isEmpty()) SwingHelper.browseDir(dirs.get(dirs.size() - 1), d);
+            List<File> now = dirs.get();
+            if (!now.isEmpty()) SwingHelper.browseDir(now.get(now.size() - 1), d);
         });
         skip.addActionListener(e -> d.dispose());
 
@@ -148,7 +153,8 @@ public final class CurseBlockedDialog {
             busy[0] = true;
             new Thread(() -> {
                 try {
-                    CurseForge.pickup(files, dirs);
+                    if (++tick[0] % 5 == 0) dirs.set(CurseForge.downloadDirs());
+                    CurseForge.pickup(files, dirs.get());
                 } finally {
                     SwingUtilities.invokeLater(() -> {
                         busy[0] = false;

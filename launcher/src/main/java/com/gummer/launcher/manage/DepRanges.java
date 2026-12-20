@@ -86,7 +86,9 @@ final class DepRanges {
         for (File f : files) {
             String n = f.getName().toLowerCase(Locale.ROOT);
             if (!f.isFile() || !n.endsWith(".jar") || n.startsWith(".")) continue;
-            for (Cond c : of(ModInfo.of(f), f, loader, game)) {
+            List<Cond> conds = of(ModInfo.of(f), f, loader, game);
+            if (LegacyDeps.applies(game, loader)) conds.addAll(LegacyDeps.of(f)); // 15.12.2026 (тікет #442): до 1.13 умови в @Mod
+            for (Cond c : conds) {
                 if (isApiModule(c.id, s)) continue;
                 if (c.id.equals(s) || s.equals(DepFetch.slugOf(c.id)) || c.id.replace('_', '-').equals(s)) out.add(c);
             }

@@ -48,6 +48,16 @@ public final class FriendReady {
     private FriendReady() {
     }
 
+    /**
+     * 19.12.2026 (тікет #499): відповідь з минулого запуску ({@link BadgeStore}), щоб перший кадр списку мав значок без
+     * читання модів під заставкою. Справжня перевірка однаково йде у фоні при першому малюванні (checkedAt = 0).
+     */
+    static void seed(String absoluteDir, boolean ready) {
+        Entry e = new Entry();
+        e.ready = ready;
+        cache.putIfAbsent(absoluteDir, e);
+    }
+
     /** Що перемалювати, коли відповідь для якоїсь збірки змінилась (вікно лаунчера). */
     public static void setChanged(Runnable r) {
         changed = r;
@@ -74,27 +84,7 @@ public final class FriendReady {
         return e.ready;
     }
 
-    /**
-     * 06.12.2026: перевірити зараз у цьому потоці (прогрів під заставкою, {@link StartupWarm}), щоб перший кадр списку вже
-     * мав значок. Повертає, чи збірка готова до гри з другом.
-     */
-    public static boolean warm(Instance instance) {
-        if (instance == null || !instance.isLocal() || !instance.isInstalled() || instance.peekDir() == null) return false;
-        String key = instance.peekDir().getAbsolutePath();
-        Entry e = cache.get(key);
-        if (e == null) {
-            Entry n = new Entry();
-            e = cache.putIfAbsent(key, n);
-            if (e == null) e = n;
-        }
-        synchronized (e) {
-            if (!e.pending) {
-                e.pending = true;
-                check(instance, e);
-            }
-        }
-        return e.ready;
-    }
+    // 19.12.2026 (тікет #499): warm() під заставкою прибрано, перший кадр бере відповідь з минулого запуску (seed)
 
     /** Перевірити одразу (після помічника чи «Видалити моди мультиплеєра»). */
     public static void recheck(Instance instance) {
@@ -114,6 +104,7 @@ public final class FriendReady {
             if (t == e.modsTime) return;
             boolean ready = t != 0 && FriendPlay.availability(instance) == FriendPlay.Availability.OK && FriendPlay.hasFriendMod(instance);
             e.modsTime = t;
+            BadgeStore.friend(instance.peekDir().getAbsolutePath(), ready);
             if (ready != e.ready) {
                 e.ready = ready;
                 Runnable r = changed;

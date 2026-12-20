@@ -75,6 +75,7 @@ public final class UsersLine extends JComponent {
         setOpaque(false);
         setAlignmentX(Component.LEFT_ALIGNMENT);
         setFonts();
+        Fireworks.egg(this); // 16.12.2026: пасхалка
         LauncherUsers.start(launcher.getBaseDir(), launcher.getProperties().getProperty("launcherUsersUrl", ""));
         refresh();
     }
@@ -206,7 +207,21 @@ public final class UsersLine extends JComponent {
 
     @Override
     public Dimension getMaximumSize() {
-        return getPreferredSize();
+        // 16.12.2026 (гаммер: «коли збільшуєш/зменшуєш в класиці бокове меню, контент ... не центрується»): картка
+        // на всю ширину місця, а вміст по центру картки
+        return new Dimension(Short.MAX_VALUE, getPreferredSize().height);
+    }
+
+    /** Ширина іконки з текстом (для центрування в картці). */
+    private int contentWidth(FontMetrics sm, FontMetrics bm) {
+        int text;
+        if (oneRow()) {
+            text = sm.stringWidth(caption) + px(6) + bm.stringWidth(number);
+        } else {
+            text = number.isEmpty() ? 0 : bm.stringWidth(number);
+            for (String l : lines(textWidth())) text = Math.max(text, sm.stringWidth(l));
+        }
+        return px(ICON) + px(GAP) + text;
     }
 
     // Як LookUi.body: на першій розкладці ширина інша, ніж та, під яку рахувалась висота; одна повторна розкладка
@@ -239,19 +254,12 @@ public final class UsersLine extends JComponent {
             // рамка компонента (відступ) лишається порожньою: картка всередині
             g.translate(getInsets().left, getInsets().top);
             int w = getWidth() - getInsets().left - getInsets().right, h = getHeight() - getInsets().top - getInsets().bottom;
-            RoundRectangle2D card = new RoundRectangle2D.Float(0.5f, 0.5f, w - 1, h - 1, px(ARC), px(ARC));
             // плашка: темне скло з ледь зеленим відтінком згори, тонка світла рамка
-            g.setPaint(new GradientPaint(0, 0, new Color(24, 40, 28, 205), 0, h, new Color(10, 14, 18, 215)));
-            g.fill(card);
-            g.setColor(new Color(255, 255, 255, 38));
-            g.setStroke(new BasicStroke(1f));
-            g.draw(card);
-            // іконка в колі
-            int ix = px(PAD), iy = (h - px(ICON)) / 2;
-            g.setColor(new Color(0x7F, 0xD3, 0x6A, 46));
-            g.fillOval(ix, iy, px(ICON), px(ICON));
-            g.setColor(new Color(0x7F, 0xD3, 0x6A, 110));
-            g.drawOval(ix, iy, px(ICON) - 1, px(ICON) - 1);
+            Edge.pill(g, 0, 0, w, h, px(ARC), new GradientPaint(0, 0, new Color(24, 40, 28, 205), 0, h, new Color(10, 14, 18, 215)),
+                    new Color(255, 255, 255, 38));
+            // іконка в колі; іконка з текстом по центру картки
+            int ix = Math.max(px(PAD), (w - contentWidth(g.getFontMetrics(small), g.getFontMetrics(big))) / 2), iy = (h - px(ICON)) / 2;
+            Edge.pill(g, ix, iy, px(ICON), px(ICON), px(ICON), new Color(0x7F, 0xD3, 0x6A, 46), new Color(0x7F, 0xD3, 0x6A, 110));
             int inner = px(ICON) - px(8);
             new FunIcon(FunIcon.Kind.FRIENDS, inner).paintIcon(this, g, ix + px(4), iy + px(4));
             // текст

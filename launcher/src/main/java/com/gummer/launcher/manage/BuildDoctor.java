@@ -74,6 +74,10 @@ public final class BuildDoctor {
         JAVA,
         /** 01.12.2026: збірка позначена встановленою, а файлів самої гри (опис версії, індекс ресурсів) немає. */
         GAME_FILES,
+        /** 16.12.2026 (тікет #453): мод «Vanilla (Rust)» без потрібного йому мода, гра з ним не запуститься. */
+        HORIZON_NEEDS,
+        /** 16.12.2026: моди «Vanilla (Rust)», які встановлена версія Horizon не завантажить (лише показати). */
+        HORIZON_OLD,
         /** Останній запуск закінчився вильотом (розбір вильоту, кнопка відкрити помічника вильотів). */
         LAST_CRASH,
         /** 01.12.2026: конфіги, схоже, від модів, яких у збірці вже немає (лише показати, не прибирати). */
@@ -133,6 +137,10 @@ public final class BuildDoctor {
         boolean gameFiles;
         boolean optionsBroken;
         boolean blankConfigs;
+        /** 16.12.2026: «Vanilla (Rust)»: моди без потрібного (id -> назва потрібного), версія Horizon і скільки модів. */
+        java.util.Map<String, String> horizonBlocked = Collections.emptyMap();
+        String horizon;
+        int horizonMods;
 
         /** 02.12.2026: застарі залежності зі скану (для {@link com.gummer.launcher.stats.HelperStats}). */
         public List<ModVersionFix.Problem> oldDeps() {
@@ -176,7 +184,9 @@ public final class BuildDoctor {
 
     /** Чи є помічник для цієї збірки: встановлена своя збірка гравця, не модпак GummerCraft чи StalDayZ. */
     public static boolean supported(Instance instance) {
-        if (instance == null || !instance.isLocal() || !instance.isInstalled()) return false;
+        // 17.12.2026 (тест 1.46: після зміни версії «Помічник» зникав): копія і збірка після зміни версії до першого
+        // запуску пишуться «не встановленими», а моди в них уже на місці
+        if (instance == null || !instance.isLocal() || !(instance.isInstalled() || InstanceCopies.awaitsFirstLaunch(instance))) return false;
         if (!(instance.isBuiltIn() || instance.isCopy())) return false;
         return !InstanceMods.packModsLocked(instance);
     }
@@ -312,6 +322,14 @@ public final class BuildDoctor {
         } catch (RuntimeException e) {
             log.log(Level.WARNING, "Helper: mod check failed", e);
         }
+        // 1а. 16.12.2026 (тікет #453, гаммер: «чому помічник тут не підказує?»): моди «Vanilla (Rust)» свої, не jar
+        if (instance.isHorizon() && launcher != null) {
+            try {
+                horizon(launcher, instance, r);
+            } catch (RuntimeException e) {
+                log.log(Level.WARNING, "Helper: Horizon mod check failed", e);
+            }
+        }
         // 2. моду потрібна новіша версія іншого мода
         try {
             r.depOld = ModVersionFix.find(instance);
@@ -438,9 +456,10 @@ public final class BuildDoctor {
         } else if (r.freeBytes >= 0 && r.freeBytes < DiskCheck.TIGHT) {
             r.findings.add(new Finding(Kind.DISK, tr("helper.find.diskTight", DiskCheck.human(r.freeBytes), DiskCheck.drive(content)), false, true));
         }
-        // 10. пам'ять: забагато (більше половини ПК) чи менше, ніж радимо для цих модів
+        // 10. пам'ять: забагато (більше половини ПК) чи менше, ніж радимо для цих модів. 19.12.2026 (тікет #505): не для
+        // «Vanilla (Rust)»: вона не на Java, і виділеної пам'яті в неї немає
         try {
-            if (launcher != null) {
+            if (launcher != null && !instance.isHorizon()) {
                 int[] eff = MemoryAdvice.effective(launcher.getConfig(), instance);
                 int max = eff[0];
                 long total = MemoryAdvice.totalMb();
@@ -451,7 +470,10 @@ public final class BuildDoctor {
                     int want = MemoryAdvice.forMods(mods);
                     if (max < want) {
                         int half = MemoryAdvice.halfOfPc();
-                        if (half > 0 && half < want) {
+                        if (half > 0 && half < want && max >= half - 512) {
+                            // 19.12.2026 (тікет #501): грі вже дано майже половину пам'яті ПК, більше ПК не дасть, і
+                            // попередження лише лякало гравця та йшло в тікет
+                        } else if (half > 0 && half < want) {
                             r.findings.add(new Finding(Kind.MEMORY, tr("helper.find.memoryPc", MemoryAdvice.gb(total), mods, MemoryAdvice.gb(want)), false, true));
                         } else {
                             r.findings.add(new Finding(Kind.MEMORY, tr("helper.find.memoryLow", MemoryAdvice.gb(max), mods, MemoryAdvice.gb(want)), false, true));
@@ -464,7 +486,46 @@ public final class BuildDoctor {
         }
         log.info("Helper scan of " + instance.getName() + ": " + r.problems() + " problem(s), " + r.warnings() + " warning(s) in "
                 + (System.nanoTime() - t0) / 1000000 + " ms" + (r.findings.isEmpty() ? "" : " " + r.findings));
+        Badges.touched(instance); // значок не суперечить тому, що помічник щойно показав
         return r;
+    }
+
+    /** Моди «Vanilla (Rust)»: кому бракує іншого мода і кого не завантажить встановлена версія Horizon. */
+    private static void horizon(Launcher launcher, Instance instance, Report r) {
+        File base = launcher.getBaseDir(), game = instance.getContentDir();
+        java.util.Map<String, JsonNode> have = com.gummer.launcher.horizon.HorizonMods.installed(game);
+        r.horizon = com.gummer.launcher.horizon.HorizonCompat.version(base);
+        r.horizonMods = have.size();
+        r.horizonBlocked = com.gummer.launcher.horizon.HorizonMods.blocked(base, game, com.gummer.launcher.horizon.Horizon.minecraft(launcher));
+        for (java.util.Map.Entry<String, String> e : r.horizonBlocked.entrySet()) {
+            r.findings.add(new Finding(Kind.HORIZON_NEEDS, tr("helper.find.horizonNeeds", have.get(e.getKey()).path("name").asText(e.getKey()), e.getValue()), true, false));
+        }
+        List<String> old = new ArrayList<String>(), lost = new ArrayList<String>();
+        for (java.util.Map.Entry<String, com.gummer.launcher.horizon.HorizonCompat.Verdict> e
+                : com.gummer.launcher.horizon.HorizonCompat.problems(base, game).entrySet()) {
+            if (e.getValue().works != com.gummer.launcher.horizon.HorizonCompat.Works.NO) continue;
+            JsonNode rec = have.get(e.getKey());
+            (com.gummer.launcher.horizon.HorizonCompat.workedBefore(game, e.getKey(), rec) ? lost : old).add(rec.path("name").asText(e.getKey()));
+        }
+        if (!lost.isEmpty()) r.findings.add(new Finding(Kind.HORIZON_OLD, tr("helper.find.horizonLost", String.join(", ", lost), r.horizon), false, true));
+        if (!old.isEmpty()) r.findings.add(new Finding(Kind.HORIZON_OLD, tr("helper.find.horizonOld", String.join(", ", old), r.horizon), false, true));
+    }
+
+    /** «Лагодити»: потрібного мода не встановити, тож мод, який не дає грі запуститись, іде в кошик. */
+    private static void fixHorizon(Instance instance, Report before, Result res) {
+        File game = instance.getContentDir();
+        java.util.Map<String, JsonNode> have = com.gummer.launcher.horizon.HorizonMods.installed(game);
+        for (java.util.Map.Entry<String, String> e : before.horizonBlocked.entrySet()) {
+            JsonNode rec = have.get(e.getKey());
+            if (rec == null) continue;
+            String name = rec.path("name").asText(e.getKey());
+            try {
+                com.gummer.launcher.horizon.HorizonMods.remove(game, e.getKey());
+                res.done.add(tr("helper.done.horizonNeeds", name, e.getValue()));
+            } catch (IOException ex) {
+                res.failed.add(tr("hmods.removeFailed", name, ex.getLocalizedMessage()));
+            }
+        }
     }
 
     /** Текст проблеми з модами тими самими словами, що й перевірка перед запуском. */
@@ -658,16 +719,26 @@ public final class BuildDoctor {
             // звіт про збій: розбирати лише його, без файлів і консолі попередньої гри
             long ended = n.path("ended").asLong(0);
             if (ended > 0 && CrashAnalyzer.crashedAfter(instance, ended + NEXT_GAME_MS)) {
-                return CrashAnalyzer.analyze(instance, ended + NEXT_GAME_MS, "", 1);
+                return unlessOff(instance, ended + NEXT_GAME_MS, CrashAnalyzer.analyze(instance, ended + NEXT_GAME_MS, "", 1));
             }
             String console = "";
             File c = new File(instance.getDir(), com.skcraft.launcher.launch.LaunchProcessHandler.CONSOLE_FILE);
             if (c.isFile() && c.lastModified() >= started) console = new String(Files.readAllBytes(c.toPath()), StandardCharsets.UTF_8);
-            return CrashAnalyzer.analyze(instance, started, console, exit);
+            return unlessOff(instance, started, CrashAnalyzer.analyze(instance, started, console, exit));
         } catch (IOException | RuntimeException e) {
             log.info("Helper: last crash unreadable: " + e);
             return null;
         }
+    }
+
+    /** Причини не видно лише тому, що винний мод уже вимкнено (тікет #437): нагадувати про той виліт нічого. */
+    private static CrashAnalyzer.Diagnosis unlessOff(Instance instance, long since, CrashAnalyzer.Diagnosis d) {
+        if (d == null) return null;
+        // 19.12.2026 (тікет #509): і коли причину видно з самого звіту (modCrash, modLoaderApi): Mouse Tweaks гравець уже
+        // прибрав, а помічник далі писав «Гру, схоже, зупинив мод (mousetweaks)» без жодної кнопки
+        if (!("unknown".equals(d.key) ? CrashAnalyzer.culpritOff(instance, since) : CrashAnalyzer.namedOff(instance, since, d))) return d;
+        log.info("Helper: the mod behind the last crash of " + instance.getName() + " is already off");
+        return null;
     }
 
     /** Лаунчер після гри: виліт (exit != 0) записується, нормальне закриття відмітку прибирає. */
@@ -747,7 +818,7 @@ public final class BuildDoctor {
                     to = LoaderChoice.defaultFor(launcher, lv, all);
                 }
                 if (to == null || !lv.forGame(LoaderChoice.plain(lv, to))) {
-                    res.failed.add(tr("helper.fail.loaderWrong", lv.title(), lv.game));
+                    res.failed.add(tr("helper.fail.loaderWrong", lv.title(), lv.game, lv.shortTitle()));
                 } else {
                     say.accept(tr("helper.step.loader", lv.title(), LoaderChoice.plain(lv, to)));
                     try {
@@ -756,11 +827,12 @@ public final class BuildDoctor {
                         res.needsInstall = true;
                         loaderBack(instance, res);
                     } catch (IOException e) {
-                        res.failed.add(tr("helper.fail.loaderWrong", lv.title(), lv.game));
+                        res.failed.add(tr("helper.fail.loaderWrong", lv.title(), lv.game, lv.shortTitle()));
                     }
                 }
             }
         }
+        if (!before.horizonBlocked.isEmpty()) fixHorizon(instance, before, res);
         // 1. завантажувач
         if (before.loaderNeed != null) {
             LoaderVersion lv = LoaderVersion.of(instance);
@@ -1019,7 +1091,9 @@ public final class BuildDoctor {
         } catch (RuntimeException ignored) {
             // список модів не прочитався: без числа
         }
-        b.append('\n').append(tr("helper.share.build", lv != null ? lv.title() + " " + lv.version : "-", mods));
+        boolean rust = found != null && found.horizon != null;
+        b.append('\n').append(tr("helper.share.build", rust ? "Horizon " + found.horizon : lv != null ? lv.title() + " " + lv.version : "-",
+                rust ? found.horizonMods : mods));
         Report now = fixed != null && fixed.after != null ? fixed.after : found;
         if (found != null && fixed != null && !found.findings.isEmpty()) {
             b.append("\n\n").append(tr("helper.share.found"));
@@ -1082,8 +1156,9 @@ public final class BuildDoctor {
             // 13.12.2026 (гаммер: «курсфордж має страхувати модрінт і навпаки, завжди і всюди»): той самий файл
             // (той самий sha1) з CurseForge: мод модпака CurseForge за його id, інакше пошук за назвою файлу
             File tmpDir = new File(instance.getDir(), ".gummer");
+            // 16.12.2026: автор дозволяє лише з сайту: вікно «Скачай з CurseForge» на цей файл, а не «не вдалось»
             File part = com.gummer.launcher.curseforge.CurseBrowse.fetchBySha1(rec.path("curseforge").asInt(0), sha1, path,
-                    ModrinthBrowse.gameVersionOf(instance), tmpDir);
+                    ModrinthBrowse.gameVersionOf(instance), tmpDir, instance.getTitle(), null);
             if (part == null) throw mrError;
             try {
                 data = Files.readAllBytes(part.toPath());
@@ -1249,9 +1324,9 @@ public final class BuildDoctor {
             after.mkdirs();
             for (String part : new String[]{"mods", "config"}) {
                 File now = new File(content, part);
-                if (now.exists()) Files.move(now.toPath(), new File(after, part).toPath());
+                if (now.exists()) moveDir(now.toPath(), new File(after, part).toPath());
                 File was = new File(d, part);
-                if (info.path(part).asBoolean(false) && was.isDirectory()) Files.move(was.toPath(), now.toPath());
+                if (info.path(part).asBoolean(false) && was.isDirectory()) moveDir(was.toPath(), now.toPath());
                 else if ("mods".equals(part)) now.mkdirs();
             }
             File options = new File(content, "options.txt");
@@ -1284,6 +1359,67 @@ public final class BuildDoctor {
             }
             Badges.forget(instance);
             log.info("Helper snapshot restored for " + instance.getName() + (loaderChanged ? ", loader version restored" : ""));
+        }
+
+        /**
+         * 18.12.2026 (тікет #493, тека гри в OneDrive): «Повернути як було» падала на першому ж кроці
+         * ({@code AccessDeniedException: ...\mods -> ...\.gummer\helper-snapshot-after\mods}). Windows не дає перенести
+         * теку цілком, поки на ній чи на файлі в ній тримається інша програма (OneDrive, антивірус, щойно закрита гра),
+         * хоча окремі файли переносяться. Тому: кілька спроб цілою текою, далі по файлах; порожня тека, яку не вдалось
+         * прибрати, лишається, а вміст переноситься в теку призначення, навіть якщо та вже є (порожня після збою).
+         */
+        static void moveDir(java.nio.file.Path from, java.nio.file.Path to) throws IOException {
+            if (!Files.exists(to, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                for (int i = 0; ; i++) {
+                    try {
+                        Files.move(from, to);
+                        return;
+                    } catch (java.nio.file.FileSystemException e) {
+                        if (i >= 3) {
+                            log.info("Helper: cannot move " + from + " as a whole (" + e + "), moving file by file");
+                            break;
+                        }
+                        try {
+                            Thread.sleep(150L << i);
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            throw e;
+                        }
+                    }
+                }
+            }
+            moveInto(from, to);
+            try {
+                deleteTree(from);
+            } catch (IOException e) {
+                log.info("Helper: emptied " + from + " left in place (" + e + ")");
+            }
+        }
+
+        private static void moveInto(java.nio.file.Path from, java.nio.file.Path to) throws IOException {
+            Files.createDirectories(to);
+            List<java.nio.file.Path> children = new ArrayList<java.nio.file.Path>();
+            try (java.util.stream.Stream<java.nio.file.Path> s = Files.list(from)) {
+                for (java.nio.file.Path p : (Iterable<java.nio.file.Path>) s::iterator) children.add(p);
+            }
+            for (java.nio.file.Path p : children) {
+                java.nio.file.Path t = to.resolve(p.getFileName().toString());
+                if (Files.isDirectory(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    moveInto(p, t);
+                    continue;
+                }
+                try {
+                    Files.move(p, t, StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException e) {
+                    // файл тримають: копія, а оригінал прибирається, якщо дадуть (інакше лишиться в старій теці)
+                    Files.copy(p, t, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+                    try {
+                        deleteTree(p);
+                    } catch (IOException ignored) {
+                        log.info("Helper: copied but could not remove " + p);
+                    }
+                }
+            }
         }
 
         private static void linkTree(java.nio.file.Path from, java.nio.file.Path to) throws IOException {
@@ -1401,6 +1537,11 @@ public final class BuildDoctor {
             n += ConfigRepair.findFast(i).isEmpty() ? 0 : 1; // 15.12.2026: без повторного читання незмінених
             // 13.12.2026 (статистика: 63 тихі вильоти «пошкоджені файли» за тиждень): битий jar видно до запуску
             n += brokenJars(i, Collections.<String>emptyList()).size();
+            // 16.12.2026 (тікет #453): Horizon з таким модом не запуститься зовсім
+            if (i.isHorizon() && launcher != null) {
+                n += com.gummer.launcher.horizon.HorizonMods.blocked(launcher.getBaseDir(), i.getContentDir(),
+                        com.gummer.launcher.horizon.Horizon.minecraft(launcher)).size();
+            }
             if (blankFile(new File(i.getContentDir(), "options.txt"))) n++;
             File jvm = javaDir(launcher, i);
             if (jvm != null && jvm.isDirectory() && !com.gummer.launcher.util.BundledJava.hasJavaBinary(jvm)) n++;
@@ -1412,41 +1553,87 @@ public final class BuildDoctor {
 
     public static final class Badges {
         private static final Map<String, Integer> COUNT = new java.util.concurrent.ConcurrentHashMap<String, Integer>();
+        /**
+         * 19.12.2026 (тікет #499): число з минулого запуску ({@link BadgeStore}), за абсолютним шляхом теки. Показується,
+         * поки збірку не перераховано у фоні після показу вікна; у {@link #COUNT} не йде, тож перерахунок не пропускається.
+         */
+        private static final Map<String, Integer> SEEDED = new java.util.concurrent.ConcurrentHashMap<String, Integer>();
         private static volatile boolean running;
         /** Запит прийшов, поки рахувалось: після кола порахувати ще раз (інакше збірку після «Лагодити» пропускало). */
         private static volatile boolean again;
+        /** Вікно лаунчера, яке показує значки: останній, хто просив їх порахувати. Для {@link #touched}. */
+        private static volatile Launcher shownLauncher;
+        private static volatile Runnable shownChanged;
+        private static final Map<String, javax.swing.Timer> TOUCHED = new java.util.HashMap<String, javax.swing.Timer>();
 
         private Badges() {
+        }
+
+        private static void shown(Launcher launcher, Runnable changed) {
+            if (launcher == null || changed == null) return;
+            shownLauncher = launcher;
+            shownChanged = changed;
+        }
+
+        /**
+         * Моди збірки змінились або помічник її щойно перевірив: перерахувати значок, хто б це не зробив. 19.12.2026
+         * ~23:40 (тест 1.46, тікет #468: «проблем: 1», а помічник каже «все добре»): «Вимкнути» у вікні вильоту вимикало
+         * мод, а число, пораховане одразу після гри, так і лишалось, бо вікно вильоту про значки не знає. Кілька змін
+         * поспіль рахуються раз.
+         */
+        public static void touched(final Instance instance) {
+            if (instance == null || instance.peekDir() == null || shownChanged == null) return;
+            javax.swing.SwingUtilities.invokeLater(() -> {
+                final String key = instance.peekDir().getPath();
+                javax.swing.Timer t = TOUCHED.get(key);
+                if (t == null) {
+                    t = new javax.swing.Timer(300, e -> {
+                        TOUCHED.remove(key);
+                        recheck(shownLauncher, instance, shownChanged);
+                    });
+                    t.setRepeats(false);
+                    TOUCHED.put(key, t);
+                }
+                t.restart();
+            });
         }
 
         /** Відома кількість проблем, або 0 (ще не рахувалось чи проблем немає). */
         public static int of(Instance instance) {
             if (instance == null || !instance.isLocal() || instance.peekDir() == null) return 0;
             Integer n = COUNT.get(instance.peekDir().getPath());
+            if (n == null) n = SEEDED.get(instance.peekDir().getAbsolutePath());
             return n == null ? 0 : n;
         }
 
         static void forget(Instance instance) {
-            if (instance != null && instance.peekDir() != null) COUNT.remove(instance.peekDir().getPath());
+            if (instance != null && instance.peekDir() != null) {
+                COUNT.remove(instance.peekDir().getPath());
+                SEEDED.remove(instance.peekDir().getAbsolutePath());
+            }
         }
 
-        /**
-         * 06.12.2026: порахувати зараз у цьому потоці (прогрів під заставкою, {@link StartupWarm}) для збірок, яких ще
-         * немає; повертає, скільки порахувано. Потім {@link #refresh} цих збірок уже не рахує.
-         */
-        public static int warm(Launcher launcher, List<Instance> list) {
-            int n = 0;
-            for (Instance i : list) {
-                if (!supported(i) || i.peekDir() == null || COUNT.containsKey(i.peekDir().getPath())) continue;
-                COUNT.put(i.peekDir().getPath(), quick(launcher, i));
-                n++;
-            }
-            return n;
+        /** Число з минулого запуску ({@link BadgeStore#load}). */
+        static void seed(String absoluteDir, int count) {
+            SEEDED.put(absoluteDir, count);
         }
+
+        /** Записати пораховане: у пам'ять і в {@link BadgeStore}. Повертає попереднє видиме число (або null). */
+        private static Integer put(Instance i, int n) {
+            Integer was = COUNT.put(i.peekDir().getPath(), n);
+            String abs = i.peekDir().getAbsolutePath();
+            if (was == null) was = SEEDED.remove(abs);
+            BadgeStore.helper(abs, n);
+            return was;
+        }
+
+        // 19.12.2026 (тікет #499): warm() під заставкою прибрано. Старт більше не рахує збірки: список бере числа з
+        // минулого запуску (BadgeStore), а refresh перераховує все у фоні після показу вікна
 
         /** Порахувати для всіх своїх збірок, яких ще немає, у фоні; {@code changed} у потоці інтерфейсу. */
         public static void refresh(final Launcher launcher, final Runnable changed) {
             if (launcher == null) return;
+            shown(launcher, changed);
             if (running) {
                 again = true;
                 return;
@@ -1465,7 +1652,7 @@ public final class BuildDoctor {
                 try {
                     for (Instance i : todo) {
                         int n = quick(launcher, i);
-                        Integer was = COUNT.put(i.peekDir().getPath(), n);
+                        Integer was = put(i, n);
                         // 01.12.2026 ~16:30 (власник: «після лагодження лишилось "5 проблем"»): після «Лагодити збірку»
                         // число стерто (forget) і порахувалось 0, а «змінилось» рахувалось лише для n > 0, тож список і
                         // ключ так і малювали старі 5. Нове число завжди перемальовує
@@ -1487,11 +1674,11 @@ public final class BuildDoctor {
          * сам. {@code changed} лише якщо число змінилось, тож виклик з {@code changed} не зациклюється.
          */
         public static void recheck(final Launcher launcher, final Instance instance, final Runnable changed) {
+            shown(launcher, changed);
             if (launcher == null || !supported(instance) || instance.peekDir() == null) return;
-            final String key = instance.peekDir().getPath();
             ModrinthBrowse.POOL.submit(() -> {
                 int n = quick(launcher, instance);
-                Integer was = COUNT.put(key, n);
+                Integer was = put(instance, n);
                 if ((was == null || was != n) && changed != null) javax.swing.SwingUtilities.invokeLater(changed);
             });
         }
@@ -1501,7 +1688,10 @@ public final class BuildDoctor {
             int n = fixableBeforeLaunch(launcher, i);
             try {
                 removedIds(i); // запам'ятати моди збірки: так помічник потім знає, які прибрали
-                if (new File(i.getContentDir(), LAST_CRASH).isFile()) n++;
+                // 19.12.2026 (тест 1.46, гаммер: «проблем: 1 ... відкриваю помічника - "з твоєю збіркою все добре"»): виліт
+                // рахується за тим самим правилом, що в помічнику (lastCrash: винний мод уже вимкнено - не рахується), а не
+                // за самим файлом; розбір лише коли файл є, тобто рідко
+                if (new File(i.getContentDir(), LAST_CRASH).isFile() && lastCrash(i) != null) n++;
                 if (gameFilesMissing(launcher, i)) n++;
             } catch (RuntimeException e) {
                 log.log(Level.FINE, "Helper badge for " + i.getName() + " failed", e);

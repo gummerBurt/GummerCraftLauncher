@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.support;
 
+import com.gummer.launcher.util.LauncherUa;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gummer.launcher.shared.Toolbox;
@@ -154,7 +155,7 @@ public class SupportClient {
             conn.setConnectTimeout(TIMEOUT_MS);
             conn.setReadTimeout(TIMEOUT_MS);
             conn.setUseCaches(false);
-            conn.setRequestProperty("User-Agent", Toolbox.USER_AGENT);
+            conn.setRequestProperty("User-Agent", LauncherUa.USER_AGENT);
             conn.setRequestProperty("Accept", "application/json");
             if ("PATCH".equals(method)) {
                 // HttpURLConnection не знає PATCH: Rails розуміє POST з _method

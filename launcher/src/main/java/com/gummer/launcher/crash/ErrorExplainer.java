@@ -97,7 +97,10 @@ public final class ErrorExplainer {
                     || m.contains("не удается найти указанный путь")) && parentMissing(c.getMessage())) {
                 return "access";
             }
-            if (m.contains("checksum") || m.contains("hash mismatch") || m.contains("sha1") && m.contains("mismatch")) {
+            // 19.12.2026: обірване завантаження архіву (jar мода, бібліотеки, Java) дає биту структуру zip
+            if (m.contains("checksum") || m.contains("hash mismatch") || m.contains("sha1") && m.contains("mismatch")
+                    || c instanceof java.util.zip.ZipException && (m.contains("end header") || m.contains("cen header")
+                    || m.contains("loc header") || m.contains("zip file is empty") || m.contains("error in opening zip file"))) {
                 return "corrupt";
             }
         }
@@ -161,6 +164,21 @@ public final class ErrorExplainer {
     /** 27.11.2026: причини, де Windows чи антивірус не дає доступу до файлів: у вікні кнопки захисту Windows і перенесення. */
     public static boolean isAccess(String why) {
         return "access".equals(why) || "javaMoved".equals(why) || "javaBlocked".equals(why) || "cloud".equals(why);
+    }
+
+    /**
+     * 19.12.2026 (гаммер: помилки встановлення «взагалі не доходять до вікна вильоту і Помічника», «кнопки там немає»):
+     * чи допоможе «Спробувати ще раз» без інших дій гравця. Мережа, зайнятий чи битий файл, невідома причина (null).
+     * Не допоможе, доки гравець не звільнить місце чи не дасть доступ: там спершу своя кнопка.
+     */
+    public static boolean retryHelps(String why) {
+        return why == null || "offline".equals(why) || "dns".equals(why) || "network".equals(why) || "locked".equals(why)
+                || "corrupt".equals(why) || "ssl".equals(why);
+    }
+
+    /** 19.12.2026: місце на диску: кнопка «Звільнити місце». */
+    public static boolean isDisk(String why) {
+        return "disk".equals(why) || "diskNeed".equals(why);
     }
 
     /** Чи є в повідомленні вже людський текст від лаунчера (LauncherException), тоді пояснення не потрібне. */

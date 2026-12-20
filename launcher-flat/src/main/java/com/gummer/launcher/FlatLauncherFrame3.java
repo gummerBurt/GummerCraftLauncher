@@ -18,6 +18,16 @@ public class FlatLauncherFrame3 extends LauncherFrameFlat3 {
     /** Фонова панель вікна; заповнюється в createContainerPanel (той кличеться з конструктора батька), тому без ініціалізатора. */
     private FlatBackgroundPanel3 backgroundPanel;
 
+    @Override
+    protected void freezePage() {
+        if (backgroundPanel != null) backgroundPanel.freezePage();
+    }
+
+    @Override
+    protected void pageSwapped() {
+        if (backgroundPanel != null) backgroundPanel.startPage();
+    }
+
     /**
      * Create a new frame.
      *
@@ -46,7 +56,9 @@ public class FlatLauncherFrame3 extends LauncherFrameFlat3 {
 
         // фон міняється разом із вибраною збіркою (FlatBackgroundPanel3.showPack); перший вибір після старту - без переходу
         getInstancesTable().getSelectionModel().addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting()) updatePackBackground();
+            if (e.getValueIsAdjusting()) return;
+            pageLeaving(); // 19.12.2026: знімок вікна до зміни фону і сторінки
+            updatePackBackground();
         });
         updatePackBackground();
     }
@@ -83,6 +95,9 @@ public class FlatLauncherFrame3 extends LauncherFrameFlat3 {
         });
     }
 
+    /** 17.12.2026: нова збірка чекає свій фон, а не перескакує через стандартний. */
+    private final BackgroundHold hold = new BackgroundHold();
+
     private void updatePackBackground() {
         if (backgroundPanel == null) return;
         com.skcraft.launcher.Instance selected = getSelectedInstance();
@@ -104,7 +119,9 @@ public class FlatLauncherFrame3 extends LauncherFrameFlat3 {
         String look = FlatBackgroundPanel3.lookKey(selected);
         // 17.11.2026 ~23:35 (власник: «Усі хибно підтягує картинки з модпаків ... цим бекграундам місце у встановлених»):
         // у «Усі» рядок розділу показує оформлення свого завантажувача, навіть якщо у виборі версії модпак; свій фон лише у «Встановлених»
-        backgroundPanel.showPack(look, !firstSelection, packArt(selected));
+        java.awt.image.BufferedImage art = packArt(selected);
+        if (!hold.keep(selected, art, firstSelection, this::updatePackBackground))
+        backgroundPanel.showPack(look, !firstSelection, art);
         showPackButtons(look != null ? look.toLowerCase(java.util.Locale.ROOT) : null);
         firstSelection = false;
 

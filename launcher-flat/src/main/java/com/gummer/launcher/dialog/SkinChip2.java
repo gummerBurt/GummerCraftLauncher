@@ -1,6 +1,5 @@
 package com.gummer.launcher.dialog;
 
-import com.gummer.launcher.prefs.LauncherPrefs;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.swing.SwingHelper;
 import net.miginfocom.swing.MigLayout;
@@ -14,23 +13,21 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
 
 /**
  * 1.33: помітна кнопка «Змінити скін» вгорі справа, поруч з плашкою акаунта (AccountChip2). Власник 13.11: скін-система
- * має «вистрибувати» на гравця, щоб було видно, що скін міняється прямо в лаунчері. Зелена, як «Запуск»; поки гравець
- * її жодного разу не натиснув, м'яко пульсує рамкою (позначка {@code skinChipSeen} у launcher-ui.json).
+ * має «вистрибувати» на гравця, щоб було видно, що скін міняється прямо в лаунчері.
+ * 16.12.2026 (тестер: «в тебе одночасно виділено і UA, і Скіни, тому візуально трошки конфліктує»): зелений
+ * контур лише при наведенні, у спокої плашка така сама, як сусідня «Акаунт ГК». Пульсацію «поки не натиснули» теж
+ * прибрано (гаммер того ж дня: «в класиці скіни досі весь час обведені зеленим»).
  */
 final class SkinChip2 extends JPanel {
 
-    private static final String SEEN = "skinChipSeen";
-    private static final Color GREEN = new Color(0x76, 0xB8, 0x2A);
-    private static final Color GREEN_HOVER = new Color(0x86, 0xCC, 0x34);
 
     private boolean hover;
-    private final Timer pulse;
-    private float phase;
 
     SkinChip2(Runnable onClick) {
         // редизайн 2: друга за важливістю дія, тому зелений контур, а не суцільна заливка (суцільна лише в «Грати»)
         super(new MigLayout("insets 0 12 0 12, gap 8", "push[][]push", "[grow,center]"));
         setOpaque(false);
+        putClientProperty(com.gummer.launcher.look.UiPlace.WHOLE, Boolean.TRUE); // 18.12.2026: обводка редактора на всю плашку
         JLabel icon = new JLabel(com.skcraft.launcher.swing.CrispIcon.of(Launcher.class, "default_skin.png", 20, 20));
         JLabel text = new JLabel(tr("serverAccount.skinChipShort")); // 17.11.2026: у верхньому ряду кнопок
         text.setForeground(com.gummer.launcher.ui2.Ui.TEXT);
@@ -40,12 +37,6 @@ final class SkinChip2 extends JPanel {
         setToolTipText(tr("tooltip.skinChip"));
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 
-        pulse = new Timer(50, e -> {
-            phase += 0.08f;
-            repaint();
-        });
-        if (!LauncherPrefs.getBoolean(SEEN, false) && !com.gummer.launcher.look.LookTheme.LITE) pulse.start();
-
         addMouseListener(new MouseAdapter() {
             @Override
             public void mouseReleased(MouseEvent e) {
@@ -54,11 +45,6 @@ final class SkinChip2 extends JPanel {
                 // Як у кнопки: відпускання над самою плашкою (воно приходить сюди, лише якщо натискали теж на ній)
                 if (!e.getComponent().contains(e.getPoint())) return;
                 if (!SwingUtilities.isLeftMouseButton(e)) return;
-                if (pulse.isRunning()) {
-                    pulse.stop();
-                    LauncherPrefs.set(SEEN, true);
-                    repaint();
-                }
                 onClick.run();
             }
 
@@ -87,18 +73,11 @@ final class SkinChip2 extends JPanel {
             g2.setColor(com.gummer.launcher.ui2.Ui.alpha(com.gummer.launcher.ui2.Ui.ACCENT_HOVER, 45));
             g2.fillRoundRect(0, 0, getWidth(), getHeight(), arc, arc);
         }
-        // поки гравець жодного разу не натиснув: контур м'яко «дихає» яскравістю, щоб кнопку помітили
-        int a = pulse.isRunning() ? (int) (120 + 135 * (0.5 + 0.5 * Math.sin(phase))) : 255;
-        g2.setStroke(new BasicStroke(1.5f));
-        g2.setColor(com.gummer.launcher.ui2.Ui.alpha(com.gummer.launcher.ui2.Ui.ACCENT_HOVER, a));
-        g2.drawRoundRect(1, 1, getWidth() - 2, getHeight() - 2, arc, arc);
+        if (hover) {
+            com.gummer.launcher.look.Edge.pill(g2, 0, 0, getWidth(), getHeight(), arc, null,
+                    com.gummer.launcher.ui2.Ui.alpha(com.gummer.launcher.ui2.Ui.ACCENT_HOVER, 255), 1.5);
+        }
         g2.dispose();
         super.paintComponent(g);
-    }
-
-    @Override
-    public void removeNotify() {
-        pulse.stop();
-        super.removeNotify();
     }
 }

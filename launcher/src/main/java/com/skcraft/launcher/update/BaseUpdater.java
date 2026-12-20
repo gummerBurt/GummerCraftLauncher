@@ -108,6 +108,11 @@ public abstract class BaseUpdater {
             // 1.32, вкладка Vanilla: маніфест збирається з JSON версії від Mojang (без модів і файлів паку)
             manifest = com.gummer.launcher.vanilla.VanillaVersions.buildManifest(instance);
         } else if (instance.isHorizon()) {
+            // 18.12.2026: адреса JSON версії Mojang зберігається в самій збірці, і раніше її оновлював лише список збірок на
+            // старті лаунчера, та й то лише для першої «Vanilla (Rust)». Нова збірка Horizon з іншою версією Minecraft
+            // давала номер нової версії, а файли старої (знайдено перевіркою 18.12: «оновлено до 26.2», а JSON 26.3), копії
+            // назавжди лишались на старій. Тепер адреса береться тут для потрібної версії, для кожної збірки Vanilla (Rust)
+            horizonVersionUrl(launcher, instance, com.gummer.launcher.horizon.Horizon.minecraft(launcher));
             // 14.12.2026, «Vanilla (Rust)»: та сама гра Vanilla (клієнт, бібліотеки, ресурси, Java), яку Horizon бере для
             // підготовки своїх ресурсів; точна копія JSON версії Mojang лишається в mojang-version.json (versionJson)
             manifest = com.gummer.launcher.vanilla.VanillaVersions.buildManifest(instance,
@@ -425,6 +430,24 @@ public abstract class BaseUpdater {
                 log.info("Substituting embedded logging config " + file.getId());
                 installer.queue(new FileMover(tempFile.toFile(), targetFile));
             }
+        }
+    }
+
+    /** Адреса JSON версії Mojang саме для {@code mc}; немає у списку версій (без інтернету і кешу): лишається стара. */
+    private static void horizonVersionUrl(Launcher launcher, Instance instance, String mc) {
+        try {
+            for (com.gummer.launcher.vanilla.VanillaVersions.Release r : com.gummer.launcher.vanilla.VanillaVersions.releases(launcher)) {
+                if (!r.id.equals(mc)) continue;
+                java.net.URL url = new java.net.URL(r.url);
+                if (!url.equals(instance.getManifestURL())) {
+                    log.info("Vanilla (Rust) " + instance.getName() + ": Minecraft " + mc + " from " + url);
+                    instance.setManifestURL(url);
+                }
+                return;
+            }
+            log.warning("Vanilla (Rust) " + instance.getName() + ": Minecraft " + mc + " is not in the vanilla list, keeping " + instance.getManifestURL());
+        } catch (Exception e) {
+            log.log(Level.WARNING, "Vanilla (Rust) " + instance.getName() + ": could not look up Minecraft " + mc, e);
         }
     }
 

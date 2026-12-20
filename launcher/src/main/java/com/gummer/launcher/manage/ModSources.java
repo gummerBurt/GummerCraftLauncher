@@ -70,7 +70,7 @@ public final class ModSources {
     private static com.fasterxml.jackson.databind.node.ObjectNode disk;
     private static File diskFile;
     /** Пошук кількох модів одночасно ({@link #findAll}): Modrinth і CurseForge витримують кілька запитів паралельно. */
-    private static final java.util.concurrent.ExecutorService POOL = java.util.concurrent.Executors.newFixedThreadPool(6, r -> {
+    private static final java.util.concurrent.ExecutorService POOL = com.gummer.launcher.util.IdlePool.of(6, r -> {
         Thread t = new Thread(r, "GummerCraft mod sources");
         t.setDaemon(true);
         return t;
@@ -271,6 +271,8 @@ public final class ModSources {
             boolean none = e.path("none").asBoolean(false);
             long age = System.currentTimeMillis() - e.path("at").asLong(0);
             if (age < 0 || age > DISK_KEEP_MS) return null; // старіше за свіже теж годиться: find перевірить у фоні
+            // 20.12.2026: «ніде немає», записане до цього дня, часто означало лише «немає на Modrinth»: перевірити ще раз
+            if (none && !e.path("bothSites").asBoolean(false)) return null;
             if (none) return NONE;
             ModrinthBrowse.Hit h = new ModrinthBrowse.Hit();
             h.id = e.path("id").asText(null);
@@ -293,6 +295,7 @@ public final class ModSources {
             e.put("at", System.currentTimeMillis());
             if (f == null || f.hit == null) {
                 e.put("none", true);
+                e.put("bothSites", true);
             } else {
                 e.put("curse", f.curse);
                 if (f.hit.id != null) e.put("id", f.hit.id);
@@ -351,7 +354,14 @@ public final class ModSources {
                 mr.title = p.path("title").asText(slug);
                 mr.description = p.path("description").asText("");
                 mr.iconUrl = p.hasNonNull("icon_url") ? p.path("icon_url").asText(null) : null;
-                if (hasModrinthVersion(mr.id, kind, game, loaders)) return new Found(mr, false);
+                JsonNode versions = modrinthVersions(mr.id, kind, game, loaders);
+                // 19.12.2026 (тікет #509): усі файли під цю гру в badFiles (Mouse Tweaks у Forge 26.4.1): «Набори» обіцяли
+                // мод, а потім його не ставили. На CurseForge той самий файл, тож туди не йдемо
+                if (kind == ModrinthBrowse.Kind.MOD && allBad(versions, game)) {
+                    log.info("Mod source: " + slug + " for " + game + ": only files known to crash");
+                    return null;
+                }
+                if (versions.size() > 0) return new Found(mr, false);
             } catch (IOException e) {
                 failed = !notThere(e);
                 log.info("Mod source: " + slug + (failed ? ", Modrinth did not answer: " : " is not on Modrinth: ") + e.getMessage());
@@ -363,7 +373,10 @@ public final class ModSources {
         ModrinthBrowse.Hit want = mr;
         if (want == null) {
             want = new ModrinthBrowse.Hit();
-            want.title = cfName;
+            // 20.12.2026: на Modrinth такого slug немає (чи він не відповів): раніше тут і закінчувалось, CurseForge не
+            // питали зовсім. Тепер той самий slug там
+            want.title = cfName != null ? cfName : slug.replace('-', ' ');
+            if (cfName == null) want.slug = slug;
         }
         if (want.title == null || want.title.trim().isEmpty()) return failed ? UNKNOWN : null;
         try {
@@ -410,6 +423,26 @@ public final class ModSources {
     /** Чи має проєкт Modrinth версію під цю гру і завантажувачі (для ресурспаків без фільтра завантажувача). */
     static boolean hasModrinthVersion(String projectId, ModrinthBrowse.Kind kind, String game, String[] loaders)
             throws IOException, InterruptedException {
+        return modrinthVersions(projectId, kind, game, loaders).size() > 0;
+    }
+
+    /** Чи є версії, і в кожній головний файл відомий вильотом на цій грі ({@link ModSets#knownBad}). */
+    static boolean allBad(JsonNode versions, String game) {
+        for (JsonNode v : versions) {
+            JsonNode main = v.path("files").path(0);
+            for (JsonNode f : v.path("files")) {
+                if (f.path("primary").asBoolean(false)) {
+                    main = f;
+                    break;
+                }
+            }
+            if (!ModSets.knownBad(main.path("filename").asText(""), game)) return false;
+        }
+        return versions.size() > 0;
+    }
+
+    private static JsonNode modrinthVersions(String projectId, ModrinthBrowse.Kind kind, String game, String[] loaders)
+            throws IOException, InterruptedException {
         StringBuilder url = new StringBuilder(API).append("project/").append(projectId).append("/version?include_changelog=false");
         if (game != null) url.append("&game_versions=").append(ModrinthBrowse.enc("[\"" + game + "\"]"));
         if (kind != ModrinthBrowse.Kind.RESOURCEPACK && loaders != null && loaders.length > 0) {
@@ -417,7 +450,7 @@ public final class ModSources {
             for (int i = 0; i < loaders.length; i++) a.append(i > 0 ? "," : "").append('"').append(loaders[i]).append('"');
             url.append("&loaders=").append(ModrinthBrowse.enc(a.append(']').toString()));
         }
-        return ModrinthBrowse.getJson(url.toString()).size() > 0;
+        return ModrinthBrowse.getJson(url.toString());
     }
 
     /**
@@ -432,7 +465,14 @@ public final class ModSources {
             if (l == null) throw new IOException("CurseForge is not ready");
             return CurseBrowse.installFile(l, kind, f.hit, game, kind == ModrinthBrowse.Kind.MOD ? loaders : null, dir, installed, missing, conflicts);
         }
-        return ModrinthBrowse.install(kind, f.hit, game, loaders, dir, installed, missing, conflicts);
+        try {
+            return ModrinthBrowse.install(kind, f.hit, game, loaders, dir, installed, missing, conflicts);
+        } catch (ModUpdates.LoaderTooOld e) {
+            // 20.12.2026: жодна версія з Modrinth не йде під модлоадер збірки: може, є така на CurseForge
+            String cf = kind == ModrinthBrowse.Kind.MOD ? CurseFit.install(f.hit, game, loaders, dir, installed, missing) : null;
+            if (cf == null) throw e;
+            return cf;
+        }
     }
 
     /** Знайти і поставити: назва поставленого (чи вже наявного) мода або null, якщо ніде немає під цю збірку. */

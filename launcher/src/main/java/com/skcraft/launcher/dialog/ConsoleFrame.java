@@ -171,6 +171,12 @@ public class ConsoleFrame extends JFrame {
      */
     private void pastebinLog() {
         String text = messageLog.getPastableText();
+        // 19.12.2026 (тест 1.46, знімок гаммера «Завантаження 0 байтів»): «Лог лаунчера» показує лише те, що з'явилось
+        // після його відкриття (чи «очистити»), і в сховище йшов порожній лог. Для нього беремо весь журнал цього запуску
+        if (this == globalFrame) {
+            String all = com.gummer.launcher.support.SupportLogBuffer.text();
+            if (all != null && all.length() > text.length()) text = all;
+        }
         // Not really bytes!
         messageLog.log(tr("console.pasteUploading", text.length()), messageLog.asHighlighted());
 

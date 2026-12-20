@@ -588,14 +588,43 @@ public class InstanceTableModel extends AbstractTableModel {
             // під рядком Main
             Map<String, List<Instance>> bySection = new java.util.LinkedHashMap<String, List<Instance>>();
             for (Instance i : rows) {
-                String sec = installedSectionOf(i);
+                String sec = listSectionOf(i);
                 List<Instance> l = bySection.get(sec);
                 if (l == null) bySection.put(sec, l = new ArrayList<Instance>());
                 l.add(i);
             }
             rows.clear();
-            for (List<Instance> l : bySection.values()) rows.addAll(l);
+            if (folders && filter == null && !bySection.isEmpty()) {
+                // 16.12.2026 (гаммер: «папка ГК завжди має бути вище всіх»): модпаки GummerCraft і StalDayZ першими, над
+                // папками гравця; розділ ГК не тягнеться ({@link #sectionAt})
+                List<Instance> gc = bySection.remove(GC_SECTION);
+                if (gc != null) rows.addAll(gc);
+                // 16.12.2026 (гаммер: «папки і розділи вперемішку ... дуже плюсую, так і зроби»): папки і розділи Fabric,
+                // Forge... в одному своєму порядку (BuildFolders.sections, записи folder:<id> і fabric...). Папка, якої там
+                // ще немає (нова, чи порядок ще не міняли), стоїть над розділами, як було; розділ, якого немає, після них
+                List<String> order = com.gummer.launcher.manage.BuildFolders.sections();
+                Map<String, com.gummer.launcher.manage.BuildFolders.Folder> byId = new java.util.LinkedHashMap<String, com.gummer.launcher.manage.BuildFolders.Folder>();
+                for (com.gummer.launcher.manage.BuildFolders.Folder f : com.gummer.launcher.manage.BuildFolders.list()) byId.put(FOLDER + f.id, f);
+                for (Map.Entry<String, com.gummer.launcher.manage.BuildFolders.Folder> e : byId.entrySet()) {
+                    if (!order.contains(e.getKey())) addFolder(rows, bySection, e.getValue());
+                }
+                for (String s : order) {
+                    if (isFolderSection(s)) {
+                        if (byId.containsKey(s)) addFolder(rows, bySection, byId.get(s));
+                        continue;
+                    }
+                    List<Instance> l = bySection.remove(s);
+                    if (l != null) rows.addAll(sortInside(s, l));
+                }
+            }
+            // 16.12.2026 (гаммер: «Сховати збірку» ... «Знайти її можна в папці "Сховані" внизу»): сховані останніми
+            List<Instance> hiddenRows = bySection.remove(HIDDEN);
+            for (Map.Entry<String, List<Instance>> e : bySection.entrySet()) {
+                rows.addAll(folders && filter == null ? sortInside(e.getKey(), e.getValue()) : e.getValue());
+            }
+            if (hiddenRows != null) rows.addAll(hiddenRows);
             collapseRows();
+            for (Instance i : rows) if (i instanceof FolderRow) collapsedStubs.add(i);
             // 25.11.2026: «Робочий стіл» першим рядком, лише коли є що показати (порожні «Встановлені» лишаються з одним
             // «+ Додати збірку», на це спирається картка EmptyInstalled)
             if (filter == null && desktopRow && !rows.isEmpty()) rows.add(0, DESKTOP);
@@ -639,8 +668,11 @@ public class InstanceTableModel extends AbstractTableModel {
      * в списку і його можна було вибрати. true, якщо список перебудовано.
      */
     public boolean revealSectionOf(Instance instance) {
-        if (!isCollapsible() || instance == null || isBrowser(instance)) return false;
-        if (!collapsedSections.remove(listSectionOf(instance))) return false;
+        // 19.12.2026: і в режимі «Додати +», щоб «Відкрити встановлену» розгорнула розділ ще до перемикання на «Встановлені»
+        if (collapsedSections == null || instance == null || isBrowser(instance)) return false;
+        String s = sectionInInstalled(instance); // розділ саме «Встановлених» (папки, «Сховані»), хоч би який режим зараз
+        if (!collapsedKey(s)) return false;
+        if (!collapsedSections.remove(s)) collapsedSections.add(s); // «Сховані»: запис означає «розгорнуто»
         if (collapsedSave != null) collapsedSave.run();
         update();
         return true;
@@ -654,7 +686,97 @@ public class InstanceTableModel extends AbstractTableModel {
      * «Категорія одна - ГаммерКрафт», версії Main одним рядком з вибором версії ({@link #getGroupMembers}).
      */
     public String listSectionOf(Instance instance) {
+        return installedOnly ? sectionInInstalled(instance) : installedSectionOf(instance);
+    }
+
+    /** Розділ рядка, яким він був би у «Встановлених» (з папками гравця і «Схованими»). */
+    private String sectionInInstalled(Instance instance) {
+        if (folders) {
+            if (instance instanceof FolderRow) return FOLDER + ((FolderRow) instance).id;
+            if (!isBrowser(instance) && com.gummer.launcher.manage.BuildFolders.hidden(instance)) return HIDDEN;
+            com.gummer.launcher.manage.BuildFolders.Folder f = isBrowser(instance) ? null : com.gummer.launcher.manage.BuildFolders.folderOf(instance);
+            if (f != null) return FOLDER + f.id;
+        }
         return installedSectionOf(instance);
+    }
+
+    private static final String FOLDER = "folder:";
+    /** 16.12.2026: розділ схованих збірок, завжди внизу і згорнутий, доки гравець його не розгорне. */
+    public static final String HIDDEN = "hidden";
+    private boolean folders;
+
+    /** 16.12.2026 (гаммер: «Лише для ліквід та для класики»): вигляд показує папки гравця ({@code BuildFolders}). */
+    public void setFolders(boolean on) {
+        this.folders = on;
+    }
+
+    /** Порожня папка в «Встановлених»: рядок лише з підписом, як згорнутий розділ. */
+    private static final class FolderRow extends BrowserRow {
+        final String id;
+
+        FolderRow(com.gummer.launcher.manage.BuildFolders.Folder f) {
+            super("gc-folder-" + f.id, f.name);
+            this.id = f.id;
+        }
+    }
+
+    public static boolean isFolderRow(Instance instance) {
+        return instance instanceof FolderRow;
+    }
+
+    /** Збірка з зірочкою «Робочого столу» (для рядка групи: будь-яка її версія). */
+    public boolean isStarred(Instance instance) {
+        if (com.gummer.launcher.manage.BuildFolders.starred(instance.getName())) return true;
+        if (!"g:main".equals(com.gummer.launcher.manage.BuildFolders.keyOf(instance))) return false;
+        for (Instance i : getGroupMembers(instance)) if (com.gummer.launcher.manage.BuildFolders.starred(i.getName())) return true;
+        return false;
+    }
+
+    /** Розділ рядка для перетягування: {@code folder:<id>}, fabric, forge...; null для «Робочого столу», «Додати» і розділу ГК (він завжди зверху). */
+    public String sectionAt(int row) {
+        if (!folders || !installedOnly || row < 0 || row >= getRowCount()) return null;
+        Instance i = getInstanceAt(row);
+        if (isBrowser(i) && !isFolderRow(i)) return null;
+        String s = listSectionOf(i);
+        return GC_SECTION.equals(s) || HIDDEN.equals(s) ? null : s;
+    }
+
+    private static final String GC_SECTION = "gummercraft";
+
+    /** Папка в меню: її збірки (зірочки зверху, далі свій порядок папки) або лише підпис, якщо вона порожня. */
+    private void addFolder(List<Instance> rows, Map<String, List<Instance>> bySection, final com.gummer.launcher.manage.BuildFolders.Folder f) {
+        List<Instance> l = bySection.remove(FOLDER + f.id);
+        if (l == null) {
+            rows.add(new FolderRow(f));
+            return;
+        }
+        // 18.12.2026 (тест 1.46 (10), 41, гаммер: «таємнича збірка фабрік»): зірочки лишаються зверху, як і були, а в меню
+        // тепер видно зірочку біля такої збірки (гаммер: «нехай було як було, але позначка зірочки нехай буде і в меню»)
+        java.util.Collections.sort(l, java.util.Comparator.<Instance, Boolean>comparing(i -> !isStarred(i)) // зірочки завжди зверху
+                .thenComparingInt(i -> f.builds.indexOf(com.gummer.launcher.manage.BuildFolders.keyOf(i))));
+        rows.addAll(l);
+    }
+
+    /**
+     * 16.12.2026: збірки звичайного розділу (Fabric, Forge...) як у папці: зірочки зверху, далі свій порядок. Збірка, якої
+     * в порядку ще немає (нова), стоїть над рештою; порядок не міняли: як було, від новішої версії.
+     */
+    private List<Instance> sortInside(String section, List<Instance> l) {
+        final List<String> order = com.gummer.launcher.manage.BuildFolders.inside(section);
+        java.util.Collections.sort(l, java.util.Comparator.<Instance, Boolean>comparing(i -> !isStarred(i))
+                .thenComparingInt(i -> order.indexOf(com.gummer.launcher.manage.BuildFolders.keyOf(i))));
+        return l;
+    }
+
+    public static boolean isFolderSection(String section) {
+        return section != null && section.startsWith(FOLDER);
+    }
+
+    /** Папка, до якої належить рядок (збірка в ній чи порожня папка), або null. */
+    public com.gummer.launcher.manage.BuildFolders.Folder folderAt(int row) {
+        if (!folders || !installedOnly || row < 0 || row >= getRowCount()) return null;
+        String s = listSectionOf(getInstanceAt(row));
+        return s.startsWith(FOLDER) ? com.gummer.launcher.manage.BuildFolders.byId(s.substring(FOLDER.length())) : null;
     }
 
     /** Розділ збірки в «Встановлених»: gummercraft (модпаки з CDN), vanilla, fabric, quilt, forge, neoforge або other. */
@@ -694,7 +816,7 @@ public class InstanceTableModel extends AbstractTableModel {
 
     /** Розділ рядка згорнутий (для стрілки біля підпису). */
     public boolean isSectionCollapsed(Instance instance) {
-        return isCollapsible() && instance != null && collapsedSections.contains(listSectionOf(instance));
+        return isCollapsible() && instance != null && collapsedKey(listSectionOf(instance));
     }
 
     /** Над рядком row стоїть підпис розділу «Встановлених», який згортається кліком. */
@@ -730,16 +852,21 @@ public class InstanceTableModel extends AbstractTableModel {
         return stubs ? -1 : 0;
     }
 
+    /** Розділ згорнуто. «Сховані» навпаки: згорнуті, доки в наборі немає їхнього запису (гравець розгорнув). */
+    private boolean collapsedKey(String section) {
+        return HIDDEN.equals(section) ? !collapsedSections.contains(HIDDEN) : collapsedSections.contains(section);
+    }
+
     /** Згорнуті розділи: від кожного лишається перший рядок-заглушка з підписом. */
     private void collapseRows() {
         collapsedStubs.clear();
-        if (!isCollapsible() || collapsedSections.isEmpty()) return;
+        if (!isCollapsible()) return;
         java.util.Set<String> seen = new java.util.HashSet<String>();
         for (java.util.Iterator<Instance> it = rows.iterator(); it.hasNext(); ) {
             Instance i = it.next();
             if (isBrowser(i)) continue;
             String s = listSectionOf(i);
-            if (!collapsedSections.contains(s)) continue;
+            if (!collapsedKey(s)) continue;
             if (seen.add(s)) collapsedStubs.add(i);
             else it.remove();
         }
@@ -750,10 +877,16 @@ public class InstanceTableModel extends AbstractTableModel {
      * інших рядках. У режимі «Усі» теж null: там підписи свої (сервери і Minecraft) у кожному вигляді.
      */
     public String installedCaption(Instance instance, Instance previous) {
-        if (!installedOnly || instance == null || isBrowser(instance)) return null;
+        if (!installedOnly || instance == null) return null;
+        if (instance instanceof FolderRow) return instance.getTitle();
+        if (isBrowser(instance)) return null;
         if (isBrowser(previous)) previous = null; // 25.11.2026: під «Робочим столом» перший розділ теж з підписом
         String s = listSectionOf(instance);
         if (previous != null && s.equals(listSectionOf(previous))) return null;
+        if (s.startsWith(FOLDER)) {
+            com.gummer.launcher.manage.BuildFolders.Folder f = com.gummer.launcher.manage.BuildFolders.byId(s.substring(FOLDER.length()));
+            return f == null ? "" : f.name;
+        }
         return SharedLocale.tr("launcher.installed.section." + s);
     }
 
@@ -1405,6 +1538,12 @@ public class InstanceTableModel extends AbstractTableModel {
             Icon own = packIcon(instance);
             if (own != null) return own;
             com.fasterxml.jackson.databind.JsonNode info = com.gummer.launcher.modrinth.MrpackPacks.info(instance);
+            // 17.12.2026 (тест 1.46, гаммер: перенесена з SKLauncher «Останній реліз 26.4» і збірки з перенесеними
+            // світами «отримують іконку модрінта»): збірка з іншого лаунчера чи зі світу не з Modrinth, значок її модлоадера
+            if (info != null && info.hasNonNull("importedFrom")) {
+                Icon kind = loaderIconOf(com.gummer.launcher.modrinth.MrpackPacks.loaderOf(instance));
+                if (kind != null) return kind;
+            }
             return info != null && "curseforge".equals(info.path("source").asText(null)) ? CURSEFORGE_ICON : modrinthIcon;
         }
         if ("main".equals(instance.getGroup())) {
@@ -1424,6 +1563,11 @@ public class InstanceTableModel extends AbstractTableModel {
     }
 
     /** Іконка розділу завантажувача за групою (vanilla, fabric, quilt, forge, neoforge), або null. */
+    /** Значок модлоадера за назвою з mrpack.json (vanilla, fabric, quilt, forge, neoforge), або null. */
+    private Icon loaderIconOf(String loader) {
+        return loader == null ? null : sectionIconOf(loader.toLowerCase(java.util.Locale.ROOT));
+    }
+
     private Icon sectionIconOf(String group) {
         if (group == null) return null;
         switch (group) {
@@ -1480,15 +1624,18 @@ public class InstanceTableModel extends AbstractTableModel {
             String sec = com.gummer.launcher.manage.InstanceCopies.sectionTitle(instance.getGroup());
             String v = derivedVersionOf(instance);
             where = sec == null ? v : v != null ? sec + " " + v : sec;
+            // 17.12.2026 (тест 1.46, гаммер: у однієї з двох «Fabric 26.3» під назвою ще раз «Fabric 26.3»): переведена на
+            // іншу версію чиста збірка зветься так само, як підпис, тож підпис не повторюється
+            if (where != null && where.equalsIgnoreCase(String.valueOf(instance.getTitle()).trim())) where = null;
         }
         String[] state;
         if (instance.isOrphaned()) {
             state = part(GREY, SharedLocale.tr("launcher.orphanedHint"));
         } else if (!instance.isLocal()) {
             state = part(GREY, SharedLocale.tr("launcher.notInstalledHint"));
-        } else if (!instance.isInstalled()) {
+        } else if (!instance.isInstalled() && !com.gummer.launcher.manage.InstanceCopies.awaitsFirstLaunch(instance)) {
             state = part(AMBER, SharedLocale.tr("launcher.requiresUpdateHint"));
-        } else if (instance.isUpdatePending()) {
+        } else if (instance.isUpdatePending() && !com.gummer.launcher.manage.InstanceCopies.awaitsFirstLaunch(instance)) {
             state = part(AMBER, SharedLocale.tr("launcher.updatePendingHint"));
         } else if (installedOnly && com.gummer.launcher.manage.BuildDoctor.Badges.of(instance) > 0) {
             // 01.12.2026: «Проблем: 2» червоним: «Помічник» знайшов, що лагодити (рахується у фоні, BuildDoctor.Badges)

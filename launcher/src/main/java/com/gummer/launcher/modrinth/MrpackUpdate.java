@@ -207,6 +207,20 @@ public final class MrpackUpdate implements ProgressObservable {
     }
 
     /**
+     * 19.12.2026 (гаммер: «пкм і перевірення оновлення не оновлює»): забути і список версій модпака в пам'яті лаунчера
+     * (10 хв CurseForge, 5 хв Modrinth), щоб «Перевірити оновлення» питало сайт заново. Проксі CurseForge тримає свій кеш
+     * версій 30 хв.
+     */
+    public static void forgetAll(Instance instance) {
+        forget(instance);
+        JsonNode info = instance == null ? null : MrpackPacks.info(instance);
+        String pid = info == null ? null : info.path("projectId").asText(null);
+        if (pid == null) return;
+        if (isCurse(info)) com.gummer.launcher.curseforge.CurseBrowse.forgetVersions(pid);
+        else ModrinthBrowse.forgetPackVersions(pid);
+    }
+
+    /**
      * Перевірити, чи є новіша версія (мережа). Порівнюється з точною версією Modrinth, якщо її записано
      * ({@code mrVersionId}), інакше за номером версії. Бета пропонується, лише якщо гравець уже на беті.
      */
@@ -356,7 +370,7 @@ public final class MrpackUpdate implements ProgressObservable {
         try {
             status = SharedLocale.tr("mrpack.update.status.compare");
             progress = -1;
-            try (ZipFile zip = new ZipFile(plan.packFile)) {
+            try (ZipFile zip = com.gummer.launcher.manage.WorldImport.open(plan.packFile)) { // тікет #470: не UTF-8
                 if (isCurse(info)) {
                     plan.index = readCurse(zip, plan.entries);
                 } else {
@@ -547,18 +561,22 @@ public final class MrpackUpdate implements ProgressObservable {
             return base;
         }
         Check c = check(instance);
-        if (c == null || c.current == null || isCurse(info)) throw new IOException(UNKNOWN_BASE);
+        if (c == null || c.current == null) throw new IOException(UNKNOWN_BASE);
         status = SharedLocale.tr("mrpack.update.status.downloadOld", c.current.number);
         downloading = true;
         File old;
         try {
-            old = ModrinthBrowse.downloadPackFile(launcher, c.current, download);
+            // 19.12.2026: збірка CurseForge, перенесена з іншого лаунчера, не має списку файлів модпака: беремо його з
+            // архіву поточної версії, як для старих збірок Modrinth
+            old = isCurse(info) ? downloadCurse(c.current, info.path("name").asText("CurseForge"))
+                    : ModrinthBrowse.downloadPackFile(launcher, c.current, download);
         } finally {
             downloading = false;
         }
-        try (ZipFile zip = new ZipFile(old)) {
+        try (ZipFile zip = com.gummer.launcher.manage.WorldImport.open(old)) { // тікет #470: не UTF-8
             Map<String, Entry> entries = new LinkedHashMap<String, Entry>();
-            readEntries(zip, readIndex(zip), entries);
+            if (isCurse(info)) readCurse(zip, entries);
+            else readEntries(zip, readIndex(zip), entries);
             for (Entry e : entries.values()) base.put(e.path, new String[]{e.sha1, e.project});
         } finally {
             old.delete();
@@ -656,6 +674,102 @@ public final class MrpackUpdate implements ProgressObservable {
                 else if (!cur[0].equalsIgnoreCase(t.sha1) && !protectedPath(p)) plan.changes.add(new Change(Change.Type.CHANGED_BY_YOU, p, p, disabled));
             }
         }
+        // 19.12.2026 (гаммер, FTB Continuum 2: «особливо зверни увагу шоб оновлення конфігів підтягувало, це ж основа
+        // апдейту»): «змінене тобою» найчастіше переписала гра. Моди при першому запуску дописують у свої конфіги коментарі
+        // та нові ключі, Modern Industrialization щозапуску генерує тисячі файлів, і в оновленні 1.0.3 -> 1.2.0 через це за
+        // замовчуванням залишались старі конфіги, квести та скрипти. Тепер за замовчуванням береться версія модпака (стара
+        // йде в резервну копію, «Повернути попередню версію» її поверне), а твоєю залишаються лише особисті налаштування і
+        // твої версії модів
+        for (Change c : plan.changes) {
+            if (c.type == Change.Type.CHANGED_BY_YOU && !personal(c.path)) c.takePack = true;
+        }
+    }
+
+    /**
+     * 19.12.2026: файл, який гравець змінює свідомо і який оновлення модпака за замовчуванням не чіпає: файли в корені теки
+     * гри (options.txt, servers.dat), моди, мітки та карти мінікарт, закладки JEI, схеми.
+     */
+    static boolean personal(String path) {
+        String p = path.toLowerCase(Locale.ROOT);
+        if (p.indexOf('/') < 0) return true;
+        return p.startsWith("mods/") || p.startsWith("journeymap/") || p.startsWith("xaero/") || p.startsWith("xaeroworldmap/")
+                || p.startsWith("xaerowaypoints/") || p.startsWith("local/") || p.startsWith("schematics/")
+                || p.equals("config/jei/bookmarks.ini");
+    }
+
+    /** 19.12.2026: збірка з mrpack.json без проєкту (імпортована з файлу), яку ще можна спробувати впізнати. */
+    public static boolean needsIdentify(Instance instance) {
+        if (instance == null || !instance.isMrpack() || !instance.isLocal() || instance.getDir() == null) return false;
+        JsonNode info = MrpackPacks.info(instance);
+        return info != null && !info.hasNonNull("projectId") && info.hasNonNull("mc") && !info.path("name").asText("").trim().isEmpty();
+    }
+
+    /**
+     * 19.12.2026 (гаммер, Сергій: FTB Continuum 2 з 11.12, «лаунчер не шарить шо збірку треба оновити»). Збірка,
+     * імпортована з файлу (zip CurseForge чи .mrpack), не знає свого проєкту, і оновлень для неї не шукали зовсім. Шукаємо
+     * модпак за назвою на його сайті і приймаємо лише точний збіг назви та версії (номер, гра, модлоадер): тоді в
+     * mrpack.json пишуться projectId і id версії. Дата mrpack.json зберігається (від неї рахується «опубліковано
+     * пізніше»). Відбитком файлу CurseForge архіви модпаків не впізнає (перевірено 19.12: 0 збігів для двох версій
+     * Continuum 2), а сам архів після імпорту вже не лежить. Мережа: викликати не з потоку інтерфейсу.
+     */
+    public static boolean identify(Instance instance) {
+        if (!needsIdentify(instance)) return false;
+        try {
+            JsonNode info = MrpackPacks.info(instance);
+            // 19.12.2026 (Сергій «з курса»): збірка, перенесена з іншого лаунчера до 1.46, без номерів модпака. Тека того
+            // лаунчера ще знає, з якого модпака і версії її поставлено (minecraftinstance.json, instance.cfg, profile.json).
+            String from = info.path("importedPath").asText("");
+            if (!from.isEmpty()) {
+                String[] ref = com.gummer.launcher.manage.LauncherImport.packRef(new File(from));
+                if (ref != null) {
+                    File f = new File(instance.getDir(), MrpackPacks.INFO);
+                    long at = f.lastModified();
+                    ObjectNode o = (ObjectNode) MAPPER.readTree(f);
+                    com.gummer.launcher.manage.LauncherImport.putPack(o, ref);
+                    MAPPER.writerWithDefaultPrettyPrinter().writeValue(f, o);
+                    if (at > 0) f.setLastModified(at);
+                    MrpackPacks.forgetInfo(instance.getDir());
+                    forget(instance);
+                    log.info("Identified modpack " + instance.getName() + " from " + info.path("importedFrom").asText("?") + " as "
+                            + ref[1] + " version " + ref[3] + " (" + ref[2] + ")");
+                    return true;
+                }
+            }
+            String name = info.path("name").asText("").trim();
+            String mc = info.path("mc").asText(null);
+            String loader = info.path("loader").asText("");
+            String number = info.path("versionNumber").asText(info.path("versionId").asText("")).trim();
+            if (number.isEmpty() || loader.isEmpty() || "vanilla".equals(loader)) return false;
+            boolean curse = isCurse(info);
+            Launcher l = com.gummer.launcher.curseforge.CurseBrowse.shared();
+            if (curse && l == null) return false;
+            ModrinthBrowse.Page page = curse
+                    ? com.gummer.launcher.curseforge.CurseBrowse.search(l, name, mc, null, null, com.gummer.launcher.curseforge.CurseBrowse.Sort.BEST, 0)
+                    : ModrinthBrowse.search(ModrinthBrowse.Kind.MODPACK, name, mc, null, 0);
+            for (ModrinthBrowse.Hit h : page.hits) {
+                if (h.title == null || !h.title.trim().equalsIgnoreCase(name)) continue;
+                List<ModrinthBrowse.PackVersion> vs = curse ? com.gummer.launcher.curseforge.CurseBrowse.versions(l, h) : ModrinthBrowse.modpackVersions(h.id);
+                for (ModrinthBrowse.PackVersion v : vs) {
+                    if (!number.equals(v.number) || !loader.equals(v.loader()) || !v.games.contains(mc)) continue;
+                    File f = new File(instance.getDir(), MrpackPacks.INFO);
+                    long at = f.lastModified();
+                    ObjectNode o = (ObjectNode) MAPPER.readTree(f);
+                    o.put("projectId", h.id);
+                    o.put(curse ? "cfFileId" : "mrVersionId", v.id);
+                    if (!o.hasNonNull("versionNumber")) o.put("versionNumber", v.number);
+                    MAPPER.writerWithDefaultPrettyPrinter().writeValue(f, o);
+                    if (at > 0) f.setLastModified(at);
+                    MrpackPacks.forgetInfo(instance.getDir());
+                    forget(instance);
+                    log.info("Identified imported modpack " + instance.getName() + " as " + h.id + " version " + v.number + " (" + v.id + ")");
+                    return true;
+                }
+            }
+            log.info("Imported modpack " + instance.getName() + " (" + name + " " + number + ") not found on " + (curse ? "CurseForge" : "Modrinth"));
+        } catch (Exception e) {
+            log.log(Level.FINE, "Could not identify modpack " + instance.getName(), e);
+        }
+        return false;
     }
 
     private static void planReset(Plan plan, File content) throws IOException {
@@ -813,7 +927,7 @@ public final class MrpackUpdate implements ProgressObservable {
         final java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
         status = SharedLocale.tr("mrpack.update.status.files", 0, total);
         progress = 0;
-        try (final ZipFile zip = new ZipFile(plan.packFile)) {
+        try (final ZipFile zip = com.gummer.launcher.manage.WorldImport.open(plan.packFile)) { // тікет #470: не UTF-8
             java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(16, // 24.11.2026: 6 -> 16, як HttpDownloader
                      r -> {
                 Thread t = new Thread(r, "mrpack-update");

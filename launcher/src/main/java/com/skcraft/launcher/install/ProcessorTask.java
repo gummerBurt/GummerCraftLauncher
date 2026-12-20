@@ -56,6 +56,16 @@ public class ProcessorTask implements InstallTask {
 		List<String> programArgs = processor.resolveArgs(resolver);
 		Map<String, String> outputs = processor.resolveOutputs(resolver);
 
+		// 19.12.2026 (тікет #495, Forge 26.3): процесори Forge запускались на кожному оновленні збірки, навіть коли їхні
+		// файли вже готові. Гра цієї збірки ще працювала (з іншого вікна лаунчера), Windows тримала
+		// forge-...-client.jar, і binarypatcher упав на «Could not delete output file». Офіційний установник Forge
+		// пропускає процесор, коли всі його файли вже є з правильним sha1: так само і тут
+		if (outputsReady(outputs)) {
+			log.info(String.format("Processor '%s': outputs already valid, skipping", processor.getJar()));
+			progress = 1.0;
+			return;
+		}
+
 		message = "Finding libraries";
 		Library execFile = loaderManifest.findLibrary(processor.getJar());
 		File jar = launcher.getLibraryFile(execFile);
@@ -108,8 +118,26 @@ public class ProcessorTask implements InstallTask {
 
 			// engage spicy mode
 			Thread.currentThread().setContextClassLoader(cl);
-			main.invoke(null, (Object) programArgs.toArray(new String[0]));
+			// 17.12.2026 (тест 1.46: бекап світу о 19:37 за ПК дістав у назві «18-37»): binarypatcher і jarsplitter Forge
+			// та NeoForge роблять TimeZone.setDefault(GMT) для однакових часів у jar і не повертають пояс, а процесор
+			// працює в цьому ж процесі, тож після встановлення Forge весь лаунчер жив за GMT. Пояс повертаємо;
+			// процесори один за одним (замок), щоб повернення не влізло посеред чужого процесора.
+			synchronized (ProcessorTask.class) {
+				java.util.TimeZone zone = java.util.TimeZone.getDefault();
+				try {
+					main.invoke(null, (Object) programArgs.toArray(new String[0]));
+				} finally {
+					java.util.TimeZone.setDefault(zone);
+				}
+			}
 		} catch (Throwable e) {
+			// 19.12.2026 (тікет #495): файл зайнятий запущеною грою: зрозуміле пояснення замість InvocationTargetException
+			for (Throwable c = e; c != null; c = c.getCause()) {
+				String m = c.getMessage();
+				if (m != null && m.contains("Could not delete output file")) {
+					throw new com.skcraft.launcher.LauncherException(e, tr("installer.outputLocked"));
+				}
+			}
 			throw new RuntimeException(e);
 		} finally {
 			Thread.currentThread().setContextClassLoader(prev);
@@ -137,6 +165,21 @@ public class ProcessorTask implements InstallTask {
 				i++;
 				progress = (double) i / total;
 			}
+		}
+	}
+
+	/** Усі файли процесора вже є і їхній sha1 збігається з очікуваним (порожній список: не знаємо, тож запускати). */
+	static boolean outputsReady(Map<String, String> outputs) {
+		if (outputs == null || outputs.isEmpty()) return false;
+		try {
+			for (Map.Entry<String, String> output : outputs.entrySet()) {
+				File artifact = new File(output.getKey());
+				if (!artifact.isFile() || output.getValue() == null) return false;
+				if (!FileUtils.getShaHash(artifact).equalsIgnoreCase(output.getValue().trim())) return false;
+			}
+			return true;
+		} catch (Exception e) {
+			return false;
 		}
 	}
 

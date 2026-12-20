@@ -7,6 +7,7 @@
 
 package com.skcraft.launcher.swing;
 
+import com.gummer.launcher.util.LauncherUa;
 import com.skcraft.launcher.LauncherUtils;
 import com.gummer.launcher.shared.Toolbox;
 import lombok.extern.java.Log;
@@ -255,7 +256,7 @@ public final class WebpagePanel extends JPanel {
                 conn.setRequestMethod("GET");
                 conn.setUseCaches(false);
                 //conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Java) SKMCLauncher");
-                conn.setRequestProperty("User-Agent", Toolbox.USER_AGENT);
+                conn.setRequestProperty("User-Agent", LauncherUa.USER_AGENT);
                 conn.setDoInput(true);
                 conn.setDoOutput(false);
                 conn.setReadTimeout(5000);

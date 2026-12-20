@@ -177,11 +177,9 @@ final class AvatarPicker extends JPanel {
             int w = getWidth(), h = getHeight(), arc = UIScale.scale(12);
             boolean off = has == Boolean.FALSE;
             g.setColor(selected ? KidUi.blend(p.accent, p.surface, .82f) : hover && !off ? KidUi.blend(p.text, p.surface, .93f) : KidUi.blend(p.text, p.surface, .96f));
-            g.fillRoundRect(0, 0, w - 1, h - 1, arc, arc);
+            g.fillRoundRect(0, 0, w, h, arc, arc);
             if (selected) {
-                g.setColor(p.accent);
-                g.setStroke(new BasicStroke(UIScale.scale(2f)));
-                g.drawRoundRect(1, 1, w - 3, h - 3, arc, arc);
+                com.gummer.launcher.look.Edge.pill(g, 0, 0, w, h, arc, null, p.accent, UIScale.scale(2f));
             }
             int d = UIScale.scale(34);
             int x = (w - d) / 2, y = UIScale.scale(8);

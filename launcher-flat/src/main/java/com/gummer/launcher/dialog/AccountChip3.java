@@ -43,6 +43,7 @@ final class AccountChip3 extends JPanel {
         super(new MigLayout("insets 0 12 0 12, gap 12 0", "[][grow]", "[grow,center]"));
         this.launcher = launcher;
         setOpaque(false);
+        putClientProperty(com.gummer.launcher.look.UiPlace.WHOLE, Boolean.TRUE); // 18.12.2026: обводка редактора на всю плашку
         userIcon = new com.gummer.launcher.look.UserIcon(HEAD - 6); // 20.11.2026: векторний замість user.png 16x16
         text.setForeground(com.gummer.launcher.ui3.Ui.TEXT);
         text.setFont(com.gummer.launcher.ui3.Ui.font(Font.BOLD, 14f));

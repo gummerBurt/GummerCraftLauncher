@@ -234,17 +234,42 @@ public final class CrashDialog {
         final String title = name != null ? name : file.getName();
         JButton b = new JButton(tr("crash.action.enableMod", title));
         b.addActionListener(e -> {
+            java.io.File on = null;
             for (com.gummer.launcher.manage.InstanceMods.Mod m : com.gummer.launcher.manage.InstanceMods.list(instance)) {
                 if (!m.file.equals(file) || m.enabled) continue;
                 try {
-                    com.gummer.launcher.manage.InstanceMods.setEnabled(instance, m, true);
+                    on = com.gummer.launcher.manage.InstanceMods.setEnabled(instance, m, true);
                 } catch (java.io.IOException ex) {
                     SwingHelper.showErrorDialog(dialog, tr("crash.modEnableFailed", title), tr("errorTitle"), ex);
                     return;
                 }
             }
-            dialog.dispose();
-            JOptionPane.showMessageDialog(owner, tr("crash.modEnabled", title), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+            // 15.12.2026 (тікет #442): увімкнений MixinBooter 12.7 не приймає UniversalModCore: одразу поставити ту версію,
+            // яку приймають усі моди збірки
+            final java.io.File enabled = on;
+            b.setEnabled(false);
+            new SwingWorker<String, Void>() {
+                @Override
+                protected String doInBackground() throws Exception {
+                    return enabled == null ? null : com.gummer.launcher.manage.LegacyDeps.refit(enabled,
+                            com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance),
+                            com.gummer.launcher.manage.ModrinthBrowse.loadersOf(com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD, instance),
+                            instance.getTitle());
+                }
+
+                @Override
+                protected void done() {
+                    String version = null;
+                    try {
+                        version = get();
+                    } catch (Exception ignored) {
+                        // мод увімкнено, версія лишилась
+                    }
+                    dialog.dispose();
+                    JOptionPane.showMessageDialog(owner, version == null ? tr("crash.modEnabled", title) : tr("crash.modEnabledFit", title, version),
+                            tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                }
+            }.execute();
         });
         return b;
     }
@@ -292,7 +317,7 @@ public final class CrashDialog {
             protected String doInBackground() throws Exception {
                 String game = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
                 String[] loaders = com.gummer.launcher.manage.ModrinthBrowse.loadersOf(com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD, instance);
-                return com.gummer.launcher.manage.ModSwap.swap(d.depFile, d.depPrerelease, game, loaders);
+                return com.gummer.launcher.manage.ModSwap.swap(d.depFile, d.depPrerelease, game, loaders, instance.getTitle());
             }
 
             @Override
@@ -333,6 +358,8 @@ public final class CrashDialog {
                 java.util.Map<java.io.File, com.gummer.launcher.manage.ModUpdates.Update> ups =
                         com.gummer.launcher.manage.ModUpdates.check(java.util.Collections.singletonList(file), game, loaders);
                 com.gummer.launcher.manage.ModUpdates.Update u = ups.get(file);
+                // 20.12.2026: «немає ні на Modrinth, ні на CurseForge» лише після пошуку мода на CurseForge і за назвою
+                if (u == null) u = com.gummer.launcher.manage.ModUpdates.checkCurse(java.util.Collections.singletonList(file), game, loaders).get(file);
                 if (u == null) return null;
                 com.gummer.launcher.manage.ModUpdates.apply(u, game, loaders, new java.util.ArrayList<String>(), new java.util.ArrayList<String>());
                 return u.versionNumber;
@@ -422,7 +449,8 @@ public final class CrashDialog {
     private static final java.util.Set<String> MOD_KEYS = new java.util.HashSet<String>(java.util.Arrays.asList(
             "duplicateMod", "modConflict", "mixin", "missingDep", "depTooOld", "modCrash", "modClassMissing", "depDisabled",
             "modBreaksMod", "modSuspect", "modStack", "modLoaderApi", "packageClash", "optionClash", "friendModClash", "friendModVersion",
-            "modWrongGame", "appControl", "modConflictSet", "modConflictInside", "packetTwice"));
+            "modWrongGame", "appControl", "modConflictSet", "modConflictInside", "packetTwice", "modBadFile", "modPinsLoader", "modInvalidFile",
+            "keysScreen"));
     /** Причини, де стара порада радить перевстановити пак: для збірок зі своїми модами є інша (adviceOwn). */
     private static final java.util.Set<String> OWN_ADVICE = new java.util.HashSet<String>(java.util.Arrays.asList(
             "duplicateMod", "modConflict", "mixin"));
@@ -476,52 +504,6 @@ public final class CrashDialog {
     }
 
     /** Показати з EDT. openConsole: що робить «Відкрити консоль» (може бути null). */
-    /** Кольори кнопок (фон, фон під мишею): помічник фіолетовий, підтримка синя, консоль сіра, «Закрити» червона. */
-    private static final String[] HELPER = {"#6B4FA8", "#7C5EBD"}, SUPPORT = {"#2F6DB5", "#3B7ECB"},
-            CONSOLE = {"#4A515C", "#59616E"}, CLOSE = {"#A93F3A", "#C04B45"};
-
-    private static JButton tint(JButton b, String[] c) {
-        b.putClientProperty("FlatLaf.style", "background: " + c[0] + "; foreground: #FFFFFF; hoverBackground: " + c[1] + "; pressedBackground: "
-                + c[0] + "; borderColor: " + c[0] + "; hoverBorderColor: " + c[1] + "; focusedBorderColor: #FFFFFF");
-        return b;
-    }
-
-    /**
-     * 15.12.2026 (гравець: «ух скільки кнопочок... додай їм кольори і хоча б в 2 стовпчики зроби, умовні помічник, підтримка
-     * і відкрити консоль разом постав, інше в іншу колонку, закрити точно виділи»): ліворуч дії з модами і збіркою, головна
-     * перша, праворуч допомога, «Закрити» окремим рядком на всю ширину. Одна група порожня: друга на всю ширину.
-     */
-    static JPanel layoutButtons(JPanel actions, java.util.List<JButton> help, JButton close) {
-        java.util.List<Component> left = new java.util.ArrayList<Component>(Arrays.asList(actions.getComponents()));
-        java.util.List<Component> right = new java.util.ArrayList<Component>(help);
-        JPanel grid = new JPanel(new GridBagLayout());
-        grid.setOpaque(false);
-        boolean two = !left.isEmpty() && !right.isEmpty();
-        column(grid, left, 0, two);
-        column(grid, right, two ? 1 : 0, two);
-        GridBagConstraints c = new GridBagConstraints();
-        c.gridx = 0;
-        c.gridy = Math.max(left.size(), right.size());
-        c.gridwidth = two ? 2 : 1;
-        c.weightx = 1;
-        c.fill = GridBagConstraints.HORIZONTAL;
-        c.insets = new Insets(c.gridy == 0 ? 0 : 8, 0, 0, 0);
-        grid.add(close, c);
-        return grid;
-    }
-
-    private static void column(JPanel grid, java.util.List<Component> list, int x, boolean two) {
-        for (int i = 0; i < list.size(); i++) {
-            GridBagConstraints c = new GridBagConstraints();
-            c.gridx = x;
-            c.gridy = i;
-            c.weightx = 1;
-            c.fill = GridBagConstraints.HORIZONTAL;
-            c.insets = new Insets(0, x == 0 ? 0 : 4, 6, two && x == 0 ? 4 : 0);
-            grid.add(list.get(i), c);
-        }
-    }
-
     public static void show(final Window owner, final Instance instance, final CrashAnalyzer.Diagnosis d, final Runnable openConsole) {
         // 04.12.2026 (тікети #204, #205): гра зависла під час виходу, світ збережено: не «закрилась з помилкою»
         final boolean hang = "exitHang".equals(d.key);
@@ -579,9 +561,13 @@ public final class CrashDialog {
                 : "moduleMissing".equals(d.key) && d.modName == null ? "crash.moduleMissing.adviceNoMod"
                 // 11.12.2026 (тікети #347, #348, #352): кеш Fabric, і на диску мало місця
                 : "fabricCache".equals(d.key) && d.freeBytes >= 0 && d.freeBytes < DiskCheck.TIGHT * 2 ? "crash.fabricCache.adviceDisk"
+                // 19.12.2026 (тікет #513): драйвер останній, радити новий марно
+                : "driver".equals(d.key) && d.lastDriver ? "crash.driver.adviceLast"
                 : "driver".equals(d.key) && d.glCrash ? "crash.driver.adviceGl"
                 // 14.12.2026 (тікет #409): драйвер не дав OpenGL зовсім
                 : "driver".equals(d.key) && d.noGl ? "crash.driver.adviceNoGl"
+                // 18.12.2026 (тікет #478): OpenGL старіший за 3.2, а гра 1.17+ без нього не піде
+                : "driver".equals(d.key) && d.noGl32 ? "crash.driver.adviceNoGl32"
                 // 30.11.2026 (тікет #142): мод, на який посилаються дані світу, є, але не тієї версії; чи без назви даних
                 : "worldDataMissing".equals(d.key) && d.modPresent ? "crash.worldDataMissing.adviceHave"
                 : "worldDataMissing".equals(d.key) && d.depName == null ? "crash.worldDataMissing.adviceNoPack"
@@ -649,6 +635,22 @@ public final class CrashDialog {
                     if (UiHooks.launchInstance != null) UiHooks.launchInstance.accept(instance);
                 });
                 break;
+            case REMOVE_HORIZON_MOD: {
+                // 16.12.2026 (тікет #453): у «Vanilla (Rust)» моди не вимикаються, а видаляються (у кошик), як у вікні «Моди»
+                final String what = d.modName;
+                primary = new JButton(tr("crash.action.removeMod", what));
+                primary.addActionListener(e -> {
+                    try {
+                        boolean trash = com.gummer.launcher.horizon.HorizonMods.remove(instance.getContentDir(), d.detail);
+                        dialog.dispose();
+                        JOptionPane.showMessageDialog(owner, tr(trash ? "hmods.removedTrash" : "hmods.removedFolder", what),
+                                tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                    } catch (java.io.IOException ex) {
+                        SwingHelper.showErrorDialog(dialog, tr("hmods.removeFailed", what, ex.getLocalizedMessage()), tr("errorTitle"), ex);
+                    }
+                });
+                break;
+            }
             case DISABLE_MOD:
                 if (d.modFile != null) {
                     // 11.12.2026 (тікет #329): мод з набору разом з модами, що без нього не працюють (Sodium та Iris)
@@ -845,6 +847,21 @@ public final class CrashDialog {
                 });
                 break;
             }
+            case REOPEN_LAUNCHER:
+                // 17.12.2026 (тікет #472): «os error 448» на 1.45.4, хоча старт мав сам перевідкрити лаунчер через Провідник.
+                // Кнопка робить те саме, що і «закрий лаунчер та відкрий ярликом», одним натиском
+                if (com.gummer.launcher.util.RedirectGuard.canReopen()) {
+                    primary = new JButton(tr("crash.action.reopenLauncher"));
+                    primary.addActionListener(e -> {
+                        if (com.gummer.launcher.util.RedirectGuard.reopenNow()) {
+                            dialog.dispose();
+                            System.exit(0);
+                        } else {
+                            JOptionPane.showMessageDialog(dialog, tr("crash.reopenFailed"), tr("crash.windowTitle"), JOptionPane.WARNING_MESSAGE);
+                        }
+                    });
+                }
+                break;
             case USE_OPENGL: {
                 // 07.12.2026 (тікет #284): «Графічний API» на OpenGL в options.txt збірки
                 final java.io.File options = new java.io.File(instance.getContentDir(), "options.txt");
@@ -959,7 +976,7 @@ public final class CrashDialog {
         }
         // 14.12.2026 (тікет #409, RTX 3050 і Radeon 740M): окрема відеокарта не дає OpenGL, а в ПК є ще вбудована: грати
         // на ній, поки драйвер не полагоджено
-        if (d.noGl && com.gummer.launcher.util.Gpu.choiceSupported() && com.gummer.launcher.util.Gpu.adaptersReady()
+        if ((d.noGl || d.lastDriver) && com.gummer.launcher.util.Gpu.choiceSupported() && com.gummer.launcher.util.Gpu.adaptersReady()
                 && com.gummer.launcher.util.Gpu.choice(instance) == com.gummer.launcher.util.Gpu.DISCRETE_GPU) {
             final String gpu = com.gummer.launcher.util.Gpu.integratedOfHybrid();
             if (gpu != null) {
@@ -1016,7 +1033,8 @@ public final class CrashDialog {
         }
         final java.io.File updatable = "depTooOld".equals(d.key) ? d.depFile
                 : "modCrash".equals(d.key) || "mixin".equals(d.key) || "modClassMissing".equals(d.key)
-                        || "modSuspect".equals(d.key) || "modStack".equals(d.key) || "modLoaderApi".equals(d.key) ? d.modFile : null;
+                        || "modSuspect".equals(d.key) || "modStack".equals(d.key) || "modLoaderApi".equals(d.key)
+                        || "modBadFile".equals(d.key) || "modPinsLoader".equals(d.key) || "modInvalidFile".equals(d.key) ? d.modFile : null;
         if (ownMods && updatable != null) {
             String name = "depTooOld".equals(d.key) ? d.depId : d.modName;
             final JButton upd = new JButton(tr("crash.action.updateMod", name != null ? name : updatable.getName()));
@@ -1183,12 +1201,12 @@ public final class CrashDialog {
                 dialog.dispose();
                 helper.run(owner, instance);
             });
-            help.add(tint(b, HELPER));
+            help.add(b);
         }
         if (openConsole != null) {
             JButton console = new JButton(tr("crash.action.console"));
             console.addActionListener(e -> openConsole.run());
-            help.add(tint(console, CONSOLE));
+            help.add(console);
         }
         final UiHooks.Support support = UiHooks.support;
         if (support != null && !hang) {
@@ -1198,7 +1216,7 @@ public final class CrashDialog {
                 String text = tr("crash.supportText", instance.getTitle(), title(d, detail));
                 support.open(owner, com.gummer.launcher.support.SupportService.defaultTopic(instance), text, instance);
             });
-            help.add(Math.min(1, help.size()), tint(write, SUPPORT)); // одразу під «Помічником», консоль остання
+            help.add(Math.min(1, help.size()), write); // одразу під «Помічником», консоль остання
         }
         if (primary != null) {
             primary.putClientProperty("JButton.buttonType", "default");
@@ -1207,23 +1225,54 @@ public final class CrashDialog {
         }
         JButton close = new JButton(tr("crash.action.close"));
         close.addActionListener(e -> dialog.dispose());
-        p.add(layoutButtons(buttons, help, tint(close, CLOSE)), BorderLayout.SOUTH);
+        // 19.12.2026 (гаммер обрав B1 з аркуша варіантів): картка «що зробить + коротка кнопка», див. CrashButtons
+        java.util.List<JButton> acts = new java.util.ArrayList<JButton>();
+        for (Component c : buttons.getComponents()) if (c instanceof JButton) acts.add((JButton) c);
+        buttons.removeAll();
+        p.add(CrashButtons.layout(acts, help, close), BorderLayout.SOUTH);
+        // фокус (рамка) на головній дії, а не на першій кнопці зліва
+        final JButton focus = primary != null ? primary : close;
+        dialog.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowOpened(java.awt.event.WindowEvent e) {
+                focus.requestFocusInWindow();
+            }
+
+            @Override
+            public void windowClosed(java.awt.event.WindowEvent e) {
+                com.gummer.launcher.manage.BuildDoctor.Badges.touched(instance); // дія вікна могла прибрати причину вильоту
+            }
+        });
 
         dialog.setContentPane(p);
         dialog.pack();
         dialog.setResizable(false);
-        dialog.setLocationRelativeTo(owner);
-        dialog.setVisible(true);
-        dialog.toFront();
-        // лаунчер повертається на екран слідом за цим вікном (після гри він схований); якщо власника немає
-        // або лаунчер створив нове вікно, ще раз підняти це вікно, коли лаунчер уже показано
-        Timer raise = new Timer(700, e -> {
-            if (dialog.isShowing()) {
-                if (owner != null && owner.isShowing()) dialog.setLocationRelativeTo(owner);
-                dialog.toFront();
-            }
-        });
-        raise.setRepeats(false);
-        raise.start();
+        // 19.12.2026 (тест 1.46, гаммер: «це вікно вискочило а потім посунулось сантиметрів на 3 вверх. Само»): після гри
+        // лаунчер схований і з'являється слідом за цим вікном, а через 700 мс вікно перецентровувалось уже по ньому.
+        // Тепер вікно чекає, доки лаунчер з'явиться (до 1,5 с), і відкривається одразу на своєму місці
+        final long waitUntil = System.currentTimeMillis() + 1500;
+        Runnable show = () -> {
+            dialog.setLocationRelativeTo(owner != null && owner.isShowing() ? owner : null);
+            dialog.setVisible(true);
+            dialog.toFront();
+            // якщо лаунчер створив нове вікно чи з'явився пізніше, ще раз підняти це вікно (без зсуву)
+            Timer raise = new Timer(700, e -> {
+                if (dialog.isShowing()) dialog.toFront();
+            });
+            raise.setRepeats(false);
+            raise.start();
+        };
+        if (owner == null || owner.isShowing()) {
+            show.run();
+        } else {
+            Timer wait = new Timer(50, null);
+            wait.addActionListener(e -> {
+                if (owner.isShowing() || System.currentTimeMillis() > waitUntil) {
+                    wait.stop();
+                    show.run();
+                }
+            });
+            wait.start();
+        }
     }
 }

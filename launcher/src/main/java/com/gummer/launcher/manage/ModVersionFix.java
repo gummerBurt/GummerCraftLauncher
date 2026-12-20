@@ -27,7 +27,8 @@ import java.util.logging.Logger;
  * Як: вимоги до версій з самих jar ({@link ModInfo#minVersions}), порівняння з версією мода, що стоїть; лише «надто
  * стара» (нижня межа), на новішу ніколи не міняємо і назад не відкочуємо. Знайдене оновлюється тим самим кодом, що й
  * «Оновити» в «Мої моди» ({@link ModUpdates}): з 25.11.2026 перша версія, якої досить, під гру і завантажувач збірки (і під його версію), файл лише з
- * cdn.modrinth.com зі звіркою sha512. Якщо найновіша на Modrinth все одно стара чи мода там немає, нічого не міняється.
+ * cdn.modrinth.com зі звіркою sha512. Мода немає на Modrinth чи найновіша там все одно стара: з 16.12.2026 те саме на
+ * CurseForge (файл, який автор дозволяє лише з сайту, через вікно «Скачай з CurseForge»); немає і там: нічого не міняється.
  * <p>
  * Лише збірки, моди яких веде гравець: Vanilla і завантажувачі, копії, збірки Modrinth. Модпаки GummerCraft і
  * StalDayZ не чіпаються: їхні моди задає наш CDN.
@@ -83,12 +84,13 @@ public final class ModVersionFix {
             String id = ModInfo.of(m.file).forLoader(loader, mcGame).id;
             if (id != null) byId.put(id.toLowerCase(Locale.ROOT), m);
         }
+        FabricOverrides over = FabricOverrides.of(instance, loader);
         Map<File, Problem> worst = new LinkedHashMap<File, Problem>();
         for (InstanceMods.Mod m : mods) {
             ModInfo info = ModInfo.of(m.file).forLoader(loader, mcGame);
             for (Map.Entry<String, String> need : info.minVersions.entrySet()) {
                 InstanceMods.Mod dep = byId.get(need.getKey());
-                if (dep == null || dep == m) continue;
+                if (dep == null || dep == m || over.changed(info, "depends", need.getKey())) continue;
                 String have = ModInfo.of(dep.file).forLoader(loader, mcGame).version;
                 if (have == null || have.contains("${")) continue;
                 // «0.0.0», «0.0.0+forge»: версія не задана (заглушка, збірка з середовища розробки), а не стара
@@ -184,15 +186,27 @@ public final class ModVersionFix {
         List<AutoFixLog.Fix> fixes = new ArrayList<AutoFixLog.Fix>();
         for (Problem p : todo) {
             ModUpdates.Update u = updates.get(p.file);
-            if (u == null) {
-                log.info("No newer " + p.dep + " on Modrinth for " + game + " " + String.join(",", loaders));
-                continue;
-            }
-            // номер версії на Modrinth не завжди той, що в jar, тож відмовляємось лише коли він явно старий
-            if (Character.isDigit(u.versionNumber.isEmpty() ? 'x' : u.versionNumber.charAt(0))
-                    && compare(strip(u.versionNumber, game), strip(p.need, game), maven(loaders[0].toLowerCase(Locale.ROOT))) < 0) {
-                log.info("Newest " + p.dep + " on Modrinth (" + u.versionNumber + ") is still older than " + p.need);
-                continue;
+            if (u == null || tooOld(u, p, game, loaders)) {
+                // 16.12.2026 (гаммер: «де щось шукається на модрінті, і якщо на модрінті не знайшлось, має шукатись на
+                // курсфорджі»): мод є на Modrinth, але новішої чи досить нової версії там немає: та сама спроба на
+                // CurseForge (ModUpdates.check питає CurseForge лише про моди, яких Modrinth не знає)
+                ModUpdates.Update cf = null;
+                try {
+                    cf = ModUpdates.checkCurse(java.util.Collections.singletonList(p.file), game, loaders).get(p.file);
+                } catch (java.io.IOException e) {
+                    log.info("CurseForge check for " + p.dep + " failed: " + e.getMessage());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+                if (cf != null && !tooOld(cf, p, game, loaders)) {
+                    log.info(p.dep + ": " + (u == null ? "no newer version on Modrinth" : "Modrinth " + u.versionNumber + " too old")
+                            + ", CurseForge " + cf.versionNumber);
+                    u = cf;
+                } else {
+                    log.info("No new enough " + p.dep + " (>= " + p.need + ") on Modrinth or CurseForge for " + game + " " + String.join(",", loaders));
+                    continue;
+                }
             }
             try {
                 List<String> missing = new ArrayList<String>(), conflicts = new ArrayList<String>();
@@ -207,6 +221,12 @@ public final class ModVersionFix {
         }
         AutoFixLog.record(instance, fixes);
         return done;
+    }
+
+    /** Номер версії на сайті не завжди той, що в jar, тож «замала» лише тоді, коли він явно старший за потрібну. */
+    private static boolean tooOld(ModUpdates.Update u, Problem p, String game, String[] loaders) {
+        return Character.isDigit(u.versionNumber.isEmpty() ? 'x' : u.versionNumber.charAt(0))
+                && compare(strip(u.versionNumber, game), strip(p.need, game), maven(loaders[0].toLowerCase(Locale.ROOT))) < 0;
     }
 
     /**

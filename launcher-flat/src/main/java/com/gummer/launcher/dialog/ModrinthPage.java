@@ -54,6 +54,8 @@ public final class ModrinthPage extends JPanel {
 
     private static final Logger log = Logger.getLogger(ModrinthPage.class.getName());
     private static final int ICON = 48;
+    /** Скільки найдовше чекати іконки сторінки під крапками (19.12.2026, тест 1.46, 62). */
+    private static final long ICON_WAIT_MS = 1500;
     private static final String[] LOADERS = {null, "fabric", "forge", "neoforge", "quilt"};
     /** Скільки версій показати одразу (решта за «Показати всі»). */
     private static final int FIRST_VERSIONS = 6;
@@ -105,8 +107,84 @@ public final class ModrinthPage extends JPanel {
     private com.gummer.launcher.look.ListModeSwitch tabs;
     /** 05.12.2026: мод, який показати, щойно сторінку відкриють (див. {@link #focusMod}). */
     private ModrinthBrowse.Hit pendingFocus;
-    /** 05.12.2026: мод, чия картка після пошуку стає першою, з рамкою і відкритим меню «Встановити». */
+    /** 05.12.2026: мод, чия картка після пошуку стає першою, з рамкою. */
     private ModrinthBrowse.Hit focusHit;
+    /** 20.12.2026: замість картки мода повторити пошук іншої сторінки: {запит, вкладка, модлоадер, версія гри}. */
+    private Object[] pendingLike;
+    /** 20.12.2026: відкрити знайдене на сторінці другого сайту (дає вікно, див. {@link #otherSite}). */
+    private java.util.function.BiConsumer<ModrinthBrowse.Hit, ModrinthBrowse.Kind> openOther;
+    private JPanel otherRow;
+
+    public void setOpenOther(java.util.function.BiConsumer<ModrinthBrowse.Hit, ModrinthBrowse.Kind> open) {
+        openOther = open;
+    }
+
+    /**
+     * 20.12.2026 (гаммер: «чому знайшло FTB Quests лише для неофордж, якщо їх є два»): наступний {@link #focusMod}
+     * покаже не одну картку, а той самий пошук, що і на сторінці {@code from}, з її вкладкою, модлоадером і версією гри.
+     */
+    public void searchLike(ModrinthPage from) {
+        pendingLike = new Object[]{from.search.getText().trim(), from.kind, from.loaderBox.getSelectedIndex(), from.gameFilter()};
+    }
+
+    /**
+     * 20.12.2026 (гаммер: «на модрінті нема, на курсфордж мені похуй, мода нема»): на цьому сайті немає нічого з точно
+     * такою назвою (чи він не відповів): те саме питається на другому, і якщо там є, над списком рядок «... є на
+     * CurseForge» з кнопкою, яка відкриває його там. {@code page} null: сайт не відповів.
+     */
+    private java.util.List<ModrinthBrowse.Hit> otherSite(ModrinthBrowse.Page page, String text, ModrinthBrowse.Kind k, String loader, String game) {
+        final java.util.List<ModrinthBrowse.Hit> best = new java.util.ArrayList<ModrinthBrowse.Hit>();
+        final String q = text.trim();
+        if (openOther == null || q.length() < 3) return best;
+        final java.util.List<String> qs = java.util.Collections.singletonList(q);
+        if (page != null) {
+            for (ModrinthBrowse.Hit h : page.hits) if (com.gummer.launcher.manage.SmartSearch.tier(h, qs) == 3) return best;
+        }
+        // усі з найкращим збігом назви: «FTB Quests (NeoForge)» і «FTB Quests (Fabric)» це різні проєкти CurseForge
+        final int floor = page == null || page.total == 0 ? 0 : 2; // щось знайшлось і тут: другий сайт лише з точною назвою
+        int rank = floor;
+        try {
+            for (ModrinthBrowse.Hit h : query(!curse, k, q, loader, game, null, null, ModrinthBrowse.Sort.BEST, 0).hits) {
+                int t = com.gummer.launcher.manage.SmartSearch.tier(h, qs);
+                if (t > rank) {
+                    rank = t;
+                    best.clear();
+                }
+                if (t == rank && t > floor && best.size() < 3) best.add(h);
+            }
+        } catch (Exception e) {
+            log.log(Level.INFO, "Search on the other site failed: " + q, e);
+        }
+        return best;
+    }
+
+    /** Рядок «На CurseForge є ...» над списком. */
+    private void showOther(final java.util.List<ModrinthBrowse.Hit> best, final ModrinthBrowse.Kind k) {
+        if (otherRow != null) results.remove(otherRow);
+        otherRow = null;
+        if (best == null || best.isEmpty()) return;
+        StringBuilder b = new StringBuilder();
+        for (ModrinthBrowse.Hit h : best) b.append(b.length() > 0 ? ", " : "").append(tr("mpage.other.name", LookUi.plainText(h.title)));
+        final String names = b.toString();
+        String site = curse ? "Modrinth" : "CurseForge";
+        otherRow = new JPanel(new MigLayout("insets 6 12 6 8, gap 12, fillx", "[grow,fill][]", "[]"));
+        otherRow.setOpaque(false);
+        JLabel text = new JLabel(tr("mpage.other.found", site, names));
+        text.setForeground(LookTheme.palette().text);
+        text.setFont(text.getFont().deriveFont(Font.BOLD, 13f));
+        text.setToolTipText(names); // у вузькому вікні назви обрізаються
+        otherRow.add(text, "wmin 0");
+        JButton open = LookUi.secondary(new JButton(tr("mpage.other.open", site)));
+        open.addActionListener(e -> openOther.accept(best.get(0), k));
+        otherRow.add(open, "h 32!");
+        results.add(otherRow, "", 0);
+    }
+
+    /**
+     * 20.12.2026 (гаммер: «нехай і підказка на курсфорджі є теж з'являється після трьох крапок»): список чекає на
+     * відповідь другого сайту під тими самими крапками, але не довше цього; запізніла підказка з'явиться потім.
+     */
+    static final long OTHER_WAIT_MS = 4000;
 
     public ModrinthPage(Launcher launcher, Consumer<String> installed, Consumer<String> play) {
         this(launcher, false, installed, play);
@@ -223,12 +301,13 @@ public final class ModrinthPage extends JPanel {
 
     /**
      * 05.12.2026 (гаммер: «кнопочка котра відкриє цей мод в меню "додати+" вже з цим модом вибраним»): з пошуку збірки,
-     * коли мода немає під її версію. Вкладка «Моди», фільтри скинуто, у пошуку назва мода, його картка першою з рамкою, і
-     * одразу відкривається її меню «Встановити» (у збірку, що підходить, чи нова збірка з цим модом). Якщо сторінку ще не
-     * показували, це станеться в {@link #shown()}.
+     * коли мода немає під її версію. Вкладка «Моди», фільтри скинуто, у пошуку назва мода, його картка першою з рамкою.
+     * Якщо сторінку ще не показували, це станеться в {@link #shown()}. 20.12.2026 (гаммер: «моментально автоматично маю
+     * натиснуту кнопку "встановити" втф»): меню «Встановити» більше не відкривається без кліку.
      */
     public void focusMod(ModrinthBrowse.Hit hit) {
         pendingFocus = hit;
+        if (hit == null) pendingLike = null;
         if (loadedOnce) applyFocus();
     }
 
@@ -236,24 +315,40 @@ public final class ModrinthPage extends JPanel {
         ModrinthBrowse.Hit h = pendingFocus;
         pendingFocus = null;
         if (h == null) return;
-        focusHit = h;
+        final Object[] like = pendingLike;
+        pendingLike = null;
+        focusHit = like == null ? h : null;
         adjusting = true;
         try {
             loaderBox.setSelectedIndex(0);
             if (gameBox.getItemCount() > 0) gameBox.setSelectedIndex(0);
             sortBox.setSelectedIndex(0);
             if (categoryBox.getItemCount() > 0) categoryBox.setSelectedIndex(0);
-            search.setText(LookUi.plainText(h.title));
+            search.setText(like == null ? LookUi.plainText(h.title) : (String) like[0]);
+            if (like != null) {
+                loaderBox.setSelectedIndex((Integer) like[2]);
+                if (like[3] != null) {
+                    // список версій ще міг не завантажитись на цій сторінці
+                    if (!hasGame((String) like[3])) gameBox.addItem((String) like[3]);
+                    gameBox.setSelectedItem(like[3]);
+                }
+            }
         } finally {
             adjusting = false;
         }
         debounce.stop();
-        if (kind != ModrinthBrowse.Kind.MOD && tabs != null) {
-            tabs.setInstalledOnly(true); // слухач вкладок: setKind(MOD), а він перешукує
+        ModrinthBrowse.Kind want = like == null ? ModrinthBrowse.Kind.MOD : (ModrinthBrowse.Kind) like[1];
+        if (kind != want && tabs != null) {
+            tabs.setInstalledOnly(want == ModrinthBrowse.Kind.MOD); // слухач вкладок: setKind, а він перешукує
             debounce.stop();
-            if (kind == ModrinthBrowse.Kind.MOD) return;
+            if (kind == want) return;
         }
         reload();
+    }
+
+    private boolean hasGame(String game) {
+        for (int i = 0; i < gameBox.getItemCount(); i++) if (game.equals(gameBox.getItemAt(i))) return true;
+        return false;
     }
 
     /** Вкладка «Модпаки» чи «Моди»: свій заголовок, підказка, категорії; пошук і фільтри лишаються. */
@@ -355,7 +450,7 @@ public final class ModrinthPage extends JPanel {
                 List<com.gummer.launcher.vanilla.VanillaVersions.Release> all = com.gummer.launcher.vanilla.VanillaVersions.releases(launcher);
                 SwingUtilities.invokeLater(() -> {
                     for (com.gummer.launcher.vanilla.VanillaVersions.Release r : all) {
-                        if (!r.museum && !r.snapshot) gameBox.addItem(r.id);
+                        if (!r.museum && !r.snapshot && !hasGame(r.id)) gameBox.addItem(r.id);
                     }
                     gamesLoaded = true;
                 });
@@ -421,7 +516,7 @@ public final class ModrinthPage extends JPanel {
         // сторінка, яку вже прогріто (prewarm) чи показано за останні хвилини, береться з пам'яті і показується в тому ж
         // кадрі, без заглушок і без «Завантажую». Лише звичайний пошук (порожній запит чи порядок не «популярні»):
         // розумний пошук має свій стан гортання. Чи встановлено модпак, перевіряється потім у фоні
-        if (from == 0 && (query.trim().length() < 2 || sort != ModrinthBrowse.Sort.BEST)) {
+        if (from == 0 && (query.trim().length() < 2 || sort != ModrinthBrowse.Sort.BEST && query.trim().length() < 3)) {
             ModrinthBrowse.Page cached = null;
             try {
                 cached = ModrinthBrowse.cachedOnly(() -> query(curse, k, query, loader, game, category, curseCat, sort, 0));
@@ -443,27 +538,51 @@ public final class ModrinthPage extends JPanel {
         status.busy(tr("manage.browse.loading").replaceAll("[.…]+$", ""));
         more.setEnabled(false);
         ModrinthBrowse.POOL.submit(() -> {
+            ModrinthBrowse.Page found = null;
             try {
-                final ModrinthBrowse.Page page = query(curse, k, query, loader, game, category, curseCat, sort, from);
-                markInstalled(page, k);
-                SwingUtilities.invokeLater(() -> {
-                    if (gen != generation || k != kind) return; // гравець уже шукає інше
-                    show(page, from);
-                });
+                found = query(curse, k, query, loader, game, category, curseCat, sort, from);
+                markInstalled(found, k);
+                ModrinthBrowse.preloadIcons(found.hits, ICON_WAIT_MS); // 19.12.2026 (тест 1.46, 62): іконки під крапками
             } catch (Exception e) {
+                found = null;
                 log.log(Level.INFO, (curse ? "CurseForge" : "Modrinth") + " modpack search failed", e);
-                SwingUtilities.invokeLater(() -> {
-                    if (gen != generation) return;
-                    status.idle(tr(curse ? "manage.browse.failedCurse" : "manage.browse.failed"));
-                    if (com.gummer.launcher.look.Loading.onlySkeletons(results)) {
-                        results.removeAll();
-                        results.revalidate();
-                        results.repaint();
-                    }
-                    lastKey = null; // таймер набору теж спробує ще раз
-                    more.setEnabled(true);
-                });
             }
+            final ModrinthBrowse.Page page = found;
+            java.util.List<ModrinthBrowse.Hit> hint = null;
+            if (from == 0 && gen == generation) {
+                java.util.concurrent.CompletableFuture<java.util.List<ModrinthBrowse.Hit>> other =
+                        java.util.concurrent.CompletableFuture.supplyAsync(() -> otherSite(page, query, k, loader, game), ModrinthBrowse.POOL);
+                try {
+                    hint = other.get(OTHER_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+                } catch (java.util.concurrent.TimeoutException e) {
+                    other.thenAccept(late -> SwingUtilities.invokeLater(() -> {
+                        if (gen != generation || k != kind || late.isEmpty()) return;
+                        showOther(late, k);
+                        settle();
+                    }));
+                } catch (Exception e) {
+                    log.log(Level.INFO, "Search on the other site failed: " + query, e);
+                }
+            }
+            final java.util.List<ModrinthBrowse.Hit> best = hint;
+            SwingUtilities.invokeLater(() -> {
+                if (gen != generation || k != kind) return; // гравець уже шукає інше
+                if (page != null) {
+                    show(page, from);
+                    if (from == 0) {
+                        showOther(best, k);
+                        settle();
+                    }
+                    return;
+                }
+                status.idle(tr(curse ? "manage.browse.failedCurse" : "manage.browse.failed"));
+                if (com.gummer.launcher.look.Loading.onlySkeletons(results)) results.removeAll();
+                if (from == 0) showOther(best, k);
+                results.revalidate();
+                results.repaint();
+                lastKey = null; // таймер набору теж спробує ще раз
+                more.setEnabled(true);
+            });
         });
     }
 
@@ -585,14 +704,13 @@ public final class ModrinthPage extends JPanel {
             scroll.getVerticalScrollBar().setValue(0);
         }
         results.remove(more);
-        Card focused = null;
         final ModrinthBrowse.Hit want = from == 0 && kind == ModrinthBrowse.Kind.MOD ? focusHit : null;
         if (from == 0) focusHit = null;
         if (want != null) {
             // мод з пошуку збірки першим, навіть якщо пошук за назвою поставив його нижче чи не знайшов
             ModrinthBrowse.Hit same = null;
             for (ModrinthBrowse.Hit h : page.hits) if (want.id != null && want.id.equals(h.id)) same = h;
-            focused = new Card(same != null ? same : want, kind);
+            Card focused = new Card(same != null ? same : want, kind);
             focused.setBorder(BorderFactory.createCompoundBorder(
                     BorderFactory.createLineBorder(LookTheme.palette().accent, 2, true), BorderFactory.createEmptyBorder(2, 2, 2, 2)));
             results.add(focused);
@@ -641,13 +759,7 @@ public final class ModrinthPage extends JPanel {
             };
             SwingUtilities.invokeLater(step[0]);
         }
-        if (focused != null) {
-            final Card c = focused;
-            SwingUtilities.invokeLater(() -> {
-                scroll.getVerticalScrollBar().setValue(0);
-                if (c.isShowing() && c.modInstall != null) c.modMenu(c.modInstall);
-            });
-        }
+        if (want != null) SwingUtilities.invokeLater(() -> scroll.getVerticalScrollBar().setValue(0));
     }
 
     static String loaderTitle(String loader) {

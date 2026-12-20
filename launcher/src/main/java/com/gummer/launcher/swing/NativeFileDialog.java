@@ -132,6 +132,34 @@ public final class NativeFileDialog {
     /** Після першої невдачі COM більше не пробуємо в цьому запуску (одразу JFileChooser). */
     private static volatile boolean nativeBroken = Boolean.getBoolean("gummer.swingFileChooser");
 
+    private static volatile boolean warmed;
+
+    /**
+     * 17.12.2026 (тест 1.46, гаммер: «Після кнопки "обрати зіп" провідник і відкривається довго. Десь пів секунди»):
+     * перше відкриття вантажить JNA і COM-частину Провідника. Вікно, де зараз натиснуть «Вибрати файл», кличе це заздалегідь:
+     * у фоні створюється і одразу звільняється діалог, без показу.
+     */
+    public static void prewarm() {
+        if (!WINDOWS || nativeBroken || warmed) return;
+        warmed = true;
+        Thread t = new Thread(() -> {
+            try {
+                int init = Ole32.INSTANCE.CoInitializeEx(null, 0x2 | 0x4).intValue();
+                try {
+                    PointerByReference pp = new PointerByReference();
+                    int hr = Ole32.INSTANCE.CoCreateInstance(new Guid.GUID(CLSID_OPEN), null, 1, new Guid.GUID(IID_OPEN), pp).intValue();
+                    if (hr >= 0) release(pp.getValue());
+                } finally {
+                    if (init >= 0) Ole32.INSTANCE.CoUninitialize();
+                }
+            } catch (Throwable ignored) {
+                // лише прискорення: без нього вікно відкриється як раніше
+            }
+        }, "file-dialog-prewarm");
+        t.setDaemon(true);
+        t.start();
+    }
+
     private File[] show(Mode mode) {
         if (WINDOWS && !nativeBroken) {
             try {

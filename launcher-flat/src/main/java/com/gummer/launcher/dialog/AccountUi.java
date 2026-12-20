@@ -71,12 +71,13 @@ final class AccountUi {
             this(f.nick, size, online, dim, f.uuid, f.avatar);
         }
 
-        private Avatar(String nick, int size, Boolean online, boolean dim, String uuid, String choice) {
+        /** З uuid гравця, який не друг (18.12.2026, «Спільнота»); {@code choice}: чию голову скіна він обрав. */
+        Avatar(String nick, int size, Boolean online, boolean dim, String uuid, String choice) {
             this.nick = nick == null || nick.isEmpty() ? "?" : nick;
             this.size = size;
             this.online = online;
             this.dim = dim;
-            this.uuid = uuid;
+            this.uuid = uuid == null || uuid.isEmpty() ? null : uuid;
             this.choice = choice;
         }
 
@@ -319,6 +320,10 @@ final class AccountUi {
             onSelect.accept(index);
         }
 
+        ButtonGroup group() {
+            return group;
+        }
+
         int selected() {
             for (int i = 0; i < pills.size(); i++) if (pills.get(i).isSelected()) return i;
             return 0;
@@ -374,7 +379,8 @@ final class AccountUi {
         }
 
         private String badgeText() {
-            return badge > 99 ? "99+" : String.valueOf(badge);
+            // нового понад 99 рахувати нема сенсу, а скільки людей онлайн (зелений), цікаво точно
+            return badge > 99 && badgeColor == BADGE ? "99+" : String.valueOf(badge);
         }
 
         @Override

@@ -36,6 +36,7 @@ public final class ListModeSwitch extends JComponent {
         this.labels = new String[]{installed, all};
         this.selected = installedOnly ? 0 : 1;
         this.listener = listener;
+        PadNav.zone(this, 1); // 18.12.2026 (107): своя зона клавіатури, Ctrl+Tab перемикає
         setFont(UIManager.getFont("Label.font").deriveFont(Font.BOLD, 12f));
         setFocusable(true);
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));

@@ -120,6 +120,16 @@ public final class CatalogInstall {
     /** Встановити з каталогу (див. опис класу). done викликається в потоці Swing лише після успіху. */
     public static void install(final Window owner, final Launcher launcher, final Instance selected,
                                final java.util.function.Function<String, Instance> reload, final Consumer<String> done) {
+        install(owner, launcher, selected, reload, done, true);
+    }
+
+    /**
+     * @param askAgain питати «відкрити встановлену чи поставити ще одну». 18.12.2026 (тест 1.46 (3), 42, гаммер:
+     *                 «я обираю встановити нову, і бачу ше одне схоже»): з вікна «Моди» гравець уже обрав «нову», тож false
+     */
+    public static void install(final Window owner, final Launcher launcher, final Instance selected,
+                               final java.util.function.Function<String, Instance> reload, final Consumer<String> done,
+                               final boolean askAgain) {
         if (selected == null) return;
         boolean fresh = selected.isBuiltIn() && selected.isLocal() && selected.isInstalled();
         if (!fresh) {
@@ -131,7 +141,7 @@ public final class CatalogInstall {
         // 21.11.2026 (власник: «я натиснув встановити і мені поставило копію», «неюзерфрендлі трохи»): така версія вже
         // стоїть, тож спершу питаємо: відкрити її у «Встановлених» чи справді поставити ще одну окрему
         java.util.List<Instance> existing = have(launcher, selected);
-        if (!existing.isEmpty()) {
+        if (askAgain && !existing.isEmpty()) {
             StringBuilder names = new StringBuilder();
             for (int k = 0; k < existing.size() && k < 3; k++) {
                 if (k > 0) names.append(", ");
@@ -184,8 +194,13 @@ public final class CatalogInstall {
                 } else if (done != null) {
                     done.accept(name);
                 }
-            } catch (Exception ignored) {
-                // помилку показав addErrorDialogCallback, недороблену копію Copier прибрав
+            } catch (java.util.concurrent.ExecutionException | InterruptedException ignored) {
+                // помилку копіювання показав addErrorDialogCallback, недороблену копію Copier прибрав
+            } catch (RuntimeException e) {
+                // 18.12.2026: збій уже після копії (перечитати список, встановити) раніше губився мовчки
+                java.util.logging.Logger.getLogger(CatalogInstall.class.getName()).log(java.util.logging.Level.WARNING,
+                        "Catalog install: the copy was made, the next step failed", e);
+                SwingHelper.showErrorDialog(owner, String.valueOf(e.getMessage()), SharedLocale.tr("errorTitle"), e);
             }
         }, SwingExecutor.INSTANCE);
     }

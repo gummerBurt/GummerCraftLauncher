@@ -50,6 +50,27 @@ final class HorizonVersionJson {
     private HorizonVersionJson() {
     }
 
+    /**
+     * 15.12.2026 (тікет #441): інтернет гравця зникав на кілька секунд («UnknownHostException: piston-meta.mojang.com»), і
+     * підготовка Horizon одразу закінчувалась помилкою, хоча решту файлів щойно завантажено. Немає зв'язку: повтор після
+     * кожної паузи з {@code waits}. Паузи спільні на всю підготовку, щоб без інтернету зовсім гравець не чекав довго.
+     */
+    static Fetch retrying(final Fetch fetch, final long... waits) {
+        final int[] used = {0};
+        return url -> {
+            while (true) {
+                try {
+                    return fetch.get(url);
+                } catch (java.net.UnknownHostException | java.net.SocketException | java.net.SocketTimeoutException e) {
+                    if (used[0] >= waits.length) throw e;
+                    long wait = waits[used[0]++];
+                    log.info("No connection (" + e + "), retry in " + wait + " ms");
+                    Thread.sleep(wait);
+                }
+            }
+        };
+    }
+
     /** SHA-1 файлів версії, які приймає збірка, від найновішого. Порожньо, якщо списку немає чи його не прочитати. */
     static List<String> known(File lock) {
         List<String> out = new ArrayList<String>();

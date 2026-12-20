@@ -543,7 +543,7 @@ public class Runner implements Callable<Process>, ProgressObservable {
 
         for (String rawJvmArgs : rawJvmArgsList) {
             if (!Strings.isNullOrEmpty(rawJvmArgs)) {
-                flags.addAll(JavaProcessBuilder.splitArgs(rawJvmArgs));
+                flags.addAll(JavaProcessBuilder.onlyOptions(JavaProcessBuilder.splitArgs(rawJvmArgs)));
             }
         }
         // 1.36.1 (java4shell): -XX:-UseBASE64Intrinsics для Java 17+, якщо гравець сам не задав

@@ -42,14 +42,14 @@ public final class ModSwap {
      * Поставити замість jar стабільну ({@code stable}) або попередню версію. Повертає номер поставленої версії.
      * IOException з текстом для гравця, якщо мода немає на Modrinth чи підхожої версії немає.
      */
-    public static String swap(File jar, boolean stable, String game, String[] loaders) throws IOException, InterruptedException {
+    public static String swap(File jar, boolean stable, String game, String[] loaders, String buildTitle) throws IOException, InterruptedException {
         if (game == null || loaders == null || loaders.length == 0) throw new IOException(com.skcraft.launcher.util.SharedLocale.tr("crash.swapMod.notModrinth"));
         // 13.12.2026 (гаммер: «курсфордж має страхувати модрінт і навпаки, завжди і всюди»): мода немає на Modrinth
         // чи там немає підхожої версії: те саме на CurseForge
         try {
             return swapModrinth(jar, stable, game, loaders);
         } catch (IOException e) {
-            String cf = swapCurse(jar, stable, game, loaders);
+            String cf = swapCurse(jar, stable, game, loaders, buildTitle);
             if (cf != null) return cf;
             throw e;
         }
@@ -101,9 +101,9 @@ public final class ModSwap {
                 log.info("Mod swapped (" + (toStable ? "stable" : "previous") + "): " + jar.getName() + " "
                         + now.path("version_number").asText("?") + " -> " + u.versionNumber);
                 return u.versionNumber;
-            } catch (ModUpdates.LoaderTooOld e) {
+            } catch (ModUpdates.LoaderTooOld | LegacyDeps.HeldBack e) {
                 last = e;
-                log.info("Mod swap: " + u.versionNumber + " does not fit the loader, trying older");
+                log.info("Mod swap: " + u.versionNumber + " does not fit the build, trying older");
             }
         }
         throw last != null ? last : new IOException(com.skcraft.launcher.util.SharedLocale.tr(toStable ? "crash.swapMod.noStable" : "crash.swapMod.noOlder", game));
@@ -113,9 +113,12 @@ public final class ModSwap {
      * Те саме з CurseForge: мод за fingerprint, стабільна (найновіша release, якщо стоїть не release) або попередня
      * (файл з меншим id, спершу release), до {@link #MAX_TRIES} скачувань, перевірка модлоадера по jar. Файли, які
      * автор дозволяє лише на сайті, пропускаються. null: не вийшло.
+     * <p>16.12.2026 (гаммер: «Якшо на курсфорджі є, але автор забороняє качати прямо в лаунчер, гравцю пропонується
+     * скачка з курсфорджа в папку завантажені»): якщо жодна версія, яку можна скачати, не підійшла, перша версія «лише з
+     * сайту» через вікно «Скачай з CurseForge» ({@code buildTitle} у вікні), як у {@link LoaderChoice}.</p>
      */
-    private static String swapCurse(File jar, boolean stable, String game, String[] loaders) throws InterruptedException {
-        int[] hit = com.gummer.launcher.curseforge.CurseBrowse.matchFile(jar);
+    private static String swapCurse(File jar, boolean stable, String game, String[] loaders, String buildTitle) throws InterruptedException {
+        int[] hit = CurseFit.locate(jar, game, loaders); // 20.12.2026: і за назвою, не лише за відбитком
         if (hit == null) return null;
         List<com.gummer.launcher.curseforge.CurseBrowse.Pick> all = new ArrayList<com.gummer.launcher.curseforge.CurseBrowse.Pick>();
         for (String loader : loaders) {
@@ -145,12 +148,14 @@ public final class ModSwap {
         LoaderVersion lv = LoaderVersion.ofModsDir(dir);
         String from = now != null ? now.displayName : jar.getName();
         int tries = 0;
+        List<com.gummer.launcher.curseforge.CurseBrowse.Pick> site = new ArrayList<com.gummer.launcher.curseforge.CurseBrowse.Pick>();
         for (com.gummer.launcher.curseforge.CurseBrowse.Pick p : cands) {
             if (tries >= MAX_TRIES) break;
             File part;
             try {
                 part = com.gummer.launcher.curseforge.CurseBrowse.fetchQuiet(p, dir);
             } catch (IOException e) {
+                if (com.gummer.launcher.curseforge.CurseBrowse.NOT_DOWNLOADED.equals(e.getMessage())) site.add(p);
                 log.info("Mod swap: CurseForge " + p.fileName + " not downloaded: " + e.getMessage());
                 continue;
             }
@@ -158,7 +163,7 @@ public final class ModSwap {
             try {
                 ModInfo info = ModInfo.of(part);
                 if (lv != null && !lv.fits(info)) {
-                    log.info("Mod swap: CurseForge " + p.fileName + " does not fit the loader, trying older");
+                    log.info("Mod swap: CurseForge " + p.fileName + " does not fit the build, trying older");
                     continue;
                 }
                 LoaderChoice.place(jar, part, p.fileName, from, com.gummer.launcher.curseforge.CurseBrowse.ID_PREFIX + hit[1]);
@@ -171,6 +176,25 @@ public final class ModSwap {
                 if (part.exists() && !part.delete()) part.deleteOnExit();
             }
         }
-        return null;
+        if (site.isEmpty() || buildTitle == null) return null;
+        // жодна версія, яку можна скачати, не підійшла: перша «лише з сайту» через «Скачай з CurseForge»
+        com.gummer.launcher.curseforge.CurseBrowse.Pick p = site.get(0);
+        File part = com.gummer.launcher.curseforge.CurseBrowse.fetchFromSite(java.util.Collections.singletonList(p), dir, buildTitle).get(p);
+        if (part == null) return null; // гравець закрив вікно
+        try {
+            ModInfo info = ModInfo.of(part);
+            if (lv != null && !lv.fits(info)) {
+                log.info("Mod swap: CurseForge site file " + p.fileName + " does not fit the build");
+                return null;
+            }
+            LoaderChoice.place(jar, part, p.fileName, from, com.gummer.launcher.curseforge.CurseBrowse.ID_PREFIX + hit[1]);
+            log.info("Mod swapped from the CurseForge site (" + (toStable ? "stable" : "previous") + "): " + jar.getName() + " -> " + p.fileName);
+            return p.displayName;
+        } catch (IOException e) {
+            log.info("Mod swap: CurseForge site file " + p.fileName + " not placed: " + e.getMessage());
+            return null;
+        } finally {
+            if (part.exists() && !part.delete()) part.deleteOnExit();
+        }
     }
 }

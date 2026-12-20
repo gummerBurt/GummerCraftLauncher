@@ -55,6 +55,7 @@ public class Notification extends javax.swing.JComponent {
         setBackground(new Color(255, 255, 255, 225));
         dialog = new JDialog(fram);
         dialog.setUndecorated(true);
+        dialog.getRootPane().setWindowDecorationStyle(javax.swing.JRootPane.NONE); // 16.12.2026: без рамки FlatLaf на Linux
         dialog.setFocusableWindowState(false);
         dialog.setBackground(new Color(0, 0, 0, 0));
         dialog.add(this);

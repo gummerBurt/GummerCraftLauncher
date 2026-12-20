@@ -98,16 +98,16 @@ public final class DepFetch {
             if (id == null || id.trim().isEmpty()) continue;
             String slug = slugOf(id);
             if (slug == null) continue;
-            if (viaMod && !installed.isEmpty()) break;
+            // 20.12.2026: раніше тут був вихід, щойно встановилась хоч одна залежність, і решта мовчки пропускалась
+            // (одна є на Modrinth, друга лише на CurseForge)
+            if (viaMod && provided(dir, id)) continue;
             ModrinthBrowse.Hit h = new ModrinthBrowse.Hit();
             h.slug = slug;
             h.title = id;
             try {
                 JsonNode proj = ModrinthBrowse.getJson(API + "project/" + slug);
-                if (!"mod".equals(proj.path("project_type").asText("mod"))) {
-                    miss.add(id);
-                    continue;
-                }
+                // 20.12.2026: під цією назвою на Modrinth не мод, а модпак чи ресурспак: мод шукаємо на CurseForge (нижче)
+                if (!"mod".equals(proj.path("project_type").asText("mod"))) throw new IOException(slug + " is not a mod on Modrinth");
                 h.id = proj.path("id").asText(slug);
                 h.slug = proj.path("slug").asText(slug);
                 h.title = proj.path("title").asText(id);
@@ -117,7 +117,7 @@ public final class DepFetch {
                 seen.add(h.id);
             } catch (DepRanges.NoFit e) {
                 log.info("Dependency " + id + " not installed: " + e.getMessage());
-                miss.add(e.explain());
+                if (CurseFit.install(h, game, loaders, dir, installed, miss) == null) miss.add(e.explain());
             } catch (IOException e) {
                 // 25.11.2026 (власник: «чого немає на модрінті, потрібно спробувати знайти на курс форджі»): немає на
                 // Modrinth чи немає там під цю гру: той самий мод на CurseForge, лише точний збіг slug чи назви
@@ -150,6 +150,24 @@ public final class DepFetch {
         return installed;
     }
 
+    /** Чи дає цей id якийсь увімкнений мод теки (модулі Fabric API лежать усередині самого Fabric API). */
+    static boolean provided(File dir, String id) {
+        String want = id.trim().toLowerCase(Locale.ROOT);
+        int sp = want.indexOf(' ');
+        if (sp > 0) want = want.substring(0, sp);
+        String slug = slugOf(want);
+        File[] files = dir.listFiles();
+        if (files == null) return false;
+        for (File f : files) {
+            String n = f.getName().toLowerCase(Locale.ROOT);
+            if (n.startsWith(".") || !n.endsWith(".jar")) continue;
+            for (String p : ModInfo.of(f).provides) {
+                if (p.equalsIgnoreCase(want) || slug != null && p.equalsIgnoreCase(slug)) return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Мод, який автор дозволяє качати лише з сайту CurseForge: вікно «Скачай з CurseForge» (кнопка на сайт, файл
      * лаунчер забирає з «Завантажень»). Скачаний файл перевіряється: якщо це інший мод (без id {@code id}), він
@@ -172,6 +190,28 @@ public final class DepFetch {
             log.info("Dependency " + id + ": " + hit.title + " from the CurseForge site not installed: " + e.getMessage());
             return null;
         }
+    }
+
+    /**
+     * 16.12.2026 (тікет #452): чи є в теці ввімкненим усе, що вимагає сам jar {@code mod} (за описом під завантажувач
+     * збірки). Мод без опису чи без жодної залежності: false, тобто «не знаємо».
+     */
+    public static boolean satisfied(File mod, File dir, String[] loaders, String game) {
+        if (mod == null || !mod.isFile() || loaders == null || loaders.length == 0) return false;
+        ModInfo own = ModInfo.of(mod);
+        Set<String> need = new HashSet<String>();
+        for (String id : own.dependsFor(loaders[0], game)) if (slugOf(id) != null) need.add(id.toLowerCase(Locale.ROOT));
+        if (need.isEmpty()) return false;
+        need.removeAll(own.provides);
+        File[] files = dir.listFiles();
+        if (files != null) {
+            for (File f : files) {
+                if (need.isEmpty()) break;
+                String n = f.getName().toLowerCase(Locale.ROOT);
+                if (!n.startsWith(".") && n.endsWith(".jar")) need.removeAll(ModInfo.of(f).provides);
+            }
+        }
+        return need.isEmpty();
     }
 
     /** slug на Modrinth для id мода, або null (вбудоване в гру чи завантажувач). */

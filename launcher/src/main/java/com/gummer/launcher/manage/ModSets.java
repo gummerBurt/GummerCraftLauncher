@@ -88,8 +88,41 @@ public final class ModSets {
                     log.info("mod-sets.json from CDN unavailable, using the copy in jar: " + e.getMessage());
                 }
             }
+            // 18.12.2026: заборонені файли (badFiles) з jar лишаються в силі і поверх списку з CDN, де їх ще може не бути
+            if (cdn instanceof com.fasterxml.jackson.databind.node.ObjectNode && jar != null && jar.path("badFiles").isObject()) {
+                com.fasterxml.jackson.databind.node.ObjectNode bad = cdn.path("badFiles").isObject()
+                        ? (com.fasterxml.jackson.databind.node.ObjectNode) cdn.get("badFiles")
+                        : ((com.fasterxml.jackson.databind.node.ObjectNode) cdn).putObject("badFiles");
+                java.util.Iterator<Map.Entry<String, JsonNode>> it = jar.get("badFiles").fields();
+                while (it.hasNext()) {
+                    Map.Entry<String, JsonNode> e = it.next();
+                    if (!bad.has(e.getKey())) bad.set(e.getKey(), e.getValue());
+                }
+            }
+            if (cdn != null && jar != null) mergeSame(cdn, jar);
             config = cdn != null ? cdn : jar != null ? jar : MAPPER.createObjectNode();
             return config;
+        }
+    }
+
+    /**
+     * 19.12.2026 (тікет #506): id модів, з якими група вже є ({@code same}), з jar додаються до списку з CDN. Інакше
+     * виправлення з нової версії лаунчера не діяло б, доки список на CDN старий.
+     */
+    static void mergeSame(JsonNode cdn, JsonNode jar) {
+        for (JsonNode set : jar.path("sets")) {
+            for (JsonNode g : set.path("groups")) {
+                for (JsonNode cs : cdn.path("sets")) {
+                    if (!cs.path("id").asText("").equals(set.path("id").asText())) continue;
+                    for (JsonNode cg : cs.path("groups")) {
+                        if (!cg.path("id").asText("").equals(g.path("id").asText()) || !cg.path("same").isArray()) continue;
+                        Set<String> have = strings(cg.get("same"));
+                        for (String id : strings(g.path("same"))) {
+                            if (!have.contains(id)) ((com.fasterxml.jackson.databind.node.ArrayNode) cg.get("same")).add(id);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -170,7 +203,7 @@ public final class ModSets {
     private static final Map<String, Object[]> PLANS = new java.util.concurrent.ConcurrentHashMap<String, Object[]>();
     /** Скільки план вважається свіжим, якщо моди збірки не мінялись. */
     private static final long PLAN_FRESH_MS = 30 * 60_000;
-    private static final java.util.concurrent.ExecutorService PLANNER = java.util.concurrent.Executors.newFixedThreadPool(8, r -> {
+    private static final java.util.concurrent.ExecutorService PLANNER = com.gummer.launcher.util.IdlePool.of(8, r -> {
         Thread t = new Thread(r, "GummerCraft mod sets");
         t.setDaemon(true);
         return t;
@@ -467,6 +500,10 @@ public final class ModSets {
                     if (now != null) now.accept(f.title());
                     ModSources.install(f, ModrinthBrowse.Kind.MOD, game, loaders, dir, null, missing, conflicts);
                     titles.add(f.title());
+                } catch (ModUpdates.LoaderTooOld e) {
+                    // 19.12.2026 (тікет #509): мод є, але під новіший модлоадер: раніше «немає версії під цю гру»
+                    failed = e.getLocalizedMessage();
+                    break;
                 } catch (IOException e) {
                     failed = f.title() + ": " + (com.gummer.launcher.curseforge.CurseBrowse.NOT_DOWNLOADED.equals(e.getMessage())
                             ? SharedLocale.tr("sets.notDownloaded") : SharedLocale.tr("fps.mods.noVersion"));
@@ -516,6 +553,18 @@ public final class ModSets {
                     log.info("Mod set " + plan.id + ": incompatibility check failed: " + e);
                 }
             }
+            // 18.12.2026 (тікет #492): Mouse Tweaks 2.32 автор позначив для 26.4.1, а з Forge 68 (26.4.1) він падає ще
+            // на завантаженні (NoSuchMethodError registerConfigScreen). Такі файли перелічено в badFiles за назвою
+            // файла і версією гри: вийде новий файл мода, і він уже не під забороною
+            if (failed == null && broken == null) {
+                for (String f : got) {
+                    if (!knownBad(f, game)) continue;
+                    log.info("Mod set " + plan.id + ": " + f + " is known to crash on " + game + " ("
+                            + config().path("badFiles").path(f).path("why").asText("") + ")");
+                    broken = f;
+                    break;
+                }
+            }
             if (failed == null && broken != null) {
                 log.info("Mod set " + plan.id + ": group " + g.id + " would break the build: " + broken + ", not installed");
                 failed = String.join(", ", titles) + ": " + SharedLocale.tr("sets.wouldBreak");
@@ -534,7 +583,10 @@ public final class ModSets {
                 added.add(dir.getName() + "/" + f);
                 r.installed.add(f);
             }
-            if (!got.isEmpty()) r.titles.addAll(titles);
+            if (!got.isEmpty()) {
+                r.titles.addAll(titles);
+                PreLaunchCheck.dropFabricApi(instance); // 19.12.2026 (тікет #508)
+            }
         }
         if (withPack && plan.pack != null) {
             File packs = new File(content, "shaderpacks");
@@ -708,6 +760,12 @@ public final class ModSets {
         }
         if (have.containsKey("optifine")) have.put("optifine", "OptiFine");
         return have;
+    }
+
+    /** Файл мода, з яким гра {@code game} точно вилітає ({@code badFiles} у {@code mod-sets.json}). Не з потоку інтерфейсу. */
+    static boolean knownBad(String file, String game) {
+        JsonNode bad = config().path("badFiles").path(file);
+        return !bad.isMissingNode() && strings(bad.path("games")).contains(game);
     }
 
     private static Set<String> strings(JsonNode a) {

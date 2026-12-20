@@ -52,6 +52,7 @@ final class SetCheck {
             try {
                 for (PreLaunchCheck.Issue i : PreLaunchCheck.find(instance)) {
                     if (before.contains(key(i))) continue;
+                    if (i.fabricApi) continue; // 19.12.2026 (#508): другий Fabric API вимкне ModSets, коли група встановиться
                     if (i.kind != PreLaunchCheck.Kind.MISSING) return key(i);
                     missing.add(i);
                 }

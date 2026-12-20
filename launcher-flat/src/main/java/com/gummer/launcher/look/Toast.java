@@ -61,13 +61,31 @@ public final class Toast extends JComponent {
             SwingUtilities.invokeLater(() -> show(frame, type, message, title));
             return true;
         }
-        JRootPane root = ((RootPaneContainer) frame).getRootPane();
+        showIn(((RootPaneContainer) frame).getRootPane(), type, message, title);
+        return true;
+    }
+
+    /** Те саме в будь-якому вікні (діалозі). Лише з потоку Swing. */
+    public static void showIn(JRootPane root, Notification.Type type, String message, String title) {
         Toast t = new Toast(root, type == null ? Notification.Type.INFO : type, message,
                 title == null || "none".equals(title) ? null : title);
         root.getLayeredPane().add(t, JLayeredPane.POPUP_LAYER);
         layoutAll(root);
         t.start();
-        return true;
+    }
+
+    /**
+     * 19.12.2026, тест гаммера (158): «"Ти отримав повідомлення від адміністрації" не зникає одразу як я відкрию
+     * повідомлення, а мало б». Прибрати сповіщення з цим текстом у всіх вікнах. Лише з потоку Swing.
+     */
+    public static void dismiss(String message) {
+        String want = message == null ? "" : LookUi.stripHtml(message);
+        for (Window w : Window.getWindows()) {
+            if (!(w instanceof RootPaneContainer) || !w.isDisplayable()) continue;
+            for (Component c : ((RootPaneContainer) w).getLayeredPane().getComponentsInLayer(JLayeredPane.POPUP_LAYER)) {
+                if (c instanceof Toast && ((Toast) c).text.getText().equals(want)) ((Toast) c).close();
+            }
+        }
     }
 
     private Toast(JRootPane root, Notification.Type type, String message, String title) {
@@ -115,16 +133,20 @@ public final class Toast extends JComponent {
             slide = 0;
             layoutAll(root);
         }
-        Timer in = new Timer(16, null);
-        final long t0 = System.currentTimeMillis();
-        in.addActionListener(e -> {
-            float f = Math.min(1f, (System.currentTimeMillis() - t0) / 180f);
-            alpha = f;
-            slide = Math.round(8 * (1 - f) * (1 - f));
-            layoutAll(root);
-            if (f >= 1f) in.stop();
-        });
-        if (!LookTheme.LITE) in.start();
+        if (!LookTheme.LITE) {
+            // 19.12.2026 (гаммер: «роби всі»): кадри з кроком монітора і малюється лише саме сповіщення, а не все вікно раз на 16 мс
+            final long t0 = System.nanoTime();
+            final Rectangle[] was = {null};
+            Pacer.startOn("toast", this, () -> {
+                float f = Math.min(1f, (System.nanoTime() - t0) / 180e6f);
+                alpha = f;
+                slide = Math.round(8 * (1 - f) * (1 - f));
+                Rectangle old = getBounds();
+                place(root);
+                was[0] = old.union(getBounds());
+                return f < 1f;
+            }, root.getLayeredPane(), () -> was[0]);
+        }
         int ms = text.getText().length() > 90 ? 9000 : 6000;
         life = new Timer(ms, e -> {
             if (hover) {
@@ -141,28 +163,38 @@ public final class Toast extends JComponent {
         if (closing) return;
         closing = true;
         if (life != null) life.stop();
-        Timer out = new Timer(16, null);
-        final long t0 = System.currentTimeMillis();
-        out.addActionListener(e -> {
-            float f = LookTheme.LITE ? 1f : Math.min(1f, (System.currentTimeMillis() - t0) / 160f);
+        if (LookTheme.LITE) {
+            gone();
+            return;
+        }
+        final long t0 = System.nanoTime();
+        Pacer.startOn("toast", this, () -> {
+            float f = Math.min(1f, (System.nanoTime() - t0) / 160e6f);
             alpha = 1 - f;
-            repaint();
-            if (f >= 1f) {
-                out.stop();
-                root.removeComponentListener(relayout);
-                Container parent = getParent();
-                if (parent != null) {
-                    parent.remove(this);
-                    parent.repaint();
-                }
-                layoutAll(root);
-            }
-        });
-        out.start();
+            if (f >= 1f) SwingUtilities.invokeLater(this::gone);
+            return f < 1f;
+        }, this, null);
+    }
+
+    private void gone() {
+        root.removeComponentListener(relayout);
+        Container parent = getParent();
+        if (parent != null) {
+            Rectangle r = getBounds();
+            parent.remove(this);
+            parent.repaint(r.x, r.y, r.width, r.height);
+        }
+        layoutAll(root);
     }
 
     /** Розставити всі сповіщення вікна стовпчиком. */
     private static void layoutAll(JRootPane root) {
+        place(root);
+        root.getLayeredPane().revalidate();
+        root.getLayeredPane().repaint();
+    }
+
+    private static void place(JRootPane root) {
         JLayeredPane lp = root.getLayeredPane();
         List<Toast> toasts = new ArrayList<Toast>();
         for (Component c : lp.getComponentsInLayer(JLayeredPane.POPUP_LAYER)) {
@@ -192,8 +224,6 @@ public final class Toast extends JComponent {
                 t.repaint();
                 y += d.height + 8;
             }
-            lp.revalidate();
-            lp.repaint();
             return;
         }
         Object below = root.getClientProperty(BELOW);
@@ -226,8 +256,6 @@ public final class Toast extends JComponent {
             t.repaint();
             y += d.height + 8;
         }
-        lp.revalidate();
-        lp.repaint();
     }
 
     private int padL() {

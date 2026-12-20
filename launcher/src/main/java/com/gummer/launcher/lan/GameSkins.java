@@ -79,7 +79,7 @@ public final class GameSkins {
                 java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
                 c.setConnectTimeout(3000);
                 c.setReadTimeout(3000);
-                c.setRequestProperty("User-Agent", com.gummer.launcher.shared.Toolbox.USER_AGENT);
+                c.setRequestProperty("User-Agent", com.gummer.launcher.util.LauncherUa.USER_AGENT);
                 if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
                 byte[] body;
                 try (java.io.InputStream in = c.getInputStream()) {
@@ -222,6 +222,19 @@ public final class GameSkins {
             log.log(Level.INFO, "Skins: Horizon, not this time", e);
             return null;
         }
+    }
+
+    /**
+     * 18.12.2026 (тікет #477): нік останньої гри малими літерами, або null. {@link #fetchOwn} пише
+     * {@code <база>/launcher/skins/<нік>.txt} на кожному запуску гри, тож найновіший файл це останній нік.
+     */
+    public static String lastNick(File baseDir) {
+        File[] files = new File(new File(baseDir, "launcher"), "skins").listFiles();
+        File best = null;
+        if (files != null) for (File f : files) {
+            if (f.isFile() && f.getName().endsWith(".txt") && (best == null || f.lastModified() > best.lastModified())) best = f;
+        }
+        return best == null ? null : best.getName().substring(0, best.getName().length() - ".txt".length());
     }
 
     /** Свій скін {текстура, підпис, звідки (gc / dayz)} з сервера, без мережі з диска; null, якщо скіна немає. */

@@ -81,7 +81,7 @@ final class LoaderSwap {
                 }
                 if (primary == null) primary = f;
             }
-            if (primary == null) return null;
+            if (primary == null) return fromCurse(jar, mi, game, loaders, missing);
             // 12.12.2026 (тікети #375-#377): Modrinth дав для цієї збірки той самий файл, що вже стоїть. Раніше він
             // «встановлювався» заново, помічник писав «встановлено версію під цю збірку», а проблема лишалась
             String same = primary.path("hashes").path("sha1").asText("");
@@ -94,9 +94,13 @@ final class LoaderSwap {
             File out = ModUpdates.apply(u, game, loaders, missing, null);
             log.info("Loader swap: " + jar.getName() + " -> " + out.getName());
             return out;
-        } catch (IOException e) {
+        } catch (ModUpdates.LoaderTooOld | LegacyDeps.HeldBack e) {
             log.info("Loader swap failed for " + jar.getName() + ": " + e);
             return null;
+        } catch (IOException e) {
+            // 20.12.2026: Modrinth не відповів чи файл не скачався: це ще не «заміни немає»
+            log.info("Loader swap from Modrinth failed for " + jar.getName() + ", trying CurseForge: " + e);
+            return jar.isFile() ? fromCurse(jar, mi, game, loaders, missing) : null;
         }
     }
 

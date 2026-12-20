@@ -81,6 +81,8 @@ public class ServerAccountDialog extends JDialog {
     /** Розмір вікна з конструктора (під екран): {@link #fitContent} збільшує від нього, а не від уже збільшеного. */
     private Dimension baseSize;
     private JPanel skinsPage;
+    /** 18.12.2026 (тікет #477): місце під пораду «скін на іншому ніку» ({@link #refreshNickTip}). */
+    private JPanel nickTip;
     /** Вхід, для якого сторінку скінів буде побудовано при першому показі. */
     private Login skinsLogin;
     /** Закрито: відповіді, що прийшли пізніше, не чіпають вікно. Не isDisplayable(): швидка відповідь могла прийти
@@ -97,6 +99,8 @@ public class ServerAccountDialog extends JDialog {
     private JLabel headLabel;
     private JLabel figureLabel;
     private JPanel cabinetBody;
+    /** 18.12.2026: «Мій профіль» зверху кабінету, одна на вхід (кабінет перебудовується, вона лишається). */
+    private ProfileBadges.Mine myProfile;
     /** Що зараз показано (щоб однакові дані не перебудовували вікно). */
     private JsonNode shownProfile;
     private java.awt.image.BufferedImage shownOwn;
@@ -581,11 +585,17 @@ public class ServerAccountDialog extends JDialog {
             sections.show(content, String.valueOf(i));
         });
         pillsRef[0] = pills;
+        // 18.12.2026: «Написати» з картки гравця в чаті лаунчера (CommunityDock)
+        chatWith = nick -> {
+            pills.select(4);
+            ((MessagesPanel) section.apply(4)).open(nick);
+        };
         pills.add(FunIcon.Kind.HOUSE, tr("friends.tabAccount"));
         pills.add(FunIcon.Kind.FRIENDS, tr("friends.tab"), true);
         pills.add(FunIcon.Kind.HAND, tr("friends.tabRequests"), true);
         pills.add(FunIcon.Kind.PARTY, tr("friends.tabInvites"), true);
         pills.add(FunIcon.Kind.CHAT, tr("friends.tabMessages"), true);
+        com.gummer.launcher.look.GroupKeys.installTabs(pills, pills.group());
         pills.select(0);
         shell.add(pills, "growx, wmin 0");
         shell.add(content, "grow, pushy, gaptop 2");
@@ -622,6 +632,11 @@ public class ServerAccountDialog extends JDialog {
         h.add(KidUi.text(tr("serverAccount.signedInHint", login.nick), 13f, true), "wmin 0");
         p.add(h);
 
+        nickTip = new JPanel(new MigLayout("insets 0, fillx", "[0:0:,grow,fill]", ""));
+        nickTip.setOpaque(false);
+        p.add(nickTip, "wmin 0, hidemode 3");
+        refreshNickTip(login);
+
         // картки однакової ширини, висота кожної за своїм вмістом (без скіна картка коротка)
         JPanel skins = new JPanel(new MigLayout("insets 0, gap 12 0, fillx", "[0:0:,grow,fill,sg c][0:0:,grow,fill,sg c]", "[top]"));
         skins.setOpaque(false);
@@ -645,6 +660,26 @@ public class ServerAccountDialog extends JDialog {
         p.add(back, "split 2, growx 0, h 34!, gaptop 2");
         p.add(close, "growx 0, gapleft push, h 34!, gaptop 2");
         return p;
+    }
+
+    /**
+     * 18.12.2026 (тікет #477 «Не змінюється скін»): скін завантажено на акаунт Nagito2033, а гра йшла під іншим локальним
+     * ніком. Скін прив'язаний до ніка, і вікно про це не казало. Порада лише тоді, коли остання гра була з іншим ніком.
+     */
+    private void refreshNickTip(Login login) {
+        if (nickTip == null) return;
+        nickTip.removeAll();
+        String last = com.gummer.launcher.lan.GameSkins.lastNick(launcher.getBaseDir());
+        String other = null;
+        if (last != null && login != null && !last.equalsIgnoreCase(login.nick)) {
+            AccountList list = launcher.getAccounts();
+            for (int i = 0; i < list.getSize(); i++) {
+                String n = list.getElementAt(i).getUsername();
+                if (last.equalsIgnoreCase(n)) other = n;
+            }
+        }
+        if (other != null) nickTip.add(AccountUi.tip(FunIcon.Kind.CONFUSED, tr("serverAccount.skinOtherNick", login.nick, other)), "wmin 0");
+        nickTip.setVisible(other != null);
     }
 
     // ------------------------------------------------------------------ особистий кабінет (1.33)
@@ -712,13 +747,16 @@ public class ServerAccountDialog extends JDialog {
 
         // кешу ще немає (перший вхід): заповнювач тієї ж форми, що і кабінет (плитки і картки), а не напис, після
         // якого все розсувається
-        if (AccountCache.profile() == null) skeleton(body);
+        myProfile = new ProfileBadges.Mine(login.nick);
+        myProfile.load();
+        if (AccountCache.profile() == null) skeleton(body, myProfile);
         return p;
     }
 
     /** Кабінет без даних: сірі плитки і картки розміру справжніх, з написом «Завантажую...». */
-    private static void skeleton(JPanel body) {
+    private static void skeleton(JPanel body, JComponent profile) {
         body.removeAll();
+        body.add(profile);
         JPanel facts = new JPanel(new MigLayout("insets 0, gap 8 8, fillx, wrap 2", "[0:0:,grow,fill,sg f][0:0:,grow,fill,sg f]", ""));
         facts.setOpaque(false);
         facts.add(AccountUi.factTile(FunIcon.Kind.GRASS, "...", tr("serverAccount.cabinetFirstJoin")));
@@ -773,6 +811,7 @@ public class ServerAccountDialog extends JDialog {
 
     void fillCabinet(JPanel body, JsonNode n) {
         body.removeAll();
+        if (myProfile != null) body.add(myProfile);
         boolean stats = n.path("stats").asBoolean(false);
         JPanel facts = new JPanel(new MigLayout("insets 0, gap 8 8, fillx, wrap 2", "[0:0:,grow,fill,sg f][0:0:,grow,fill,sg f]", ""));
         facts.setOpaque(false);
@@ -1002,6 +1041,7 @@ public class ServerAccountDialog extends JDialog {
             ButtonGroup g = new ButtonGroup();
             g.add(classic);
             g.add(slim);
+            com.gummer.launcher.look.GroupKeys.install(g);
             classic.setOpaque(false);
             slim.setOpaque(false);
             add(classic, "split 2, growx 0, alignx center");
@@ -1133,6 +1173,7 @@ public class ServerAccountDialog extends JDialog {
         boolean was = onSkins;
         onSkins = skins;
         if (skins) {
+            refreshNickTip(skinsLogin);
             SwingUtilities.invokeLater(this::fitSkins);
         } else if (was && cabinetSize != null && isShowing()) {
             setSize(cabinetSize);
@@ -1426,6 +1467,29 @@ public class ServerAccountDialog extends JDialog {
         t.setBadge(3, inv, inv > 0 ? tr("friends.tabInvitesN", inv) : null, AccountUi.BADGE);
         int msg = s == null ? 0 : s.unreadMessages();
         t.setBadge(4, msg, null, AccountUi.BADGE);
+    }
+
+    /** 18.12.2026: розмова з другом (вкладка «Повідомлення»): з картки гравця в чаті лаунчера. */
+    private java.util.function.Consumer<String> chatWith;
+
+    /** Відкрити вікно акаунта на розмові з другом {@code nick} (вікно відкриває головне через {@code UiHooks.openAccount}). */
+    static void openMessages(String nick) {
+        Runnable r = com.gummer.launcher.ui.UiHooks.openAccount;
+        if (r != null) r.run();
+        if (open != null && open.chatWith != null && ServerAccount.saved() != null) {
+            open.showPage("cabinet");
+            open.chatWith.accept(nick);
+        }
+    }
+
+    /** 18.12.2026: з шапки «Спільноти» (конвертик і чоловічок): вікно акаунта на вкладці кабінету {@code tab} (0 мій акаунт, 1 друзі, 2 заявки, 4 повідомлення). */
+    static void openTab(int tab) {
+        Runnable r = com.gummer.launcher.ui.UiHooks.openAccount;
+        if (r != null) r.run();
+        if (open != null && open.nav != null && ServerAccount.saved() != null) {
+            open.showPage("cabinet");
+            open.nav.select(tab);
+        }
     }
 
     /** Відкрити одразу на вкладці «Друзі» (для «Зі списку друзів» у «Грі з другом»). */

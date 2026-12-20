@@ -84,6 +84,10 @@ public final class LauncherImport implements ProgressObservable {
             "jre", "jre-x64", "jre-legacy", "java", "launcher", "skins", "profiles", "updates", "treatment_tags.json",
             // 22.11.2026: Java офіційного лаунчера (runtime) і кеш браузера лаунчера (webcache2), не потрібні збірці
             "runtime", "webcache", "webcache2"));
+    /** Що з .minecraft читає сама гра без модів (для ванільної збірки зі спільної теки, де є профілі з модами). */
+    static final Set<String> VANILLA_FILES = new HashSet<String>(Arrays.asList(
+            "saves", "resourcepacks", "texturepacks", "options.txt", "servers.dat", "servers.dat_old", "hotbar.nbt",
+            "command_history.txt", "screenshots", "server-resource-packs"));
     /** Початки назв файлів і тек самих лаунчерів у .minecraft (launcher_*, sklauncher*, tlauncher*, звіти JVM). */
     static final String[] DOT_SKIP_PREFIX = {"launcher_", "launcher-", "sklauncher", ".sklauncher", "tlauncher", ".tlauncher",
             "hs_err_pid"};
@@ -102,6 +106,17 @@ public final class LauncherImport implements ProgressObservable {
         public boolean dotMinecraft;
         /** Теки інших профілів усередині .minecraft: їх не тягнемо в цю збірку. */
         public List<File> nested = new ArrayList<File>();
+        /**
+         * 16.12.2026 (гаммер: SKlauncher, GummerVibe на Forge 1.16.5 і latest release 26.4 в одній .minecraft): версії
+         * гри інших профілів тієї самої .minecraft. Світ з такою версією належить їм і в цю збірку не копіюється.
+         */
+        public java.util.Set<String> otherMc = new java.util.HashSet<String>();
+        /** Інший профіль тієї самої .minecraft з модлоадером: його mods не тягнемо у ванільну збірку. */
+        public boolean otherModded;
+        /** 16.12.2026: коли грали востаннє (мс) з опису профілю (lastUsed), 0: невідомо; див. {@link #playedOf}. */
+        public long played;
+        /** 16.12.2026: назва збірки цього лаунчера, в яку цю вже переносили, або null; див. {@link #markImported}. */
+        public String importedAs;
         public String problem;
         public long bytes = -1;
         /**
@@ -556,6 +571,63 @@ public final class LauncherImport implements ProgressObservable {
         return finish(f);
     }
 
+    /**
+     * 19.12.2026 (Сергій: FTB Continuum 2, перенесений з застосунку CurseForge, «лаунчер не шарить шо збірку треба
+     * оновити»; гаммер: «mrpack.json був порожнім»). Модпак, з якого інший лаунчер поставив збірку: {сайт (curseforge чи
+     * modrinth), projectId (CurseForge з «cf-»), id версії, номер версії або null} або null (збірка своя чи опису немає).
+     * CurseForge: {@code minecraftinstance.json} ({@code installedModpack.addonID}, {@code installedFile.id}); Prism і
+     * MultiMC: {@code instance.cfg} ({@code ManagedPackType} flame чи modrinth); старий Modrinth App: {@code profile.json}
+     * ({@code metadata.linked_data}). Тека гри: та, що в {@link Found#gameDir}.
+     */
+    public static String[] packRef(File gameDir) {
+        if (gameDir == null) return null;
+        try {
+            File cf = new File(gameDir, "minecraftinstance.json");
+            if (cf.isFile()) {
+                JsonNode j = MAPPER.readTree(cf), mp = j.path("installedModpack"), file = mp.path("installedFile");
+                long project = mp.path("addonID").asLong(j.path("projectID").asLong(0));
+                long id = file.path("id").asLong(j.path("fileID").asLong(0));
+                if (project <= 0 || id <= 0) return null;
+                String number = j.path("manifest").path("version").asText("");
+                if (number.isEmpty()) number = file.path("displayName").asText("");
+                return new String[]{"curseforge", com.gummer.launcher.curseforge.CurseBrowse.ID_PREFIX + project, String.valueOf(id),
+                        number.isEmpty() ? null : number};
+            }
+            File parent = gameDir.getAbsoluteFile().getParentFile();
+            File cfg = parent == null ? null : new File(parent, "instance.cfg");
+            if (cfg != null && cfg.isFile() && "true".equalsIgnoreCase(String.valueOf(cfg(cfg, "ManagedPack")))) {
+                String type = String.valueOf(cfg(cfg, "ManagedPackType")).toLowerCase(Locale.ROOT);
+                String project = cfg(cfg, "ManagedPackID"), id = cfg(cfg, "ManagedPackVersionID"), number = cfg(cfg, "ManagedPackVersionName");
+                if (project == null || id == null || project.isEmpty() || id.isEmpty()) return null;
+                if ("flame".equals(type) && project.matches("[0-9]+") && id.matches("[0-9]+")) {
+                    return new String[]{"curseforge", com.gummer.launcher.curseforge.CurseBrowse.ID_PREFIX + project, id, number};
+                }
+                if ("modrinth".equals(type)) return new String[]{"modrinth", project, id, number};
+                return null;
+            }
+            File pj = new File(gameDir, "profile.json");
+            if (pj.isFile()) {
+                JsonNode ld = MAPPER.readTree(pj).path("metadata").path("linked_data");
+                String project = ld.path("project_id").asText(""), id = ld.path("version_id").asText("");
+                if (!project.isEmpty() && !id.isEmpty()) return new String[]{"modrinth", project, id, null};
+            }
+        } catch (IOException | RuntimeException e) {
+            log.log(java.util.logging.Level.FINE, "No modpack reference in " + gameDir, e);
+        }
+        return null;
+    }
+
+    /** Записати в mrpack.json модпак з {@link #packRef}: тоді збірка оновлюється, як поставлена зі сторінки модпака. */
+    public static boolean putPack(ObjectNode info, String[] ref) {
+        if (info == null || ref == null) return false;
+        boolean curse = "curseforge".equals(ref[0]);
+        if (curse) info.put("source", "curseforge");
+        info.put("projectId", ref[1]);
+        info.put(curse ? "cfFileId" : "mrVersionId", ref[2]);
+        if (ref[3] != null && !info.hasNonNull("versionNumber")) info.put("versionNumber", ref[3]);
+        return true;
+    }
+
     static Found curseForge(File dir) {
         Found f = new Found();
         f.source = "CurseForge";
@@ -639,8 +711,20 @@ public final class LauncherImport implements ProgressObservable {
                 for (Iterator<Map.Entry<String, JsonNode>> it = ps.fields(); it.hasNext(); ) {
                     JsonNode p = it.next().getValue();
                     String v = p.path("lastVersionId").asText(null);
-                    if (v == null || v.startsWith("latest-")) continue;
-                    profiles.add(new String[]{p.path("name").asText(v), v, p.path("gameDir").asText(null), who});
+                    String name = p.path("name").asText("");
+                    String type = p.path("type").asText("");
+                    // 16.12.2026 (гаммер: «створив в склаунчері latest release, створив там світ, але бачу в лаунчері лише
+                    // gummervibe збірку»): профіль «останній реліз» (type latest-release, без lastVersionId і без назви)
+                    // пропускався. Його версія: найновіша встановлена ванільна версія цього типу у versions/. Профіль, у
+                    // якому ще не грали (lastUsed = created), нічого не має, тож його немає і в списку
+                    if (v == null || v.startsWith("latest-") || type.startsWith("latest-")) {
+                        boolean snap = "latest-snapshot".equals(type) || "latest-snapshot".equals(v);
+                        String used = p.path("lastUsed").asText(""), created = p.path("created").asText("");
+                        v = used.isEmpty() || used.equals(created) ? null : newestInstalled(dot, snap ? "snapshot" : "release");
+                        if (v == null) continue;
+                        if (name.isEmpty()) name = com.skcraft.launcher.util.SharedLocale.tr(snap ? "import.latestSnapshot" : "import.latestRelease", v);
+                    }
+                    profiles.add(new String[]{name.isEmpty() ? v : name, v, p.path("gameDir").asText(null), who, p.path("lastUsed").asText("")});
                 }
             } catch (IOException e) {
                 log.info("Unreadable " + f + ": " + e);
@@ -661,6 +745,7 @@ public final class LauncherImport implements ProgressObservable {
                 if (new File(vd, "mods").isDirectory()) p[2] = vd.getAbsolutePath();
             }
         }
+        List<Found> shared = new ArrayList<Found>();
         List<File> own = new ArrayList<File>();
         for (String[] p : profiles) {
             File gd = gameDirOf(dot, p[2]);
@@ -673,13 +758,146 @@ public final class LauncherImport implements ProgressObservable {
             f.gameDir = gameDirOf(dot, p[2]);
             f.dotMinecraft = same(f.gameDir, dot);
             if (f.dotMinecraft) f.nested.addAll(own);
+            if (p.length > 4 && !p[4].isEmpty()) {
+                try {
+                    f.played = java.time.OffsetDateTime.parse(p[4]).toInstant().toEpochMilli();
+                } catch (RuntimeException ignored) {
+                    // інший формат дати: візьметься з файлів гри
+                }
+            }
             versionJson(f, dot, p[1], 0);
             // 05.12.2026 (тікет #248): json збірки TLauncher без inheritsFrom, і версією гри ставала назва «Veriti»
             // (у лозі «forge Veriti-47.4.28»). Версія з бібліотек певніша за id, що не схожий на версію гри
             if (f.libMc != null && (f.mc == null || !looksLikeGame(f.mc))) f.mc = f.libMc;
             if (f.mc == null) parseVersionId(f, p[1]);
+            shared.add(f);
             out.add(finish(f));
         }
+        for (Found f : shared) {
+            if (!f.dotMinecraft) continue;
+            for (Found o : shared) {
+                if (o == f || !o.dotMinecraft || o.mc == null || o.mc.equals(f.mc)) continue;
+                f.otherMc.add(o.mc);
+                if (!"vanilla".equals(o.loader)) f.otherModded = true;
+            }
+        }
+    }
+
+    /**
+     * 16.12.2026 (гаммер: «а якшо збірок буде десятки? сотні? ... має бути пошук, сортування»): коли грали востаннє, для
+     * сортування «Спершу нещодавні». Prism і PolyMC: lastLaunchTime з instance.cfg; офіційний лаунчер, SKlauncher,
+     * TLauncher: lastUsed профілю; решта: час logs/latest.log чи options.txt. 0: невідомо. Лише кілька звертань до диска.
+     */
+    public static long playedOf(Found f) {
+        if (f.gameDir == null) return f.played;
+        String last = cfg(new File(f.gameDir.getAbsoluteFile().getParentFile(), "instance.cfg"), "lastLaunchTime");
+        if (last != null) {
+            try {
+                long t = Long.parseLong(last.trim());
+                if (t > 0) return t;
+            } catch (NumberFormatException ignored) {
+                // далі з профілю чи файлів
+            }
+        }
+        if (f.played > 0) return f.played;
+        return Math.max(new File(f.gameDir, "logs/latest.log").lastModified(), new File(f.gameDir, "options.txt").lastModified());
+    }
+
+    /**
+     * 16.12.2026 (гаммер: «можна позначити, але дати можливість вибрати - а якшо шось пішло не так і гравець захоче її
+     * імпортнути ще раз?»): позначає знайдені збірки, які вже переносили. Перенос пише в mrpack.json importedPath (тека
+     * гри оригіналу), mc і loader; збігаються всі три: та сама збірка (у спільній .minecraft профілі різняться версією
+     * чи модлоадером). Видалену з лаунчера збірку вже не позначить.
+     */
+    public static void markImported(List<Found> found, Iterable<com.skcraft.launcher.Instance> instances) {
+        List<Object[]> done = new ArrayList<Object[]>(); // {тека, mc, loader, назва}
+        for (com.skcraft.launcher.Instance i : instances) {
+            JsonNode n = MrpackPacks.info(i);
+            if (n == null || !n.hasNonNull("importedPath")) continue;
+            done.add(new Object[]{new File(n.path("importedPath").asText()), n.path("mc").asText(""), n.path("loader").asText("vanilla"), i.getTitle()});
+        }
+        for (Found f : found) {
+            f.importedAs = null;
+            if (f.gameDir == null) continue;
+            for (Object[] x : done) {
+                if (String.valueOf(f.mc).equals(x[1]) && String.valueOf(f.loader).equals(x[2]) && same((File) x[0], f.gameDir)) {
+                    f.importedAs = (String) x[3];
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
+     * 16.12.2026 (гаммер: «без зайвих прогрузок того самого при кожному відкриванні»): розмір і кількість світів знайдених
+     * збірок на час роботи лаунчера. Раніше кожне відкриття імпорту проходило всі файли кожної збірки (сотні збірок по
+     * кілька ГБ: десятки секунд диска). Відбиток: тека гри, профіль і час зміни кожного файла й теки першого рівня та
+     * кожного світу; гра в іншому лаунчері міняє logs і options.txt, новий мод теку mods, тож відбиток змінюється.
+     */
+    private static final Map<String, long[]> MEASURED = new java.util.concurrent.ConcurrentHashMap<String, long[]>();
+
+    /** {розмір, світи} з минулого заміру, якщо збірка відтоді не змінилась, або null. */
+    public static long[] measured(Found f) {
+        return f.gameDir == null ? null : MEASURED.get(stamp(f));
+    }
+
+    public static void remember(Found f, String stamp, long bytes, int worlds) {
+        if (MEASURED.size() > 2000) MEASURED.clear();
+        MEASURED.put(stamp, new long[]{bytes, worlds});
+    }
+
+    /** Відбиток збірки для {@link #measured}: кілька звертань до диска замість обходу всіх файлів. */
+    public static String stamp(Found f) {
+        File d = f.gameDir;
+        long sum = d.lastModified();
+        int n = 0;
+        for (File dir : new File[]{d, new File(d, "saves")}) {
+            File[] kids = dir.listFiles();
+            if (kids == null) continue;
+            for (File k : kids) {
+                sum += k.lastModified() * 31 + k.getName().hashCode();
+                n++;
+            }
+        }
+        return d.getAbsolutePath() + "|" + f.title + "|" + f.mc + "|" + f.loader + "|" + n + "|" + sum;
+    }
+
+    /** Найновіша встановлена ванільна версія типу release чи snapshot у {@code versions/}, або null. */
+    static String newestInstalled(File dot, String type) {
+        String best = null, bestTime = "";
+        File[] vs = new File(dot, "versions").listFiles(File::isDirectory);
+        if (vs == null) return null;
+        for (File v : vs) {
+            File j = new File(v, v.getName() + ".json");
+            if (!j.isFile()) continue;
+            try {
+                JsonNode n = MAPPER.readTree(j);
+                if (!type.equals(n.path("type").asText()) || n.has("inheritsFrom")) continue;
+                String t = n.path("releaseTime").asText("");
+                if (best == null || t.compareTo(bestTime) > 0) {
+                    best = n.path("id").asText(v.getName());
+                    bestTime = t;
+                }
+            } catch (IOException e) {
+                log.info("Unreadable " + j + ": " + e);
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Чи світ належить цій збірці: у спільній .minecraft світ з версією гри іншого профілю (і не цієї збірки) належить
+     * тому профілю. Світ без версії чи з версією, якої немає в жодного профілю, належить усім.
+     */
+    public static boolean worldOf(Found f, File world) {
+        if (f.otherMc.isEmpty()) return true;
+        String v;
+        try {
+            v = com.gummer.launcher.util.LevelDat.read(new File(world, "level.dat")).version;
+        } catch (IOException e) {
+            return true;
+        }
+        return v == null || v.equals(f.mc) || !f.otherMc.contains(v);
     }
 
     /** versions/<id>/<id>.json: inheritsFrom дає версію гри, бібліотеки дають завантажувач. */
@@ -847,7 +1065,22 @@ public final class LauncherImport implements ProgressObservable {
         for (File k : kids) {
             String n = k.getName();
             if (!worlds && n.equals("saves")) continue;
-            if (copyTop(f, k)) out.add(k);
+            if (!copyTop(f, k)) continue;
+            // 16.12.2026: спільна .minecraft кількох профілів: моди профілю з модлоадером не у ванільну збірку, а світи
+            // лише свої (кожен світ окремо, див. worldOf і savesWorld)
+            if (f.dotMinecraft && f.otherModded && "vanilla".equals(f.loader) && n.equals("mods")) continue;
+            // 17.12.2026 (тест 1.46, гаммер: «бекграунд на 26.4 поставився з гаммервайбу»): у ванільну збірку зі
+            // спільної .minecraft, де є профілі з модами, лише файли самої гри, без тек модів (config, customnpcs,
+            // XaeroWorldMap...); скріншоти спільні для всіх профілів, з них лаунчер бере фон збірки, тож коли в теці
+            // кілька версій гри, їх не переносимо (вони лишаються в .minecraft)
+            if (f.dotMinecraft && f.otherModded && "vanilla".equals(f.loader) && !VANILLA_FILES.contains(n)) continue;
+            if (f.dotMinecraft && !f.otherMc.isEmpty() && n.equals("screenshots")) continue;
+            if (f.dotMinecraft && !f.otherMc.isEmpty() && n.equals("saves") && k.isDirectory()) {
+                File[] ws = k.listFiles();
+                if (ws != null) for (File w : ws) if (!w.isDirectory() || worldOf(f, w)) out.add(w);
+                continue;
+            }
+            out.add(k);
         }
         return out;
     }
@@ -903,7 +1136,9 @@ public final class LauncherImport implements ProgressObservable {
             final long[] done = {0};
             for (File k : src) {
                 final Path from = k.toPath();
-                final Path to = new File(content, k.getName()).toPath();
+                // світ із saves спільної .minecraft (sources кладе їх по одному): у saves збірки
+                boolean world = f.dotMinecraft && k.getParentFile().equals(new File(f.gameDir, "saves"));
+                final Path to = new File(world ? new File(content, "saves") : content, k.getName()).toPath();
                 Files.walkFileTree(from, new SimpleFileVisitor<Path>() {
                     @Override
                     public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) throws IOException {
@@ -938,6 +1173,7 @@ public final class LauncherImport implements ProgressObservable {
             if (f.loaderVersion != null) info.put("loaderVersion", f.loaderVersion);
             info.put("importedFrom", f.source);
             info.put("importedPath", f.gameDir.getAbsolutePath());
+            putPack(info, packRef(f.gameDir));
             MAPPER.writerWithDefaultPrettyPrinter().writeValue(new File(dir, MrpackPacks.INFO), info);
             MrpackPacks.forgetInfo(dir);
         } catch (Exception e) {

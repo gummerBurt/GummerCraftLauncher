@@ -74,6 +74,7 @@ public final class ConfigRepair {
     /** Перед запуском: полагодити все, що знайдено. Ніколи не кидає (не має заважати запуску). */
     public static List<Fix> beforeLaunch(Instance instance) {
         try {
+            nullEntries(instance.getContentDir());
             List<Fix> fixes = repair(instance, findFast(instance));
             for (Fix f : fixes) {
                 log.info("Empty config " + f.path + (f.restored ? " restored from the modpack" : " moved to .gummer/broken-config"));
@@ -83,6 +84,47 @@ public final class ConfigRepair {
             log.log(Level.WARNING, "Empty config check failed", e);
             return Collections.emptyList();
         }
+    }
+
+    /** Рядок JSON цілком (його не чіпаємо) або зайва кома чи null у списку. */
+    private static final java.util.regex.Pattern NULL_ENTRY = java.util.regex.Pattern.compile(
+            "\"(?:[^\"\\\\]|\\\\.)*\"|(?:,\\s*null\\b)+|(?<=\\[)\\s*null\\s*,?|,(?=\\s*(?:,|\\]))");
+
+    /**
+     * 15.12.2026 (тікет #440): «FPS Modpack» (1.21.4) несе config/entityculling.json із зайвою комою в списку
+     * ({@code "minecraft:beacon",]}), а самого EntityCulling не має. Його ставить наш набір «ФПС», мод читає зайву кому як
+     * null і падає на першому кадрі. Прибираємо лише такі порожні елементи, решта налаштувань лишається; копія старого
+     * файлу в {@code .gummer/config-backup}.
+     */
+    static boolean nullEntries(File root) {
+        File f = new File(root, "config/entityculling.json");
+        if (!f.isFile() || f.length() > SMALL) return false;
+        try {
+            String was = new String(Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+            String now = withoutNullEntries(was);
+            if (now.equals(was)) return false;
+            File dir = new File(new File(root, ".gummer"), "config-backup");
+            Files.createDirectories(dir.toPath());
+            Files.copy(f.toPath(), new File(dir, System.currentTimeMillis() + "-" + f.getName()).toPath(), StandardCopyOption.REPLACE_EXISTING);
+            Files.write(f.toPath(), now.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            log.info("Removed empty list entries from config/" + f.getName());
+            return true;
+        } catch (IOException e) {
+            log.log(Level.WARNING, "Could not check " + f, e);
+            return false;
+        }
+    }
+
+    static String withoutNullEntries(String json) {
+        for (int i = 0; i < 4; i++) { // після вилучення null може лишитись кома перед дужкою
+            java.util.regex.Matcher m = NULL_ENTRY.matcher(json);
+            StringBuffer sb = new StringBuffer();
+            while (m.find()) m.appendReplacement(sb, m.group().startsWith("\"") ? java.util.regex.Matcher.quoteReplacement(m.group()) : "");
+            String next = m.appendTail(sb).toString();
+            if (next.equals(json)) break;
+            json = next;
+        }
+        return json;
     }
 
     /** Порожні конфіги збірки (шляхи від теки гри), без змін. */

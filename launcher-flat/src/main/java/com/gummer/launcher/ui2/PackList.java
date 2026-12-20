@@ -36,6 +36,8 @@ public final class PackList {
         public String tooltip;
         /** 21.11.2026: підпис розділу згортається кліком (стрілка поруч), розділ згорнутий, рядок лише підпис згорнутого розділу. */
         public boolean collapsible, collapsed, stub;
+        /** 16.12.2026: розділ це папка гравця (значок перед підписом). */
+        public java.util.function.Consumer<Graphics2D> glyph;
     }
 
     private PackList() {
@@ -135,6 +137,13 @@ public final class PackList {
                     // розрідження букв для підпису розділу
                     int x = Ui.S5;
                     int y = HEADER_H - Ui.S2 - fm.getDescent();
+                    if (row.glyph != null) {
+                        Graphics2D gg = (Graphics2D) g2.create();
+                        gg.translate(x, y);
+                        row.glyph.accept(gg);
+                        gg.dispose();
+                        x += 17;
+                    }
                     for (char c : head.toCharArray()) {
                         g2.drawString(String.valueOf(c), x, y);
                         x += fm.charWidth(c) + 1;
@@ -155,9 +164,7 @@ public final class PackList {
                     g2.fillRoundRect(rx, ry + Ui.S3, 3, rh - Ui.S3 * 2, 3, 3);
                 }
                 if (focused) {
-                    g2.setColor(Ui.FOCUS);
-                    g2.setStroke(new BasicStroke(1.5f));
-                    g2.drawRoundRect(rx, ry, rw - 1, rh - 1, Ui.RADIUS, Ui.RADIUS);
+                    com.gummer.launcher.look.Edge.pill(g2, rx, ry, rw, rh, Ui.RADIUS, null, Ui.FOCUS, 1.5);
                 }
                 int ix = rx + Ui.S3;
                 if (row.icon != null) {

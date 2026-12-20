@@ -164,6 +164,25 @@ public final class DevicePixels {
     private static final java.util.Set<java.util.List<Object>> PENDING = new java.util.HashSet<>();
 
     /**
+     * Кого перемальовувати, коли картинка для малювання в масштабі scale готова: зменшений знімок під розмиття (скло, look.Backdrop)
+     * вікна не стосується. 19.12.2026: через такі картинки перехід фону посеред руху перемальовував усе вікно.
+     */
+    public static Component target(Component c, double scale) {
+        return scale < 1 ? NOBODY : c;
+    }
+
+    private static final Component NOBODY = new Component() {
+    };
+
+    /** Скільки якісних картинок ще рахується для компонента (cachedQuick). */
+    private static final java.util.Map<Component, Integer> WAITING = new java.util.WeakHashMap<Component, Integer>();
+
+    /** Для c ще рахується якісна картинка: перехід (look.Stills) чекає на неї, щоб не знімати себе двічі. */
+    public static synchronized boolean waiting(Component c) {
+        return WAITING.containsKey(c);
+    }
+
+    /**
      * 17.11.2026 (власник: «коли ти перемикаєш з віконного в повноекранний, воно взагалі скаче»): уся картинка до
      * dw x dh з кешем, але якщо такого розміру ще немає, а іншого є, одразу віддає той інший (малюється розтягнутим
      * найближчим пікселем, ~1 мс замість 35-45 мс бікубічного), а якісну рахує у фоновому потоці і перемальовує
@@ -191,6 +210,7 @@ public final class DevicePixels {
             if (standIn == null && repaint != null && src instanceof BufferedImage
                     && ((BufferedImage) src).getWidth() > 0 && ((BufferedImage) src).getHeight() > 0) standIn = (BufferedImage) src;
             if (standIn != null && PENDING.add(key)) {
+                if (repaint != null) WAITING.merge(repaint, 1, Integer::sum);
                 final java.util.List<Object> k = key;
                 SCALER.execute(() -> {
                     try {
@@ -199,7 +219,12 @@ public final class DevicePixels {
                         synchronized (DevicePixels.class) {
                             PENDING.remove(k);
                         }
-                        if (repaint != null) javax.swing.SwingUtilities.invokeLater(repaint::repaint);
+                        if (repaint != null) javax.swing.SwingUtilities.invokeLater(() -> {
+                            synchronized (DevicePixels.class) {
+                                WAITING.computeIfPresent(repaint, (c, n) -> n > 1 ? n - 1 : null);
+                            }
+                            repaint.repaint();
+                        });
                     }
                 });
             }

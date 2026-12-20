@@ -21,7 +21,13 @@ public final class FunIcon implements Icon {
         /** 28.11.2026: опитувальники імпорту, наборів модів і нової збірки */
         ROCKET, MAP, SUN, MUSIC, WRENCH, FOLDER, GRASS,
         /** 28.11.2026: редизайн налаштувань (ФПС, видалення, поділитися, копія) */
-        TRASH, BALANCE, STAR, COMPUTER, PALETTE
+        TRASH, BALANCE, STAR, COMPUTER, PALETTE,
+        /** 16.12.2026: «Слабкий ПК» (гаммер: ракета вже є на плитці «Потужна») */
+        BOLT,
+        /** 16.12.2026: значки папок збірок */
+        SWORD, PICKAXE, HEART,
+        /** 18.12.2026: «Спільнота» (листи, меню повідомлення) */
+        MAIL, REPLY, PIN, EYE, FLAG, PENCIL
     }
 
     private final Kind kind;
@@ -100,12 +106,167 @@ public final class FunIcon implements Icon {
             case STAR: star(g); break;
             case COMPUTER: computer(g); break;
             case PALETTE: palette(g); break;
+            case BOLT: bolt(g); break;
+            case SWORD: sword(g); break;
+            case PICKAXE: pickaxe(g); break;
+            case HEART: heart(g); break;
+            case MAIL: mail(g); break;
+            case REPLY: reply(g); break;
+            case PIN: pin(g); break;
+            case EYE: eye(g); break;
+            case FLAG: flag(g); break;
+            case PENCIL: pencil(g); break;
         }
         g.dispose();
     }
 
     private static void stroke(Graphics2D g, float w) {
         g.setStroke(new BasicStroke(w, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+    }
+
+    /** Конверт. */
+    private static void mail(Graphics2D g) {
+        g.setColor(new Color(0xF7C948));
+        g.fill(new RoundRectangle2D.Double(.05, .18, .9, .64, .14, .14));
+        Path2D v = new Path2D.Double();
+        v.moveTo(.1, .26); v.lineTo(.5, .58); v.lineTo(.9, .26);
+        g.setColor(new Color(0xB7791F));
+        stroke(g, .075f);
+        g.draw(v);
+    }
+
+    /** Стрілка «відповісти». */
+    private static void reply(Graphics2D g) {
+        g.setColor(new Color(0x3D8BFD));
+        Path2D h = new Path2D.Double();
+        h.moveTo(.06, .44); h.lineTo(.44, .12); h.lineTo(.44, .76); h.closePath();
+        g.fill(h);
+        stroke(g, .15f);
+        Path2D t = new Path2D.Double();
+        t.moveTo(.42, .44); t.curveTo(.72, .42, .88, .58, .87, .84);
+        g.draw(t);
+    }
+
+    /** Шпилька. */
+    private static void pin(Graphics2D g) {
+        Graphics2D r = (Graphics2D) g.create();
+        r.rotate(Math.PI / 5, .5, .5);
+        stroke(r, .07f);
+        r.setColor(new Color(0xB8C2CC));
+        r.draw(new Line2D.Double(.5, .6, .5, .96));
+        r.setColor(new Color(0xE63946));
+        r.fill(new RoundRectangle2D.Double(.3, .04, .4, .13, .1, .1));
+        r.fill(new Rectangle2D.Double(.38, .12, .24, .34));
+        r.setColor(new Color(0xFF6B6B));
+        r.fill(new RoundRectangle2D.Double(.22, .44, .56, .17, .14, .14));
+        r.dispose();
+    }
+
+    /** Закреслене око: «приховати». */
+    private static void eye(Graphics2D g) {
+        Path2D e = new Path2D.Double();
+        e.moveTo(.04, .5); e.quadTo(.5, -.02, .96, .5); e.quadTo(.5, 1.02, .04, .5); e.closePath();
+        g.setColor(new Color(0xE8EDF2));
+        g.fill(e);
+        g.setColor(new Color(0x3D8BFD));
+        g.fill(new Ellipse2D.Double(.34, .34, .32, .32));
+        g.setColor(new Color(0x1B2A41));
+        g.fill(new Ellipse2D.Double(.43, .43, .14, .14));
+        g.setColor(new Color(0xE63946));
+        stroke(g, .1f);
+        g.draw(new Line2D.Double(.16, .88, .84, .12));
+    }
+
+    /** Прапорець: «поскаржитись». */
+    private static void flag(Graphics2D g) {
+        g.setColor(new Color(0x9AA5B1));
+        stroke(g, .09f);
+        g.draw(new Line2D.Double(.22, .08, .22, .94));
+        Path2D f = new Path2D.Double();
+        f.moveTo(.26, .1); f.lineTo(.9, .16); f.lineTo(.7, .35); f.lineTo(.88, .56); f.lineTo(.26, .56); f.closePath();
+        g.setColor(new Color(0xFF8C42));
+        g.fill(f);
+    }
+
+    /** Олівець: «змінити». */
+    private static void pencil(Graphics2D g) {
+        Graphics2D r = (Graphics2D) g.create();
+        r.rotate(Math.PI / 4, .5, .5);
+        r.setColor(new Color(0xF15BB5));
+        r.fill(new RoundRectangle2D.Double(.39, -.06, .22, .16, .1, .1));
+        r.setColor(new Color(0xFFC83D));
+        r.fill(new Rectangle2D.Double(.39, .1, .22, .62));
+        Path2D t = new Path2D.Double();
+        t.moveTo(.39, .72); t.lineTo(.61, .72); t.lineTo(.5, 1.0); t.closePath();
+        r.setColor(new Color(0xFFE0B5));
+        r.fill(t);
+        Path2D n = new Path2D.Double();
+        n.moveTo(.46, .9); n.lineTo(.54, .9); n.lineTo(.5, 1.0); n.closePath();
+        r.setColor(new Color(0x3A3F47));
+        r.fill(n);
+        r.dispose();
+    }
+
+    /** Меч навскіс: лезо, гарда, руків'я. */
+    private static void sword(Graphics2D g) {
+        Graphics2D r = (Graphics2D) g.create();
+        r.rotate(Math.PI / 4, .5, .5);
+        Path2D blade = new Path2D.Double();
+        blade.moveTo(.5, .02); blade.lineTo(.6, .14); blade.lineTo(.6, .64); blade.lineTo(.4, .64); blade.lineTo(.4, .14);
+        blade.closePath();
+        r.setColor(new Color(0xD9E2EC));
+        r.fill(blade);
+        r.setColor(new Color(0x9FB3C8));
+        r.fill(new Rectangle2D.Double(.5, .12, .1, .52));
+        r.setColor(new Color(0xE0A12E));
+        r.fill(new RoundRectangle2D.Double(.26, .63, .48, .08, .06, .06));
+        r.setColor(new Color(0x7A4A2E));
+        r.fill(new RoundRectangle2D.Double(.44, .7, .12, .2, .04, .04));
+        r.setColor(new Color(0xFFC94A));
+        r.fill(new Ellipse2D.Double(.42, .88, .16, .1));
+        r.dispose();
+    }
+
+    /** Кірка: дерев'яне руків'я навскіс і бірюзова голова дугою. */
+    private static void pickaxe(Graphics2D g) {
+        stroke(g, .1f);
+        g.setColor(new Color(0x8D5A3B));
+        g.draw(new Line2D.Double(.2, .86, .66, .34));
+        Path2D head = new Path2D.Double();
+        head.moveTo(.18, .3); head.quadTo(.5, .02, .9, .2); head.quadTo(.98, .54, .72, .82);
+        head.quadTo(.82, .4, .62, .3); head.quadTo(.42, .2, .18, .3);
+        head.closePath();
+        g.setColor(new Color(0x2EC4B6));
+        g.fill(head);
+        g.setColor(new Color(0x1A8C82));
+        stroke(g, .03f);
+        g.draw(head);
+    }
+
+    /** Серце. */
+    private static void heart(Graphics2D g) {
+        Path2D h = new Path2D.Double();
+        h.moveTo(.5, .9);
+        h.curveTo(.12, .62, .02, .42, .1, .26);
+        h.curveTo(.2, .08, .44, .1, .5, .3);
+        h.curveTo(.56, .1, .8, .08, .9, .26);
+        h.curveTo(.98, .42, .88, .62, .5, .9);
+        h.closePath();
+        g.setColor(new Color(0xE63946));
+        g.fill(h);
+        g.setColor(new Color(0xFF8A94));
+        g.fill(new Ellipse2D.Double(.2, .24, .14, .12));
+    }
+
+    private static void bolt(Graphics2D g) {
+        Path2D p = new Path2D.Double();
+        p.moveTo(.60, .06); p.lineTo(.20, .56); p.lineTo(.45, .56); p.lineTo(.38, .94); p.lineTo(.80, .40); p.lineTo(.54, .40);
+        p.closePath();
+        g.setColor(new Color(0xF59E0B));
+        stroke(g, .07f);
+        g.draw(p);
+        g.setColor(new Color(0xFFD43B));
+        g.fill(p);
     }
 
     private static void house(Graphics2D g) {

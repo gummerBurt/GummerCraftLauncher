@@ -252,6 +252,12 @@ public final class BuildHelperDialog {
                 com.gummer.launcher.crash.CrashDialog.launcher = launcher;
                 com.gummer.launcher.crash.CrashDialog.show(owner, instance, crash, null);
             });
+        } else if (f.kind == BuildDoctor.Kind.HORIZON_OLD || f.kind == BuildDoctor.Kind.HORIZON_NEEDS) {
+            action = LookUi.secondary(new JButton(tr("hmods.button")));
+            action.addActionListener(e -> {
+                HorizonModsDialog.open(d, launcher, instance);
+                scan();
+            });
         } else if (f.kind == BuildDoctor.Kind.OLD_CONFIGS) {
             // 01.12.2026: лише показати; прибирає гравець сам, якщо впевнений
             action = LookUi.secondary(new JButton(tr("helper.action.openConfigs")));

@@ -165,6 +165,10 @@ public final class ModInfo implements java.io.Serializable {
             "minecraft", "java", "fabricloader", "fabric-loader", "quilt_loader", "quilt_base", "forge", "neoforge",
             "fml", "javafml", "mixinextras"));
 
+    static boolean isSystem(String id) {
+        return SYSTEM.contains(id);
+    }
+
     private void depend(String id) {
         if (id == null) return;
         id = id.trim().toLowerCase(Locale.ROOT);

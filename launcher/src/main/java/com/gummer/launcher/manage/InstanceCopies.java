@@ -55,9 +55,25 @@ public final class InstanceCopies {
     private InstanceCopies() {
     }
 
+    /**
+     * 17.12.2026 (тест 1.46, гаммер: після зміни версії чи копії «не встановлено до кінця» і «Встановити» замість
+     * «Запуск»): копія і переведена збірка навмисно записані як не встановлені, гра в них доставляється при першому
+     * запуску (моди вже на місці). Для гравця це готова збірка: кнопка «Запуск», без «не встановлено до кінця».
+     */
+    public static boolean awaitsFirstLaunch(Instance instance) {
+        return instance != null && instance.isLocal() && !instance.isInstalled() && instance.isCopy();
+    }
+
+    /** 17.12.2026: збірка для гравця готова: встановлена або копія, що чекає першого запуску. */
+    public static boolean ready(Instance instance) {
+        return instance != null && instance.isLocal() && (instance.isInstalled() || awaitsFirstLaunch(instance));
+    }
+
     /** Чи можна зробити копію: збірки, які лаунчер складає сам, і встановлені модпаки GummerCraft на Fabric. */
     public static boolean canCopy(Instance instance) {
-        if (instance == null || instance.isHorizon()) return false; // 14.12.2026: «Vanilla (Rust)» одна, без копій
+        // 18.12.2026 (гаммер: «Прибирай»): заборону копій «Vanilla (Rust)» з 14.12 знято. Гра, моди, світи і налаштування
+        // Horizon лежать у теці самої збірки (--game-dir), спільні лише програма Horizon і її підготовлені файли
+        if (instance == null) return false;
         if (!instance.isBuiltIn()) return instance.isInstalled() && packBaseOf(instance) != null;
         return !instance.isMrpack() || com.gummer.launcher.modrinth.MrpackPacks.ENABLED;
     }
@@ -127,6 +143,8 @@ public final class InstanceCopies {
         if (instance.isFabric()) return com.gummer.launcher.fabric.FabricVersions.GROUP;
         if (instance.isQuilt()) return com.gummer.launcher.quilt.QuiltVersions.GROUP;
         if (instance.isForgeLike()) return com.gummer.launcher.forge.ForgeVersions.kindOf(instance).group;
+        // 18.12.2026: копія Vanilla (Rust) у своєму розділі, а не в «Інше»
+        if (instance.isHorizon()) return com.gummer.launcher.horizon.Horizon.GROUP;
         return null;
     }
 
@@ -134,6 +152,8 @@ public final class InstanceCopies {
     public static int sectionPriority(String section) {
         if (section == null) return -9;
         switch (section) {
+            case "horizon":
+                return -1; // 18.12.2026: копії Vanilla (Rust) поруч з оригіналом
             case "fabric":
                 return -2; // 14.12.2026: -1 це «Vanilla (Rust)» одразу під Vanilla
             case "quilt":
@@ -178,6 +198,8 @@ public final class InstanceCopies {
             return com.gummer.launcher.forge.ForgeVersions.titleOf(com.gummer.launcher.forge.ForgeVersions.kindOf(instance), mc);
         }
         if (instance.isVanilla()) return com.gummer.launcher.vanilla.VanillaVersions.titleOf(mc);
+        // 18.12.2026: копії Vanilla (Rust): тип це завжди «Vanilla (Rust)», а не своя назва гравця в оригіналу
+        if (instance.isHorizon()) return com.gummer.launcher.horizon.Horizon.title();
         return instance.getTitle();
     }
 
@@ -185,12 +207,14 @@ public final class InstanceCopies {
     public static String defaultTitleOf(Instance copy) {
         String custom = copy.getCustomTitle();
         if (custom != null && !custom.trim().isEmpty()) return custom.trim();
+        if (copy.isMoved()) return kindTitleOf(copy);
         return SharedLocale.tr("manage.copy.defaultTitle", kindTitleOf(copy));
     }
 
     /** Звичайна назва версії чи модпака Modrinth без своєї назви гравця («Minecraft 26.3», «Forge 1.16.5»), або null. */
     public static String builtInTitleOf(Instance instance) {
         if (instance == null) return null;
+        if (instance.isMoved()) return kindTitleOf(instance);
         if (instance.isCopy()) return SharedLocale.tr("manage.copy.defaultTitle", kindTitleOf(instance));
         if (instance.isMrpack()) return com.gummer.launcher.modrinth.MrpackPacks.titleOf(instance);
         if (instance.isVanilla()) return com.gummer.launcher.vanilla.VanillaVersions.titleOf(com.gummer.launcher.vanilla.VanillaVersions.versionIdOf(instance));
@@ -237,7 +261,26 @@ public final class InstanceCopies {
         private volatile double progress = -1;
         private long totalBytes, doneBytes;
 
+        /** 15.12.2026 (перехід на іншу версію гри, {@link GameMigrate}): чиста версія, якою стане копія, або null. */
+        private final Instance kind;
+        private final Fill fill;
+
+        /** Поклало моди нової збірки в її теку mods. */
+        interface Fill {
+            void fill(File modsDir) throws Exception;
+        }
+
+        /** 16.12.2026: інша версія гри окремою копією, оригінал лишається (з {@link #kind}). */
+        boolean separate;
+
         public Copier(Launcher launcher, Instance source, String title, Set<Part> parts) {
+            this(launcher, source, title, parts, null, null);
+        }
+
+        /** Копія на іншу версію: тип і версія від {@code kind}, моди кладе {@code fill}, модлоадер найновіший. */
+        Copier(Launcher launcher, Instance source, String title, Set<Part> parts, Instance kind, Fill fill) {
+            this.kind = kind;
+            this.fill = fill;
             this.launcher = launcher;
             this.source = source;
             this.title = cleanTitle(title);
@@ -272,6 +315,7 @@ public final class InstanceCopies {
                     }
                 }
                 for (File[] job : jobs) totalBytes += size(job[0]);
+                com.gummer.launcher.install.DiskSpaceException.check(target, totalBytes);
                 for (File[] job : jobs) copy(job[0], job[1]);
                 // закріплена версія завантажувача (fabric-loader.txt, forge-loader.txt...) і mrpack.json лежать у теці
                 // збірки, не в minecraft: без них копія поставила б найновіший Fabric чи Forge, і моди могли б зламатись
@@ -280,7 +324,8 @@ public final class InstanceCopies {
                         || f.getName().equals(com.gummer.launcher.modrinth.MrpackPacks.FILES)
                         || f.getName().equals(com.gummer.launcher.modrinth.MrpackExport.FROM_PACK)));
                 if (meta != null && base == null) {
-                    for (File m : meta) Files.copy(m.toPath(), new File(target, m.getName()).toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    // інша версія гри: лише позначка «копія модпаку GummerCraft» (експорт), решта від старої версії
+                    for (File m : meta) if (kind == null || m.getName().equals(com.gummer.launcher.modrinth.MrpackExport.FROM_PACK)) Files.copy(m.toPath(), new File(target, m.getName()).toPath(), StandardCopyOption.REPLACE_EXISTING);
                 }
                 // копія модпаку: той самий Fabric Loader, що в паку (моди паку зібрані під нього)
                 if (base != null) {
@@ -290,28 +335,45 @@ public final class InstanceCopies {
                             source.getName().getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 }
 
+                if (fill != null) fill.fill(new File(to, "mods"));
+
                 // 18.11.2026: стан копії на цей момент, для «Повернути до початкового стану» (CopyReset)
-                CopyReset.record(target);
+                // переведена збірка не копія: для неї є повернення на попередню версію
+                if (kind == null || separate) CopyReset.record(target);
 
                 Instance copy = Persistence.load(new File(target, "instance.json"), Instance.class);
                 copy.setDir(target);
                 copy.setName(target.getName());
-                copy.setCopyOf(base != null ? base[0] : source.getKindName());
+                copy.setCopyOf(kind != null ? kind.getKindName() : base != null ? base[0] : source.getKindName());
                 copy.setCustomTitle(title);
-                copy.setPlaySeconds(0); // 29.11.2026: час гри копія рахує з нуля
-                copy.setVersion(base != null ? base[0].substring(com.gummer.launcher.fabric.FabricVersions.PREFIX.length()) : source.getVersion());
-                copy.setJavaRuntime(source.getJavaRuntime());
+                copy.setPlaySeconds(kind != null && !separate ? source.getPlaySeconds() : 0); // 29.11.2026: час гри копія рахує з нуля
+                if (kind != null) {
+                    // та сама збірка гравця: своя іконка (чи іконка модпака), фон і відеокарта
+                    copy.setMoved(!separate && (!source.isCopy() || source.isMoved()));
+                    art(InstanceArt.iconFile(source), new File(target, InstanceArt.ICON));
+                    art(new File(source.getDir(), "pack-icon.png"), new File(target, InstanceArt.ICON));
+                    art(InstanceArt.backgroundFile(source), new File(target, InstanceArt.BACKGROUND));
+                }
+                copy.setVersion(kind != null ? kind.getVersion() : base != null ? base[0].substring(com.gummer.launcher.fabric.FabricVersions.PREFIX.length()) : source.getVersion());
+                copy.setJavaRuntime((kind != null ? kind : source).getJavaRuntime());
                 // Java і пам'ять як в оригіналі; гра доставиться при першому запуску (бібліотеки вже на диску)
                 com.skcraft.launcher.InstanceSettings s = source.getSettings();
                 if (s != null) {
                     com.skcraft.launcher.InstanceSettings d = new com.skcraft.launcher.InstanceSettings();
-                    d.setRuntime(s.getRuntime());
-                    d.setCustomJvmArgs(s.getCustomJvmArgs());
+                    // інша версія гри часто хоче іншу Java: своя Java і параметри -XX (нова Java старих не знає і не
+                    // запускається) не переносяться
+                    if (kind == null) d.setRuntime(s.getRuntime());
+                    d.setCustomJvmArgs(kind == null || s.getCustomJvmArgs() == null ? s.getCustomJvmArgs()
+                            : s.getCustomJvmArgs().replaceAll("(?:^|\\s)-XX:\\S+", "").trim());
                     if (s.getMemorySettings() != null) {
                         com.skcraft.launcher.launch.MemorySettings m = new com.skcraft.launcher.launch.MemorySettings();
                         m.setMinMemory(s.getMemorySettings().getMinMemory());
                         m.setMaxMemory(s.getMemorySettings().getMaxMemory());
                         d.setMemorySettings(m);
+                    }
+                    if (kind != null) {
+                        d.setGpu(s.getGpu());
+                        d.setHighPerformanceGpu(s.getHighPerformanceGpu());
                     }
                     copy.setSettings(d);
                 }
@@ -328,8 +390,14 @@ public final class InstanceCopies {
             }
         }
 
+        private void art(File from, File to) throws IOException {
+            if (from.isFile() && !to.exists()) Files.copy(from.toPath(), to.toPath());
+        }
+
         private boolean wanted(File item) {
             String n = item.getName().toLowerCase(Locale.ROOT);
+            if (kind != null && (n.equals("mods") || n.equals(ModrinthBrowse.INDEX))) return false;
+            if (kind != null) for (String a : GamePrevious.ASIDE) if (n.equals(a)) return false; // переїдуть без копіювання
             for (String never : NEVER) {
                 if (n.equals(never)) return false;
             }

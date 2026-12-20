@@ -6,6 +6,7 @@ package com.gummer.launcher.dialog;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.gummer.launcher.horizon.Horizon;
+import com.gummer.launcher.horizon.HorizonCompat;
 import com.gummer.launcher.horizon.HorizonMods;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
@@ -74,6 +75,13 @@ public final class HorizonModsDialog {
     private Map<String, JsonNode> refusedFor;
     private int shown = PAGE;
     private boolean busy;
+    /** 16.12.2026 (тікет #453): чи завантажить моди встановлена версія Horizon ({@link HorizonCompat}), id -> відповідь. */
+    private final Map<String, HorizonCompat.Verdict> works = new java.util.concurrent.ConcurrentHashMap<String, HorizonCompat.Verdict>();
+    private final Map<String, TwoLines> notes = new java.util.HashMap<String, TwoLines>();
+    private java.util.concurrent.ExecutorService checks;
+    private int checkRound;
+    private String build = "?";
+    private JScrollPane scroll;
 
     private HorizonModsDialog(Window owner, Launcher launcher, Instance instance) {
         this.launcher = launcher;
@@ -146,7 +154,7 @@ public final class HorizonModsDialog {
         JPanel holder = new TrackWidth(new BorderLayout());
         holder.setOpaque(false);
         holder.add(list, BorderLayout.NORTH);
-        JScrollPane scroll = new JScrollPane(holder);
+        scroll = new JScrollPane(holder);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.setOpaque(false);
         scroll.getViewport().setOpaque(false);
@@ -178,6 +186,139 @@ public final class HorizonModsDialog {
         HorizonModsDialog h = new HorizonModsDialog(owner, launcher, instance);
         h.load(false);
         h.d.setVisible(true);
+        h.stopChecks();
+    }
+
+    /** Вкладки вікна в порядку {@link HorizonMods.Kind}: ті самі розділи, що у вікні «Моди» збірок з модами Java. */
+    private static final int[] TABS = {InstanceManageDialog.MODS, InstanceManageDialog.SHADERS, InstanceManageDialog.RESOURCEPACKS};
+
+    /**
+     * 19.12.2026 ~23:55 (гаммер: «можна проклацати всі збірки з відкритим вікном "Моди" і клацаючи бачити моди окремої
+     * збірки»): немодальне вікно для {@link ManageFollow}. page: MODS_WINDOW + розділ, at: де стояло попереднє вікно.
+     */
+    static HorizonModsDialog openModeless(Window owner, Launcher launcher, Instance instance, int page, Rectangle at) {
+        final HorizonModsDialog h = new HorizonModsDialog(owner, launcher, instance);
+        h.d.setModalityType(Dialog.ModalityType.MODELESS);
+        for (int i = 0; i < TABS.length; i++) {
+            if (page == InstanceManageDialog.MODS_WINDOW + TABS[i]) {
+                h.kind = HorizonMods.Kind.values()[i];
+                h.tabs.get(i).setSelected(true);
+            }
+        }
+        if (at != null) h.d.setBounds(at);
+        h.d.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosed(java.awt.event.WindowEvent e) {
+                h.stopChecks();
+            }
+        });
+        h.load(false);
+        h.d.setVisible(true);
+        return h;
+    }
+
+    JDialog window() {
+        return d;
+    }
+
+    /** Відкрита вкладка: MODS_WINDOW + розділ. */
+    int currentPage() {
+        return InstanceManageDialog.MODS_WINDOW + TABS[kind.ordinal()];
+    }
+
+    private void stopChecks() {
+        checkRound++;
+        if (checks != null) checks.shutdownNow();
+        checks = null;
+    }
+
+    /**
+     * 16.12.2026: порахувати у фоні, які моди працюватимуть. Встановлені і вже бачені версії з диска, нові з мережі
+     * (~150 КБ на мод з кодом, раз). Підписи з'являються в рядках одразу, а список пересортовується один раз у кінці і
+     * лише коли його ще не прокрутили.
+     */
+    private void check() {
+        stopChecks();
+        final int round = checkRound;
+        final HorizonMods.Catalog c = catalog;
+        final Map<String, JsonNode> have = installed;
+        final List<HorizonMods.Project> todo = new ArrayList<HorizonMods.Project>();
+        for (HorizonMods.Project p : c.projects) {
+            if (p.kind == HorizonMods.Kind.MOD && (have.containsKey(p.id) || p.newest(mc) != null) && !works.containsKey(p.id)) todo.add(p);
+        }
+        if (todo.isEmpty()) return;
+        todo.sort((a, b) -> {
+            int ia = have.containsKey(a.id) ? 0 : 1, ib = have.containsKey(b.id) ? 0 : 1;
+            return ia != ib ? ia - ib : Long.compare(b.downloads, a.downloads);
+        });
+        final java.util.concurrent.atomic.AtomicInteger left = new java.util.concurrent.atomic.AtomicInteger(todo.size());
+        checks = java.util.concurrent.Executors.newFixedThreadPool(4, r -> {
+            Thread t = new Thread(r, "horizon-compat");
+            t.setDaemon(true);
+            return t;
+        });
+        for (final HorizonMods.Project p : todo) {
+            checks.execute(() -> {
+                final HorizonCompat.Verdict v = have.containsKey(p.id) ? HorizonCompat.described(HorizonCompat.installed(launcher.getBaseDir(), game, p.id, have.get(p.id)), p, c, game)
+                        : HorizonCompat.catalog(launcher.getBaseDir(), game, c, p, mc);
+                final String ver = HorizonCompat.version(launcher.getBaseDir());
+                SwingUtilities.invokeLater(() -> {
+                    if (round != checkRound) return;
+                    build = ver;
+                    works.put(p.id, v);
+                    TwoLines n = notes.get(p.id);
+                    if (n != null) note(n, p);
+                    if (left.decrementAndGet() == 0 && !busy && scroll.getVerticalScrollBar().getValue() == 0) fill();
+                });
+            });
+        }
+        checks.shutdown();
+    }
+
+    /** Набір модів змінився: встановлені і ті, кому бракувало мода, рахуються ще раз. */
+    private void recheck() {
+        for (java.util.Iterator<Map.Entry<String, HorizonCompat.Verdict>> it = works.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<String, HorizonCompat.Verdict> e = it.next();
+            if (installed.containsKey(e.getKey()) || e.getValue().works == HorizonCompat.Works.NEEDS || e.getValue().works == HorizonCompat.Works.PART) it.remove();
+        }
+        check();
+    }
+
+    /** Підпис під модом: працює, не працює з цією версією Horizon, бракує іншого мода. */
+    private void note(TwoLines n, HorizonMods.Project p) {
+        HorizonCompat.Verdict v = works.get(p.id);
+        JsonNode rec = installed.get(p.id);
+        String refusal = rec != null ? refusedMap().get(p.id) : null;
+        HorizonCompat.Works w = v == null ? HorizonCompat.Works.UNKNOWN : v.works;
+        String text = "", tip = null;
+        Color color = new Color(0xEF5A50);
+        if (w == HorizonCompat.Works.NEEDS) {
+            text = tr("hmods.worksNeeds", v.need);
+        } else if (w == HorizonCompat.Works.NO) {
+            text = tr(rec != null && HorizonCompat.workedBefore(game, p.id, rec) ? "hmods.worksLost" : "hmods.worksNo", build);
+            tip = refusal;
+        } else if (refusal != null) {
+            text = tr("hmods.refused");
+            tip = refusal;
+        } else if (w == HorizonCompat.Works.PART) {
+            text = v.need != null ? tr("hmods.worksAlso", v.need) : tr("hmods.worksPart");
+            color = new Color(0xD9922E);
+        } else if (w == HorizonCompat.Works.YES) {
+            text = tr("hmods.works", build);
+            color = new Color(0x3FA66B);
+        }
+        n.setForeground(color);
+        n.setText(text);
+        if (tip != null) n.setToolTipText(tip);
+        n.setVisible(!text.isEmpty());
+    }
+
+    /** Непрацездатні моди нижче: гравець бачить спершу те, що запуститься. */
+    private int rank(HorizonMods.Project p) {
+        if (installed.containsKey(p.id)) return 0;
+        HorizonCompat.Verdict v = works.get(p.id);
+        if (v == null) return 1;
+        return v.works == HorizonCompat.Works.NO || v.works == HorizonCompat.Works.NEEDS ? 3 : v.works == HorizonCompat.Works.PART ? 2 : 1;
     }
 
     private void load(boolean force) {
@@ -194,9 +335,26 @@ public final class HorizonModsDialog {
         list.revalidate();
         list.repaint();
         new SwingWorker<HorizonMods.Catalog, Void>() {
+            private Map<String, JsonNode> have;
+            private String ver;
+
             @Override
             protected HorizonMods.Catalog doInBackground() throws Exception {
-                return force ? HorizonMods.catalog(launcher.getBaseDir(), true) : HorizonMods.cached(launcher.getBaseDir());
+                HorizonMods.Catalog c = force ? HorizonMods.catalog(launcher.getBaseDir(), true) : HorizonMods.cached(launcher.getBaseDir());
+                have = HorizonMods.installed(game);
+                // 18.12.2026 (гаммер: «моди з червоними підказками ... на моїх очах зникають (очевидно їдуть вниз)»):
+                // іконки і перевірка «чи працює» йдуть разом під крапками, і список одразу в остаточному порядку
+                long until = System.currentTimeMillis() + PRELOAD_WAIT_MS;
+                java.util.concurrent.ExecutorService pool = precheck(c, have, until);
+                prefetchIcons(c, until);
+                if (pool != null) {
+                    pool.shutdown();
+                    long left = until - System.currentTimeMillis();
+                    if (left > 0) pool.awaitTermination(left, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    pool.shutdownNow(); // що не встигло, check() дорахує вже при відкритому списку
+                }
+                ver = HorizonCompat.version(launcher.getBaseDir());
+                return c;
             }
 
             @Override
@@ -208,8 +366,10 @@ public final class HorizonModsDialog {
                 status.idle(" ");
                 try {
                     catalog = get();
-                    installed = HorizonMods.installed(game);
+                    installed = have != null ? have : HorizonMods.installed(game);
+                    if (ver != null) build = ver;
                     fill();
+                    check();
                 } catch (Exception e) {
                     Throwable c = e.getCause() != null ? e.getCause() : e;
                     log.log(Level.INFO, "Horizon mods: catalog", c);
@@ -237,10 +397,11 @@ public final class HorizonModsDialog {
             rows.add(p);
         }
         rows.sort((a, b) -> {
-            int ia = installed.containsKey(a.id) ? 0 : 1, ib = installed.containsKey(b.id) ? 0 : 1;
+            int ia = rank(a), ib = rank(b);
             if (ia != ib) return ia - ib;
             return Long.compare(b.downloads, a.downloads);
         });
+        notes.clear();
         list.removeAll();
         if (rows.isEmpty()) {
             JLabel none = new JLabel(tr("hmods.none"));
@@ -292,7 +453,17 @@ public final class HorizonModsDialog {
             case INSTALL:
                 action.setText(tr("hmods.install"));
                 LookUi.primary(action);
-                action.addActionListener(e -> install(p, action));
+                action.addActionListener(e -> {
+                    // 16.12.2026 (тікет #453): мод, який гра все одно не завантажить, лише після згоди
+                    HorizonCompat.Verdict known = works.get(p.id);
+                    if (known != null && known.works == HorizonCompat.Works.NEEDS) {
+                        JOptionPane.showMessageDialog(d, tr("hmods.needsMod", p.name, known.need), tr("hmods.windowTitle"), JOptionPane.WARNING_MESSAGE);
+                        return;
+                    }
+                    if (known != null && known.works == HorizonCompat.Works.NO && JOptionPane.showConfirmDialog(d, tr("hmods.installAnyway", p.name, build),
+                            tr("hmods.windowTitle"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return;
+                    install(p, action);
+                });
                 break;
             case UPDATE:
                 action.setText(tr("hmods.update", v.version));
@@ -330,11 +501,12 @@ public final class HorizonModsDialog {
         m.setForeground(revoked != null ? new Color(0xEF5A50) : pal.text3);
         card.add(m, "wmin 0");
         // 14.12.2026: гра відхилила мод на останньому запуску (старий API модів Horizon); причину англійською видно в підказці
-        String why = rec != null ? refusedMap().get(p.id) : null;
-        if (why != null) {
-            TwoLines r = new TwoLines(tr("hmods.refused"), new Color(0xEF5A50));
-            r.setToolTipText(why);
-            card.add(r, "newline, skip 1, wmin 0, growx");
+        // 16.12.2026 (тікет #453): і те саме наперед, без запуску гри, для всіх модів каталогу
+        if (p.kind == HorizonMods.Kind.MOD) {
+            TwoLines r = new TwoLines("", pal.text3);
+            notes.put(p.id, r);
+            card.add(r, "newline, skip 1, wmin 0, growx, hidemode 3");
+            note(r, p);
         }
         return card;
     }
@@ -428,6 +600,72 @@ public final class HorizonModsDialog {
         }
     }
 
+    /** Скільки найдовше чекати іконки і перевірку модів, перш ніж показати список (решта дорахується при відкритому). */
+    private static final long PRELOAD_WAIT_MS = 8000;
+
+    /**
+     * 18.12.2026: те саме, що {@link #check()}, але до показу списку, у фоні під крапками. Вердикти лягають у
+     * {@link #works}, тож {@code fill()} одразу ставить моди, що не працюють, униз, і {@code check()} їх не рахує вдруге.
+     */
+    private java.util.concurrent.ExecutorService precheck(HorizonMods.Catalog c, Map<String, JsonNode> have, long until) {
+        if (c == null || have == null) return null;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4, r -> {
+            Thread t = new Thread(r, "horizon-compat-pre");
+            t.setDaemon(true);
+            return t;
+        });
+        for (final HorizonMods.Project p : c.projects) {
+            if (p.kind != HorizonMods.Kind.MOD || works.containsKey(p.id) || !(have.containsKey(p.id) || p.newest(mc) != null)) continue;
+            pool.execute(() -> {
+                if (System.currentTimeMillis() > until) return;
+                try {
+                    HorizonCompat.Verdict v = have.containsKey(p.id)
+                            ? HorizonCompat.described(HorizonCompat.installed(launcher.getBaseDir(), game, p.id, have.get(p.id)), p, c, game)
+                            : HorizonCompat.catalog(launcher.getBaseDir(), game, c, p, mc);
+                    if (v != null) works.put(p.id, v);
+                } catch (RuntimeException e) {
+                    log.log(Level.FINE, "Horizon mods: precheck " + p.id, e);
+                }
+            });
+        }
+        return pool;
+    }
+
+    /**
+     * 18.12.2026 (тест 1.46 (4), 42, гаммер: «іконки провантажуються до секунди. Давай перше підгрузку всього (гравець
+     * бачить три крапки, як в інших лоадерах), а потім показується вже все готове»): іконки всіх модів, шейдерів і
+     * ресурспаків каталогу вантажаться паралельно, поки видно крапки, і список з'являється вже з ними. Кеш на весь сеанс.
+     */
+    private static void prefetchIcons(HorizonMods.Catalog c, long until) {
+        if (c == null) return;
+        List<java.util.concurrent.Future<?>> jobs = new ArrayList<java.util.concurrent.Future<?>>();
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        for (HorizonMods.Project p : c.projects) {
+            final String url = p.icon;
+            if (url == null || !url.startsWith("https://") || ICONS.containsKey(url) || !seen.add(url)) continue;
+            jobs.add(com.gummer.launcher.manage.ModrinthBrowse.POOL.submit(() -> ICONS.put(url, readIcon(url))));
+        }
+        for (java.util.concurrent.Future<?> f : jobs) {
+            long left = until - System.currentTimeMillis();
+            if (left <= 0) break;
+            try {
+                f.get(left, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (Exception ignored) {
+                // не встигла чи не прочиталась: рядок покаже її, коли довантажиться (loadIcon)
+            }
+        }
+    }
+
+    private static Object readIcon(String url) {
+        try {
+            BufferedImage img = ImageIO.read(new java.net.URL(url));
+            if (img != null) return new com.skcraft.launcher.swing.CrispIcon(img, ICON, ICON);
+        } catch (IOException | RuntimeException e) {
+            log.log(Level.FINE, "Horizon mods: icon " + url, e);
+        }
+        return NO_ICON;
+    }
+
     private void loadIcon(String url, JLabel target) {
         if (url == null || !url.startsWith("https://")) return;
         Object cached = ICONS.get(url);
@@ -437,13 +675,7 @@ public final class HorizonModsDialog {
         }
         if (cached == NO_ICON) return;
         com.gummer.launcher.manage.ModrinthBrowse.POOL.submit(() -> {
-            Object result = NO_ICON;
-            try {
-                BufferedImage img = ImageIO.read(new java.net.URL(url));
-                if (img != null) result = new com.skcraft.launcher.swing.CrispIcon(img, ICON, ICON);
-            } catch (IOException | RuntimeException e) {
-                log.log(Level.FINE, "Horizon mods: icon " + url, e);
-            }
+            Object result = readIcon(url);
             ICONS.put(url, result);
             final Object r = result;
             SwingUtilities.invokeLater(() -> {
@@ -475,11 +707,23 @@ public final class HorizonModsDialog {
                 } catch (Exception e) {
                     Throwable c = e.getCause() != null ? e.getCause() : e;
                     log.log(Level.INFO, "Horizon mods: install " + p.id, c);
-                    JOptionPane.showMessageDialog(d, tr("hmods.installFailed", p.name, c.getMessage()), tr("hmods.windowTitle"), JOptionPane.WARNING_MESSAGE);
+                    String why = c instanceof HorizonMods.NeedsMod ? tr("hmods.needsMod", p.name, ((HorizonMods.NeedsMod) c).need)
+                            : tr("hmods.installFailed", p.name, c.getMessage());
+                    JOptionPane.showMessageDialog(d, why, tr("hmods.windowTitle"), JOptionPane.WARNING_MESSAGE);
                 }
+                Map<String, JsonNode> before = installed;
                 installed = HorizonMods.installed(game);
+                if (msg != null) {
+                    // 16.12.2026 (тікет #453): потрібні моди встановлюються разом
+                    List<String> more = new ArrayList<String>();
+                    for (Map.Entry<String, JsonNode> e : installed.entrySet()) {
+                        if (!e.getKey().equals(p.id) && !before.containsKey(e.getKey())) more.add(e.getValue().path("name").asText(e.getKey()));
+                    }
+                    if (!more.isEmpty()) msg += " " + tr("hmods.installedWith", String.join(", ", more));
+                }
                 fill();
                 if (msg != null) status.setText(msg);
+                recheck();
             }
         }.execute();
     }
@@ -490,6 +734,7 @@ public final class HorizonModsDialog {
         try {
             boolean trash = HorizonMods.remove(game, p.id);
             installed = HorizonMods.installed(game);
+            recheck();
             fill();
             status.setText(tr(trash ? "hmods.removedTrash" : "hmods.removedFolder", p.name));
         } catch (IOException e) {
@@ -528,6 +773,7 @@ public final class HorizonModsDialog {
                 setBusy(false);
                 status.idle(" ");
                 installed = HorizonMods.installed(game);
+                recheck();
                 fill();
                 try {
                     status.setText(get());

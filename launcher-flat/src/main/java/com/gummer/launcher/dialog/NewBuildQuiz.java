@@ -73,6 +73,10 @@ final class NewBuildQuiz {
         Object decided = DECIDED.remove(instance.getName());
         if (decided != null) return decided == PLAIN ? null : (UiHooks.AfterInstall) decided;
         if (instance.isInstalled()) return null;
+        // 17.12.2026 (тест 1.46, гаммер: після зміни версії «Встановити», а далі вікно наборів): копія і переведена на іншу
+        // версію збірка вже мають свої моди, гра в них лише доставляється. Копія з «Додати» сюди не доходить: її
+        // відповідь записано вище ({@link #decided}) ще до створення копії
+        if (instance.isCopy()) return null;
         return askFresh(owner, launcher, instance, true);
     }
 

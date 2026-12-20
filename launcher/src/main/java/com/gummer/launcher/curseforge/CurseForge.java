@@ -376,16 +376,61 @@ public final class CurseForge {
         }
     }
 
-    /** Теки, куди браузер кладе завантаження: «Завантаження» Windows (і перенесена в інше місце), ~/Downloads. */
+    /**
+     * Теки, куди браузер кладе завантаження: «Завантаження» Windows (і перенесена в інше місце), ~/Downloads; з
+     * 17.12.2026 (тест 1.46, гаммер: «скачування пропонує не в завантаження, а на робочий стіл ... нехай лаунчер
+     * відслідковує, куди пішло скачування») ще робочий стіл і теки з налаштувань браузерів: тека завантажень і остання
+     * тека, яку гравець обрав у вікні «Зберегти як» (Chrome, Edge, Brave, Vivaldi, Opera, Firefox).
+     */
     public static List<File> downloadDirs() {
         Set<File> out = new LinkedHashSet<File>();
         String home = System.getProperty("user.home", "");
         if (!home.isEmpty()) out.add(new File(home, "Downloads"));
         if (System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) {
+            addDir(out, shellFolder("{374DE290-123F-4565-9164-39C4925E467B}"));
+            addDir(out, shellFolder("Desktop"));
+            addDir(out, shellFolder("Personal")); // 18.12.2026 (тест 1.46 (10)): «Документи», туди теж часто зберігають
+        }
+        if (!home.isEmpty()) out.add(new File(home, "Desktop"));
+        if (!home.isEmpty()) out.add(new File(home, "Documents"));
+        browserDirs(out);
+        List<File> list = new ArrayList<File>();
+        Set<String> seen = new java.util.HashSet<String>();
+        for (File f : out) {
+            if (!f.isDirectory()) continue;
+            String key;
+            try {
+                key = f.getCanonicalPath().toLowerCase(Locale.ROOT);
+            } catch (IOException e) {
+                key = f.getAbsolutePath().toLowerCase(Locale.ROOT);
+            }
+            if (seen.add(key)) list.add(f);
+        }
+        return list;
+    }
+
+    private static void addDir(Set<File> out, String path) {
+        if (path != null && !path.trim().isEmpty()) out.add(new File(path.trim()));
+    }
+
+    /** 18.12.2026: теки з реєстру за сеанс не міняються, а {@link #downloadDirs()} тепер читають раз на кілька секунд. */
+    private static final Map<String, String> SHELL = new java.util.concurrent.ConcurrentHashMap<String, String>();
+
+    /** Тека користувача з реєстру (User Shell Folders), змінні %...% розкрито; null, якщо прочитати не вдалось. */
+    private static String shellFolder(String value) {
+        String cached = SHELL.get(value);
+        if (cached != null) return cached.isEmpty() ? null : cached;
+        String got = shellFolderRead(value);
+        SHELL.put(value, got == null ? "" : got);
+        return got;
+    }
+
+    private static String shellFolderRead(String value) {
+        {
             try {
                 Process p = new ProcessBuilder("reg", "query",
                         "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders",
-                        "/v", "{374DE290-123F-4565-9164-39C4925E467B}").redirectErrorStream(true).start();
+                        "/v", value).redirectErrorStream(true).start();
                 String text;
                 try (InputStream in = p.getInputStream()) {
                     text = new String(readAll(in), java.nio.charset.Charset.defaultCharset());
@@ -401,17 +446,57 @@ public final class CurseForge {
                         env.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(v != null ? v : env.group(0)));
                     }
                     env.appendTail(sb);
-                    out.add(new File(sb.toString()));
+                    return sb.toString();
                 }
             } catch (IOException e) {
-                log.info("Downloads folder from the registry: " + e);
+                log.info("Folder " + value + " from the registry: " + e);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
         }
-        List<File> list = new ArrayList<File>();
-        for (File f : out) if (f.isDirectory()) list.add(f);
-        return list;
+        return null;
+    }
+
+    /** Тека завантажень і остання тека «Зберегти як» з налаштувань браузерів (лише читання файлів налаштувань). */
+    private static void browserDirs(Set<File> out) {
+        String local = System.getenv("LOCALAPPDATA"), roaming = System.getenv("APPDATA");
+        List<File> prefs = new ArrayList<File>();
+        if (local != null) {
+            for (String b : new String[]{"Google/Chrome", "Microsoft/Edge", "BraveSoftware/Brave-Browser", "Vivaldi"}) {
+                File[] profiles = new File(local, b + "/User Data").listFiles(File::isDirectory);
+                if (profiles != null) for (File p : profiles) prefs.add(new File(p, "Preferences"));
+            }
+        }
+        if (roaming != null) {
+            for (String b : new String[]{"Opera Software/Opera Stable", "Opera Software/Opera GX Stable"}) {
+                prefs.add(new File(roaming, b + "/Preferences"));
+            }
+        }
+        ObjectMapper m = Json.newMapper();
+        for (File f : prefs) {
+            if (!f.isFile() || f.length() > 20L * 1024 * 1024) continue;
+            try {
+                JsonNode n = m.readTree(f);
+                addDir(out, n.path("download").path("default_directory").asText(null));
+                addDir(out, n.path("savefile").path("default_directory").asText(null));
+            } catch (IOException | RuntimeException e) {
+                log.info("Browser settings " + f + ": " + e);
+            }
+        }
+        File[] ff = roaming == null ? null : new File(roaming, "Mozilla/Firefox/Profiles").listFiles(File::isDirectory);
+        if (ff == null) return;
+        java.util.regex.Pattern pref = java.util.regex.Pattern.compile(
+                "user_pref\\(\"browser\\.download\\.(?:dir|lastDir)\",\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\)");
+        for (File p : ff) {
+            File js = new File(p, "prefs.js");
+            if (!js.isFile() || js.length() > 20L * 1024 * 1024) continue;
+            try {
+                java.util.regex.Matcher mm = pref.matcher(new String(Files.readAllBytes(js.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+                while (mm.find()) addDir(out, mm.group(1).replace("\\\\", "\\"));
+            } catch (IOException e) {
+                log.info("Firefox settings " + js + ": " + e);
+            }
+        }
     }
 
     private static final Map<String, String> SHA_CACHE = new java.util.concurrent.ConcurrentHashMap<String, String>();

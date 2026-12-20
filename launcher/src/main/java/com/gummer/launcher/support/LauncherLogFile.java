@@ -46,12 +46,54 @@ public final class LauncherLogFile extends Handler {
         try {
             File dir = new File(baseDir, "logs");
             dir.mkdirs();
-            rotate(dir);
-            instance = new LauncherLogFile(new File(dir, "launcher.log"));
+            // 17.12.2026 (тест 1.46): два лаунчери одночасно можна (дві гри, АФК-ферма), але другий обрізав
+            // launcher.log першого (Windows не дає перейменувати відкритий файл, і другий відкривав його з нуля:
+            // 905 455 з 919 988 байт стали нулями). Тепер перший тримає замок і пише launcher.log, наступні пишуть
+            // свої launcher-also-N.log і нічого чужого не чіпають.
+            int slot = lockSlot(dir);
+            File log;
+            if (slot == 0) {
+                rotate(dir);
+                log = new File(dir, "launcher.log");
+            } else {
+                log = new File(dir, "launcher-also-" + slot + ".log");
+            }
+            instance = new LauncherLogFile(log);
             Logger.getLogger("").addHandler(instance);
+            if (slot != 0) {
+                Logger.getLogger(LauncherLogFile.class.getName()).info("Another launcher is running with this data folder, this one logs to " + log.getName());
+            }
+            // 17.12.2026 (тест 1.46: бекап о 18:40 за ПК дістав у назві «17-40»): часовий пояс процесу в журнал
+            Logger.getLogger(LauncherLogFile.class.getName()).info("Time zone: " + java.util.TimeZone.getDefault().getID()
+                    + ", now " + new java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).format(new java.util.Date()));
         } catch (Throwable t) {
             // без файлу лаунчер працює як раніше
         }
+    }
+
+    /** Замки тримаються до кінця процесу, щоб їх не прибрав збирач сміття. */
+    private static final java.util.List<Object> HELD = new java.util.ArrayList<Object>();
+
+    /** 0: цей лаунчер перший і пише launcher.log; 1..4: уже працює інший, у цього свій лог. Замок не вдався: 0, як раніше. */
+    static int lockSlot(File dir) {
+        for (int slot = 0; slot <= 4; slot++) {
+            File f = new File(dir, slot == 0 ? "launcher.lock" : "launcher-also-" + slot + ".lock");
+            try {
+                java.nio.channels.FileChannel ch = new java.io.RandomAccessFile(f, "rw").getChannel();
+                java.nio.channels.FileLock lock = ch.tryLock();
+                if (lock != null) {
+                    HELD.add(ch);
+                    HELD.add(lock);
+                    return slot;
+                }
+                ch.close();
+            } catch (java.nio.channels.OverlappingFileLockException e) {
+                // цей же процес: такого не буває, install кличеться раз
+            } catch (Throwable t) {
+                return 0; // замок не вдався (тека лише для читання тощо): як раніше
+            }
+        }
+        return 0;
     }
 
     /** Файл попереднього запуску (null, якщо його немає). */

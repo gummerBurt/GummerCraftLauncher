@@ -33,6 +33,8 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
 public class SupportDialog extends JDialog {
 
     private static final int POLL_MS = 5000;
+    /** 19.12.2026: з живим Push нова відповідь приходить підказкою, а розмова перечитується лише про всяк раз на 2 хв. */
+    private static final long PUSH_SAFETY_MS = 120_000L;
     private static SupportDialog open;
 
     private final SupportService service;
@@ -63,7 +65,14 @@ public class SupportDialog extends JDialog {
     private final JTextArea replyArea = new JTextArea(3, 40);
     private final JButton replyButton = new JButton(tr("support.reply"));
     private final JLabel chatStatus = com.gummer.launcher.look.Loading.autoDots(new JLabel(" ")); // 14.12.2026 (гаммер: «три крапочки ... всюди, де це треба»): «...» у тексті стає крапками, що біжать
-    private final Timer poll = new Timer(POLL_MS, e -> refreshChat());
+    private final Timer poll = new Timer(POLL_MS, e -> {
+        if (com.gummer.launcher.account.Push.support() && System.currentTimeMillis() - refreshedAt() < PUSH_SAFETY_MS) return;
+        refreshChat();
+    });
+    private final Runnable pushListener = () -> SwingUtilities.invokeLater(this::pushed);
+    private long refreshedAt;
+    /** Підказка прийшла, поки розмова вантажилась: перечитати ще раз одразу після відповіді. */
+    private boolean pushedWhilePolling;
     private boolean polling;
     /** 14.12.2026: розмову вже показано хоч раз (до того порожній чат підписано «Завантажую розмову»). */
     private boolean chatLoaded;
@@ -176,6 +185,7 @@ public class SupportDialog extends JDialog {
                 SupportUnread.readNow();
             }
         });
+        SupportService.addSwitchListener(switchListener);
         if (service.hasConversation()) {
             showChat();
         } else {
@@ -183,9 +193,24 @@ public class SupportDialog extends JDialog {
         }
     }
 
+    /** 19.12.2026, тест гаммера (158): ввійшли в інший акаунт з відкритим вікном: його розмова або форма, а не чужа. */
+    private final Runnable switchListener = () -> SwingUtilities.invokeLater(this::accountSwitched);
+
+    private void accountSwitched() {
+        if (!isDisplayable()) return;
+        shownMaxId = -1;
+        chatLoaded = false;
+        chatPane.setText("");
+        replyArea.setText("");
+        if (service.hasConversation()) showChat();
+        else showForm();
+    }
+
     @Override
     public void dispose() {
         poll.stop();
+        com.gummer.launcher.account.Push.removeSupportListener(pushListener);
+        SupportService.removeSwitchListener(switchListener);
         super.dispose();
     }
 
@@ -250,6 +275,7 @@ public class SupportDialog extends JDialog {
 
     private void showForm() {
         poll.stop();
+        com.gummer.launcher.account.Push.removeSupportListener(pushListener);
         SupportState s = service.getState();
         nickField.setText(service.defaultNick());
         topicBox.setSelectedItem(SupportService.defaultTopic(pendingInstance != null ? pendingInstance : selectedInstance.get()));
@@ -357,7 +383,8 @@ public class SupportDialog extends JDialog {
         chatTitle.putClientProperty("FlatLaf.styleClass", "h3");
         p.add(chatTitle);
         chatBanner.setOpaque(true);
-        chatBanner.setBackground(new Color(0xFF, 0xC1, 0x07, 60));
+        // 18.12.2026: суцільний колір: під напівпрозорим тлом непрозорого поля Swing лишає сміття попереднього малювання
+        chatBanner.setBackground(CommunityDock.mix(com.gummer.launcher.look.LookTheme.palette().surface, new Color(0xFFC107), 60 / 255f));
         chatBanner.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
         chatBanner.setVisible(false);
         p.add(chatBanner, "hidemode 3, gapbottom 4");
@@ -399,14 +426,28 @@ public class SupportDialog extends JDialog {
         cards.show(root, "chat");
         refreshChat();
         poll.start();
+        com.gummer.launcher.account.Push.removeSupportListener(pushListener); // чат могли відкрити вдруге
+        com.gummer.launcher.account.Push.addSupportListener(pushListener);
         SwingUtilities.invokeLater(replyArea::requestFocusInWindow);
+    }
+
+    private long refreshedAt() {
+        return refreshedAt;
+    }
+
+    private void pushed() {
+        if (!poll.isRunning()) return; // відкрита форма, а не чат, або вікно закрите
+        if (polling) pushedWhilePolling = true;
+        else refreshChat();
     }
 
     private void refreshChat() {
         if (polling) return;
         polling = true;
+        refreshedAt = System.currentTimeMillis();
         // 14.12.2026: перше відкриття чату показувало порожнє поле, поки розмова не прийде з сервера
         if (!chatLoaded) chatStatus.setText(tr("support.chatLoading"));
+        final int whose = SupportService.generation();
         new SwingWorker<List<SupportMessage>, Void>() {
             @Override
             protected List<SupportMessage> doInBackground() throws Exception {
@@ -416,14 +457,23 @@ public class SupportDialog extends JDialog {
             @Override
             protected void done() {
                 polling = false;
+                if (whose != SupportService.generation()) { // відповідь про розмову попереднього акаунта
+                    if (poll.isRunning()) refreshChat();
+                    return;
+                }
                 try {
                     List<SupportMessage> got = get();
                     if (!chatLoaded) chatStatus.setText(" ");
                     chatLoaded = true;
                     render(got);
                 } catch (InterruptedException | ExecutionException e) {
+                    refreshedAt = 0; // наступний тік спробує знову, і з живим push теж
                     log.log(Level.INFO, "Support: could not load messages", e);
                     chatStatus.setText(tr("support.loadFailed"));
+                }
+                if (pushedWhilePolling) {
+                    pushedWhilePolling = false;
+                    SwingUtilities.invokeLater(SupportDialog.this::pushed);
                 }
             }
         }.execute();
@@ -449,7 +499,7 @@ public class SupportDialog extends JDialog {
             if (body.isEmpty() && !fresh.attachments.isEmpty()) body = tr("support.popupAttachment");
             if (body.length() > 140) body = body.substring(0, 140) + "...";
             log.info("Support: new reply " + fresh.id + ", chat in the background: corner card");
-            Toasts.show(FunIcon.Kind.CHAT, tr("notify.supportTitle"), body, () -> {
+            SupportUnread.card(Toasts.show(FunIcon.Kind.CHAT, tr("notify.supportTitle"), body, () -> {
                 if (!isDisplayable()) return;
                 // згорнутий лаунчер ховає і це вікно: спершу розгорнути його
                 if (getOwner() instanceof Frame && (((Frame) getOwner()).getExtendedState() & Frame.ICONIFIED) != 0) {
@@ -459,7 +509,7 @@ public class SupportDialog extends JDialog {
                 toFront();
                 requestFocus();
                 SupportUnread.readNow();
-            });
+            }));
         }
         chatStatus.setText(" ");
 

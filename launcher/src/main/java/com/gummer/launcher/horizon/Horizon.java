@@ -132,6 +132,21 @@ public final class Horizon {
         return null;
     }
 
+    /**
+     * 18.12.2026 (гаммер: «Так, зроби» на «нову версію Minecraft для Vanilla (Rust) лаунчер встановлює сам, без кнопки
+     * "Оновити"»): нова збірка Horizon хоче іншу версію Minecraft. Раніше запуск падав з «Натисни "Оновити"», хоча вибору
+     * в гравця немає (старий Horizon лаунчер не тримає). Тепер {@code LaunchSupervisor} ловить це, оновлює збірку і
+     * запускає ще раз сам. Це {@link java.util.concurrent.CancellationException}, щоб вікно помилки запуску не з'являлось.
+     */
+    public static final class NewMinecraft extends java.util.concurrent.CancellationException {
+        public final String minecraft;
+
+        NewMinecraft(String minecraft) {
+            super("Horizon needs Minecraft " + minecraft);
+            this.minecraft = minecraft;
+        }
+    }
+
     static File root(Launcher launcher) {
         return new File(launcher.getBaseDir(), "horizon");
     }
@@ -181,12 +196,17 @@ public final class Horizon {
     }
 
     private static Build installed(Launcher launcher) {
-        File cur = new File(root(launcher), "current.txt");
+        return installedIn(root(launcher));
+    }
+
+    /** {@code root}: тека {@code <база>/horizon}. */
+    static Build installedIn(File root) {
+        File cur = new File(root, "current.txt");
         try {
             if (!cur.isFile()) return null;
             String sha = new String(Files.readAllBytes(cur.toPath()), StandardCharsets.UTF_8).trim();
             if (!sha.matches("[0-9a-f]{64}")) return null;
-            File dir = new File(root(launcher), "builds/" + sha.substring(0, 16));
+            File dir = new File(root, "builds/" + sha.substring(0, 16));
             File ver = new File(dir, "horizon-version.txt");
             String version = ver.isFile() ? new String(Files.readAllBytes(ver.toPath()), StandardCharsets.UTF_8).trim() : "?";
             Build b = new Build(dir, sha, version);
@@ -238,9 +258,7 @@ public final class Horizon {
 
         // завантаження архіву
         File tmp = new File(root(launcher), asset + ".part");
-        HttpRequest req = HttpRequest.get(new URL(REPO + asset));
-        progress.accept(new Labelled(req, tr("horizon.downloading")));
-        req.execute().expectResponseCode(200).saveContent(tmp);
+        fetchResuming(new URL(REPO + asset), tmp, tr("horizon.downloading"), progress);
         String got = sha256(tmp);
         if (!got.equals(sha)) {
             Files.deleteIfExists(tmp.toPath());
@@ -410,7 +428,9 @@ public final class Horizon {
             // нова збірка Horizon хоче іншу версію гри: збірку «Vanilla (Rust)» потрібно оновити (список версій перечитається)
             Files.write(new File(root(launcher), "minecraft.txt").toPath(), mc.getBytes(StandardCharsets.UTF_8));
             instance.setUpdatePending(true);
-            throw new LauncherException("Horizon needs Minecraft " + mc + ", installed " + version.getId(), tr("horizon.newMinecraft", mc));
+            com.skcraft.launcher.persistence.Persistence.commitAndForget(instance);
+            log.info("Horizon needs Minecraft " + mc + ", installed " + version.getId() + ": updating the build and launching again");
+            throw new NewMinecraft(mc);
         }
         for (String o : new String[]{"--prepare", "--server-jar", "--version-json", "--client-jar", "--libraries-dir", "--assets-dir",
                 "--java-home", "--output", "--check", "--complete", "--progress"}) {
@@ -536,8 +556,8 @@ public final class Horizon {
 
     /** Файл версії, який знає ця збірка (Mojang перевипускає JSON тієї самої версії), див. {@link HorizonVersionJson}. */
     private static File knownVersionJson(Launcher launcher, Build build, File current, String mc) throws Exception {
-        HorizonVersionJson.Fetch fetch = url ->
-                HttpRequest.get(new URL(url)).execute().expectResponseCode(200).returnContent().asBytes();
+        HorizonVersionJson.Fetch fetch = HorizonVersionJson.retrying(url ->
+                HttpRequest.get(new URL(url)).execute().expectResponseCode(200).returnContent().asBytes(), 2000, 5000);
         File lock = new File(build.exe("horizon-prepare").getParentFile(), "research-lock.json");
         try {
             File known = HorizonVersionJson.pick(current, lock, new File(root(launcher), "version-json"), mc, fetch);
@@ -558,15 +578,47 @@ public final class Horizon {
         File f = new File(root(launcher), "server-" + mc + ".jar");
         if (f.isFile() && sha1.equalsIgnoreCase(hash(f, "SHA-1"))) return f;
         File tmp = new File(f.getPath() + ".part");
-        HttpRequest req = HttpRequest.get(new URL(url));
-        progress.accept(new Labelled(req, tr("horizon.serverJar")));
-        req.execute().expectResponseCode(200).saveContent(tmp);
+        fetchResuming(new URL(url), tmp, tr("horizon.serverJar"), progress);
         if (!sha1.equalsIgnoreCase(hash(tmp, "SHA-1"))) {
             Files.deleteIfExists(tmp.toPath());
             throw new IOException("Server jar SHA-1 mismatch");
         }
         Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING);
         return f;
+    }
+
+    static final int FETCH_TRIES = 4;
+
+    /**
+     * 16.12.2026 (тікет #460): великий файл (серверний jar Mojang ~60 МБ, архів Horizon) з повторами і докачкою.
+     * Раніше один обрив зв'язку («Connection closed with 10943940 bytes transferred, expected 62294556») зривав запуск
+     * Vanilla (Rust), і наступна спроба качала все спочатку. Тепер до {@link #FETCH_TRIES} спроб; сервер, що вміє Range,
+     * віддає лише залишок (206), інакше файл качається наново (200 перезаписує {@code tmp}).
+     */
+    static void fetchResuming(URL url, File tmp, String label, Consumer<ProgressObservable> progress) throws IOException, InterruptedException {
+        Files.deleteIfExists(tmp.toPath());
+        long total = -1;
+        IOException last = null;
+        for (int t = 0; t < FETCH_TRIES; t++) {
+            HttpRequest req = HttpRequest.get(url);
+            long have = tmp.isFile() ? tmp.length() : 0;
+            if (have > 0 && total > have) {
+                log.info("Resuming " + tmp.getName() + " from byte " + have + " of " + total);
+                req.setResumeInfo(new HttpRequest.PartialDownloadInfo(total, have));
+            }
+            progress.accept(new Labelled(req, label));
+            try {
+                req.execute().expectResponseCode(200, 206).saveContent(tmp);
+                return;
+            } catch (IOException e) {
+                if (e instanceof java.nio.channels.ClosedByInterruptException || Thread.currentThread().isInterrupted()) throw e;
+                if (total < 0 && !req.isResumedRequest() && req.getContentLength() > 0) total = req.getContentLength();
+                log.log(Level.WARNING, "Download of " + url + " broke at " + tmp.length() + " bytes (try " + (t + 1) + " of " + FETCH_TRIES + ")", e);
+                last = e;
+                if (t + 1 < FETCH_TRIES) Thread.sleep(2000L * (t + 1));
+            }
+        }
+        throw last;
     }
 
     /** Windows заборонила запуск файлу: 4551 керування застосунками (Smart App Control, WDAC), 1260 групова політика. */

@@ -47,6 +47,7 @@ final class AccountChip extends JPanel {
         super(new MigLayout("insets 0 8 0 8, gap 6 0", "[][grow]", "[grow, center]"));
         this.launcher = launcher;
         setOpaque(false);
+        putClientProperty(com.gummer.launcher.look.UiPlace.WHOLE, Boolean.TRUE); // 18.12.2026: обводка редактора на всю плашку
         java.awt.image.BufferedImage ui = null;
         try {
             ui = ImageIO.read(Launcher.class.getResource("ui/icon/light/user.png"));

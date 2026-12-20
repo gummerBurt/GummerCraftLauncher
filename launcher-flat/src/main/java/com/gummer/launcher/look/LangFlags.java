@@ -37,6 +37,67 @@ public final class LangFlags extends JComponent {
     private boolean switching;
     /** Плашки на всю ширину компонента (Скло: рівно під плашками акаунта і скіна), інакше своєї ширини праворуч. */
     private boolean fill;
+    /** 16.12.2026: одна плашка поточної мови зі стрілкою, клік відкриває список (див. {@link #setDropdown}). */
+    private boolean dropdown;
+
+    /**
+     * Класика (16.12.2026, тестер: «перемикання мови за Налаштування ... зробити перемикання через випадаючий список,
+     * щоб мова була одним блоком»): замість плашки на кожну мову одна з поточною, без зеленої рамки.
+     */
+    public void setDropdown(boolean dropdown) {
+        this.dropdown = dropdown;
+        revalidate();
+        repaint();
+    }
+
+    /** Коли список закрився: той самий клік по плашці, що його закрив, не має відкрити його знову. */
+    private long menuClosed;
+    private boolean menuWasOpen;
+    /** Натискання дійшло до плашки. На Windows те, що закрило список, Swing може забрати собі, і приходить лише відпускання. */
+    private boolean pressed;
+
+    private void openMenu() {
+        JPopupMenu menu = new JPopupMenu();
+        for (final Lang l : langs) {
+            JRadioButtonMenuItem item = new JRadioButtonMenuItem(l.getName(), flagIcon(l), l == current);
+            item.addActionListener(e -> select(l));
+            menu.add(item);
+        }
+        menu.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
+            @Override
+            public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
+            }
+
+            @Override
+            public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) {
+                menuClosed = System.currentTimeMillis();
+            }
+
+            @Override
+            public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) {
+            }
+        });
+        menu.show(this, getWidth() - menu.getPreferredSize().width, getHeight() + 4);
+    }
+
+    private static Icon flagIcon(final Lang l) {
+        return new Icon() {
+            @Override
+            public void paintIcon(Component c, Graphics g, int x, int y) {
+                paintFlag((Graphics2D) g, l, x, y, FLAG_W, FLAG_H);
+            }
+
+            @Override
+            public int getIconWidth() {
+                return FLAG_W;
+            }
+
+            @Override
+            public int getIconHeight() {
+                return FLAG_H;
+            }
+        };
+    }
 
     /** 18.11.2026 ~13:40 (власник: у склі «ширина сумарна кнопок мови не дотягує зліва до кнопок скіни та увійти»). */
     public void setFill(boolean fill) {
@@ -52,6 +113,13 @@ public final class LangFlags extends JComponent {
         setToolTipText("");
         MouseAdapter m = new MouseAdapter() {
             @Override
+            public void mousePressed(MouseEvent e) {
+                // Swing закриває список на натисканні, перед цією подією, а відкриває його плашка на відпусканні
+                menuWasOpen = System.currentTimeMillis() - menuClosed < 40;
+                pressed = true;
+            }
+
+            @Override
             public void mouseMoved(MouseEvent e) {
                 setHover(indexAt(e.getX(), e.getY()));
             }
@@ -64,9 +132,14 @@ public final class LangFlags extends JComponent {
             @Override
             public void mouseReleased(MouseEvent e) {
                 // як плашки вигляду і акаунта (18.11.2026): по відпусканню всередині, клік з рухом миші теж рахується
+                boolean ours = pressed;
+                pressed = false;
                 if (!SwingUtilities.isLeftMouseButton(e)) return;
                 int i = indexAt(e.getX(), e.getY());
-                if (i >= 0) select(langs[i]);
+                if (i >= 0 && dropdown) {
+                    if (ours && !menuWasOpen) openMenu();
+                }
+                else if (i >= 0) select(langs[i]);
             }
         };
         addMouseListener(m);
@@ -101,6 +174,7 @@ public final class LangFlags extends JComponent {
 
     @Override
     public Dimension getPreferredSize() {
+        if (dropdown) return new Dimension(px(PILL_W + 16), px(H));
         return new Dimension(px(langs.length * PILL_W + (langs.length - 1) * GAP), px(H));
     }
 
@@ -115,6 +189,7 @@ public final class LangFlags extends JComponent {
     }
 
     private Rectangle pill(int i) {
+        if (dropdown) return langs[i] == current ? new Rectangle(0, 0, getWidth(), getHeight()) : new Rectangle();
         int h = Math.min(getHeight(), px(H));
         if (fill) {
             int w = Math.max(1, (getWidth() - (langs.length - 1) * px(GAP)) / langs.length);
@@ -142,6 +217,7 @@ public final class LangFlags extends JComponent {
     public String getToolTipText(MouseEvent e) {
         int i = indexAt(e.getX(), e.getY());
         if (i < 0) return null;
+        if (dropdown) return "Мова / Language";
         return langs[i] == current ? langs[i].getName() : langs[i].getName() + "  (" + (langs[i] == Lang.ENGLISH ? "switch language" : "змінити мову") + ")";
     }
 
@@ -174,11 +250,13 @@ public final class LangFlags extends JComponent {
             FontMetrics fm = g.getFontMetrics();
             for (int i = 0; i < langs.length; i++) {
                 Rectangle r = pill(i);
-                boolean on = langs[i] == current, hot = i == hover;
+                if (r.isEmpty()) continue;
+                boolean on = langs[i] == current && !dropdown, hot = i == hover;
+                int arrow = dropdown ? px(14) : 0;
                 float arc = (float) px(8);
                 RoundRectangle2D shape = new RoundRectangle2D.Float(r.x + 0.5f, r.y + 0.5f, r.width - 1f, r.height - 1f, arc, arc);
                 // 20.11.2026: плашка і рамка по фізичних пікселях (look.Edge)
-                Edge.pill(g, r.x, r.y, r.width, r.height, arc + 1, new Color(0, 0, 0, on ? 110 : hot ? 90 : 60),
+                Edge.pill(g, r.x, r.y, r.width, r.height, arc + 1, new Color(0, 0, 0, on || dropdown ? 110 : hot ? 90 : 60),
                         on || hot ? (on ? LookTheme.alpha(p.accent, 200) : new Color(255, 255, 255, 70)) : null, Math.max(1.0, zoom));
                 int fw = px(FLAG_W), fh = px(FLAG_H);
                 String c = code(langs[i]);
@@ -188,19 +266,29 @@ public final class LangFlags extends JComponent {
                 // Тепер ширина тексту береться з контуру літер, а вільне місце ділиться порівну: зліва, між прапорцем і
                 // текстом, справа (проміжок не менше 4 px, решта порівну по краях).
                 java.awt.geom.Rectangle2D vb = f.createGlyphVector(g.getFontRenderContext(), c).getVisualBounds();
-                double free = r.width - fw - vb.getWidth();
+                double free = r.width - arrow - fw - vb.getWidth();
                 double gap = Math.max(px(4), Math.min(px(7), free / 3.0));
                 double pad = Math.max(0, (free - gap) / 2.0);
                 int fx = r.x + (int) Math.round(pad), fy = r.y + (r.height - fh) / 2;
                 Graphics2D fg = (Graphics2D) g.create();
-                fg.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, on || hot ? 1f : 0.6f));
+                fg.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, on || hot || dropdown ? 1f : 0.6f));
                 paintFlag(fg, langs[i], fx, fy, fw, fh);
                 fg.dispose();
-                g.setColor(on ? p.text : hot ? p.text : p.text2);
+                g.setColor(on || hot || dropdown ? p.text : p.text2);
                 double tx = fx + fw + gap - vb.getX(); // vb.getX(): лівий відступ першої літери всередині її клітинки
                 // 20.11.2026: по центру за висотою великих літер (як прапорець), базова лінія по цілому фізичному пікселю
                 double cap = f.createGlyphVector(g.getFontRenderContext(), "UAEN").getVisualBounds().getHeight();
                 drawSnapped(g, c, tx, r.y + r.height / 2.0 + cap / 2.0);
+                if (dropdown) {
+                    double ax = tx + vb.getX() + vb.getWidth() + gap, ay = r.y + r.height / 2.0 - px(1.5), s = px(3.5);
+                    java.awt.geom.Path2D v = new java.awt.geom.Path2D.Double();
+                    v.moveTo(ax, ay);
+                    v.lineTo(ax + s, ay + s);
+                    v.lineTo(ax + 2 * s, ay);
+                    g.setStroke(new BasicStroke((float) (1.5 * zoom), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    g.setColor(p.text2);
+                    g.draw(v);
+                }
             }
         } finally {
             g.dispose();
@@ -293,9 +381,7 @@ public final class LangFlags extends JComponent {
         g.setComposite(AlphaComposite.DstIn);
         g.drawImage(mask, 0, 0, null);
         g.setComposite(AlphaComposite.SrcOver);
-        g.setColor(new Color(0, 0, 0, 70));
-        g.setStroke(new BasicStroke(1f));
-        g.draw(new RoundRectangle2D.Float(0.5f, 0.5f, w - 1f, h - 1f, arc - 1, arc - 1));
+        Edge.pill(g, 0, 0, w, h, arc, null, new Color(0, 0, 0, 70));
         g.dispose();
         return img;
     }

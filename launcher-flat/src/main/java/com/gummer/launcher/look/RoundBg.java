@@ -48,13 +48,13 @@ public final class RoundBg {
         }
         int c = (int) Math.ceil(arc / 2.0 * ds) + 2;
         int s = 2 * c + 1;
-        int pw = (int) Math.round(w * ds), ph = (int) Math.round(h * ds);
+        int ox = Edge.snap(at.getTranslateX()), oy = Edge.snap(at.getTranslateY());
+        int pw = Edge.snap(at.getTranslateX() + w * ds) - ox, ph = Edge.snap(at.getTranslateY() + h * ds) - oy;
         if (pw < s + 2 || ph < s + 2) { // дрібна плашка: дешевше намалювати як є
             direct(g, w, h, arc, fill, line, inset);
             return;
         }
         BufferedImage p = patch(c, ds, arc, fill, line, inset);
-        int ox = (int) Math.round(at.getTranslateX()), oy = (int) Math.round(at.getTranslateY());
         int[] dx = {ox, ox + c, ox + pw - c, ox + pw}, dy = {oy, oy + c, oy + ph - c, oy + ph};
         int[] sx = {0, c, c + 1, s};
         Graphics2D d = (Graphics2D) g.create();
@@ -83,14 +83,9 @@ public final class RoundBg {
                 b.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 b.scale(ds, ds);
                 float l = (float) (s / ds);
-                if (fill != null) {
-                    b.setColor(fill);
-                    b.fill(new RoundRectangle2D.Float(0, 0, l - inset, l - inset, arc, arc));
-                }
-                if (line != null) {
-                    b.setColor(line);
-                    b.draw(new RoundRectangle2D.Float(0, 0, l - 1, l - 1, arc, arc));
-                }
+                // 19.12.2026: рамка в ті самі фізичні пікселі, що і Edge (раніше на 125% її зрізало знизу і справа)
+                int in = line != null ? 0 : inset;
+                Edge.pill(b, 0, 0, l - in, l - in, arc, fill, line);
             } finally {
                 b.dispose();
             }
@@ -103,14 +98,8 @@ public final class RoundBg {
         Graphics2D g2 = (Graphics2D) g.create();
         try {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            if (fill != null) {
-                g2.setColor(fill);
-                g2.fillRoundRect(0, 0, w - inset, h - inset, arc, arc);
-            }
-            if (line != null) {
-                g2.setColor(line);
-                g2.drawRoundRect(0, 0, w - 1, h - 1, arc, arc);
-            }
+            int in = line != null ? 0 : inset;
+            Edge.pill(g2, 0, 0, w - in, h - in, arc, fill, line);
         } finally {
             g2.dispose();
         }

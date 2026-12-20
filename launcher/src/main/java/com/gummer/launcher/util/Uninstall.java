@@ -59,7 +59,7 @@ public final class Uninstall {
             "runtime-prev", "temp"};
     /** Решта нашого в теці даних (для «видалити все»). */
     static final String[] OTHER_ENTRIES = {"world-backups", "launcher", "logs", "accounts.dat", "config.json",
-            "launcher-ui.json", "packages_cache.json", "news-cache.json", "stats-id.txt", "support.json", "bootstrap.yml",
+            "launcher-ui.json", "packages_cache.json", "news-cache.json", "stats-id.txt", "support.json", "support-accounts.json", "bootstrap.yml",
             "portable.txt", "launcher.log"};
     /** Кеші списків версій: vanilla_versions.json, forge_versions.xml, fabric_games.json, quilt_loaders.json тощо. */
     private static final Pattern VERSION_CACHE = Pattern.compile("[a-z0-9]+_(versions|games|loaders)\\.(json|xml)");

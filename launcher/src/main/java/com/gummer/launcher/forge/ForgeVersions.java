@@ -252,7 +252,7 @@ public final class ForgeVersions {
         File dir = new File(new File(launcher.getBaseDir(), "loaders"), kind.group + "-" + loader);
         File installer;
         try {
-            installer = downloadInstaller(kind, loader, dir);
+            installer = downloadInstaller(kind, mc, loader, dir);
         } catch (IOException e) {
             // 25.11.2026 (тікет #123, модпак MineColonies+ з Modrinth): модпак на Minecraft 1.20.1 вказує Forge
             // «1.20-46.0.14», тобто збірку Forge для 1.20. Для 1.20.1 такої немає (maven відповідає 404), і установка
@@ -264,7 +264,7 @@ public final class ForgeVersions {
             dir.delete(); // порожня тека неіснуючої версії
             loader = alt;
             dir = new File(new File(launcher.getBaseDir(), "loaders"), kind.group + "-" + loader);
-            installer = downloadInstaller(kind, loader, dir);
+            installer = downloadInstaller(kind, mc, loader, dir);
         }
 
         Manifest manifest = new Manifest();
@@ -443,12 +443,27 @@ public final class ForgeVersions {
         return f;
     }
 
+    /**
+     * Шлях установника в maven: тека артефакту, назва артефакту і версія в ній. 19.12.2026 (тікет #516, модпак
+     * TerraFirmaCraft Enhanced з Modrinth): NeoForge для Minecraft 1.20.1 лежить не в {@code net/neoforged/neoforge/47.1.106/},
+     * а в {@code net/neoforged/forge/1.20.1-47.1.106/forge-1.20.1-47.1.106-installer.jar} (перші версії NeoForge ще звались
+     * forge). Модпак пише просто «47.1.106», і установка зупинялась на 404.
+     */
+    static String[] installerCoords(Kind kind, String mc, String loader) {
+        if (kind == Kind.NEOFORGE && "1.20.1".equals(mc)) {
+            String v = loader.startsWith("1.20.1-") ? loader : "1.20.1-" + loader;
+            return new String[]{"net/neoforged/forge/", "forge", v};
+        }
+        return new String[]{kind.path, kind.artifact, loader};
+    }
+
     /** Установник з maven, перевірений sha1 з того ж maven; кеш у {@code loaders/<назва>/}. */
-    private static File downloadInstaller(Kind kind, String loader, File dir) throws IOException, InterruptedException {
+    private static File downloadInstaller(Kind kind, String mc, String loader, File dir) throws IOException, InterruptedException {
         dir.mkdirs();
-        String file = kind.artifact + "-" + loader + "-installer.jar";
+        String[] c = installerCoords(kind, mc, loader);
+        String file = c[1] + "-" + c[2] + "-installer.jar";
         File out = new File(dir, file);
-        String base = kind.maven + kind.path + loader + "/" + file;
+        String base = kind.maven + c[0] + c[2] + "/" + file;
         String sha1 = new String(HttpRequest.get(HttpRequest.url(base + ".sha1")).execute().expectResponseCode(200)
                 .returnContent().asBytes(), StandardCharsets.US_ASCII).trim().toLowerCase(Locale.ROOT);
         if (sha1.length() > 40) sha1 = sha1.substring(0, 40);

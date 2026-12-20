@@ -69,8 +69,8 @@ public final class Edge {
         }
     }
 
-    private static int snap(double v) {
-        return (int) Math.ceil(v - 0.5);
+    static int snap(double v) {
+        return (int) Math.ceil(v - 0.5 - 1e-6);
     }
 
     private static Paint transformed(Paint p, AffineTransform at) {

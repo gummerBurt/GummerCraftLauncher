@@ -42,7 +42,7 @@ import java.util.logging.Level;
 public final class DataDirCheck {
 
     /** Дрібні файли гравця, які переносяться в нову теку (решту лаунчер докачає). */
-    static final String[] CARRY = {"accounts.dat", "config.json", "launcher-ui.json", "stats-id.txt", "support.json",
+    static final String[] CARRY = {"accounts.dat", "config.json", "launcher-ui.json", "stats-id.txt", "support.json", "support-accounts.json",
             "game-prefs.json", "news-cache.json", "packages_cache.json"};
 
     private DataDirCheck() {

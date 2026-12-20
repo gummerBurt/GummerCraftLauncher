@@ -28,6 +28,9 @@ public final class GameSupportWatch {
     private static SupportService service;
     private static long notifiedId;
     private static volatile boolean busy;
+    /** 19.12.2026: як у {@link SupportUnread}: з живим Push мережа лише за підказкою і раз на {@link SupportUnread#PUSH_SAFETY_MS}. */
+    private static volatile boolean dirty = true;
+    private static volatile long checkedAt;
 
     private GameSupportWatch() {
     }
@@ -38,11 +41,22 @@ public final class GameSupportWatch {
         timer = new Timer(EVERY_MS, e -> check());
         timer.setInitialDelay(HOT_MS);
         timer.start();
+        com.gummer.launcher.account.Push.addSupportListener(() -> {
+            dirty = true;
+            SwingUtilities.invokeLater(GameSupportWatch::check);
+        });
+        SupportService.addSwitchListener(() -> dirty = true); // 19.12.2026: інший акаунт, інша розмова
     }
 
     private static void check() {
-        if (busy || com.gummer.launcher.util.Uninstall.RUNNING_GAMES.get() <= 0 || !service.hasConversation()) return;
+        if (busy || com.gummer.launcher.util.Uninstall.RUNNING_GAMES.get() <= 0) return;
+        long now = System.currentTimeMillis();
+        if (!dirty && com.gummer.launcher.account.Push.support() && now - checkedAt < SupportUnread.PUSH_SAFETY_MS) return;
+        service.reload();
+        if (!service.hasConversation()) return;
         busy = true;
+        dirty = false;
+        checkedAt = now;
         Thread th = new Thread(() -> {
             try {
                 List<SupportMessage> all = service.messages();
@@ -58,8 +72,9 @@ public final class GameSupportWatch {
                 String body = newest.content == null ? "" : newest.content.trim().replaceAll("\\s+", " ");
                 if (body.length() > 140) body = body.substring(0, 140) + "...";
                 final String text = (body.isEmpty() ? "" : "«" + body + "» ") + tr("notify.supportLater");
-                SwingUtilities.invokeLater(() -> Toasts.show(FunIcon.Kind.CHAT, tr("notify.supportTitle"), text, null));
+                SwingUtilities.invokeLater(() -> SupportUnread.card(Toasts.show(FunIcon.Kind.CHAT, tr("notify.supportTitle"), text, null)));
             } catch (Exception e) {
+                dirty = true;
                 log.log(Level.FINE, "Support check during the game failed", e);
             } finally {
                 busy = false;

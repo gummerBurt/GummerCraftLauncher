@@ -25,6 +25,8 @@ public class MorphRootPane extends JRootPane {
     private final Runnable beforeLayout;
     private Dimension laidOut;
     private final Overlay overlay = new Overlay();
+    /** Монітор, на якому вікно розкладалось востаннє (див. {@link #movedToOtherScreen}). */
+    private GraphicsDevice screen;
 
     public MorphRootPane(Runnable beforeLayout) {
         this.beforeLayout = beforeLayout;
@@ -68,7 +70,9 @@ public class MorphRootPane extends JRootPane {
     public void doLayout() {
         Dimension now = getSize();
         if (DEBUG) log("doLayout " + laidOut + " -> " + now + " showing=" + isShowing());
-        if (!LookTheme.LITE && laidOut != null && now.width > 0 && now.height > 0 && isShowing() && big(laidOut, now)) {
+        boolean otherScreen = movedToOtherScreen();
+        if (otherScreen) overlay.stop(); // знімок лежить у пам'яті попереднього монітора
+        if (!otherScreen && !LookTheme.LITE && laidOut != null && now.width > 0 && now.height > 0 && isShowing() && big(laidOut, now)) {
             overlay.start(snapshot(laidOut));
             log("snapshot done");
         }
@@ -77,6 +81,21 @@ public class MorphRootPane extends JRootPane {
         if (overlay.getParent() != getLayeredPane()) getLayeredPane().add(overlay, JLayeredPane.DRAG_LAYER);
         overlay.setBounds(0, 0, getLayeredPane().getWidth(), getLayeredPane().getHeight());
         if (now.width > 0 && now.height > 0) laidOut = now;
+    }
+
+    /**
+     * 19.12.2026, тест гаммера (67): «якщо лаунчер переносити з монітора на монітор, і змінювати повноекранний/віконний,
+     * лаунчер рано чи пізно зависне». Так і було: у кожного монітора свій пристрій Direct3D. Java посеред малювання вже
+     * нового розміру (див. {@link #paint}) ще тримала поверхню вікна на старому, а знімок відкривав новий, і обидва потоки
+     * (AWT-Windows у D3DSurfaceData.initFlipBackbuffer, Swing у D3DRenderQueue.flushBuffer) чекали вічно. Проба: зависання
+     * на 2-5 перенесенні щоразу. Тому перша розкладка на іншому моніторі без перетікання, далі як завжди. Це лише
+     * найчастіший поштовх: повністю вада зникає з {@code JavaSecurity.launcherD3dForScreens} (з другого запуску).
+     */
+    private boolean movedToOtherScreen() {
+        GraphicsConfiguration gc = getGraphicsConfiguration();
+        GraphicsDevice now = gc == null ? null : gc.getDevice(), was = screen;
+        if (now != null) screen = now;
+        return was != null && now != null && was != now;
     }
 
     private static boolean big(Dimension a, Dimension b) {
@@ -91,14 +110,12 @@ public class MorphRootPane extends JRootPane {
         try {
             GraphicsConfiguration gc = getGraphicsConfiguration();
             if (gc == null) return null;
-            double scale = gc.getDefaultTransform().getScaleX();
             JLayeredPane lp = getLayeredPane();
             int w = size.width, h = size.height;
             if (w <= 0 || h <= 0) return null;
-            VolatileImage img = gc.createCompatibleVolatileImage((int) Math.ceil(w * scale), (int) Math.ceil(h * scale));
+            VolatileImage img = gc.createCompatibleVolatileImage(w, h); // логічний розмір: масштаб екрана картинка має сама (19.12.2026, раніше двічі)
             if (img.validate(gc) == VolatileImage.IMAGE_INCOMPATIBLE) return null;
             Graphics2D g = img.createGraphics();
-            g.scale(scale, scale);
             g.setClip(0, 0, w, h);
             overlay.setVisible(false);
             lp.paint(g);

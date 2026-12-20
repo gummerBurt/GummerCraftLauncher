@@ -149,6 +149,20 @@ public final class Gpu {
         return names = detect();
     }
 
+    private static final String DISPLAY_CLASS = "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}";
+
+    /** Назви з «reg query ... /v DriverDesc»; дві однакові відеокарти двома рядками, як і в PowerShell. */
+    static List<String> fromRegistry(List<String> lines) {
+        List<String> out = new ArrayList<String>();
+        for (String l : lines) {
+            int i = l.indexOf("REG_SZ");
+            if (i < 0 || !l.trim().startsWith("DriverDesc")) continue;
+            String n = l.substring(i + 6).trim();
+            if (!n.isEmpty() && n.indexOf('\uFFFD') < 0 && !n.startsWith("Microsoft ")) out.add(n);
+        }
+        return out;
+    }
+
     private static List<String> detect() {
         List<String> out = new ArrayList<String>();
         try {
@@ -170,6 +184,18 @@ public final class Gpu {
             }
         } catch (Exception e) {
             log.info("GPU list unavailable: " + e);
+        }
+        // 19.12.2026 (тікет #513, 4 ГБ пам'яті): PowerShell не встигав за 10 с, список був порожній, і вибір відеокарти для
+        // гри не діяв. Ті самі назви є в реєстрі, reg.exe віддає їх одразу
+        if (out.isEmpty() && isWindows()) {
+            try {
+                List<String> lines = new ArrayList<String>();
+                reg(lines, "query", DISPLAY_CLASS, "/s", "/v", "DriverDesc");
+                for (String n : fromRegistry(lines)) out.add(n);
+                log.info("GPU list read from the registry");
+            } catch (Exception e) {
+                log.info("GPU registry list unavailable: " + e);
+            }
         }
         log.info("GPUs: " + out);
         return Collections.unmodifiableList(out);
@@ -286,6 +312,7 @@ public final class Gpu {
         String path = exe.getAbsolutePath();
         String now = query(path);
         List<String[]> marks = readMarks(baseDir);
+        if (fixDotted(marks)) writeMarks(baseDir, marks);
         String ours = lastWritten(marks, path);
         if (now != null && !now.equals(ours)) {
             // для цього файлу вже є вибір, якого лаунчер не писав: його зробив гравець у «Параметрах графіки»
@@ -339,6 +366,7 @@ public final class Gpu {
         if (!isWindows() || instance == null) return;
         try {
             List<String[]> marks = readMarks(baseDir);
+            if (fixDotted(marks)) writeMarks(baseDir, marks);
             List<String[]> mine = new ArrayList<String[]>();
             for (java.util.Iterator<String[]> it = marks.iterator(); it.hasNext(); ) {
                 String[] m = it.next();
@@ -440,7 +468,34 @@ public final class Gpu {
     private static File exeOf(String javaBinary) {
         File exe = new File(javaBinary);
         if (!exe.isFile()) exe = new File(javaBinary + ".exe");
-        return exe.isFile() ? exe.getAbsoluteFile() : null;
+        return exe.isFile() ? normal(exe) : null;
+    }
+
+    /**
+     * 17.12.2026 (тест 1.46, гаммер: вибрав «Вбудована», а гра «запустилась на дискретній»): тека портативного
+     * лаунчера буває «...\Лаунчер\.», і в реєстр ішов шлях з «\.\» усередині. Windows шукає вибір за справжнім
+     * шляхом процесу, без «\.\», тож такий запис не діяв, а діяв давніший зі звичайним шляхом. Шлях без «.» і
+     * «..», але без розкриття посилань (як його бачить сама система).
+     */
+    static File normal(File f) {
+        return f.toPath().toAbsolutePath().normalize().toFile();
+    }
+
+    /** Записи лаунчера зі шляхом з «\.\»: прибрати з реєстру (якщо гравець не міняв) і переписати на звичайний. */
+    private static boolean fixDotted(List<String[]> marks) throws Exception {
+        boolean changed = false;
+        List<String> gone = new ArrayList<String>();
+        for (String[] m : marks) {
+            String n = normal(new File(m[0])).getPath();
+            if (n.equals(m[0])) continue;
+            if (!gone.contains(m[0].toLowerCase(Locale.ROOT))) {
+                gone.add(m[0].toLowerCase(Locale.ROOT));
+                remove(m[0], m[2]);
+            }
+            m[0] = n;
+            changed = true;
+        }
+        return changed;
     }
 
     private static boolean isUnder(File f, File dir) {

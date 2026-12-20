@@ -257,7 +257,52 @@ public final class DisconnectReport {
      * using username Danik, not danik»). Повертає {правильний нік, нік гравця} або null.
      */
     public String[] wrongCaseNick() {
-        return wrongCaseNick(reason);
+        String[] en = wrongCaseNick(reason);
+        return en != null ? en : otherCase(reason, nick);
+    }
+
+    /**
+     * 20.12.2026 (тікети #524-#527): чужий сервер відмовив своїм перекладом AuthMe («Поточний регістр: ostap. Валідний
+     * регістр: Ostap.»), і фраза англійською не збіглась. Мова і слова можуть бути будь-які, тому дивимось на сам нік: у
+     * причині є точний нік гравця і рівно одне таке саме слово з іншими великими літерами. Повертає {правильний нік, нік
+     * гравця} або null.
+     */
+    static String[] otherCase(String reason, String nick) {
+        if (reason == null || nick == null || nick.isEmpty()) return null;
+        String right = null;
+        boolean mine = false;
+        // «§a» кольору злипся б з ніком; лог читаємо як ISO_8859_1, там «§» це два знаки
+        java.util.regex.Matcher m = NICK_WORD.matcher(reason.replaceAll("\u00C2?\u00A7.", " "));
+        while (m.find()) {
+            String w = m.group();
+            if (w.equals(nick)) mine = true;
+            else if (w.equalsIgnoreCase(nick)) {
+                if (right != null && !right.equals(w)) return null;
+                right = w;
+            }
+        }
+        return mine && right != null ? new String[]{right, nick} : null;
+    }
+
+    private static final java.util.regex.Pattern NICK_WORD = java.util.regex.Pattern.compile("[A-Za-z0-9_]{1,16}");
+    private static final java.util.regex.Pattern KICK = java.util.regex.Pattern.compile(
+            "Client disconnected with reason: ([^\\n]*(?:\\n(?!\\[)[^\\n]*){0,20})");
+
+    /**
+     * Та сама відмова з нового шматка {@code latest.log}: кнопку звіту на екрані відключення натискають не всі. null, якщо
+     * останнє відключення в шматку було через щось інше.
+     */
+    public static DisconnectReport wrongCaseInLog(File gameDir, String logChunk, String nick) {
+        if (logChunk == null || nick == null) return null;
+        java.util.regex.Matcher m = KICK.matcher(logChunk);
+        String why = null;
+        while (m.find()) why = m.group(1).trim();
+        if (why == null) return null;
+        if (wrongCaseNick(why) == null && otherCase(why, nick) == null) return null;
+        why = new String(why.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1), java.nio.charset.StandardCharsets.UTF_8);
+        String srv = lastConnected(gameDir);
+        if (srv == null) srv = "";
+        return new DisconnectReport("disconnect", nick, srv.contains("staldayz") ? "staldayz" : "", System.currentTimeMillis(), srv, "", why, "log");
     }
 
     static String[] wrongCaseNick(String text) {

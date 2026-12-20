@@ -202,6 +202,13 @@ public final class MrpackPacks implements ProgressObservable {
         return t != null && !t.trim().isEmpty() ? t.trim() : instance.getName();
     }
 
+    /** 17.12.2026: збірка .mrpack (чи її копія) без завантажувача, як ваніль з SKlauncher: поводиться як Vanilla. */
+    public static boolean isPlainVanilla(Instance instance) {
+        if (instance == null || !instance.isMrpack()) return false;
+        JsonNode i = info(instance);
+        return i != null && "vanilla".equalsIgnoreCase(i.path("loader").asText(""));
+    }
+
     /** Завантажувач паку (fabric, quilt, forge, neoforge або vanilla). */
     public static String loaderOf(Instance instance) {
         JsonNode i = info(instance);
@@ -266,7 +273,9 @@ public final class MrpackPacks implements ProgressObservable {
         // 13.12.2026 (тікет #393, macOS): гравець вибрав теку збірки іншого лаунчера (`minecraft/versions/GreatModPack`),
         // і ZipFile падав «(Is a directory)» сирим винятком. Теку імпортуємо так само, як збірки з інших лаунчерів
         if (mrpack.isDirectory()) return importFolder(launcher, mrpack);
-        try (ZipFile zip = new ZipFile(mrpack)) {
+        // 17.12.2026 (тікет #470): назви в архіві не в UTF-8 (кирилиця з «Стиснутої теки» Windows у cp866) давали
+        // «invalid CEN header (bad entry name or comment)» і «Task failed». Друга спроба з cp866, як для світів
+        try (ZipFile zip = com.gummer.launcher.manage.WorldImport.open(mrpack)) {
             ZipEntry ie = zip.getEntry("modrinth.index.json");
             // 1.40.0: zip-збірка CurseForge (manifest.json) іде тим самим шляхом: та сама тека mrpack-*, mrpack.json
             if (ie == null && zip.getEntry("manifest.json") != null) return importCurseForge(launcher, zip, mrpack, projectId);
@@ -331,6 +340,10 @@ public final class MrpackPacks implements ProgressObservable {
                 filesDone.set(0);
                 bytesDone.set(0);
                 filesPhase = true;
+                // 16.12.2026: файли, які на CurseForge автор дозволяє лише з сайту: одним вікном «Скачай з CurseForge» після всіх
+                final com.gummer.launcher.curseforge.CurseBrowse.SiteLater later = new com.gummer.launcher.curseforge.CurseBrowse.SiteLater();
+                final java.util.Map<String, JsonNode> waiting = new java.util.concurrent.ConcurrentHashMap<String, JsonNode>();
+                final java.util.Set<String> broken = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
                 java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(16, // 24.11.2026: 6 -> 16, як HttpDownloader
                          r -> {
                     Thread t = new Thread(r, "mrpack-download");
@@ -354,7 +367,12 @@ public final class MrpackPacks implements ProgressObservable {
                                     continue;
                                 }
                                 try {
-                                    data = fetch(url, active); // 24.11.2026: з повторами
+                                    byte[] got = fetch(url, active); // 24.11.2026: з повторами
+                                    // 16.12.2026 (тікет #459): хеш звіряється тут, щоб не той файл з однієї адреси
+                                    // перейшов до наступної адреси і CurseForge, а не зупинив увесь імпорт
+                                    check(path, got, "SHA-1", f.path("hashes").path("sha1").asText(null));
+                                    check(path, got, "SHA-512", f.path("hashes").path("sha512").asText(null));
+                                    data = got;
                                     break;
                                 } catch (IOException e) {
                                     last = e;
@@ -365,7 +383,7 @@ public final class MrpackPacks implements ProgressObservable {
                                 // адреса з модпака не віддала файл (прибрали з Modrinth чи GitHub): той самий файл
                                 // (той самий sha1) з CurseForge, мод шукається за назвою файлу
                                 File part = com.gummer.launcher.curseforge.CurseBrowse.fetchBySha1(0,
-                                        f.path("hashes").path("sha1").asText(""), path, null, target.getParentFile());
+                                        f.path("hashes").path("sha1").asText(""), path, mc, target.getParentFile(), null, later); // 17.12.2026: з версією гри
                                 if (part != null) {
                                     try {
                                         data = Files.readAllBytes(part.toPath());
@@ -376,6 +394,18 @@ public final class MrpackPacks implements ProgressObservable {
                             }
                             } finally {
                                 inFlight.remove(path);
+                            }
+                            if (data == null && later.has(f.path("hashes").path("sha1").asText(null))) {
+                                waiting.put(path, f);
+                                return null;
+                            }
+                            if (data == null && last != null && String.valueOf(last.getMessage()).endsWith(HASH_MISMATCH)) {
+                                // 16.12.2026 (тікет #459): Modrinth віддає crashexploitfixer-neoforge-1.1.0+1.21.jar на
+                                // байт довшим, ніж записано в ньому ж (і в модпаку), а на CurseForge того файлу немає.
+                                // Чужий файл не ставимо, але й імпорт через нього не зупиняємо: збірка без нього і вікно
+                                log.warning("Pack file " + path + " left out, no source gives the expected file: " + last.getMessage());
+                                broken.add(path);
+                                return null;
                             }
                             if (data == null) throw last != null ? last : new IOException("No download for " + path);
                             check(path, data, "SHA-1", f.path("hashes").path("sha1").asText(null));
@@ -404,6 +434,25 @@ public final class MrpackPacks implements ProgressObservable {
                     pool.shutdownNow();
                     filesPhase = false;
                 }
+                if (!waiting.isEmpty()) {
+                    java.util.Map<String, File> got = later.resolve(content, title);
+                    for (java.util.Map.Entry<String, JsonNode> w : waiting.entrySet()) {
+                        String sha1 = w.getValue().path("hashes").path("sha1").asText("").toLowerCase(Locale.ROOT);
+                        File part = got.get(sha1);
+                        if (part == null) throw new IOException("No download for " + w.getKey() + " (CurseForge site-only, not downloaded)");
+                        byte[] data;
+                        try {
+                            data = Files.readAllBytes(part.toPath());
+                        } finally {
+                            if (!part.delete()) part.deleteOnExit();
+                        }
+                        check(w.getKey(), data, "SHA-1", w.getValue().path("hashes").path("sha1").asText(null));
+                        check(w.getKey(), data, "SHA-512", w.getValue().path("hashes").path("sha512").asText(null));
+                        File target = safe(content, w.getKey());
+                        target.getParentFile().mkdirs();
+                        Files.write(target.toPath(), data);
+                    }
+                }
                 // 25.11.2026: моди CurseForge з нашого експорту (MrpackExport.CF_FILE): проект і файл, ставляться через
                 // API CurseForge, як у zip-збірках CurseForge
                 final java.util.List<com.gummer.launcher.curseforge.CurseForge.FileInfo> cfTodo =
@@ -429,7 +478,9 @@ public final class MrpackPacks implements ProgressObservable {
                 extract(zip, "overrides/", content, extracted);
                 extract(zip, "client-overrides/", content, extracted);
                 cfBlocked(title, cfBlockedFiles);
+                if (!broken.isEmpty()) brokenNotice(title, broken);
                 for (JsonNode f : todo) {
+                    if (broken.contains(f.path("path").asText(""))) continue;
                     ObjectNode e = manifest.putObject(f.path("path").asText("").replace('\\', '/'));
                     e.put("sha1", f.path("hashes").path("sha1").asText(""));
                     String project = projectOf(f);
@@ -951,13 +1002,26 @@ public final class MrpackPacks implements ProgressObservable {
         throw last;
     }
 
+    static final String HASH_MISMATCH = " does not match";
+
+    /** 16.12.2026 (тікет #459): файли, яких жодне джерело не віддало таким, як записано в збірці, гравцю одним вікном. */
+    private static void brokenNotice(String title, java.util.Collection<String> paths) {
+        java.util.List<String> names = new java.util.ArrayList<String>();
+        for (String p : paths) names.add(p.substring(p.lastIndexOf('/') + 1));
+        java.util.Collections.sort(names);
+        if (java.awt.GraphicsEnvironment.isHeadless()) return;
+        com.skcraft.launcher.swing.SwingHelper.showMessageDialog(null,
+                com.skcraft.launcher.util.SharedLocale.tr("mrpack.brokenFiles", title, String.join(", ", names)),
+                com.skcraft.launcher.util.SharedLocale.tr("mrpack.progressTitle"), null, javax.swing.JOptionPane.WARNING_MESSAGE);
+    }
+
     static void check(String path, byte[] data, String algo, String expected) throws IOException {
         if (expected == null || expected.isEmpty()) return;
         try {
             byte[] d = MessageDigest.getInstance(algo).digest(data);
             StringBuilder sb = new StringBuilder();
             for (byte b : d) sb.append(String.format("%02x", b));
-            if (!sb.toString().equalsIgnoreCase(expected)) throw new IOException(path + ": " + algo + " does not match");
+            if (!sb.toString().equalsIgnoreCase(expected)) throw new IOException(path + ": " + algo + HASH_MISMATCH);
         } catch (java.security.NoSuchAlgorithmException e) {
             throw new IOException(e);
         }

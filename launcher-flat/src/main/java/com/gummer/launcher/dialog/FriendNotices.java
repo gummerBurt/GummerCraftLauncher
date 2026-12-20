@@ -97,7 +97,8 @@ public final class FriendNotices {
         for (Friend f : s.friends) {
             Friend b = before.get(f.nick.toLowerCase());
             if (b == null) continue;
-            if (f.unread > b.unread && NotifyPrefs.on(NotifyPrefs.MESSAGE)) Toasts.show(FunIcon.Kind.CHAT, tr("notify.messageTitle", f.nick), tr("notify.message", f.unread), FriendNotices::openAccount);
+            // 18.12.2026: лаунчер згорнутий чи йде гра: сповіщення Windows (ChatNotices), інакше картка як раніше
+            if (f.unread > b.unread && NotifyPrefs.on(NotifyPrefs.MESSAGE)) ChatNotices.show(FunIcon.Kind.CHAT, tr("notify.messageTitle", f.nick), tr("notify.message", f.unread), FriendNotices::openAccount);
             if (f.world != null && b.world == null && NotifyPrefs.on(NotifyPrefs.WORLD) && !FriendWait.watching(f.nick)) {
                 // 30.11.2026 (власник: «адреса другу може надсилатись автоматично?»): якщо ця збірка друга в мене вже є
                 // (з минулого запрошення), клік по картці одразу запускає гру і заходить у світ, без вкладки «Друзі»

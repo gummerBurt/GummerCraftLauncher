@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.support;
 
+import com.gummer.launcher.util.LauncherUa;
 import com.gummer.launcher.shared.Toolbox;
 import com.gummer.launcher.util.Json;
 import com.skcraft.launcher.Instance;
@@ -58,7 +59,106 @@ public class SupportService {
         this.launcher = launcher;
         this.client = client;
         this.stateFile = new File(launcher.getBaseDir(), "support.json");
+        follow(launcher.getBaseDir());
         this.state = load();
+        com.gummer.launcher.account.Push.setSupport(state.sourceId);
+    }
+
+    // ------------------------------------------------------------------ чиї це звернення
+
+    /** Скільки разів за цей запуск змінився акаунт, а з ним і розмова: відповідь, що прийшла зі старим числом, уже чужа. */
+    private static volatile int generation;
+    /** Число, з яким прочитано {@link #state}. */
+    private int seenGeneration = generation;
+    private static boolean following;
+    private static final List<Runnable> switchListeners = new java.util.concurrent.CopyOnWriteArrayList<Runnable>();
+
+    public static int generation() {
+        return generation;
+    }
+
+    /** Розмова тепер інша (ввійшли в інший акаунт); у потоці, що ввійшов. */
+    public static void addSwitchListener(Runnable r) {
+        switchListeners.add(r);
+    }
+
+    public static void removeSwitchListener(Runnable r) {
+        switchListeners.remove(r);
+    }
+
+    private static synchronized void follow(final File dir) {
+        switchAccount(dir, com.gummer.launcher.account.ServerAccount.savedNick());
+        if (following) return;
+        following = true;
+        com.gummer.launcher.account.ServerAccount.addAccountListener(() -> {
+            if (!switchAccount(dir, com.gummer.launcher.account.ServerAccount.savedNick())) return;
+            com.gummer.launcher.account.Push.setSupport(read(new File(dir, STATE)).sourceId);
+            log.info("Support: another account, its own conversation");
+            for (Runnable r : switchListeners) r.run();
+        });
+    }
+
+    private static final String STATE = "support.json", PARKED = "support-accounts.json";
+
+    /**
+     * 19.12.2026: у кожного акаунта GummerCraft своя розмова з підтримкою. Стан попереднього акаунта лягає в
+     * {@value #PARKED}, стан нового дістається звідти (або порожній: форма нового звернення). Вихід з акаунта нічого не
+     * міняє: звернення лишається перед очима, поки не ввійде хтось інший. Стан без власника (звернення без акаунта чи зі
+     * старого лаунчера) отримує акаунт, який ввійшов першим: інакше гравець після оновлення загубив би свою переписку.
+     *
+     * @return чи розмова тепер інша
+     */
+    static synchronized boolean switchAccount(File dir, String nick) {
+        if (nick == null || nick.isEmpty()) return false;
+        File main = new File(dir, STATE), other = new File(dir, PARKED);
+        SupportState now = read(main);
+        if (nick.equalsIgnoreCase(now.account)) return false;
+        Map<String, SupportState> parked = readParked(other);
+        SupportState mine = parked.remove(nick.toLowerCase(Locale.ROOT));
+        if (now.account == null && mine == null) {
+            if (now.sourceId == null) return false; // звернень не було: власника отримає перше
+            now.account = nick;
+            write(main, now);
+            return false;
+        }
+        if (now.sourceId != null) parked.put(now.account == null ? "" : now.account.toLowerCase(Locale.ROOT), now);
+        if (mine == null) {
+            mine = new SupportState();
+            if (NICK.matcher(nick).matches()) mine.nick = nick;
+        }
+        mine.account = nick;
+        if (!write(other, parked) || !write(main, mine)) return false;
+        generation++;
+        return true;
+    }
+
+    private static Map<String, SupportState> readParked(File f) {
+        Map<String, SupportState> out = new java.util.TreeMap<String, SupportState>();
+        if (!f.isFile()) return out;
+        try {
+            Map<String, SupportState> got = Json.newMapper().readValue(f, new com.fasterxml.jackson.core.type.TypeReference<Map<String, SupportState>>() {
+            });
+            if (got != null) out.putAll(got);
+        } catch (IOException | RuntimeException e) {
+            log.log(Level.WARNING, "Support: could not read " + f, e);
+        }
+        return out;
+    }
+
+    /** Акаунт змінився, поки цей екземпляр тримав стан попереднього: взяти чинний. */
+    private void sync() {
+        if (seenGeneration == generation) return;
+        seenGeneration = generation;
+        state = load();
+    }
+
+    /**
+     * 19.12.2026: стан з файлу наново. Стеження під час гри ({@code GameSupportWatch}) має свій екземпляр, і звернення чи
+     * «прочитано» з вікна підтримки до нього інакше не доходили б до перезапуску лаунчера.
+     */
+    public synchronized void reload() {
+        seenGeneration = generation;
+        if (stateFile.isFile()) state = load();
     }
 
     /** null, якщо в launcher.properties не задано supportUrl або supportInboxId (кнопки підтримки тоді немає). */
@@ -70,16 +170,21 @@ public class SupportService {
     }
 
     public synchronized SupportState getState() {
+        sync();
         return state;
     }
 
     public synchronized boolean hasConversation() {
+        sync();
         return state.sourceId != null && state.conversationId > 0;
     }
 
-    /** Нік за замовчуванням: збережений або останнього акаунта лаунчера. */
+    /** Нік за замовчуванням: збережений, акаунта GummerCraft або останнього акаунта лаунчера. */
     public synchronized String defaultNick() {
+        sync();
         if (state.nick != null && !state.nick.isEmpty()) return state.nick;
+        String gc = com.gummer.launcher.account.ServerAccount.savedNick();
+        if (NICK.matcher(gc).matches()) return gc;
         try {
             if (launcher.getAccounts().getSize() > 0) {
                 String u = launcher.getAccounts().getElementAt(0).getUsername();
@@ -104,7 +209,9 @@ public class SupportService {
     /** Перевірка форми: ключ тексту помилки з lang (support.error*) або null. */
     public static String validate(String nick, String topic, String text) {
         if (nick == null || !NICK.matcher(nick.trim()).matches()) return "support.errorNick";
-        if (ADMIN_NICKS.contains(nick.trim().toLowerCase(Locale.ROOT))) return "support.errorAdminNick";
+        // 19.12.2026: сам адмін, що ввійшов у свій акаунт, назватись ним може
+        if (ADMIN_NICKS.contains(nick.trim().toLowerCase(Locale.ROOT))
+                && !nick.trim().equalsIgnoreCase(com.gummer.launcher.account.ServerAccount.savedNick())) return "support.errorAdminNick";
         if (topic == null || !TOPICS.contains(topic)) return "support.errorTopic";
         if (text == null || text.trim().length() < 10) return "support.errorText";
         return null;
@@ -155,6 +262,7 @@ public class SupportService {
 
     /** Ключ тексту помилки, якщо нове звернення зараз не можна (частота), інакше null. */
     public synchronized String rateLimitError() {
+        sync();
         long now = System.currentTimeMillis();
         for (Iterator<Long> it = state.createdAt.iterator(); it.hasNext(); ) {
             if (now - it.next() > HOUR_MS) it.remove();
@@ -181,6 +289,7 @@ public class SupportService {
         selected = real(selected);
         nick = nick.trim();
         contact = contact == null ? "" : contact.trim();
+        final SupportState st = getState(); // акаунт змінять посеред надсилання: номер розмови ляже в його стан, а не в новий
         // 11.12.2026 (тікети #202, #207: той самий гравець двічі натиснув «Забув пароль?» і створив два звернення): повтор
         // для того самого ніка дописується в попереднє звернення про пароль (Chatwoot відкриває розмову знову)
         String forgot = isPasswordText(text) ? passwordNick(text) : null;
@@ -188,17 +297,17 @@ public class SupportService {
             String s;
             int c;
             synchronized (this) {
-                s = state.sourceId;
-                c = forgot.equalsIgnoreCase(state.passwordNick) && System.currentTimeMillis() - state.passwordAt < PASSWORD_REUSE_MS
-                        ? state.passwordConversation : 0;
+                s = st.sourceId;
+                c = forgot.equalsIgnoreCase(st.passwordNick) && System.currentTimeMillis() - st.passwordAt < PASSWORD_REUSE_MS
+                        ? st.passwordConversation : 0;
             }
             if (s != null && c > 0) {
                 try {
                     client.sendMessage(s, c, text.trim());
                     synchronized (this) {
-                        state.conversationId = c;
-                        state.topic = topic;
-                        save();
+                        st.conversationId = c;
+                        st.topic = topic;
+                        save(st);
                     }
                     log.info("Support: repeated password request for " + forgot + " added to conversation " + c);
                     return c;
@@ -211,18 +320,18 @@ public class SupportService {
 
         String sourceId;
         synchronized (this) {
-            sourceId = state.sourceId;
+            sourceId = st.sourceId;
         }
         if (sourceId == null) {
             sourceId = client.createContact(contactBody);
-            rememberContact(sourceId, nick, contact); // далі щось впаде: повторна спроба не створить ще один контакт
+            rememberContact(st, sourceId, nick, contact); // далі щось впаде: повторна спроба не створить ще один контакт
         } else {
             try {
                 client.updateContact(sourceId, contactBody);
             } catch (SupportClient.SupportException e) {
                 if (e.code == 404) {
                     sourceId = client.createContact(contactBody); // контакт видалили в Chatwoot: новий
-                    rememberContact(sourceId, nick, contact);
+                    rememberContact(st, sourceId, nick, contact);
                 } else {
                     // наприклад, пошта вже в іншого контакту (422): нік і так піде в атрибутах розмови
                     log.log(Level.INFO, "Support: contact update failed, continuing", e);
@@ -242,20 +351,20 @@ public class SupportService {
         int conv = client.createConversation(sourceId, attrs);
 
         synchronized (this) {
-            state.sourceId = sourceId;
-            state.nick = nick;
-            state.contact = contact;
-            state.conversationId = conv;
-            state.topic = topic;
+            st.sourceId = sourceId;
+            st.nick = nick;
+            st.contact = contact;
+            st.conversationId = conv;
+            st.topic = topic;
             // 20.11.2026: не скидаємо «прочитано»: чат спільний для всіх звернень, а id повідомлень наскрізні. Раніше
             // скидання тут разом з чатом лише останньої розмови губило непрочитані відповіді (тікет #88)
-            state.createdAt.add(System.currentTimeMillis());
+            st.createdAt.add(System.currentTimeMillis());
             if (forgot != null) {
-                state.passwordNick = forgot;
-                state.passwordConversation = conv;
-                state.passwordAt = System.currentTimeMillis();
+                st.passwordNick = forgot;
+                st.passwordConversation = conv;
+                st.passwordAt = System.currentTimeMillis();
             }
-            save();
+            save(st);
         }
 
         client.sendMessage(sourceId, conv, text.trim());
@@ -287,15 +396,16 @@ public class SupportService {
      * @param title назва вигляду для людини (Liquid Glass, Класика...)
      */
     public int submitDesignFeedback(String nick, String look, String title, String text) throws IOException {
+        final SupportState st = getState();
         nick = nick == null ? "" : nick.trim();
         String name = NICK.matcher(nick).matches() ? nick : "Гравець (фідбек по дизайну)";
         String sourceId;
         synchronized (this) {
-            sourceId = state.sourceId;
+            sourceId = st.sourceId;
         }
         if (sourceId == null) {
             sourceId = client.createContact(contactBody(name, ""));
-            rememberContact(sourceId, nick, "");
+            rememberContact(st, sourceId, nick, "");
         }
         Map<String, Object> attrs = new HashMap<String, Object>();
         if (NICK.matcher(nick).matches()) attrs.put("game_nick", nick);
@@ -310,7 +420,7 @@ public class SupportService {
         } catch (SupportClient.SupportException e) {
             if (e.code != 404) throw e;
             sourceId = client.createContact(contactBody(name, "")); // контакт видалили в Chatwoot: новий
-            rememberContact(sourceId, nick, "");
+            rememberContact(st, sourceId, nick, "");
             conv = client.createConversation(sourceId, attrs);
         }
         client.sendMessage(sourceId, conv, "Фідбек по дизайну лаунчера («" + title + "»):\n\n" + text.trim());
@@ -326,6 +436,7 @@ public class SupportService {
         String s;
         int c;
         synchronized (this) {
+            sync();
             s = state.sourceId;
             c = state.conversationId;
         }
@@ -347,7 +458,7 @@ public class SupportService {
      * раніше за перше повідомлення поточної розмови; відповіді в поточній лишаються як є.
      */
     private synchronized void migrateSeen(List<SupportMessage> all, int current) {
-        if (state.unifiedChat) return;
+        if (state.unifiedChat || state.conversationId != current) return;
         long firstOfCurrent = Long.MAX_VALUE;
         for (SupportMessage m : all) if (m.conversationId == current) firstOfCurrent = Math.min(firstOfCurrent, m.id);
         if (firstOfCurrent == Long.MAX_VALUE) return; // поточної розмови в списку немає: спробуємо наступного разу
@@ -364,6 +475,7 @@ public class SupportService {
         String s;
         int c;
         synchronized (this) {
+            sync();
             s = state.sourceId;
             c = state.conversationId;
         }
@@ -380,6 +492,7 @@ public class SupportService {
     public List<SupportMessage> unreadReplyMessages() throws IOException {
         long seen;
         synchronized (this) {
+            sync();
             seen = state.lastSeenMessageId;
         }
         List<SupportMessage> out = new ArrayList<SupportMessage>();
@@ -401,7 +514,7 @@ public class SupportService {
         selected = real(selected);
         StringBuilder sb = new StringBuilder();
         sb.append("Лаунчер: ").append(launcher.getVersion()).append('\n');
-        sb.append("User-Agent: ").append(Toolbox.USER_AGENT).append('\n');
+        sb.append("User-Agent: ").append(LauncherUa.USER_AGENT).append('\n');
         sb.append("ОС: ").append(System.getProperty("os.name")).append(' ').append(System.getProperty("os.version"))
                 .append(" (").append(System.getProperty("os.arch")).append(")\n");
         sb.append("Java лаунчера: ").append(javaLine()).append('\n');
@@ -590,14 +703,18 @@ public class SupportService {
     }
 
     private SupportState load() {
+        return read(stateFile);
+    }
+
+    private static SupportState read(File f) {
         try {
-            if (stateFile.isFile()) {
-                SupportState s = Json.newMapper().readValue(stateFile, SupportState.class);
+            if (f.isFile()) {
+                SupportState s = Json.newMapper().readValue(f, SupportState.class);
                 if (s.createdAt == null) s.createdAt = new ArrayList<Long>();
                 return s;
             }
         } catch (IOException | RuntimeException e) {
-            log.log(Level.WARNING, "Support: could not read " + stateFile, e);
+            log.log(Level.WARNING, "Support: could not read " + f, e);
         }
         return new SupportState();
     }
@@ -606,21 +723,44 @@ public class SupportService {
      * Контакт створено, розмови ще немає: зберегти source_id одразу. 13.11.2026 у гравця зі старим exe все падало після створення
      * контакту, і кожна повторна спроба плодила новий порожній контакт у Chatwoot (чотири за хвилину).
      */
-    private synchronized void rememberContact(String sourceId, String nick, String contact) {
-        state.sourceId = sourceId;
-        state.nick = nick;
-        state.contact = contact;
-        state.conversationId = 0;
-        save();
+    private synchronized void rememberContact(SupportState st, String sourceId, String nick, String contact) {
+        st.sourceId = sourceId;
+        st.nick = nick;
+        st.contact = contact;
+        st.conversationId = 0;
+        save(st);
     }
 
     private void save() {
+        save(state);
+    }
+
+    private void save(SupportState st) {
+        synchronized (SupportService.class) {
+            if (st != state || seenGeneration != generation) { // поки надсилалось, ввійшли в інший акаунт
+                File f = new File(stateFile.getParentFile(), PARKED);
+                Map<String, SupportState> parked = readParked(f);
+                parked.put(st.account == null ? "" : st.account.toLowerCase(Locale.ROOT), st);
+                write(f, parked);
+                return;
+            }
+            if (st.account == null) {
+                String gc = com.gummer.launcher.account.ServerAccount.savedNick();
+                if (!gc.isEmpty()) st.account = gc;
+            }
+            if (write(stateFile, st)) com.gummer.launcher.account.Push.setSupport(st.sourceId);
+        }
+    }
+
+    private static boolean write(File f, Object o) {
         try {
-            File tmp = new File(stateFile.getPath() + ".tmp");
-            Json.newMapper().writerWithDefaultPrettyPrinter().writeValue(tmp, state);
-            Files.move(tmp.toPath(), stateFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            File tmp = new File(f.getPath() + ".tmp");
+            Json.newMapper().writerWithDefaultPrettyPrinter().writeValue(tmp, o);
+            Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            return true;
         } catch (IOException | RuntimeException e) {
-            log.log(Level.WARNING, "Support: could not save " + stateFile, e);
+            log.log(Level.WARNING, "Support: could not save " + f, e);
+            return false;
         }
     }
 }

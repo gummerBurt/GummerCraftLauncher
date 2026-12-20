@@ -22,6 +22,8 @@ import java.util.Set;
  */
 public final class PreLaunchCheck {
 
+    private static final java.util.logging.Logger log = java.util.logging.Logger.getLogger(PreLaunchCheck.class.getName());
+
     public enum Kind { DUPLICATE, WRONG_LOADER, WRONG_GAME, INCOMPATIBLE, MISSING, WRONG_DEP }
 
     /** Одна проблема: що сказати гравцю і які файли вимкнути, щоб її прибрати. */
@@ -34,6 +36,8 @@ public final class PreLaunchCheck {
         /** Ще одна деталь для тексту: версія гри збірки (WRONG_GAME). */
         public String extra = "";
         public final List<InstanceMods.Mod> disable = new ArrayList<InstanceMods.Mod>();
+        /** 19.12.2026 (тікет #508): DUPLICATE: звичайний Fabric API поруч з Quilted Fabric API ({@link #dropFabricApi}). */
+        public boolean fabricApi;
         /**
          * 09.12.2026 (тікети #321, #322): MISSING: потрібний мод у збірці є, але вимкнений (гравець вимкнув Sodium, а Iris
          * без нього не працює). «Помічник» вмикає їх замість того, щоб качати ще раз.
@@ -152,6 +156,8 @@ public final class PreLaunchCheck {
         // під інший завантажувач (Connector) і jar під кілька завантажувачів у Forge-збірці (опис читається з боку Fabric)
         // не перевіряються
         String game = ModrinthBrowse.gameVersionOf(instance);
+        // 20.12.2026 (тікет #521): залежності, які автор модпака змінив сам
+        FabricOverrides over = FabricOverrides.of(instance, loader);
         if (McRange.parse(game) != null) {
             boolean fabricLike = "fabric".equals(loader) || "quilt".equals(loader);
             boolean forgeLike = "forge".equals(loader) || "neoforge".equals(loader);
@@ -160,7 +166,7 @@ public final class PreLaunchCheck {
                 ModInfo mi = e.getValue();
                 Boolean ok = null;
                 String want = null;
-                if (fabricLike && mi.loaders.contains("fabric") && !mi.mcFabric.isEmpty()) {
+                if (fabricLike && mi.loaders.contains("fabric") && !mi.mcFabric.isEmpty() && !over.changed(mi, "depends", "minecraft")) {
                     ok = McRange.fabric(mi.mcFabric, game);
                     // 01.12.2026: «>=1.21-» (мінус у Fabric означає «і передрелізи») гравцю показуємо як «>=1.21»
                     want = String.join(" | ", mi.mcFabric).replaceAll("(\\d)-(?=\\s|$)", "$1");
@@ -213,6 +219,25 @@ public final class PreLaunchCheck {
                 off.add(e.getKey());
             }
         }
+        // 2а. 19.12.2026 (тікет #508, Quilt 1.20.1): Quilted Fabric API (QSL) сам є Fabric API, і звичайний Fabric API поруч
+        // з ним Quilt Loader не пускає («Duplicate mandatory mod ids [fabric-api, fabric]»). id різні, тож пошук дублів
+        // нижче їх не бачив. Лишається QFAPI: моди Fabric з ним працюють, а моди Quilt без нього ні. Довіри модпаку тут
+        // немає: з такою парою гра не запускається ніколи
+        if ("quilt".equals(loader)) {
+            List<InstanceMods.Mod> live = new ArrayList<InstanceMods.Mod>();
+            for (InstanceMods.Mod m : info.keySet()) if (!off.contains(m)) live.add(m);
+            InstanceMods.Mod quilted = quiltedApi(live);
+            List<InstanceMods.Mod> plain = quilted == null ? new ArrayList<InstanceMods.Mod>() : plainFabricApi(live);
+            if (!plain.isEmpty()) {
+                StringBuilder files = new StringBuilder(quilted.file.getName());
+                for (InstanceMods.Mod m : plain) files.append(", ").append(m.file.getName());
+                Issue is = new Issue(Kind.DUPLICATE, info.get(plain.get(0)).name, files.toString());
+                is.fabricApi = true;
+                is.disable.addAll(plain);
+                off.addAll(plain);
+                out.add(is);
+            }
+        }
         // 2. той самий мод двічі: лишається новіша версія
         Map<String, List<InstanceMods.Mod>> byId = new LinkedHashMap<String, List<InstanceMods.Mod>>();
         for (Map.Entry<InstanceMods.Mod, ModInfo> e : info.entrySet()) {
@@ -221,7 +246,7 @@ public final class PreLaunchCheck {
             // запускається»): у Grand Theft Warzone (1.12.2) BasicsAddon і PTRLib обидва з шаблонним id «examplemod», а
             // ACsGuis у mcmod.info має id «sqript». За старим mcmod.info дублікати не шукаються взагалі
             if (e.getValue().loaders.contains("mcmod") || "examplemod".equalsIgnoreCase(e.getValue().id)) continue;
-            String id = e.getValue().id.toLowerCase(Locale.ROOT);
+            String id = sameMod(e.getValue().id.toLowerCase(Locale.ROOT));
             if (!byId.containsKey(id)) byId.put(id, new ArrayList<InstanceMods.Mod>());
             byId.get(id).add(e.getKey());
         }
@@ -257,10 +282,10 @@ public final class PreLaunchCheck {
         // справдилось, тож несумісність, яку мод оголосив сам, показується і для пари з модпака. Завантажувач з такою
         // парою гру не запускає, і в #194 саме вона давала «Причину визначити не вдалося»
         boolean crashed = instance.getContentDir() != null && new File(instance.getContentDir(), BuildDoctor.LAST_CRASH).isFile();
-        incompatible(info, off, out, crashed ? new HashSet<InstanceMods.Mod>() : trusted, loader, game);
+        incompatible(info, off, out, crashed ? new HashSet<InstanceMods.Mod>() : trusted, loader, game, over);
         // 2в. 03.12.2026 (тікет #199): залежність стоїть, але не тієї версії, яку мод вимагає (Iris 1.6.11 хоче Sodium рівно
         // 0.5.3, а стоїть 0.4.10). Завантажувач таку гру не запустить. «Надто стару» оновлює сам ModVersionFix
-        wrongDep(info, off, out, crashed ? new HashSet<InstanceMods.Mod>() : trusted, loader, game, ModVersionFix.applies(instance));
+        wrongDep(info, off, out, crashed ? new HashSet<InstanceMods.Mod>() : trusted, loader, game, ModVersionFix.applies(instance), over);
         // 3. бракує обов'язкового мода (серед того, що лишиться увімкненим)
         Set<String> have = new HashSet<String>();
         for (Map.Entry<InstanceMods.Mod, ModInfo> e : info.entrySet()) if (!off.contains(e.getKey())) have.addAll(e.getValue().provides);
@@ -272,14 +297,26 @@ public final class PreLaunchCheck {
             // а Помічник був зелений
             if (off.contains(e.getKey())) continue;
             List<String> miss = new ArrayList<String>();
+            InstanceMods.Mod ngt = null;
+            if (isRtm(e.getKey().file)) {
+                boolean on = false;
+                for (InstanceMods.Mod m : all) {
+                    if (!hasEntry(m.file, NGT_CLASS)) continue;
+                    if (m.enabled) on = true;
+                    else ngt = m;
+                }
+                if (!on) miss.add("ngtlib");
+            }
             // Collective у Forge-збірці «вимагав» fabric: хибна тривога гірша за пропуск
-            if (!checkDepends(loader, e.getValue(), connector)) continue;
-            for (String d : e.getValue().dependsFor(loader, game)) if (!have.contains(d)) miss.add(d);
+            boolean declared = checkDepends(loader, e.getValue(), connector);
+            if (!declared && miss.isEmpty()) continue;
+            if (declared) for (String d : over.depends(e.getValue(), e.getValue().dependsFor(loader, game))) if (!have.contains(d)) miss.add(d);
             // 09.12.2026 (тікети #321, #322): Iris на NeoForge не оголошує Sodium обов'язковим, а без нього падає ще на старті
             for (String d : impliedDeps(e.getValue(), loader)) if (!have.contains(d) && !miss.contains(d)) miss.add(d);
             if (miss.isEmpty()) continue;
             Issue is = new Issue(Kind.MISSING, e.getValue().name, String.join(", ", miss));
             is.disable.add(e.getKey());
+            if (ngt != null && miss.contains("ngtlib")) is.enable.add(ngt);
             // 09.12.2026: те, чого бракує, лежить у збірці вимкненим: увімкнути, а не качати
             for (InstanceMods.Mod m : all) {
                 if (m.enabled) continue;
@@ -294,6 +331,73 @@ public final class PreLaunchCheck {
             out.add(is);
         }
         return out;
+    }
+
+    /** Увімкнений Quilted Fabric API (qfapi-..._qsl-...jar) або null. */
+    private static InstanceMods.Mod quiltedApi(List<InstanceMods.Mod> mods) {
+        for (InstanceMods.Mod m : mods) if (m.enabled && "quilted_fabric_api".equalsIgnoreCase(ModInfo.of(m.file).id)) return m;
+        return null;
+    }
+
+    /** Увімкнені звичайні Fabric API (до 0.59 мод мав id «fabric»). */
+    private static List<InstanceMods.Mod> plainFabricApi(List<InstanceMods.Mod> mods) {
+        List<InstanceMods.Mod> out = new ArrayList<InstanceMods.Mod>();
+        for (InstanceMods.Mod m : mods) {
+            String id = ModInfo.of(m.file).id;
+            if (m.enabled && ("fabric-api".equalsIgnoreCase(id) || "fabric".equalsIgnoreCase(id))) out.add(m);
+        }
+        return out;
+    }
+
+    /**
+     * 19.12.2026 (тікет #508): у збірці Quilt є Quilted Fabric API, тож звичайний Fabric API вимкнути. Викликають ті, хто
+     * щойно встановив мод з QFAPI у залежностях («Гра з другом», набори), і лише коли все встановилось: до того відкат
+     * рахує нові файли теки й видалив би вимкнений Fabric API гравця.
+     */
+    public static int dropFabricApi(Instance instance) {
+        if (!"quilt".equals(loaderOf(instance))) return 0;
+        List<InstanceMods.Mod> all = InstanceMods.list(instance);
+        if (quiltedApi(all) == null) return 0;
+        int n = 0;
+        for (InstanceMods.Mod m : plainFabricApi(all)) {
+            try {
+                InstanceMods.setEnabled(instance, m, false);
+                n++;
+                log.info("Fabric API " + m.name + " turned off in " + instance.getName() + ": Quilted Fabric API already provides it");
+            } catch (java.io.IOException e) {
+                log.warning("Cannot turn off " + m.name + ": " + e); // перед запуском про пару скаже перевірка збірки
+            }
+        }
+        return n;
+    }
+
+    private static final String RTM_CLASS = "jp/ngt/rtm/RTMCore.class";
+    private static final String NGT_CLASS = "jp/ngt/ngtlib/NGTCore.class";
+
+    /**
+     * 15.12.2026 (тікет #442): RealTrainMod для 1.12.2 не працює без NGTLib, але ніде цього не оголошує: ні в @Mod, ні в
+     * mcmod.info (він у обох порожній, тож і id невідомі). Обидва впізнаємо за головним класом. Відкриваються лише jar,
+     * назва яких схожа на RTM.
+     */
+    private static boolean isRtm(File f) {
+        String n = f.getName().toLowerCase(Locale.ROOT);
+        return (n.startsWith("rtm") || n.contains("realtrainmod")) && hasEntry(f, RTM_CLASS) && !hasEntry(f, NGT_CLASS);
+    }
+
+    private static boolean hasEntry(File f, String entry) {
+        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(f)) {
+            return z.getEntry(entry) != null;
+        } catch (java.io.IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * 15.12.2026 (тікет #439): Xaero's Minimap і її версія Fair-Play мають різні id, але ті самі класи, і разом гра не
+     * запускається («Duplicate interface name "xaero/common/server/player/IServerPlayer"»). Для пошуку дублів це один мод.
+     */
+    static String sameMod(String id) {
+        return "xaerominimapfair".equals(id) ? "xaerominimap" : id;
     }
 
     /**
@@ -313,8 +417,8 @@ public final class PreLaunchCheck {
      * 09.12.2026 (тікети #321, #322): обов'язкові залежності мода для цієї збірки разом з неявними ({@link #impliedDeps}):
      * для вікна «Моди» (попередити перед вимкненням Sodium під Iris) і ланцюжка «Вимкнути разом з ...».
      */
-    public static java.util.Set<String> depends(ModInfo mi, String loader, String game) {
-        java.util.Set<String> out = new java.util.LinkedHashSet<String>(mi.dependsFor(loader, game));
+    public static java.util.Set<String> depends(ModInfo mi, String loader, String game, FabricOverrides over) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<String>(over.depends(mi, mi.dependsFor(loader, game)));
         out.addAll(impliedDeps(mi, loader));
         return out;
     }
@@ -413,7 +517,7 @@ public final class PreLaunchCheck {
     }
 
     private static void incompatible(Map<InstanceMods.Mod, ModInfo> info, Set<InstanceMods.Mod> off, List<Issue> out,
-                                     Set<InstanceMods.Mod> trusted, String loader, String game) {
+                                     Set<InstanceMods.Mod> trusted, String loader, String game, FabricOverrides over) {
         Map<String, InstanceMods.Mod> byId = new LinkedHashMap<String, InstanceMods.Mod>();
         for (Map.Entry<InstanceMods.Mod, ModInfo> e : info.entrySet()) {
             if (off.contains(e.getKey())) continue;
@@ -424,7 +528,8 @@ public final class PreLaunchCheck {
             ModInfo a = e.getValue();
             for (Map.Entry<String, List<String>> b : a.breaksFabric.entrySet()) {
                 InstanceMods.Mod target = byId.get(b.getKey());
-                if (target == null || target == e.getKey() || off.contains(target) || bothPack(trusted, target, e.getKey())) continue;
+                if (target == null || target == e.getKey() || off.contains(target) || bothPack(trusted, target, e.getKey())
+                        || over.changed(a, "breaks", b.getKey())) continue;
                 Boolean hit = b.getValue().contains("*") ? Boolean.TRUE : McRange.fabric(b.getValue(), versionFor(info.get(target), b.getKey(), loader, game));
                 if (Boolean.TRUE.equals(hit)) conflict(info, target, e.getKey(), off, out).by = b.getValue().contains("*") ? null : e.getKey();
             }
@@ -454,7 +559,8 @@ public final class PreLaunchCheck {
      * показується, щоб не було двох знахідок на одну пару.
      */
     private static void wrongDep(Map<InstanceMods.Mod, ModInfo> info, Set<InstanceMods.Mod> off, List<Issue> out,
-                                 Set<InstanceMods.Mod> trusted, String loader, String game, boolean autoFix) {
+                                 Set<InstanceMods.Mod> trusted, String loader, String game, boolean autoFix,
+                                 FabricOverrides over) {
         Map<String, InstanceMods.Mod> byId = new LinkedHashMap<String, InstanceMods.Mod>();
         for (Map.Entry<InstanceMods.Mod, ModInfo> e : info.entrySet()) {
             if (off.contains(e.getKey())) continue;
@@ -465,7 +571,8 @@ public final class PreLaunchCheck {
             ModInfo a = e.getValue();
             for (DepRanges.Cond c : DepRanges.of(a, e.getKey().file, loader, game)) {
                 InstanceMods.Mod target = byId.get(c.id);
-                if (target == null || target == e.getKey() || off.contains(target) || bothPack(trusted, target, e.getKey())) continue;
+                if (target == null || target == e.getKey() || off.contains(target) || bothPack(trusted, target, e.getKey())
+                        || over.changed(a, "depends", c.id)) continue;
                 String have = versionFor(info.get(target), c.id, loader, game);
                 if (have == null || !Boolean.FALSE.equals(c.accepts(have))) continue;
                 String min = (loader == null ? a : a.forLoader(loader, game)).minVersions.get(c.id);

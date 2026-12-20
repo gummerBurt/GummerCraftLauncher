@@ -163,9 +163,7 @@ public class Btn extends JButton {
                 g2.fillRoundRect(0, 0, w, h, arc, arc);
             }
             if (stroke != null) {
-                g2.setColor(stroke);
-                g2.setStroke(new BasicStroke(1.5f));
-                g2.drawRoundRect(1, 1, w - 2, h - 2, arc, arc);
+                com.gummer.launcher.look.Edge.pill(g2, 0, 0, w, h, arc, null, stroke, 1.5);
             }
             paintExtra(g2, w, h);
 

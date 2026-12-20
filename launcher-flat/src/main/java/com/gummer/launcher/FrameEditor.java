@@ -145,11 +145,7 @@ final class FrameEditor extends JComponent {
             int w = Math.min(scene.width - 32, Math.max(m1.stringWidth(line1), m2.stringWidth(line2)) + 32);
             int h = 56;
             int x = scene.x + (scene.width - w) / 2, y = scene.y + scene.height - h - 16;
-            g2.setColor(Ui.alpha(Ui.BG, 225));
-            g2.fillRoundRect(x, y, w, h, 12, 12);
-            g2.setColor(Ui.alpha(Ui.WARN, 200));
-            g2.setStroke(new BasicStroke(1f));
-            g2.drawRoundRect(x, y, w - 1, h - 1, 12, 12);
+            com.gummer.launcher.look.Edge.pill(g2, x, y, w, h, 12, Ui.alpha(Ui.BG, 225), Ui.alpha(Ui.WARN, 200));
             g2.setFont(f1);
             g2.setColor(Ui.TEXT);
             g2.drawString(Ui.fit(line1, m1, w - 32), x + 16, y + 22);

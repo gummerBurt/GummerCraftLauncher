@@ -113,6 +113,16 @@ public final class CopyReset {
                 }
             }
             e.put("snap", copied);
+            // 18.12.2026 (тест 1.46 (9), 104): файлу немає в знімку (диск без посилань, як exFAT), а мода немає на Modrinth і
+            // в записі модпака немає id CurseForge: тоді CurseForge шукав його лише за назвою файлу і часто не знаходив
+            // («moreoverlays» не схоже на «More Overlays Updated»). Відбиток CurseForge знаходить сам файл точно
+            if (!copied && name.toLowerCase(Locale.ROOT).matches(".*[.](jar|zip)([.]disabled)?")) {
+                try {
+                    e.put("cf", com.gummer.launcher.curseforge.CurseForge.fingerprint(f));
+                } catch (IOException | OutOfMemoryError ex) {
+                    // без відбитка: як раніше, за id чи назвою
+                }
+            }
         }
     }
 
@@ -133,6 +143,8 @@ public final class CopyReset {
         public final List<String> disable = new ArrayList<String>();
         public final List<String> remove = new ArrayList<String>();
         final Map<String, String> sha = new LinkedHashMap<String, String>();
+        /** 17.12.2026: файли «лише з сайту CurseForge», які гравець у вікні не скачав (після {@link #apply}; не в «lost»). */
+        public final List<String> notDownloaded = new ArrayList<String>();
 
         public boolean isEmpty() {
             return restore.isEmpty() && enable.isEmpty() && disable.isEmpty() && remove.isEmpty();
@@ -195,6 +207,10 @@ public final class CopyReset {
         try {
             // 1. усе, що треба повернути, спершу поруч і звірити (нічого в збірці ще не змінено)
             Map<String, File> ready = new LinkedHashMap<String, File>();
+            // 16.12.2026: файли, які автор дозволяє лише з сайту CurseForge: одним вікном «Скачай з CurseForge» після циклу
+            com.gummer.launcher.curseforge.CurseBrowse.SiteLater later = new com.gummer.launcher.curseforge.CurseBrowse.SiteLater();
+            Map<String, String> waiting = new LinkedHashMap<String, String>(); // шлях -> sha1
+            plan.notDownloaded.clear();
             for (String p : plan.restore) {
                 if (Thread.interrupted()) throw new InterruptedException();
                 String sha = plan.sha.get(p);
@@ -207,10 +223,26 @@ public final class CopyReset {
                     ok = true;
                 } else {
                     ok = fromModrinth(sha, t);
-                    if (!ok) ok = fromCurse(instance, sha, p, t);
+                    if (!ok) ok = fromCurse(instance, sha, p, t, later);
                 }
                 if (ok) ready.put(p, t);
+                else if (later.has(sha)) waiting.put(p, sha);
                 else lost.add(p);
+            }
+            if (!waiting.isEmpty()) {
+                Map<String, File> got = later.resolve(tmp, instance.getTitle());
+                for (Map.Entry<String, String> w : waiting.entrySet()) {
+                    File part = got.get(w.getValue().toLowerCase(java.util.Locale.ROOT));
+                    File t = new File(tmp, w.getKey());
+                    if (part != null) {
+                        t.getParentFile().mkdirs();
+                        Files.move(part.toPath(), t.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                        ready.put(w.getKey(), t);
+                    } else {
+                        // 17.12.2026 (гаммер: текст має казати, що мод не скачано з CurseForge): не «не знайдено», а «не скачано»
+                        plan.notDownloaded.add(w.getKey());
+                    }
+                }
             }
 
             // 2. резервна копія і журнал
@@ -300,7 +332,8 @@ public final class CopyReset {
      * 13.12.2026 (гаммер: «курсфордж має страхувати модрінт і навпаки, завжди і всюди»): того файлу немає на Modrinth:
      * той самий файл (той самий sha1) з CurseForge: мод за id із запису модпака, інакше за назвою файлу.
      */
-    private static boolean fromCurse(Instance instance, String sha1, String path, File to) throws InterruptedException {
+    private static boolean fromCurse(Instance instance, String sha1, String path, File to,
+                                     com.gummer.launcher.curseforge.CurseBrowse.SiteLater later) throws InterruptedException {
         // мод модпака CurseForge: його id у записі модпака (назва файлу буває зовсім не схожа на назву мода)
         int modId = 0;
         try {
@@ -309,7 +342,9 @@ public final class CopyReset {
         } catch (IOException e) {
             log.info("Pack file list unreadable: " + e.getMessage());
         }
-        File part = com.gummer.launcher.curseforge.CurseBrowse.fetchBySha1(modId, sha1, path, null, to.getParentFile());
+        if (modId <= 0) modId = curseIdByFingerprint(instance, path);
+        File part = com.gummer.launcher.curseforge.CurseBrowse.fetchBySha1(modId, sha1, path,
+                ModrinthBrowse.gameVersionOf(instance), to.getParentFile(), null, later); // 17.12.2026: з версією гри, інакше файлів немає
         if (part == null) return false;
         try {
             Files.move(part.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
@@ -318,6 +353,38 @@ public final class CopyReset {
             log.info("CurseForge copy of " + path + " not moved: " + e.getMessage());
             if (!part.delete()) part.deleteOnExit();
             return false;
+        }
+    }
+
+    /**
+     * 18.12.2026: id мода CurseForge за відбитком файлу, записаним під час копіювання ({@code cf} у {@link #MANIFEST}).
+     * 0: відбитка немає, CurseForge його не знає чи недоступний.
+     */
+    static int curseIdByFingerprint(Instance instance, String path) throws InterruptedException {
+        long fp = fingerprintOf(new File(instance.getDir(), MANIFEST), path);
+        com.skcraft.launcher.Launcher l = com.gummer.launcher.curseforge.CurseBrowse.shared();
+        if (fp < 0 || l == null) return 0;
+        try {
+            int[] hit = com.gummer.launcher.curseforge.CurseForge.matchFingerprints(l, java.util.Collections.singletonList(fp)).get(fp);
+            if (hit != null && hit[1] > 0) {
+                log.info("CurseForge mod " + hit[1] + " found by fingerprint for " + path);
+                return hit[1];
+            }
+            log.info("CurseForge does not know the fingerprint of " + path);
+        } catch (IOException e) {
+            log.info("CurseForge fingerprint lookup failed for " + path + ": " + e.getMessage());
+        }
+        return 0;
+    }
+
+    /** Відбиток CurseForge файлу {@code path} із знімка копії, або -1. */
+    static long fingerprintOf(File manifest, String path) {
+        try {
+            if (!manifest.isFile()) return -1;
+            JsonNode n = MAPPER.readTree(manifest).path("files").path(path).path("cf");
+            return n.isNumber() ? n.asLong() : -1;
+        } catch (IOException e) {
+            return -1;
         }
     }
 

@@ -103,8 +103,22 @@ public final class StartSplash {
         }
     }
 
+    private static volatile String loggedKind;
+
     /** Етап старту: текст (крапки в кінці анімуються) і докуди дійти смужці (0..1). Без показаної заставки лише запам'ятовує. */
     public static void status(String text, double progress) {
+        // 19.12.2026 (гравець: «з кожною обновою лаунчер все довше запускається»): журнал без часу, тож кожен етап
+        // заставки пишеться з мітками від старту JVM, щоб бачити, де саме йде час
+        String kind = text != null ? text.replaceAll("[0-9]", "") : null; // «збірки: 5 з 28» один раз, а не на кожну
+        if (kind != null && !kind.equals(loggedKind)) {
+            loggedKind = kind;
+            try {
+                long ms = System.currentTimeMillis() - java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime();
+                log.info("Splash stage at " + ms + " ms: " + text);
+            } catch (Throwable ignored) {
+                // лише журнал
+            }
+        }
         if (text != null) status = text;
         if (progress > target) {
             target = Math.min(1, progress);

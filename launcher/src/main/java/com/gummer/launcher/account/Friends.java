@@ -148,7 +148,7 @@ public final class Friends {
             return o.toString();
         }
 
-        static Playing of(JsonNode n) {
+        public static Playing of(JsonNode n) {
             if (n == null || !n.isObject() || n.path("kind").asText("").isEmpty()) return null;
             return new Playing(n.path("kind").asText(), n.path("title").asText(""), n.path("ver").asText(""), n.path("mc").asText(""),
                     n.path("loader").asText(""));
@@ -362,9 +362,10 @@ public final class Friends {
             log.log(Level.FINE, "Friends state failed", e);
             set(last, "network");
         }
-        // 29.11.2026: поки чекаємо відповіді на «Попроситись у гру» чи адресу світу друга, стан раз на 5 с
+        // 29.11.2026: поки чекаємо відповіді на «Попроситись у гру» чи адресу світу друга, стан раз на 5 с.
+        // 19.12.2026: з живим з'єднанням Push відповідь друга і його світ приходять підказкою «me», опитувати не треба
         ScheduledExecutorService e = exec;
-        if (e != null && System.currentTimeMillis() < fastUntil && fastQueued.compareAndSet(false, true)) {
+        if (e != null && !Push.authed() && System.currentTimeMillis() < fastUntil && fastQueued.compareAndSet(false, true)) {
             e.schedule(() -> {
                 fastQueued.set(false);
                 poll();
@@ -432,6 +433,7 @@ public final class Friends {
     public static void setPlaying(Playing p) {
         myPlaying = p;
         refreshNow();
+        Community.gameChanged(); // 18.12.2026: лічильник «у грі» одразу, а не за хвилину
     }
 
     public static Playing myPlaying() {

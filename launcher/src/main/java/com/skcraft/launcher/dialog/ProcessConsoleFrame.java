@@ -52,7 +52,8 @@ public class ProcessConsoleFrame extends ConsoleFrame {
         age = System.currentTimeMillis();
         consoleList.add(this);
         processOut = new PrintWriter(
-                getMessageLog().getOutputStream(new Color(0, 0, 255)), true);
+                new java.io.OutputStreamWriter(getMessageLog().getOutputStream(new Color(0, 0, 255)),
+                        java.nio.charset.StandardCharsets.UTF_8), true);
         initComponents();
         updateComponents(false, false);
         for (ProcessConsoleFrame processConsoleFrame : consoleList) {

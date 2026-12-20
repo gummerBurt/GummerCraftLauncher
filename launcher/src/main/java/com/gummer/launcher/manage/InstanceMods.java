@@ -236,6 +236,7 @@ public final class InstanceMods {
             }
             d.write(instance);
         }
+        BuildDoctor.Badges.touched(instance);
         return target;
     }
 

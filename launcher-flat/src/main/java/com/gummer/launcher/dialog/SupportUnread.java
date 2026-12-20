@@ -46,6 +46,16 @@ public final class SupportUnread {
     /** Гаряча розмова: останнє повідомлення свіже, або гравець чекає відповіді (його повідомлення останнє) не довше доби. */
     static final long HOT_RECENT_MS = 30 * 60 * 1000L, HOT_WAITING_MS = 24 * 60 * 60 * 1000L;
 
+    /**
+     * 19.12.2026: з живим {@link com.gummer.launcher.account.Push} про нову відповідь каже сервер, а таймер лише дивиться на
+     * {@link #dirty} (без мережі). Страховка: перечитати раз на стільки мс.
+     */
+    static final long PUSH_SAFETY_MS = 10 * 60 * 1000L;
+
+    private final Runnable pushListener = () -> SwingUtilities.invokeLater(this::pushed);
+    /** Є про що спитати сервер: старт, підказка, перепідключення або минула перевірка не вдалась. */
+    private boolean dirty = true;
+    private long checkedAt;
     private final Window frame;
     private final SupportService service;
     private final IntConsumer onCount;
@@ -70,6 +80,21 @@ public final class SupportUnread {
         if (u == null) return;
         u.last = 0;
         u.onCount.accept(0);
+        hideCards();
+    }
+
+    /** Картка про нову відповідь у кутку екрана, поки висить. */
+    private static JWindow card;
+
+    /** Картка про відповідь, яку вже читають, не потрібна; попередня теж, коли є новіша. */
+    static void card(JWindow w) {
+        if (card != null && card != w) Toasts.close(card);
+        card = w;
+    }
+
+    private static void hideCards() {
+        card(null);
+        com.gummer.launcher.look.Toast.dismiss(com.skcraft.launcher.util.SharedLocale.tr("support.newReply"));
     }
 
     /**
@@ -92,12 +117,31 @@ public final class SupportUnread {
         timer = new Timer(HOT_MS, e -> check());
         timer.setInitialDelay(FIRST_MS);
         timer.start();
+        com.gummer.launcher.account.Push.addSupportListener(pushListener);
+        SupportService.addSwitchListener(switchListener);
         frame.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosed(WindowEvent e) {
                 timer.stop(); // вікно перестворюється після гри і при зміні вигляду
+                com.gummer.launcher.account.Push.removeSupportListener(pushListener);
+                SupportService.removeSwitchListener(switchListener);
             }
         });
+    }
+
+    /** 19.12.2026: ввійшли в інший акаунт: число і картки були про чужу розмову. */
+    private final Runnable switchListener = () -> SwingUtilities.invokeLater(this::switched);
+
+    private void switched() {
+        last = 0;
+        onCount.accept(0);
+        hideCards();
+        pushed();
+    }
+
+    private void pushed() {
+        dirty = true;
+        if (timer.isRunning()) check();
     }
 
     private void check() {
@@ -109,7 +153,12 @@ public final class SupportUnread {
             return;
         }
         if (busy || !frame.isShowing() || !service.hasConversation()) return;
+        long now = System.currentTimeMillis();
+        if (!dirty && com.gummer.launcher.account.Push.support() && now - checkedAt < PUSH_SAFETY_MS) return;
         busy = true;
+        dirty = false;
+        checkedAt = now;
+        final int whose = SupportService.generation();
         new SwingWorker<List<SupportMessage>, Void>() {
             @Override
             protected List<SupportMessage> doInBackground() throws Exception {
@@ -121,8 +170,13 @@ public final class SupportUnread {
                 busy = false;
                 try {
                     List<SupportMessage> all = get();
+                    if (whose != SupportService.generation()) { // поки питали, ввійшли в інший акаунт
+                        pushed();
+                        return;
+                    }
                     List<SupportMessage> unread = unread(all, service.getState().lastSeenMessageId);
-                    timer.setDelay(hot(all, System.currentTimeMillis()) ? HOT_MS : EVERY_MS);
+                    // з живим push тік без мережі, тож частий: підказку, що прийшла зі схованим вікном, видно одразу після показу
+                    timer.setDelay(com.gummer.launcher.account.Push.support() || hot(all, System.currentTimeMillis()) ? HOT_MS : EVERY_MS);
                     int n = SupportDialog.isWatched() ? 0 : unread.size();
                     onCount.accept(n);
                     boolean chatOpen = SupportDialog.isOpen();
@@ -134,6 +188,7 @@ public final class SupportUnread {
                     last = n;
                     if (n > 0 && !chatOpen) popup(unread.get(unread.size() - 1), n);
                 } catch (Exception e) {
+                    dirty = true;
                     log.log(Level.INFO, "Support: could not check replies: " + e);
                 }
             }
@@ -169,13 +224,13 @@ public final class SupportUnread {
             log.info("Support: new reply " + newest.id + ", launcher in the background: corner card");
             String shortBody = body.replaceAll("\\s+", " ");
             if (shortBody.length() > 140) shortBody = shortBody.substring(0, 140) + "...";
-            Toasts.show(FunIcon.Kind.CHAT, com.skcraft.launcher.util.SharedLocale.tr("notify.supportTitle"), shortBody, () -> {
+            card(Toasts.show(FunIcon.Kind.CHAT, com.skcraft.launcher.util.SharedLocale.tr("notify.supportTitle"), shortBody, () -> {
                 if (frame instanceof Frame && (((Frame) frame).getExtendedState() & Frame.ICONIFIED) != 0) {
                     ((Frame) frame).setExtendedState(((Frame) frame).getExtendedState() & ~Frame.ICONIFIED);
                 }
                 frame.toFront();
                 SupportDialog.showFor(frame, service, selected);
-            });
+            }));
             return;
         }
         log.info("Support: new reply " + newest.id + ": window with the reply");
@@ -238,9 +293,10 @@ public final class SupportUnread {
             g2.setColor(Color.WHITE);
             // 01.12.2026 (власник: «цифра в кружечку не по центру»): центр за контуром самих цифр, а не за висотою рядка
             // шрифту (у ній є місце під «хвостики» літер, тож цифра сідала нижче центру) і без округлення до цілих пікселів
-            java.awt.font.GlyphVector gv = f.createGlyphVector(g2.getFontRenderContext(), text);
-            java.awt.geom.Rectangle2D vb = gv.getVisualBounds();
-            g2.drawGlyphVector(gv, (float) (x + (w - vb.getWidth()) / 2 - vb.getX()), (float) (y + (h - vb.getHeight()) / 2 - vb.getY()));
+            // 16.12.2026 (гаммер: «циферка не в центрі кола ... ми вже це рішали»): drawGlyphVector на масштабі екрана 125-150%
+            // ще підтягував цифру до пікселів (зсув ліворуч і вгору). Тепер як FunIcon.centerText: контур цифри заливається
+            // фігурою, точно по центру кружечка
+            FunIcon.centerText(g2, f, text, x + w / 2.0, y + h / 2.0);
         } finally {
             g2.dispose();
         }

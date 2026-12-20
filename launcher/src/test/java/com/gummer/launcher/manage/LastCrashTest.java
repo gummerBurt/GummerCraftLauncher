@@ -63,6 +63,24 @@ public class LastCrashTest {
     @Test
     public void newerReportWins() throws Exception {
         Instance i = build();
+        tacz(i);
+        CrashAnalyzer.Diagnosis d = BuildDoctor.lastCrash(i);
+        assertNotNull(d);
+        assertEquals("tacz-neoforge-1.21.1-1.1.6-hotfix-r4.jar", d.modFile != null ? d.modFile.getName() : d.key + " " + d.detail);
+    }
+
+    /** Тікети #437, #438: гравець вимкнув TaCZ, і помічник писав «причину визначити не вдалося». */
+    @Test
+    public void disabledCulpritIsNotRepeated() throws Exception {
+        Instance i = build();
+        tacz(i);
+        File jar = new File(i.getContentDir(), "mods/tacz-neoforge-1.21.1-1.1.6-hotfix-r4.jar");
+        assertTrue(jar.renameTo(new File(jar.getPath() + ".disabled")));
+        CrashAnalyzer.Diagnosis d = BuildDoctor.lastCrash(i);
+        assertEquals(null, d == null ? null : d.key);
+    }
+
+    private void tacz(Instance i) throws Exception {
         put(new File(i.getContentDir(), "crash-reports/crash-2026-12-15_14.44.08-server.txt"), "---- Minecraft Crash Report ----\n\n"
                 + "Time: 2026-12-15 14:44:08\nDescription: Exception in server tick loop\n\n"
                 + "java.util.ConcurrentModificationException: null\n"
@@ -71,8 +89,5 @@ public class LastCrashTest {
                 + " ~[tacz-neoforge-1.21.1-1.1.6-hotfix-r4.jar%23306!/:?] {re:classloading}\n"
                 + "\tat MC-BOOTSTRAP/net.neoforged.bus/net.neoforged.bus.EventBus.post(EventBus.java:360) ~[bus-8.0.5.jar%23110!/:?] {}\n",
                 ENDED + 700_000);
-        CrashAnalyzer.Diagnosis d = BuildDoctor.lastCrash(i);
-        assertNotNull(d);
-        assertEquals("tacz-neoforge-1.21.1-1.1.6-hotfix-r4.jar", d.modFile != null ? d.modFile.getName() : d.key + " " + d.detail);
     }
 }

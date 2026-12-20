@@ -30,6 +30,15 @@ import static org.apache.commons.io.IOUtils.closeQuietly;
  */
 public class MessageLog extends JPanel {
 
+    /** 19.12.2026: посилання в рядку журналу, клікабельне (див. {@link #log}). */
+    private static final java.util.regex.Pattern URL = java.util.regex.Pattern.compile("https?://[^\\s\"'<>]+[^\\s\"'<>.,;:!?)]");
+    private static final Object LINK = new Object() {
+        @Override
+        public String toString() {
+            return "gummer-link";
+        }
+    };
+
     private static final Logger rootLogger = Logger.getLogger("");
 
     private final int numLines;
@@ -69,21 +78,34 @@ public class MessageLog extends JPanel {
     }
 
     private void initComponents() {
-        if (colorEnabled) {
-            JTextPane text = new JTextPane() {
-                @Override
-                public boolean getScrollableTracksViewportWidth() {
-                    return true;
-                }
-            };
-            this.textComponent = text;
-        } else {
-            JTextArea text = new JTextArea();
-            this.textComponent = text;
-            text.setLineWrap(true);
-            text.setWrapStyleWord(true);
-        }
+        // 19.12.2026 (тест 1.46): завжди JTextPane (раніше без кольорів JTextArea), щоб посилання було синім і підкресленим
+        // і в журналі без кольорів; решта тексту там одного кольору (defaultAttributes), рядки переносяться як раніше
+        JTextPane text = new JTextPane() {
+            @Override
+            public boolean getScrollableTracksViewportWidth() {
+                return true;
+            }
+        };
+        this.textComponent = text;
 
+        // 19.12.2026 (тест 1.46, гаммер: «досі є оте неклікабельне посилання для завантаження логів»): посилання в журналі
+        // (лог у сховищі після «відправити лог») відкривається кліком, над ним курсор-рука. Посилання шукається в тексті
+        // рядка під курсором, а не за стилем
+        final JTextComponent tc = textComponent;
+        java.awt.event.MouseAdapter links = new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                String url = SwingUtilities.isLeftMouseButton(e) ? linkAt(tc, e.getPoint()) : null;
+                if (url != null) SwingHelper.openURL(url, tc);
+            }
+
+            @Override
+            public void mouseMoved(java.awt.event.MouseEvent e) {
+                tc.setCursor(linkAt(tc, e.getPoint()) != null ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) : Cursor.getDefaultCursor());
+            }
+        };
+        tc.addMouseListener(links);
+        tc.addMouseMotionListener(links);
         textComponent.setFont(new JLabel().getFont());
         textComponent.setEditable(false);
         textComponent.setComponentPopupMenu(TextFieldPopupMenu.INSTANCE);
@@ -100,6 +122,27 @@ public class MessageLog extends JPanel {
                 ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
 
         add(scrollText, BorderLayout.CENTER);
+    }
+
+    /** Посилання під точкою {@code p} у тексті журналу, або null. */
+    static String linkAt(JTextComponent tc, Point p) {
+        try {
+            @SuppressWarnings("deprecation") int pos = tc.viewToModel(p);
+            if (pos < 0) return null;
+            @SuppressWarnings("deprecation") Rectangle r = tc.modelToView(pos);
+            if (r == null || Math.abs(r.getCenterY() - p.y) > r.getHeight()) return null; // нижче за останній рядок
+            Document d = tc.getDocument();
+            Element line = d.getDefaultRootElement().getElement(d.getDefaultRootElement().getElementIndex(pos));
+            int start = line.getStartOffset();
+            String text = d.getText(start, line.getEndOffset() - start);
+            java.util.regex.Matcher m = URL.matcher(text);
+            while (m.find()) {
+                if (pos >= start + m.start() && pos < start + m.end()) return m.group();
+            }
+        } catch (BadLocationException | RuntimeException ignored) {
+            // не посилання
+        }
+        return null;
     }
 
     public String getPastableText() {
@@ -174,9 +217,21 @@ public class MessageLog extends JPanel {
             @Override
             public void run() {
                 try {
-                    int offset = d.getLength();
-                    d.insertString(offset, line,
-                            (a != null && colorEnabled) ? a : defaultAttributes);
+                    AttributeSet base = (a != null && colorEnabled) ? a : defaultAttributes;
+                    // 19.12.2026 (тест 1.46, гаммер: «досі є оте неклікабельне посилання для завантаження логів»): посилання
+                    // в рядку (лог у сховищі після «відправити лог») синє, підкреслене і відкривається кліком
+                    java.util.regex.Matcher m = URL.matcher(line);
+                    int from = 0;
+                    while (m != null && m.find()) {
+                        d.insertString(d.getLength(), line.substring(from, m.start()), base);
+                        SimpleAttributeSet link = new SimpleAttributeSet(base);
+                        StyleConstants.setForeground(link, new Color(0x4DA3FF));
+                        StyleConstants.setUnderline(link, true);
+                        link.addAttribute(LINK, m.group());
+                        d.insertString(d.getLength(), m.group(), link);
+                        from = m.end();
+                    }
+                    d.insertString(d.getLength(), line.substring(from), base);
                     t.setCaretPosition(d.getLength());
                 } catch (BadLocationException ble) {
 
@@ -256,15 +311,19 @@ public class MessageLog extends JPanel {
      */
     private void consume(InputStream from, ConsoleOutputStream outputStream) {
         final InputStream in = from;
-        final PrintWriter out = new PrintWriter(outputStream, true);
+        // 18.12.2026 (#479, #485): у вікно UTF-8 (інакше літери поза кодуванням Windows стають «?»)
+        final PrintWriter out = new PrintWriter(new java.io.OutputStreamWriter(outputStream,
+                java.nio.charset.StandardCharsets.UTF_8), true);
+        final com.gummer.launcher.util.GameText text = new com.gummer.launcher.util.GameText();
         Thread thread = new Thread(new Runnable() {
             @Override
             public void run() {
                 byte[] buffer = new byte[1024];
                 try {
                     int len;
-                    while ((len = in.read(buffer)) != -1) {
-                        String s = new String(buffer, 0, len);
+                    while (true) {
+                        len = in.read(buffer);
+                        String s = len == -1 ? text.end() : text.next(buffer, len);
                         if (consoleFrame.isSplashVisible()) {
                             for (String dismissal : splashDismissals) {
                                 if (s.contains(dismissal)) {
@@ -282,6 +341,7 @@ public class MessageLog extends JPanel {
                         }
                         out.append(s);
                         out.flush();
+                        if (len == -1) break;
                     }
                 } catch (IOException e) {
                 } finally {
@@ -375,7 +435,7 @@ public class MessageLog extends JPanel {
 
         @Override
         public void flush() {
-            String data = toString();
+            String data = new String(toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
             if (data.length() == 0) return;
             log(data, attributes);
             reset();

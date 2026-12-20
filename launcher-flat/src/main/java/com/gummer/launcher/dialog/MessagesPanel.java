@@ -46,6 +46,8 @@ final class MessagesPanel extends JPanel {
 
     private static final int MAX_LEN = 500;
     private static final int POLL_MS = 4000;
+    /** 19.12.2026: з живим Push розмова все одно перечитується раз на хвилину, про всяк випадок. */
+    private static final long PUSH_SAFETY_MS = 60_000L;
     /** Найширша бульбашка (тексту), логічні пікселі. */
     private static final int BUBBLE_W = 400;
 
@@ -64,6 +66,11 @@ final class MessagesPanel extends JPanel {
     private final JLabel error = new JLabel(" ");
     private final Timer poll;
     private final Runnable listener = () -> SwingUtilities.invokeLater(this::rebuildFriends);
+    /** 19.12.2026: підказка Push «щось нове в мене»: відкриту розмову перечитати одразу. */
+    private final Runnable pushListener = () -> SwingUtilities.invokeLater(this::pushed);
+    private volatile long lastLoadAt;
+    /** Підказка прийшла, поки розмова ще вантажилась: перечитати одразу після відповіді, а не за хвилину. */
+    private boolean pushedWhileLoading;
     /** 29.11.2026: розмови, прочитані наперед у фоні ({@link AccountCache}), дописуються у відкриту розмову. */
     private final Runnable cacheListener = () -> SwingUtilities.invokeLater(this::fromCache);
     /** Повідомлення відкритої розмови (для кешу). */
@@ -132,7 +139,10 @@ final class MessagesPanel extends JPanel {
         });
         input.addActionListener(e -> doSend());
         send.addActionListener(e -> doSend());
-        chat.add(input, "split 2, h 38!, growx, wmin 0");
+        // 18.12.2026: емодзі і «Поділитись збіркою» (гаммер: «ділитись збіркою в чаті та в пп»)
+        chat.add(input, "split 4, h 38!, growx, wmin 0");
+        chat.add(Emoji.picker(input), "h 38!, growx 0");
+        chat.add(BuildShare.button(this::sendText), "h 38!, growx 0");
         chat.add(send, "h 38!, growx 0, wrap");
         counter.setFont(counter.getFont().deriveFont(11.5f));
         counter.setForeground(LookTheme.palette().text3);
@@ -145,8 +155,12 @@ final class MessagesPanel extends JPanel {
 
         add(AccountUi.tip(FunIcon.Kind.SHIELD, tr("friends.msg.privacy")), "span 2, growx, wmin 0");
 
+        // 19.12.2026: з живим з'єднанням Push нове повідомлення приходить підказкою «me» (pushListener), а таймер лише
+        // страховка раз на хвилину; без з'єднання як раніше, раз на 4 с
         poll = new Timer(POLL_MS, e -> {
-            if (isShowing() && current != null && !loading) load(false);
+            if (!isShowing() || current == null || loading) return;
+            if (com.gummer.launcher.account.Push.authed() && System.currentTimeMillis() - lastLoadAt < PUSH_SAFETY_MS) return;
+            load(false);
         });
         rebuildFriends();
     }
@@ -156,6 +170,7 @@ final class MessagesPanel extends JPanel {
         super.addNotify();
         Friends.addListener(listener);
         AccountCache.addListener(cacheListener);
+        com.gummer.launcher.account.Push.addMeListener(pushListener);
         poll.start();
     }
 
@@ -163,6 +178,7 @@ final class MessagesPanel extends JPanel {
     public void removeNotify() {
         Friends.removeListener(listener);
         AccountCache.removeListener(cacheListener);
+        com.gummer.launcher.account.Push.removeMeListener(pushListener);
         poll.stop();
         super.removeNotify();
     }
@@ -299,13 +315,27 @@ final class MessagesPanel extends JPanel {
 
     // ------------------------------------------------------------------ розмова
 
+    private void pushed() {
+        if (!isShowing() || current == null) return;
+        if (loading) pushedWhileLoading = true;
+        else load(false);
+    }
+
+    private void loaded() {
+        loading = false;
+        if (!pushedWhileLoading) return;
+        pushedWhileLoading = false;
+        SwingUtilities.invokeLater(this::pushed);
+    }
+
     private void load(boolean first) {
         final String nick = current;
         final int my = session;
         final long after = lastId;
         loading = true;
+        lastLoadAt = System.currentTimeMillis();
         background(() -> Friends.ask("msg_list", "nick", nick, "after", String.valueOf(after)), resp -> {
-            loading = false;
+            loaded();
             if (my != session) return;
             JsonNode list = resp.path("messages");
             if (first && list.size() == 0 && lastId == 0) {
@@ -324,7 +354,7 @@ final class MessagesPanel extends JPanel {
             // сервер позначив прочитаним: лічильник на «таблетці» оновлюється одразу
             if (hadUnread) Friends.refreshNow();
         }, ex -> {
-            loading = false;
+            loaded();
             if (my != session) return;
             if (first) error.setText(FriendsPanel.errorText(ex));
         });
@@ -359,6 +389,22 @@ final class MessagesPanel extends JPanel {
             }
         };
         b.setOpaque(false);
+        if (com.gummer.launcher.account.Community.SHARE.matcher(text).find() || Emoji.has(text)) {
+            // 18.12.2026: кольорові емодзі і картка збірки
+            Font f = UIManager.getFont("Label.font").deriveFont(13.5f);
+            boolean card = com.gummer.launcher.account.Community.SHARE.matcher(text).find();
+            FontMetrics fm = b.getFontMetrics(f);
+            int w = 0;
+            for (String line : BuildShare.plain(text).split("\n", -1)) w = Math.max(w, fm.stringWidth(line) + fm.getHeight() / 2);
+            w = card ? UIScale.scale(BUBBLE_W) : Math.max(UIScale.scale(40), Math.min(UIScale.scale(BUBBLE_W), w + 8));
+            b.add(BuildShare.sized(BuildShare.body(text, f, mine ? Color.WHITE : LookTheme.palette().text), w));
+            JLabel time = new JLabel(time(at));
+            time.setFont(time.getFont().deriveFont(10.5f));
+            time.setForeground(mine ? new Color(255, 255, 255, 170) : LookTheme.palette().text3);
+            time.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, UIScale.scale(3)));
+            b.add(time, mine ? "alignx right, growx 0" : "alignx left, growx 0");
+            return b;
+        }
         JTextArea t = LookUi.body(text, false);
         t.setFont(UIManager.getFont("Label.font").deriveFont(13.5f));
         t.setForeground(mine ? Color.WHITE : LookTheme.palette().text);
@@ -393,7 +439,11 @@ final class MessagesPanel extends JPanel {
     }
 
     private void doSend() {
-        final String text = input.getText().trim();
+        sendText(input.getText().trim());
+    }
+
+    /** Текст з поля або позначка збірки ({@link BuildShare}): поле очищається лише коли надіслано саме його. */
+    private void sendText(final String text) {
         final String nick = current;
         if (text.isEmpty() || nick == null) return;
         send.setEnabled(false);
@@ -402,7 +452,7 @@ final class MessagesPanel extends JPanel {
         background(() -> Friends.ask("msg_send", "nick", nick, "text", text), resp -> {
             send.setEnabled(true);
             if (my != session) return;
-            input.setText("");
+            if (text.equals(input.getText().trim())) input.setText("");
             input.requestFocusInWindow();
             if (!loading) load(false);
         }, ex -> {

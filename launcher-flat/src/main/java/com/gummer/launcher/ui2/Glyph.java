@@ -18,7 +18,7 @@ import java.io.InputStream;
  * це знаки сервісів: з 20.11.2026 векторні ({@code look.BrandShapes}), раніше вирізки з кнопок у {@code ui/icon/v2/*.png}.
  */
 public enum Glyph {
-    SETTINGS, WIKI, SUPPORT, UPDATE, PLAY, COFFEE, REFRESH, CHEVRON, BOX, WRENCH, PUZZLE, TELEGRAM, DISCORD;
+    SETTINGS, WIKI, SUPPORT, UPDATE, PLAY, COFFEE, REFRESH, CHEVRON, BOX, WRENCH, PUZZLE, TELEGRAM, DISCORD, PATREON;
 
 
     /** Намалювати іконку розміром size x size у точці x, y кольором color. */
@@ -34,6 +34,13 @@ public enum Glyph {
                 double ps = 18 * pen.unit();
                 g2.fill(this == TELEGRAM ? com.gummer.launcher.look.BrandShapes.telegram(pen.originX(), pen.originY(), ps)
                         : com.gummer.launcher.look.BrandShapes.discord(pen.originX(), pen.originY(), ps));
+                return;
+            }
+            if (this == PATREON) {
+                // 18.12.2026: знак Patreon: вертикальна смуга і коло
+                double u = pen.unit(), ox = pen.originX(), oy = pen.originY();
+                g2.fill(new java.awt.geom.Rectangle2D.Double(ox + 2 * u, oy + 2 * u, 3 * u, 14 * u));
+                g2.fill(new java.awt.geom.Ellipse2D.Double(ox + 6.5 * u, oy + 2 * u, 9.5 * u, 9.5 * u));
                 return;
             }
             switch (this) {

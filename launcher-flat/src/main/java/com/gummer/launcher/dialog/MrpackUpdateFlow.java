@@ -23,6 +23,8 @@ import net.miginfocom.swing.MigLayout;
 import javax.swing.*;
 import java.awt.*;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -42,6 +44,51 @@ public final class MrpackUpdateFlow {
     private static final Logger log = Logger.getLogger(MrpackUpdateFlow.class.getName());
 
     private MrpackUpdateFlow() {
+    }
+
+    /**
+     * 19.12.2026: «Перевірити оновлення» модпака (ПКМ на збірці). Без кешу версій у лаунчері; імпортований з файлу модпак
+     * спершу впізнається на сайті ({@link MrpackUpdate#identify}). Є новіша версія: одразу вікно оновлення, як кнопка
+     * «Оновити до ...» у вікні збірки; немає: сповіщення з номером встановленої версії. Спершу було лише в «Бібліотеці»
+     * (тест 156: у звичайному вигляді ПКМ лише перечитувало список), тепер спільне для всіх трьох виглядів.
+     *
+     * @param badges після перевірки: перемалювати значки оновлень
+     * @param refresh після встановлення нової версії: тихо перечитати список збірок
+     */
+    public static void checkNow(final Frame owner, final Launcher launcher, final Instance inst, final Runnable badges,
+                                final Runnable refresh) {
+        final com.google.common.util.concurrent.ListenableFuture<MrpackUpdate.Check> task = launcher.getExecutor().submit(() -> {
+            MrpackUpdate.identify(inst);
+            MrpackUpdate.forgetAll(inst);
+            return MrpackUpdate.canUpdate(inst) ? MrpackUpdate.check(inst) : null;
+        });
+        ObservableFuture<MrpackUpdate.Check> future = new ObservableFuture<MrpackUpdate.Check>(
+                task, new com.skcraft.concurrency.SettableProgress(tr("mrpack.check.status"), -1));
+        final String title = MrpackPacks.titleOf(inst);
+        ProgressDialog.showProgress(owner, future, tr("mrpack.check.title"), tr("mrpack.check.status"));
+        future.addListener(() -> {
+            MrpackUpdate.Check c;
+            try {
+                c = task.get();
+            } catch (Exception e) {
+                Throwable t = e.getCause() != null ? e.getCause() : e;
+                log.log(Level.WARNING, "Modpack update check failed: " + inst.getName(), t);
+                SwingHelper.showErrorDialog(owner, tr("mrpack.check.failed", title), tr("mrpack.update.title"));
+                return;
+            }
+            log.info("Modpack update check for " + inst.getName() + ": " + (c == null ? "not found on CurseForge or Modrinth"
+                    : "installed " + c.currentNumber + ", newest " + (c.newest == null ? "-" : c.newest.number)));
+            com.gummer.launcher.manage.UpdateBadges.recheck(inst, badges);
+            if (c == null) {
+                SwingHelper.showMessageDialog(owner, tr("mrpack.check.unknown", title), tr("mrpack.update.title"),
+                        null, JOptionPane.INFORMATION_MESSAGE);
+            } else if (c.newest != null) {
+                start(owner, launcher, inst, c.newest, i -> InstanceManageDialog.installOnly(owner, launcher, i, refresh));
+            } else {
+                showNotification(owner, owner.getClass(), Notification.Type.SUCCESS,
+                        tr("mrpack.check.latest", title, c.currentNumber == null ? "?" : c.currentNumber));
+            }
+        }, SwingExecutor.INSTANCE);
     }
 
     /** Оновити збірку до {@code target}. {@code done} отримує збірку після успіху (вікно доставляє гру і завантажувач). */
@@ -166,21 +213,33 @@ public final class MrpackUpdateFlow {
         }
         if (gone > 0) panel.add(LookUi.body(tr("mrpack.update.deletedByYou", gone), true), "wmin 0, w 460!");
         final List<MrpackUpdate.Change> conflicts = plan.conflicts();
+        // 19.12.2026 (FTB Continuum 2, 1.0.3 -> 1.2.0: понад 12 тисяч файлів, які гра генерує щозапуску): рядок на теку,
+        // а не на файл; галочки за замовчуванням з плану (MrpackUpdate: версія модпака, окрім особистого і модів)
+        final Map<String, List<MrpackUpdate.Change>> groups = new LinkedHashMap<String, List<MrpackUpdate.Change>>();
+        for (MrpackUpdate.Change ch : conflicts) groups.computeIfAbsent(groupOf(ch), k -> new ArrayList<MrpackUpdate.Change>()).add(ch);
         final List<JCheckBox> boxes = new ArrayList<JCheckBox>();
+        final List<List<MrpackUpdate.Change>> boxed = new ArrayList<List<MrpackUpdate.Change>>();
         if (!conflicts.isEmpty()) {
             JTextArea c = LookUi.body(tr("mrpack.update.conflicts", conflicts.size()), true);
             c.setForeground(p.warn);
             panel.add(c, "wmin 0, w 460!, gaptop 6");
             JPanel list = new JPanel(new MigLayout("insets 4 0 4 0, wrap 1, gap 0 2, fillx", "[grow,fill]", ""));
             list.setOpaque(false);
-            for (MrpackUpdate.Change ch : conflicts) {
+            for (Map.Entry<String, List<MrpackUpdate.Change>> g : groups.entrySet()) {
+                List<MrpackUpdate.Change> items = g.getValue();
+                MrpackUpdate.Change ch = items.get(0);
                 String kind = ch.type == MrpackUpdate.Change.Type.OWN_VERSION ? tr("mrpack.update.ownVersion")
                         : ch.newPath == null ? tr("mrpack.update.changedRemoved") : tr("mrpack.update.changed");
-                JCheckBox b = new JCheckBox("<html>" + SwingHelper.htmlEscape(ch.path) + "&nbsp;&nbsp;<span style=\"color:"
-                        + LookUi.hex(p.text3) + "\">" + SwingHelper.htmlEscape(kind) + "</span></html>", false);
+                String label = items.size() == 1 ? ch.path : tr("mrpack.update.group", g.getKey().substring(g.getKey().indexOf('|') + 1), items.size());
+                if (items.size() > 1) kind = tr("mrpack.update.groupKind");
+                boolean take = true;
+                for (MrpackUpdate.Change x : items) take &= x.takePack;
+                JCheckBox b = new JCheckBox("<html>" + SwingHelper.htmlEscape(label) + "&nbsp;&nbsp;<span style=\"color:"
+                        + LookUi.hex(p.text3) + "\">" + SwingHelper.htmlEscape(kind) + "</span></html>", take);
                 b.setOpaque(false);
                 b.setToolTipText(tr("mrpack.update.takePackTip"));
                 boxes.add(b);
+                boxed.add(items);
                 list.add(b, "wmin 0");
             }
             JScrollPane sp = new JScrollPane(list, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
@@ -196,8 +255,23 @@ public final class MrpackUpdateFlow {
         int r = JOptionPane.showOptionDialog(owner, panel, tr("mrpack.update.title"), JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
         if (r != 0) return false;
-        for (int i = 0; i < conflicts.size(); i++) conflicts.get(i).takePack = boxes.get(i).isSelected();
+        for (int i = 0; i < boxes.size(); i++) {
+            for (MrpackUpdate.Change ch : boxed.get(i)) ch.takePack = boxes.get(i).isSelected();
+        }
         return true;
+    }
+
+    /**
+     * 19.12.2026: група рядка у списку конфліктів. Моди і особисте поштучно (там кожен файл свідомий вибір), решта за
+     * двома першими теками («config/ftbquests», «modern_industrialization/runtime_datagen»), окремо за типом і за тим,
+     * що стоїть галочкою за замовчуванням.
+     */
+    static String groupOf(MrpackUpdate.Change ch) {
+        String path = ch.path;
+        String[] parts = path.split("/");
+        if (ch.type == MrpackUpdate.Change.Type.OWN_VERSION || !ch.takePack || parts.length < 3) return "1|" + path;
+        String folder = parts[0] + "/" + parts[1];
+        return (ch.newPath == null ? "r|" : "c|") + folder;
     }
 
     /** «Повернути попередню версію» (з резервної копії останнього оновлення). */

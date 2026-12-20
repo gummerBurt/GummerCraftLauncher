@@ -54,6 +54,7 @@ final class SkinChip extends JPanel {
         // 17.11.2026: вузька плашка «Скіни» вгорі справа під акаунтом (було «Змінити скін» 200x45 у боковій панелі)
         super(new MigLayout("insets 0 8 0 8, gap 6", "[][]", "[grow, center]"));
         setOpaque(false);
+        putClientProperty(com.gummer.launcher.look.UiPlace.WHOLE, Boolean.TRUE); // 18.12.2026: обводка редактора на всю плашку
         icon = new JLabel(SwingHelper.createIcon(Launcher.class, "default_skin.png", 20, 20));
         text = new JLabel(tr("serverAccount.skinChipShort"));
         text.setForeground(Color.WHITE);

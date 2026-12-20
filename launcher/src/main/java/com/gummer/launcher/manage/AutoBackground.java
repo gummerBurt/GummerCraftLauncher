@@ -156,6 +156,13 @@ public final class AutoBackground {
             }
         }
         if (e == null) e = fromDisk(assetsDir, key); // перший вибір за запуск: те, що показували минулого разу
+        // 17.12.2026 (тест 1.46, гаммер: після перенесення збірки «на секунду з'явився бекграунд гаммервайбу»): ключ це
+        // назва теки, і нова збірка з назвою видаленої (той самий mrpack-26-4) спершу показувала скріншот старої.
+        // Скріншот, якого вже немає (чи він інший), не показувати, а підібрати фон заново
+        if (e != null && !stillThere(e.source)) {
+            ENTRIES.remove(key, e);
+            e = null;
+        }
         BufferedImage now = e != null ? image(e) : null;
         if (e != null && System.currentTimeMillis() - e.checkedAt < RECHECK_MS) return now;
         synchronized (PENDING) {
@@ -181,10 +188,23 @@ public final class AutoBackground {
                 synchronized (PENDING) {
                     waiting = PENDING.remove(key);
                 }
-                if (fresh != null && fresh.image != shown && waiting != null) for (Runnable w : waiting) SwingUtilities.invokeLater(w);
+                // 17.12.2026: і коли фону немає зовсім (стандартний), а вікно чекає ({@link #preparing}): щоб не чекало марно
+                boolean news = fresh != null && (fresh.image != shown || shown == null);
+                if (news && waiting != null) for (Runnable w : waiting) SwingUtilities.invokeLater(w);
             }
         });
         return now;
+    }
+
+    /**
+     * 17.12.2026 (тест 1.46, гаммер: нова збірка «перескакує» через стандартний фон ванілі, а треба «одразу поставити новий»):
+     * фон цієї збірки підбирається вперше і ще не готовий. Вікно тоді не міняє фон на стандартний, а чекає (BackgroundHold);
+     * коли буде готовий, {@link #of} покличе своє сповіщення.
+     */
+    public static boolean preparing(Instance instance) {
+        if (!applies(instance)) return false;
+        String key = key(instance);
+        return PENDING.containsKey(key) && !ENTRIES.containsKey(key);
     }
 
     private static final Map<String, java.util.concurrent.Future<?>> PRELOAD = new ConcurrentHashMap<String, java.util.concurrent.Future<?>>();
@@ -256,6 +276,19 @@ public final class AutoBackground {
     }
 
     /** Картинка запису: з кешу за джерелом (запис міг пережити витіснення картинки, тоді знову не готова). */
+    /** Скріншот джерела ще на місці і той самий (час зміни); панорама й інше: так. */
+    static boolean stillThere(String source) {
+        if (source == null || !source.startsWith("shot:")) return true;
+        int bar = source.lastIndexOf('|');
+        if (bar < 0) return false;
+        File f = new File(source.substring("shot:".length(), bar));
+        try {
+            return f.isFile() && f.lastModified() == Long.parseLong(source.substring(bar + 1));
+        } catch (NumberFormatException ex) {
+            return false;
+        }
+    }
+
     private static BufferedImage image(Entry e) {
         if (e.source == null) return null;
         BufferedImage img = e.image != null ? e.image : IMAGES.get(e.source);

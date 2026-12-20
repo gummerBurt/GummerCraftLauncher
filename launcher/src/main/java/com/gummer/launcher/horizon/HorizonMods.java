@@ -129,6 +129,8 @@ public final class HorizonMods {
         public final Map<String, String> revokedFiles = new LinkedHashMap<String, String>();
         /** Нативних модів у каталозі (не показуються). */
         public int nativeMods;
+        /** Їхні назви, id -> назва: щоб сказати, якого саме мода бракує ({@link NeedsMod}). */
+        public final Map<String, String> nativeNames = new LinkedHashMap<String, String>();
         /** Коли підписано список. */
         public String issuedAt;
         /** Мережа не відповіла, каталог з кешу. */
@@ -137,6 +139,13 @@ public final class HorizonMods {
         public Project find(String id) {
             for (Project p : projects) if (p.id.equals(id)) return p;
             return null;
+        }
+
+        /** Назва мода за id, і нативного теж; невідомий: сам id. */
+        public String title(String id) {
+            Project p = find(id);
+            String name = p != null ? p.name : nativeNames.get(id);
+            return name != null ? name : id;
         }
 
         public String revoked(String id, String sha256) {
@@ -456,6 +465,7 @@ public final class HorizonMods {
             String raw = p.path("kind").asText("");
             if ("native-mod".equals(raw)) {
                 c.nativeMods++;
+                c.nativeNames.put(p.path("id").asText(""), p.path("name").asText(p.path("id").asText("")));
                 continue;
             }
             Kind kind = Kind.of(raw);
@@ -592,6 +602,11 @@ public final class HorizonMods {
      * того, як потрапить у теку гри; старий файл того самого проєкту замінюється.
      */
     public static synchronized Version install(File baseDir, File game, Catalog c, Project p, String mc) throws IOException {
+        return install(baseDir, game, c, p, mc, new java.util.HashSet<String>());
+    }
+
+    private static Version install(File baseDir, File game, Catalog c, Project p, String mc, java.util.Set<String> chain) throws IOException {
+        chain.add(p.id);
         Version v = p.newest(mc);
         if (v == null) throw new IOException(p.name + " has no version for Minecraft " + mc);
         String revoked = c.revoked(p.id, v.sha256);
@@ -610,7 +625,10 @@ public final class HorizonMods {
         }
         Files.write(part.toPath(), data);
         try {
-            if (p.kind == Kind.MOD) checkManifest(part, p.id, v.version);
+            if (p.kind == Kind.MOD) {
+                checkManifest(part, p.id, v.version);
+                fetchMissing(baseDir, game, c, p.id, p.name, part, mc, chain);
+            }
             File dir = new File(game, p.kind.folder);
             dir.mkdirs();
             String name = p.kind == Kind.MOD ? p.id + ".hmod" : v.fileName;
@@ -661,6 +679,39 @@ public final class HorizonMods {
         return trash;
     }
 
+    /** Чи не вимкнено мод у {@code horizon-mods.txt} (рядка немає: увімкнено). */
+    static boolean enabled(File game, String id) {
+        File f = new File(game, MODS_TXT);
+        try {
+            return !f.isFile() || !Files.readAllLines(f.toPath(), StandardCharsets.UTF_8).contains("mod." + id + ":false");
+        } catch (IOException e) {
+            return true;
+        }
+    }
+
+    /**
+     * 16.12.2026 (тікет #453): встановлені моди, з якими гра точно не запуститься, бо потрібного їм мода немає і в
+     * каталозі його не встановити: id -> назва потрібного. Без мережі (каталог з кешу).
+     */
+    public static Map<String, String> blocked(File baseDir, File game, String mc) {
+        Map<String, String> out = new LinkedHashMap<String, String>();
+        Catalog c = null;
+        for (Map.Entry<String, JsonNode> e : installed(game).entrySet()) {
+            if (Kind.of(e.getValue().path("kind").asText("")) != Kind.MOD || !enabled(game, e.getKey())) continue;
+            try {
+                for (String dep : required(manifest(new File(new File(game, Kind.MOD.folder), e.getValue().path("file").asText(""))))) {
+                    if (present(game, dep)) continue;
+                    if (c == null) c = catalog(baseDir, false);
+                    Project need = c.find(dep);
+                    if (need == null || need.kind != Kind.MOD || need.newest(mc) == null) out.put(e.getKey(), c.title(dep));
+                }
+            } catch (IOException ex) {
+                log.log(Level.INFO, "Horizon mods: dependencies of " + e.getKey() + " not checked", ex);
+            }
+        }
+        return out;
+    }
+
     /** Рядок {@code mod.<id>:true|false} у {@code horizon-mods.txt} (решта рядків як були). */
     static void setEnabled(File game, String id, boolean on) throws IOException {
         File f = new File(game, MODS_TXT);
@@ -681,23 +732,117 @@ public final class HorizonMods {
 
     /** {@code horizon-mod.toml} у {@code .hmod} (zip) має той самий id і версію, що в каталозі. */
     static void checkManifest(File hmod, String id, String version) throws IOException {
+        String toml;
+        try {
+            toml = manifest(hmod);
+        } catch (java.util.zip.ZipException e) {
+            throw new IOException(id + ": the file is not a mod package");
+        }
+        if (toml.isEmpty()) throw new IOException(id + ": the file has no horizon-mod.toml");
+        String fid = topLevel(toml, "id"), fver = topLevel(toml, "version");
+        if (!id.equals(fid)) throw new IOException(id + ": the file says it is " + fid);
+        if (fver != null && !version.equals(fver)) throw new IOException(id + ": the file says it is version " + fver + ", the registry " + version);
+    }
+
+    /** Текст {@code horizon-mod.toml} з пакета; порожній рядок, якщо його немає. */
+    static String manifest(File hmod) throws IOException {
         try (ZipFile z = new ZipFile(hmod)) {
             ZipEntry e = z.getEntry("horizon-mod.toml");
-            if (e == null) throw new IOException(id + ": the file has no horizon-mod.toml");
-            String toml;
+            if (e == null) return "";
             try (InputStream in = z.getInputStream(e)) {
                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
                 byte[] buf = new byte[8192];
                 int n;
                 while ((n = in.read(buf)) > 0 && out.size() < (1 << 20)) out.write(buf, 0, n);
-                toml = new String(out.toByteArray(), StandardCharsets.UTF_8);
+                return new String(out.toByteArray(), StandardCharsets.UTF_8);
             }
-            String fid = topLevel(toml, "id"), fver = topLevel(toml, "version");
-            if (!id.equals(fid)) throw new IOException(id + ": the file says it is " + fid);
-            if (fver != null && !version.equals(fver)) throw new IOException(id + ": the file says it is version " + fver + ", the registry " + version);
-        } catch (java.util.zip.ZipException e) {
-            throw new IOException(id + ": the file is not a mod package");
         }
+    }
+
+    /**
+     * 16.12.2026 (тікет #453): моду потрібен інший мод, якого наш лаунчер встановити не може: у каталозі він нативний
+     * (збирається з вихідного коду) або його там немає.
+     */
+    public static final class NeedsMod extends IOException {
+        public final String need;
+
+        NeedsMod(String name, String need) {
+            super(name + " needs " + need + ", which this launcher cannot install");
+            this.need = need;
+        }
+    }
+
+    /**
+     * 16.12.2026 (тікет #453, Ocean's Delight без Farmer's Delight): Horizon не запускається зовсім, якщо моду бракує
+     * обов'язкової залежності («mod load refused: oceansdelight requires missing mod farmersdelight»), а в каталозі
+     * залежностей немає, вони лише в {@code horizon-mod.toml}. Потрібне з каталогу встановлюється разом, а якщо це
+     * неможливо, {@link NeedsMod}. Версію залежності не звіряємо: у каталозі береться найновіша.
+     */
+    private static void fetchMissing(File baseDir, File game, Catalog c, String id, String name, File hmod, String mc,
+                                     java.util.Set<String> chain) throws IOException {
+        for (String dep : required(manifest(hmod))) {
+            if (chain.contains(dep) || present(game, dep)) continue;
+            Project need = c.find(dep);
+            Version v = need == null || need.kind != Kind.MOD ? null : need.newest(mc);
+            if (v == null || c.revoked(dep, v.sha256) != null) {
+                throw new NeedsMod(name, c.title(dep));
+            }
+            log.info("Horizon mods: " + id + " needs " + dep + ", installing it too");
+            install(baseDir, game, c, need, mc, chain);
+        }
+    }
+
+    /** Чи є в {@code horizon-mods} мод з таким id (встановлений звідси чи покладений руками). */
+    static boolean present(File game, String id) {
+        File[] files = new File(game, Kind.MOD.folder).listFiles();
+        if (files == null) return false;
+        for (File f : files) {
+            if (!f.getName().toLowerCase(Locale.ROOT).endsWith(".hmod")) continue;
+            try {
+                if (id.equals(topLevel(manifest(f), "id"))) return true;
+            } catch (IOException | RuntimeException e) {
+                log.log(Level.FINE, "Horizon mods: " + f + " is unreadable", e);
+            }
+        }
+        return false;
+    }
+
+    private static final java.util.regex.Pattern QUOTED = java.util.regex.Pattern.compile("\"[^\"]*\"|'[^']*'");
+    private static final java.util.regex.Pattern OPTIONAL = java.util.regex.Pattern.compile("\\boptional\\s*=\\s*true\\b");
+    private static final java.util.regex.Pattern SERVER_ONLY = java.util.regex.Pattern.compile("\\bside\\s*=\\s*[\"']server[\"']");
+
+    /**
+     * Id обов'язкових залежностей з {@code horizon-mod.toml}: {@code x = "^1"}, {@code x = { version = "^1", optional = true }}
+     * у таблиці {@code [dependencies]} або окрема таблиця {@code [dependencies.x]}. Необов'язкові і лише для сервера ні.
+     */
+    static java.util.Set<String> required(String toml) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<String>();
+        boolean table = false;
+        String own = null;
+        for (String line : toml.split("\\r?\\n")) {
+            String t = line.trim();
+            if (t.isEmpty() || t.startsWith("#")) continue;
+            if (t.startsWith("[")) {
+                int end = t.indexOf(']');
+                String head = end < 0 ? "" : t.substring(1, end).trim();
+                table = "dependencies".equals(head);
+                own = head.startsWith("dependencies.") ? unquote(head.substring("dependencies.".length())) : null;
+                if (own != null && ID.matcher(own).matches()) out.add(own);
+                continue;
+            }
+            boolean skip = OPTIONAL.matcher(QUOTED.matcher(t).replaceAll("''")).find() || SERVER_ONLY.matcher(t).find();
+            if (own != null) {
+                if (skip) out.remove(own);
+            } else if (table && !skip && t.indexOf('=') > 0) {
+                String id = unquote(t.substring(0, t.indexOf('=')));
+                if (ID.matcher(id).matches()) out.add(id);
+            }
+        }
+        return out;
+    }
+
+    private static String unquote(String s) {
+        return s.trim().replaceAll("^[\"']|[\"']$", "");
     }
 
     /** Значення ключа до першої таблиці {@code [...]} у TOML ({@code key = "value"}). */
@@ -744,6 +889,10 @@ public final class HorizonMods {
                     Version v = install(baseDir, game, c, p, mc);
                     log.info("Horizon mods: " + id + " updated to " + v.version);
                     updated++;
+                } else if (p != null && p.kind == Kind.MOD && enabled(game, id)) {
+                    // 16.12.2026 (тікет #453): мод, встановлений раніше без потрібного йому: докачати, якщо можна
+                    fetchMissing(baseDir, game, c, id, p.name, new File(new File(game, p.kind.folder), e.getValue().path("file").asText("")), mc,
+                            new java.util.HashSet<String>(java.util.Collections.singleton(id)));
                 }
             } catch (IOException ex) {
                 log.log(Level.INFO, "Horizon mods: " + id + " not updated", ex);

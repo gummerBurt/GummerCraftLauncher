@@ -41,26 +41,59 @@ public final class RedirectGuard {
 
     /** Чи діє на цей процес заборона читати junction. Не Windows, стара Windows чи збій: false. */
     public static boolean active() {
+        return Boolean.TRUE.equals(state());
+    }
+
+    /**
+     * true: захист діє, false: не діє, null: невідомо (стара Windows без цієї політики, JNA не завантажилась). 17.12.2026
+     * (тікет #472): раніше збій ішов у FINE, тож у лозі гравця не було видно, чи лаунчер узагалі перевіряв захист.
+     */
+    static Boolean state() {
+        if (!System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows")) return false;
         try {
-            if (!System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows")) return false;
             Kernel k = Native.load("kernel32", Kernel.class);
             IntByReference flags = new IntByReference();
-            return k.GetProcessMitigationPolicy(k.GetCurrentProcess(), REDIRECTION_TRUST, flags, 4) && (flags.getValue() & 1) != 0;
+            if (!k.GetProcessMitigationPolicy(k.GetCurrentProcess(), REDIRECTION_TRUST, flags, 4)) {
+                log.info("Redirection guard: unknown, GetProcessMitigationPolicy failed, error " + Native.getLastError());
+                return null;
+            }
+            return (flags.getValue() & 1) != 0;
         } catch (Throwable t) {
-            log.log(Level.FINE, "Redirection policy unknown", t);
-            return false;
+            log.log(Level.INFO, "Redirection guard: unknown, " + t, t);
+            return null;
         }
     }
 
     /** Відкрити лаунчер заново через Провідник, якщо потрібно. true: новий відкривається, цей має завершитись. */
     public static boolean reopenIfNeeded() {
         File app = LauncherJreUpdate.appDir(true);
+        Boolean on = state();
+        // 17.12.2026 (тікет #472): стан захисту в лозі на кожному старті, щоб наступний вильот «os error 448» було з чим звірити
+        log.info("Redirection guard: " + (on == null ? "unknown" : on ? "on" : "off") + ", install " + (app != null ? app : "not found"));
         if (app == null) return false;
         File mark = new File(app, "reopened.txt");
-        if (!active()) {
+        if (!Boolean.TRUE.equals(on)) {
             clear(mark);
             return false;
         }
+        return reopen(new File(app, "GummerCraft.exe"), mark, System.currentTimeMillis());
+    }
+
+    /** Чи може лаунчер відкрити себе заново через Провідник (встановлений exe, Windows). */
+    public static boolean canReopen() {
+        return LauncherJreUpdate.appDir(true) != null;
+    }
+
+    /**
+     * 17.12.2026 (тікет #472): кнопка у вікні вильоту «os error 448». Лаунчер міг не побачити захисту встановлювача
+     * (перевірка не вдалась, стара відмітка), а Horizon уже впав: гравець сам просить відкрити лаунчер як з ярлика.
+     * Без перевірки 5 хвилин. true: новий відкривається, цей має завершитись.
+     */
+    public static boolean reopenNow() {
+        File app = LauncherJreUpdate.appDir(true);
+        if (app == null) return false;
+        File mark = new File(app, "reopened.txt");
+        clear(mark);
         return reopen(new File(app, "GummerCraft.exe"), mark, System.currentTimeMillis());
     }
 

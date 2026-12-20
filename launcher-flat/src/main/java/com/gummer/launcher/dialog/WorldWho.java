@@ -51,6 +51,7 @@ final class WorldWho {
         ButtonGroup g = new ButtonGroup();
         g.add(all);
         g.add(chosen);
+        com.gummer.launcher.look.GroupKeys.install(g);
         boolean only = Friends.worldOnlyChosen();
         (only ? chosen : all).setSelected(true);
         JButton pick = LookUi.secondary(new JButton(pickText()));

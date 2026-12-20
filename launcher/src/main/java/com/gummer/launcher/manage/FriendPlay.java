@@ -184,6 +184,8 @@ public final class FriendPlay {
             r.voice = v != null ? v : installOne(VOICE, game, loaders, dir, r);
         }
         if (r.slug != null) configure(instance, r.slug, r, offlineFriend);
+        // 19.12.2026 (тікет #508): LAN World Plug-n-Play для Quilt приніс Quilted Fabric API, а в збірці вже був Fabric API
+        PreLaunchCheck.dropFabricApi(instance);
         FriendReady.recheck(instance); // 26.11.2026: значок «готово до гри з другом» у списку і на «Робочому столі»
         log.info("Friend play " + mode + " for " + instance.getName() + ": " + r.mod + (r.alreadyHad ? " (had)" : "")
                 + ", voice " + r.voice + ", files " + r.installedFiles + ", notes " + r.notes + ", worlds " + r.worldsConfigured);

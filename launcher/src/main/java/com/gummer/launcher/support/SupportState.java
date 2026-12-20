@@ -14,6 +14,12 @@ import java.util.List;
 public class SupportState {
     /** source_id контакту в Chatwoot (видає сервер при першому зверненні). */
     public String sourceId;
+    /**
+     * 19.12.2026, тест гаммера (158): «Був тестом, перейшов на гаммер. Пишу в підтримку - пвд прийшло від теста». Чий це
+     * стан: нік акаунта GummerCraft. null: звернення без акаунта або зі старішого лаунчера, дістається першому, хто
+     * ввійде (див. {@code SupportService.switchAccount}). Стан інших акаунтів лежить у {@code support-accounts.json}.
+     */
+    public String account;
     public String nick;
     public String contact;
     /** Номер останньої розмови (display_id) і її тема. */

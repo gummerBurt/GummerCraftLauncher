@@ -9,14 +9,21 @@ import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.image.BufferedImage;
 
-public class CustomImageButton extends JButton {
+public class CustomImageButton extends JButton implements UiFace {
 
     CustomImageButton instance = this;
     Icon defaultIcon;
     Icon hoverIcon;
+    /** 16.12.2026 ~19:00: картинка кнопки як є (для малювання меншою, ніж задумано) і своя картинка гравця. */
+    private BufferedImage source, hoverSource, faceIcon;
+    private int iconW, iconH;
+    private Rectangle drawn;
 
     public CustomImageButton(BufferedImage icon, int width, int height, String tooltip) {
         super(null, null);
+        source = icon;
+        iconW = width;
+        iconH = height;
         // 20.11.2026: картинка готується у фізичних пікселях екрана (CrispIcon), а не в логічних з розтягуванням
         // Java на 125-150%, тож піксельні написи кнопок не розмиваються
         defaultIcon = new com.skcraft.launcher.swing.CrispIcon(icon, width, height);
@@ -73,10 +80,89 @@ public class CustomImageButton extends JButton {
         shown = icon;
         shownW = width;
         shownH = height;
+        source = icon;
+        hoverSource = null;
+        iconW = width;
+        iconH = height;
         defaultIcon = (Icon) r[2];
         hoverIcon = (Icon) r[3];
         setDisabledIcon((Icon) r[4]);
         setIcon(hovered ? hoverIcon : defaultIcon);
+    }
+
+    // ------------------------------------------------------------------ 16.12.2026 ~19:00: редактор інтерфейсу
+
+    /** Підпис, рамка і фон намальовані в самій картинці: окремо їх не сховати, лише замінити всю картинку своєю. */
+    @Override
+    public void setFace(Face face) {
+        BufferedImage icon = face != null ? face.icon : null;
+        if (icon == faceIcon) return;
+        faceIcon = icon;
+        repaint();
+    }
+
+    @Override
+    public boolean faceText() {
+        return false;
+    }
+
+    @Override
+    public boolean faceFrame() {
+        return false;
+    }
+
+    @Override
+    public boolean faceBack() {
+        return false;
+    }
+
+    /** Де намальована картинка, коли кнопка не звичайна (своя картинка чи менша за картинку), інакше null. */
+    public Rectangle drawnRect() {
+        return drawn;
+    }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        Insets in = getInsets();
+        int aw = getWidth() - in.left - in.right, ah = getHeight() - in.top - in.bottom;
+        boolean hover = getModel().isRollover() || getIcon() == hoverIcon;
+        boolean pressed = getModel().isPressed() && getModel().isArmed();
+        if (faceIcon != null) {
+            // своя картинка на всю кнопку (поля кнопки теж, бо гравець малює кнопку цілком)
+            drawn = fitRect(faceIcon, 0, 0, getWidth(), getHeight());
+            UiFace.paintIcon((Graphics2D) g, faceIcon, 0, 0, getWidth(), getHeight(), hover && isEnabled(), pressed);
+            return;
+        }
+        // лише кнопка, якій редактор змінив розмір (UiFace.SIZED): деінде все як було
+        if (source != null && Boolean.TRUE.equals(getClientProperty(UiFace.SIZED)) && (aw < iconW - 1 || ah < iconH - 1) && aw > 0 && ah > 0) {
+            // кнопку зробили меншою за картинку (редактор інтерфейсу): картинка зменшується, а не обрізається
+            BufferedImage img = !isEnabled() ? source : hover ? hovered() : source;
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                if (!isEnabled()) g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.5f));
+                drawn = fitRect(img, in.left, in.top, aw, ah);
+                UiFace.paintIcon(g2, img, in.left, in.top, aw, ah, false, false);
+            } finally {
+                g2.dispose();
+            }
+            return;
+        }
+        drawn = null;
+        super.paintComponent(g);
+    }
+
+    private BufferedImage hovered() {
+        if (hoverSource == null && source != null) {
+            Image h = getHoveredImage(source);
+            hoverSource = h instanceof BufferedImage ? (BufferedImage) h : source;
+        }
+        return hoverSource != null ? hoverSource : source;
+    }
+
+    private static Rectangle fitRect(BufferedImage img, int x, int y, int w, int h) {
+        double k = Math.min(w / (double) img.getWidth(), h / (double) img.getHeight());
+        int iw = (int) Math.round(img.getWidth() * k), ih = (int) Math.round(img.getHeight() * k);
+        return new Rectangle(x + (w - iw) / 2, y + (h - ih) / 2, iw, ih);
     }
 
     public static Image getResizedImage(BufferedImage icon, int width, int height) {

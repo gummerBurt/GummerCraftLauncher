@@ -212,7 +212,7 @@ final class WaitWindow {
             int d = Math.min(getWidth(), getHeight()) - 6, x = (getWidth() - d) / 2, y = (getHeight() - d) / 2;
             g.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g.setColor(LookTheme.palette().line);
-            g.drawOval(x, y, d, d);
+            g.drawOval(x, y, d, d); // edge-ok: під дугою того самого кола, далеко від краю
             g.setColor(new Color(0xF0A43A));
             int a = (int) ((System.currentTimeMillis() / 4) % 360);
             g.drawArc(x, y, d, d, -a, 100);
@@ -231,9 +231,7 @@ final class WaitWindow {
             Graphics2D g = (Graphics2D) g0.create();
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             int d = Math.min(getWidth(), getHeight()) - 8, x = (getWidth() - d) / 2, y = (getHeight() - d) / 2;
-            g.setStroke(new BasicStroke(2f));
-            g.setColor(LookTheme.palette().line);
-            g.drawOval(x, y, d, d);
+            com.gummer.launcher.look.Edge.pill(g, x - 1, y - 1, d + 2, d + 2, d + 2, null, LookTheme.palette().line, 2.0);
             g.dispose();
         }
     }

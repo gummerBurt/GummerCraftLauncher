@@ -39,6 +39,13 @@ public class FlatLauncherFrame extends LauncherFrameFlat {
         if (backgroundPanel != null) {
             backgroundPanel.setSplashAvoid(splashAvoid());
             LayoutEditor.install(this, backgroundPanel, new java.io.File(launcher.getBaseDir(), "launcher/frame-edit"));
+            // 16.12.2026: редактор інтерфейсу гравця тягає логотип і фон вибраної збірки
+            if (uiPlace() != null) {
+                uiPlace().setScenery(backgroundPanel.scenery());
+                backgroundPanel.setDecorPainter(uiPlace()::paintDecor); // свої картинки гравця під кнопками
+                final com.gummer.launcher.look.UiPlace place = uiPlace();
+                backgroundPanel.setSplashText(place::splashText); // 16.12.2026 ~19:00: свій пульсуючий текст
+            }
         }
 
         // одразу вигляд останньої вибраної збірки (ще до завантаження списку збірок) - без "стандартний, а потім перемикання"
@@ -56,12 +63,24 @@ public class FlatLauncherFrame extends LauncherFrameFlat {
 
         // фон міняється разом із вибраною збіркою (FlatBackgroundPanel.showPack); перший вибір після старту - без переходу
         getInstancesTable().getSelectionModel().addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting()) updatePackBackground();
+            if (e.getValueIsAdjusting()) return;
+            pageLeaving(); // 19.12.2026: знімок вікна до зміни фону і сторінки
+            updatePackBackground();
         });
         updatePackBackground();
     }
 
     private boolean firstSelection = true;
+
+    @Override
+    protected void freezePage() {
+        if (backgroundPanel != null) backgroundPanel.freezePage();
+    }
+
+    @Override
+    protected void pageSwapped() {
+        if (backgroundPanel != null) backgroundPanel.startPage();
+    }
 
     @Override
     protected void sidebarWidthChanged(int width) {
@@ -71,6 +90,11 @@ public class FlatLauncherFrame extends LauncherFrameFlat {
     @Override
     protected void packArtChanged() {
         updatePackBackground();
+    }
+
+    /** 16.12.2026: свій логотип збірки з редактора інтерфейсу (InstanceArt.logo), як і свій фон лише у «Встановлених». */
+    private java.awt.image.BufferedImage packLogo(com.skcraft.launcher.Instance selected) {
+        return launcher.getConfig().isInstalledOnly() ? com.gummer.launcher.manage.InstanceArt.logo(selected) : null;
     }
 
     /**
@@ -98,6 +122,15 @@ public class FlatLauncherFrame extends LauncherFrameFlat {
         });
     }
 
+    /** 16.12.2026: фон «Робочого столу» змінився (меню «Оформлення столу»). */
+    @Override
+    protected void desktopBackgroundChanged() {
+        updatePackBackground();
+    }
+
+    /** 17.12.2026: нова збірка чекає свій фон, а не перескакує через стандартний. */
+    private final BackgroundHold hold = new BackgroundHold();
+
     private void updatePackBackground() {
         if (backgroundPanel == null) return;
         com.skcraft.launcher.Instance selected = getSelectedInstance();
@@ -106,7 +139,10 @@ public class FlatLauncherFrame extends LauncherFrameFlat {
         // (раніше лишався фон і лого попередньої збірки, напр. StalDayZ), вибір не запам'ятовується
         if (com.skcraft.launcher.swing.InstanceTableModel.isBrowser(selected)) {
             if (!restoringSelection) com.gummer.launcher.manage.ListMemory.remember(launcher.getConfig(), selected); // 17.11.2026: Modrinth теж пам'ять «Усі»
-            backgroundPanel.showPack(com.skcraft.launcher.swing.InstanceTableModel.isCurseRow(selected) ? FlatBackgroundPanel.CURSE_LOOK // 24.11.2026: свій фон CurseForge
+            if (com.skcraft.launcher.swing.InstanceTableModel.isDesktopRow(selected)) { // 16.12.2026: свій фон столу на все вікно
+                backgroundPanel.showDesktop(com.gummer.launcher.dialog.DesktopPage.windowBackground(),
+                        com.gummer.launcher.dialog.DesktopPage.backgroundFit(), !firstSelection);
+            } else backgroundPanel.showPack(com.skcraft.launcher.swing.InstanceTableModel.isCurseRow(selected) ? FlatBackgroundPanel.CURSE_LOOK // 24.11.2026: свій фон CurseForge
                     : com.skcraft.launcher.swing.InstanceTableModel.isDesktopRow(selected) ? FlatBackgroundPanel.DESKTOP_LOOK // 25.11.2026: свій фон «Робочого столу»
                     : FlatBackgroundPanel.BROWSER_LOOK, !firstSelection, null);
             firstSelection = false;
@@ -123,7 +159,9 @@ public class FlatLauncherFrame extends LauncherFrameFlat {
                 : selected.isForgeLike() ? com.gummer.launcher.forge.ForgeVersions.kindOf(selected).group : name;
         // 17.11.2026 ~23:35 (власник: «Усі хибно підтягує картинки з модпаків ... цим бекграундам місце у встановлених»):
         // у «Усі» рядок розділу показує оформлення свого завантажувача, навіть якщо у виборі версії модпак; свій фон лише у «Встановлених»
-        backgroundPanel.showPack(look, !firstSelection, packArt(selected));
+        java.awt.image.BufferedImage art = packArt(selected);
+        if (!hold.keep(selected, art, firstSelection, this::updatePackBackground))
+        backgroundPanel.showPack(look, !firstSelection, art, uiScene(selected), packLogo(selected)); // 16.12.2026: і логотип та фон гравця
         showPackButtons(look != null ? look.toLowerCase(java.util.Locale.ROOT) : null);
         firstSelection = false;
 

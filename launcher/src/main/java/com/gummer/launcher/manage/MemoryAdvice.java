@@ -46,7 +46,8 @@ public final class MemoryAdvice {
 
     /** Порада за кількістю модів, без урахування пам'яті ПК. */
     public static int forMods(int mods) {
-        if (mods <= 0) return 2048;
+        // 19.12.2026 (тікет #501: Fabric 1.15, 8 легких модів, ПК 4 ГБ, а помічник радив 3 ГБ): до 15 модів досить 2 ГБ
+        if (mods <= 15) return 2048;
         if (mods <= 40) return 3072;
         if (mods <= 100) return 4096;
         if (mods <= 200) return 6144;

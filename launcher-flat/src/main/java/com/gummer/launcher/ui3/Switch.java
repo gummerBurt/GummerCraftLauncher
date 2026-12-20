@@ -42,9 +42,7 @@ public class Switch extends JCheckBox {
                 int d = TH - 6;
                 g2.fillOval(on ? tx + TW - d - 3 : tx + 3, ty + 3, d, d);
                 if (isFocusOwner() && keyboardFocus) {
-                    g2.setColor(Ui.FOCUS);
-                    g2.setStroke(new BasicStroke(2f));
-                    g2.drawRoundRect(tx - 2, ty - 2, TW + 3, TH + 3, TH + 4, TH + 4);
+                    com.gummer.launcher.look.Edge.pill(g2, tx - 3, ty - 3, TW + 6, TH + 6, TH + 6, null, Ui.FOCUS, 2.0);
                 }
                 g2.dispose();
             }

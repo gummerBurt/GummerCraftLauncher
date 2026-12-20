@@ -17,6 +17,7 @@ import java.nio.file.StandardCopyOption;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -66,7 +67,7 @@ public final class Worlds {
 
     /** Останній зіграний світ збірки, або null. */
     public static File last(Instance instance) {
-        if (instance == null || !instance.isLocal() || !instance.isInstalled()) return null;
+        if (!InstanceCopies.ready(instance)) return null;
         List<File> l = list(instance);
         return l.isEmpty() ? null : l.get(0);
     }
@@ -97,8 +98,38 @@ public final class Worlds {
 
     /** Тека бекапів цієї збірки. */
     public static File backupsDir(Launcher launcher, Instance instance) {
-        String name = instance.getName().replaceAll("[^A-Za-z0-9._-]+", "_");
-        return new File(new File(launcher.getBaseDir(), BACKUPS), name);
+        return new File(new File(launcher.getBaseDir(), BACKUPS), dirName(instance));
+    }
+
+    private static String dirName(Instance instance) {
+        return instance.getName().replaceAll("[^A-Za-z0-9._-]+", "_");
+    }
+
+    /**
+     * 16.12.2026 (гаммер: «я забекапив світ, а де він - хз. В лаунчері мав би бути доступний список бекапів світів»):
+     * бекапи всіх збірок, від новішого, разом з тими, чиєї збірки вже немає.
+     */
+    public static List<File> allBackups(Launcher launcher) {
+        List<File> out = new ArrayList<File>();
+        File[] dirs = new File(launcher.getBaseDir(), BACKUPS).listFiles(File::isDirectory);
+        if (dirs == null) return out;
+        for (File dir : dirs) {
+            File[] zips = dir.listFiles(f -> f.isFile() && f.getName().toLowerCase(Locale.ROOT).endsWith(".zip"));
+            if (zips != null) out.addAll(Arrays.asList(zips));
+        }
+        Collections.sort(out, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+        return out;
+    }
+
+    /** Збірка, з якої зроблено бекап (за текою в {@value #BACKUPS}), або null: її вже немає. */
+    public static Instance backupOwner(Launcher launcher, File zip) {
+        String dir = zip.getAbsoluteFile().getParentFile().getName();
+        synchronized (launcher.getInstances()) {
+            for (Instance i : launcher.getInstances().getInstances()) {
+                if (i.isLocal() && dirName(i).equals(dir)) return i;
+            }
+        }
+        return null;
     }
 
     /** Бекапи світів цієї збірки, від новішого. */
@@ -212,6 +243,50 @@ public final class Worlds {
     }
 
     /**
+     * 16.12.2026 (гаммер: «скопіювати світ, чи повністю перенести»): скопіювати, звірити копію з оригіналом і лише тоді
+     * прибрати оригінал у кошик. Не збіглось, світ відкрито чи кошика немає: оригінал лишається (перевіряти
+     * {@code world.exists()}).
+     */
+    public static File moveTo(File world, Instance target) throws IOException {
+        File to = copyTo(world, target);
+        if (same(world, to)) dropOriginal(world);
+        return to;
+    }
+
+    /** Прибрати в кошик світ, чию копію вже звірено ({@link #same}). */
+    static void dropOriginal(File world) {
+        boolean ok = !WorldImport.isOpen(world) && GamePrevious.trash(world) && !world.exists();
+        log.info(ok ? "Original world is in the recycle bin: " + world : "Original world stays: " + world);
+    }
+
+    /** Чи однаковий вміст, байт у байт (без session.lock). Посилання всередині: false, копія їх не повторює. */
+    static boolean same(File a, File b) throws IOException {
+        java.nio.file.attribute.BasicFileAttributes at = Files.readAttributes(a.toPath(),
+                java.nio.file.attribute.BasicFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        if (at.isSymbolicLink() || at.isOther()) return false;
+        if (at.isDirectory()) {
+            String[] x = a.list((d, n) -> !n.equals("session.lock")), y = b.list((d, n) -> !n.equals("session.lock"));
+            if (x == null || y == null || x.length != y.length) return false;
+            for (String n : x) if (!same(new File(a, n), new File(b, n))) return false;
+            return true;
+        }
+        if (!b.isFile() || a.length() != b.length()) return false;
+        // довжини однакові, тож досить порівняти шматками
+        byte[] x = new byte[1 << 16], y = new byte[1 << 16];
+        try (java.io.DataInputStream p = new java.io.DataInputStream(new FileInputStream(a));
+             java.io.DataInputStream q = new java.io.DataInputStream(new FileInputStream(b))) {
+            for (long left = a.length(); left > 0; ) {
+                int n = (int) Math.min(left, x.length);
+                p.readFully(x, 0, n);
+                q.readFully(y, 0, n);
+                if (!Arrays.equals(x, y)) return false; // хвіст від попереднього шматка в обох однаковий
+                left -= n;
+            }
+            return true;
+        }
+    }
+
+    /**
      * Порівняти версії гри: від'ємне, якщо {@code a} старіша за {@code b}. Світ з новішої гри в старішій може
      * зіпсуватись, тож вікно попереджає. Невідомі версії: 0.
      */
@@ -224,6 +299,19 @@ public final class Worlds {
             if (p != q) return p < q ? -1 : 1;
         }
         return 0;
+    }
+
+    /**
+     * 16.12.2026 (гаммер: «з 26.4 на 26.1 прям таки небезпечно? між номерними вниз вірю (26.3 --> 1.18)»): обидві версії
+     * з однієї річної лінійки (26.x і 26.y). Тоді попередження про старішу гру м'якше: гра офіційно такого не підтримує,
+     * новіші блоки та предмети зникнуть, але це не перескок через кілька років. Старі 1.x сюди не входять навмисно: у
+     * 1.21.x формат світу мінявся сильно (DataVersion 1.21.1 3955, 1.21.11 4671, більше, ніж від 26.1 до 26.4).
+     */
+    public static boolean sameLine(String a, String b) {
+        if (a == null || b == null) return false;
+        String x = a.split("[.-]")[0], y = b.split("[.-]")[0];
+        int n = num(x);
+        return n >= 26 && x.equals(y);
     }
 
     private static int num(String s) {
@@ -249,7 +337,7 @@ public final class Worlds {
         }
     }
 
-    private static File unique(File dir, String name) {
+    static File unique(File dir, String name) {
         String clean = name.replaceAll("[\\\\/:*?\"<>|]+", "_").trim();
         if (clean.isEmpty()) clean = "World";
         File f = new File(dir, clean);
@@ -257,13 +345,13 @@ public final class Worlds {
         return f;
     }
 
-    private static File safe(File base, String rel) throws IOException {
+    static File safe(File base, String rel) throws IOException {
         File f = new File(base, rel).getCanonicalFile();
         if (!f.toPath().startsWith(base.getCanonicalFile().toPath())) throw new IOException("Bad path in the backup: " + rel);
         return f;
     }
 
-    private static void deleteTree(File f) {
+    static void deleteTree(File f) {
         File[] kids = f.listFiles();
         if (kids != null) for (File k : kids) deleteTree(k);
         f.delete();

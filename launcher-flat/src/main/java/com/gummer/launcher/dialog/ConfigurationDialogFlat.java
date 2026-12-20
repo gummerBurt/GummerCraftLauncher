@@ -210,6 +210,7 @@ public class ConfigurationDialogFlat extends JDialog {
         JPanel lookCard = section(SharedLocale.tr("settings.look.title"), SharedLocale.tr("settings.look.desc"));
         lookCard.add(createLookTiles(), "gaptop 8, wmin 0");
         general.add(lookCard);
+        general.add(createUiEditCard()); // 16.12.2026: редактор інтерфейсу гравця
 
         JPanel langCard = section(SharedLocale.tr("settings.lang.title"), SharedLocale.tr("settings.lang.desc"));
         langCard.add(createLangTiles(), "gaptop 8, wmin 0");
@@ -693,6 +694,34 @@ public class ConfigurationDialogFlat extends JDialog {
     }
 
     /** 02.12.2026: «Ярлик на робочому столі»: кнопка ставить (чи перезаписує) GummerCraft.lnk. */
+    /**
+     * 16.12.2026 (гаммер: «редактор інтерфейсу ... два режими - вкл та викл»): кнопка вмикає редактор у головному
+     * вікні (look.UiPlace). Налаштування зберігаються і вікно закривається, як при зміні вигляду. У Бібліотеці
+     * редактора немає: замість кнопки пояснення.
+     */
+    private JPanel createUiEditCard() {
+        JPanel c = section(SharedLocale.tr("settings.uiedit.title"), SharedLocale.tr("settings.uiedit.desc"));
+        boolean library = com.gummer.launcher.FancyLauncher.LOOK_LIBRARY.equals(config.getLauncherLook());
+        com.gummer.launcher.look.UiPlace place = com.gummer.launcher.look.UiPlace.current();
+        if (library || place == null || !place.canEdit()) {
+            // 17.12.2026: на столі редактора немає, лише в збірці
+            c.add(LookUi.body(SharedLocale.tr(library || place == null ? "settings.uiedit.library"
+                    : place.buildLocked() ? "uiedit.locked" : place.onAddPage() ? "uiedit.addPage" : "settings.uiedit.pickBuild"), true), "gaptop 6, wmin 0");
+            return c;
+        }
+        JButton go = new JButton(SharedLocale.tr("settings.uiedit.open"));
+        LookUi.secondary(go);
+        go.addActionListener(e -> {
+            save(); // зберігає всі налаштування і закриває діалог
+            SwingUtilities.invokeLater(() -> {
+                com.gummer.launcher.look.UiPlace p = com.gummer.launcher.look.UiPlace.current();
+                if (p != null) p.startEdit();
+            });
+        });
+        c.add(go, "growx 0, gaptop 8");
+        return c;
+    }
+
     private JPanel createShortcutCard() {
         JPanel c = section(SharedLocale.tr("settings.shortcut.title"), SharedLocale.tr("settings.shortcut.desc"));
         File lnk = com.gummer.launcher.util.DesktopShortcut.file();
@@ -883,9 +912,7 @@ public class ConfigurationDialogFlat extends JDialog {
                 if (icon != null) g.drawImage(icon.getImage(), 0, 0, w, h, null);
             }
             g.setClip(old);
-            g.setColor(new Color(0, 0, 0, 60));
-            g.setStroke(new BasicStroke(1f));
-            g.draw(new java.awt.geom.RoundRectangle2D.Double(.5, .5, w - 1, h - 1, 10, 10));
+            com.gummer.launcher.look.Edge.pill(g, 0, 0, w, h, 10, null, new Color(0, 0, 0, 60));
             g.dispose();
         }
     }
@@ -956,8 +983,7 @@ public class ConfigurationDialogFlat extends JDialog {
                     g.setColor(art[k]);
                     g.fillRoundRect(4 + k * cw, h - 12, cw - 2, 9, 2, 2);
                 }
-                g.setColor(Color.WHITE);
-                g.drawRoundRect(4 + 4 * cw, h - 12, cw - 2, 9, 2, 2);
+                com.gummer.launcher.look.Edge.pill(g, 4 + 4 * cw, h - 12, cw - 1, 10, 2, null, Color.WHITE);
             } else {
                 // суцільна темна панель зліва зі списком, смуга знизу з «Грати» праворуч, кнопки вгорі праворуч
                 g.setColor(p.surface);

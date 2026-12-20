@@ -31,6 +31,7 @@ final class SkinChip3 extends JPanel {
         // редизайн 2: друга за важливістю дія, тому зелений контур, а не суцільна заливка (суцільна лише в «Грати»)
         super(new MigLayout("insets 0 12 0 12, gap 8", "push[][]push", "[grow,center]"));
         setOpaque(false);
+        putClientProperty(com.gummer.launcher.look.UiPlace.WHOLE, Boolean.TRUE); // 18.12.2026: обводка редактора на всю плашку
         JLabel icon = new JLabel(com.skcraft.launcher.swing.CrispIcon.of(Launcher.class, "default_skin.png", 20, 20));
         // 22.11.2026: на знімку найменшого вікна «Змінити скін» обрізалось на останній літері всередині самої плашки.
         // JLabel міряє текст без дробових метрик (Inter bold 13: 82 px), а малюється він ширшим (до ~90 px при сірому
@@ -104,9 +105,8 @@ final class SkinChip3 extends JPanel {
         }
         // поки гравець жодного разу не натиснув: контур м'яко «дихає» яскравістю, щоб кнопку помітили
         int a = pulse.isRunning() ? (int) (120 + 135 * (0.5 + 0.5 * Math.sin(phase))) : 255;
-        g2.setStroke(new BasicStroke(1.5f));
-        g2.setColor(com.gummer.launcher.ui3.Ui.alpha(com.gummer.launcher.ui3.Ui.ACCENT_HOVER, a));
-        g2.drawRoundRect(1, 1, getWidth() - 2, getHeight() - 2, arc, arc);
+        com.gummer.launcher.look.Edge.pill(g2, 0, 0, getWidth(), getHeight(), arc, null,
+                com.gummer.launcher.ui3.Ui.alpha(com.gummer.launcher.ui3.Ui.ACCENT_HOVER, a), 1.5);
         g2.dispose();
         super.paintComponent(g);
     }

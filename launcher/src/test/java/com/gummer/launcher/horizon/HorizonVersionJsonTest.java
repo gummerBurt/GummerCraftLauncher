@@ -161,4 +161,23 @@ public class HorizonVersionJsonTest {
                 + ":1\",\"downloads\":{\"artifact\":{\"path\":\"" + lib + ".jar\",\"url\":\"https://libraries.minecraft.net/" + lib
                 + ".jar\",\"sha1\":\"" + HorizonVersionJson.sha1(JAR) + "\",\"size\":7}}}]}").getBytes(StandardCharsets.UTF_8);
     }
+
+    /** 15.12.2026 (тікет #441): інтернет зник на кілька секунд. */
+    @Test
+    public void retriesWhenConnectionDrops() throws Exception {
+        int[] calls = {0};
+        HorizonVersionJson.Fetch f = HorizonVersionJson.retrying(url -> {
+            if (++calls[0] < 3) throw new java.net.UnknownHostException("piston-meta.mojang.com");
+            return new byte[]{7};
+        }, 1, 1);
+        org.junit.Assert.assertEquals(7, f.get("x")[0]);
+        org.junit.Assert.assertEquals(3, calls[0]);
+        calls[0] = -10;
+        try {
+            f.get("x");
+            org.junit.Assert.fail();
+        } catch (java.net.UnknownHostException e) {
+            org.junit.Assert.assertEquals(-9, calls[0]); // паузи вже витрачено
+        }
+    }
 }

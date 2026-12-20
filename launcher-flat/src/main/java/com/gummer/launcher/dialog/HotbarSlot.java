@@ -18,7 +18,7 @@ import java.io.InputStream;
  * виділення при наведенні (як вибраний слот у грі), іконка і підпис з тінню. {@link #setBadge} показує червону крапку
  * (нова відповідь підтримки).
  */
-public class HotbarSlot extends JButton {
+public class HotbarSlot extends JButton implements com.gummer.launcher.swing.UiFace {
 
     public static final int WIDTH = 100, HEIGHT = 88;
 
@@ -34,6 +34,24 @@ public class HotbarSlot extends JButton {
     private static final Color HIGHLIGHT = new Color(0x8C, 0xE0, 0x4A);
     /** Колір виділення: зелений «Налаштування збірки» чи свій ({@link #highlight(Color)}). */
     private Color accent = HIGHLIGHT;
+
+    /** 16.12.2026 ~19:00: вигляд з редактора інтерфейсу (своя іконка, без підпису, без рамки). */
+    private Face face = Face.PLAIN;
+    /** Де намальовано підпис востаннє (для ручки підпису в редакторі). */
+    private java.awt.Rectangle labelAt;
+
+    @Override
+    public void setFace(Face f) {
+        if (f == null) f = Face.PLAIN;
+        if (f.same(face)) return;
+        face = f;
+        repaint();
+    }
+
+    @Override
+    public java.awt.Rectangle faceLabel() {
+        return labelAt == null ? null : new java.awt.Rectangle(labelAt);
+    }
 
     /** 24.11.2026: виділений слот (кнопка «Налаштування збірки»). */
     public HotbarSlot highlight() {
@@ -152,18 +170,25 @@ public class HotbarSlot extends JButton {
             boolean pressed = getModel().isPressed() && getModel().isArmed();
 
             // клітинка: темна, з тінню зверху-зліва і світлим краєм знизу-справа (вдавлена, як слот інвентарю)
-            g2.setColor(pressed ? new Color(0, 0, 0, 120) : hover ? new Color(255, 255, 255, 34) : new Color(255, 255, 255, 12));
-            g2.fillRect(3, 3, w - 6, h - 6);
-            if (highlight) { // 24.11.2026: зелений відтінок клітинки
-                g2.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), pressed ? 30 : hover ? 62 : 44));
+            // 16.12.2026 ~19:00: без рамки (редактор інтерфейсу) немає країв клітинки, ~19:30 без фону немає її заливки
+            BufferedImage faceIcon = face.icon;
+            boolean faceFrame = face.frame;
+            if (face.back) {
+                g2.setColor(pressed ? new Color(0, 0, 0, 120) : hover ? new Color(255, 255, 255, 34) : new Color(255, 255, 255, 12));
                 g2.fillRect(3, 3, w - 6, h - 6);
+                if (highlight) { // 24.11.2026: зелений відтінок клітинки
+                    g2.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), pressed ? 30 : hover ? 62 : 44));
+                    g2.fillRect(3, 3, w - 6, h - 6);
+                }
             }
-            g2.setColor(new Color(0, 0, 0, 110));
-            g2.fillRect(3, 3, w - 6, 2);
-            g2.fillRect(3, 3, 2, h - 6);
-            g2.setColor(new Color(255, 255, 255, 38));
-            g2.fillRect(3, h - 5, w - 6, 2);
-            g2.fillRect(w - 5, 3, 2, h - 6);
+            if (faceFrame) {
+                g2.setColor(new Color(0, 0, 0, 110));
+                g2.fillRect(3, 3, w - 6, 2);
+                g2.fillRect(3, 3, 2, h - 6);
+                g2.setColor(new Color(255, 255, 255, 38));
+                g2.fillRect(3, h - 5, w - 6, 2);
+                g2.fillRect(w - 5, 3, 2, h - 6);
+            }
 
             // іконка (білий силует 48x48, зменшений до 38) і підпис
             int dy = pressed ? 1 : 0;
@@ -173,9 +198,20 @@ public class HotbarSlot extends JButton {
             // 22.11.2026: довгий підпис у два рядки (див. конструктор); для двох рядків іконка трохи менша і вище,
             // щоб текст її не торкався
             // «…» лише якщо рядок справді не влазить у слот з відступом 2 px з боків (слот уже міряний з запасом)
-            String[] lines = captionLines(fm, w - 4, w - 10);
+            String[] lines = face.text ? captionLines(fm, w - 4, w - 10) : new String[0];
             boolean two = lines.length > 1;
-            if (icon != null) {
+            if (faceIcon != null) {
+                // своя іконка гравця: над підписом, а без підпису на всю кнопку (без рамки і фону до самого краю)
+                int pad = faceFrame || face.back ? 6 : 0;
+                int textH = lines.length == 0 ? 0 : 15 + (lines.length - 1) * (fm.getAscent() + 1) + 2;
+                com.gummer.launcher.swing.UiFace.paintIcon(g2, faceIcon, pad, pad, w - 2 * pad, h - 2 * pad - textH, hover, pressed);
+            } else if (icon != null && lines.length == 0) {
+                // без підпису: значок по центру кнопки
+                int s = Math.max(8, Math.min(Math.min(w, h) - (faceFrame ? 16 : 4), 56));
+                double ds = com.gummer.launcher.look.DevicePixels.scale(g2);
+                int px = com.gummer.launcher.look.DevicePixels.px(s, ds);
+                com.gummer.launcher.look.DevicePixels.draw(g2, com.gummer.launcher.look.DevicePixels.cached(icon, px, px, true), (w - s) / 2, (h - s) / 2 + dy, s, s);
+            } else if (icon != null) {
                 int s = two ? 32 : 38;
                 // 16.11.2026: зменшена іконка готується один раз (у фізичних пікселях), а не на кожному кадрі
                 double ds = com.gummer.launcher.look.DevicePixels.scale(g2);
@@ -183,24 +219,27 @@ public class HotbarSlot extends JButton {
                 com.gummer.launcher.look.DevicePixels.draw(g2, com.gummer.launcher.look.DevicePixels.cached(icon, px, px, true), (w - s) / 2, (two ? 8 : 12) + dy, s, s);
             }
             int lineH = fm.getAscent() + 1;
+            com.gummer.launcher.swing.UiFace.Labels ll = new com.gummer.launcher.swing.UiFace.Labels();
             for (int i = 0; i < lines.length; i++) {
                 String text = lines[i];
-                int tx = (w - fm.stringWidth(text)) / 2, ty = h - 15 - (lines.length - 1 - i) * lineH + dy;
+                // 16.12.2026 ~19:30: підпис можна зсунути по кнопці (редактор інтерфейсу)
+                int tx = (w - fm.stringWidth(text)) / 2 + face.dx(w), ty = h - 15 - (lines.length - 1 - i) * lineH + dy + face.dy(h);
                 g2.setColor(new Color(40, 40, 40));
-                g2.drawString(text, tx + 1, ty + 1);
+                ll.add(g2, text, tx + 1, ty + 1, false);
                 g2.setColor(hover || highlight ? Color.WHITE : new Color(225, 225, 225));
-                g2.drawString(text, tx, ty);
+                ll.add(g2, text, tx, ty, true);
             }
+            labelAt = ll.paint(g2, face); // 16.12.2026 ~19:35: свій розмір підпису
 
             // 24.11.2026: виділений слот: зелена рамка в 2 пікселі (при наведенні її змінює біла)
-            if (highlight && !hover) {
+            if (highlight && !hover && faceFrame) {
                 g2.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 220));
                 g2.setStroke(new BasicStroke(2f));
                 g2.drawRect(2, 2, w - 5, h - 5);
                 g2.setStroke(new BasicStroke(1f));
             }
             // вибраний слот: біла рамка в 3 пікселі, як у хотбарі
-            if (hover) {
+            if (hover && faceFrame) {
                 g2.setColor(new Color(255, 255, 255, 235));
                 g2.setStroke(new BasicStroke(3f));
                 g2.drawRect(1, 1, w - 3, h - 3);
@@ -220,7 +259,17 @@ public class HotbarSlot extends JButton {
     public static JPanel bar() {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 4)) {
             @Override
+            public Dimension getPreferredSize() {
+                for (Component c : getComponents()) if (c.isVisible()) return super.getPreferredSize();
+                return new Dimension(0, 0); // усі кнопки винесено редактором інтерфейсу
+            }
+
+            @Override
             protected void paintComponent(Graphics g) {
+                // 16.12.2026: усі кнопки винесено редактором інтерфейсу: порожньої підкладки не видно
+                boolean any = false;
+                for (Component c : getComponents()) any |= c.isVisible();
+                if (!any) return;
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 com.gummer.launcher.look.Edge.pill(g2, 0, 0, getWidth(), getHeight(), 10, new Color(0, 0, 0, 150), new Color(255, 255, 255, 30));
@@ -250,12 +299,11 @@ public class HotbarSlot extends JButton {
                 int l = level();
                 if (l != level && isShowing() && !com.gummer.launcher.look.DevicePixels.iconified(this)) {
                     level = l;
-                    // одразу і лише кільце: repaint() зливався з ділянкою напису біля логотипа в один прямокутник
-                    Rectangle r = glowRect(inner, pad);
-                    paintImmediately(r.x, r.y, r.width, pad);
-                    paintImmediately(r.x, r.y + r.height - pad, r.width, pad);
-                    paintImmediately(r.x, r.y + pad, pad, r.height - 2 * pad);
-                    paintImmediately(r.x + r.width - pad, r.y + pad, pad, r.height - 2 * pad);
+                    // одразу (repaint() зливався з ділянкою напису біля логотипа в один прямокутник). 18.12.2026 (заміри
+                    // простою): одним проходом по всьому кільцю, а не чотирма смужками: кожен paintImmediately заново
+                    // малює фон і все під ним, і чотири смужки коштували 5.5 мс на тік (10 тіків на секунду, ~5% часу EDT
+                    // постійно), один прохід 1.8 мс
+                    paintImmediately(glowRect(inner, pad));
                 }
             });
 
@@ -321,8 +369,8 @@ public class HotbarSlot extends JButton {
             for (int i = pad; i >= 1; i--) {
                 double f = 1.0 - (i - 1) / (double) pad;
                 int a = (int) (70 * f * f);
-                g2.setColor(new Color(color.getRed(), color.getGreen(), color.getBlue(), Math.max(0, Math.min(255, a))));
-                g2.drawRoundRect(pad - i, pad - i, w - 2 * (pad - i) - 1, h - 2 * (pad - i) - 1, 8 + i * 2, 8 + i * 2);
+                com.gummer.launcher.look.Edge.pill(g2, pad - i, pad - i, w - 2 * (pad - i), h - 2 * (pad - i), 8 + i * 2, null,
+                        new Color(color.getRed(), color.getGreen(), color.getBlue(), Math.max(0, Math.min(255, a))), 2.0);
             }
         } finally {
             g2.dispose();
@@ -333,6 +381,9 @@ public class HotbarSlot extends JButton {
     /** Прямокутник сяйва в координатах обгортки: картинка кнопки (по центру її вмісту) плюс pad; без картинки межі кнопки. */
     static Rectangle glowRect(JComponent inner, int pad) {
         Rectangle b = inner.getBounds();
+        // 16.12.2026 ~19:00: своя картинка «Запуску» чи менша кнопка (редактор інтерфейсу): сяйво навколо намальованого
+        Rectangle dr = inner instanceof com.gummer.launcher.swing.CustomImageButton ? ((com.gummer.launcher.swing.CustomImageButton) inner).drawnRect() : null;
+        if (dr != null && !dr.isEmpty()) return new Rectangle(b.x + dr.x - pad, b.y + dr.y - pad, dr.width + 2 * pad, dr.height + 2 * pad);
         Icon ic = inner instanceof AbstractButton ? ((AbstractButton) inner).getIcon() : null;
         if (ic == null || ic.getIconWidth() <= 0) {
             return new Rectangle(b.x - pad, b.y - pad, b.width + 2 * pad, b.height + 2 * pad);

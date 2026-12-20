@@ -41,7 +41,7 @@ final class ModIdFind {
         String want = ModrinthBrowse.plainName(id);
         if (want.length() < 4 || game == null || loaders == null || loaders.length == 0) return out;
         String loader = loaders[loaders.length - 1];
-        String query = id.replace('_', ' ').replace('-', ' ').trim();
+        String query = words(id);
         List<ModrinthBrowse.Hit> cands = new ArrayList<ModrinthBrowse.Hit>();
         try {
             JsonNode r = ModrinthBrowse.getJson(API + "search?limit=10&query=" + ModrinthBrowse.enc(query) + "&facets="
@@ -143,6 +143,15 @@ final class ModIdFind {
         return out;
     }
 
+    /**
+     * Запит для сайтів з id мода. 20.12.2026 (тікет #521): моди FTB мають id злитно («ftbquests»), а CurseForge знаходить їх
+     * лише за «ftb quests». На Modrinth їх немає, тож підказати слова з назв там нікому.
+     */
+    static String words(String id) {
+        String s = id.replace('_', ' ').replace('-', ' ').trim();
+        return s.toLowerCase(Locale.ROOT).matches("ftb[a-z0-9]{3,}") ? "ftb " + s.substring(3) : s;
+    }
+
     static boolean provides(ModInfo mi, String id) {
         if (mi == null) return false;
         String low = id.toLowerCase(Locale.ROOT);
@@ -173,11 +182,16 @@ final class ModIdFind {
     }
 
     private static int score(String want, ModrinthBrowse.Hit h) {
-        String t = noThe(ModrinthBrowse.plainName(h.title));
-        String s = h.slug == null ? "" : noThe(ModrinthBrowse.plainName(h.slug));
+        // «FTB Quests (Fabric)», «ftb-quests-forge»: позначка модлоадера не частина назви
+        String t = noLoader(noThe(ModrinthBrowse.plainName(h.title)));
+        String s = h.slug == null ? "" : noLoader(noThe(ModrinthBrowse.plainName(h.slug)));
         if (t.equals(want) || s.equals(want)) return 3;
         if (t.startsWith(want) || s.startsWith(want)) return 2;
         return 1;
+    }
+
+    private static String noLoader(String plain) {
+        return plain.replaceFirst("(?<=...)(neoforge|forge|fabric|quilt)$", "");
     }
 
     private static String noThe(String plain) {

@@ -38,6 +38,7 @@ final class UsersChip extends JPanel {
         super(new MigLayout("insets 0 8 0 8, gap 6 0", "[][grow]", "[grow, center]"));
         this.launcher = launcher;
         setOpaque(false);
+        putClientProperty(com.gummer.launcher.look.UiPlace.WHOLE, Boolean.TRUE); // 18.12.2026: обводка редактора на всю плашку
         // кольори і шрифти як у AccountChip: підпис сірий на 2 pt менший, число біле жирне
         number.setForeground(new Color(235, 235, 235));
         number.setFont(number.getFont().deriveFont(Font.BOLD));
@@ -61,6 +62,7 @@ final class UsersChip extends JPanel {
         lines.add(caption, "wmin 0");
         lines.add(number, "wmin 0");
         add(lines, "growx, wmin 0");
+        com.gummer.launcher.look.Fireworks.egg(this); // 16.12.2026: пасхалка
         LauncherUsers.start(launcher.getBaseDir(), launcher.getProperties().getProperty("launcherUsersUrl", ""));
         refresh();
     }

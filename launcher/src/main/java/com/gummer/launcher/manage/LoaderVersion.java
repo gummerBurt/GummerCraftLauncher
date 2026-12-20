@@ -58,6 +58,11 @@ public final class LoaderVersion {
         return title(loader);
     }
 
+    /** «Fabric», «Quilt» без «Loader»: назва картки «Версія Fabric» (гаммер 16.12.2026). */
+    public String shortTitle() {
+        return title().replace(" Loader", "");
+    }
+
     /** Що стоїть у збірці, або null (не збірка з модами, модпак GummerCraft, версія невідома). */
     public static LoaderVersion of(Instance instance) {
         if (instance == null || instance.isVanillaLike() || !(instance.isBuiltIn() || instance.isCopy())) return null;
@@ -140,8 +145,11 @@ public final class LoaderVersion {
     static String plain(String loader, String v, String game) {
         if (!"forge".equals(loader) || v == null) return v;
         if (game != null && v.startsWith(game + "-")) return v.substring(game.length() + 1);
+        // 19.12.2026 (тікет #509): і нова нумерація гри («26.4.1-68.0.1»). Раніше лише «1.x»: без відомої гри
+        // (ofModsDir) версія лишалась «26.4.1-68.0.1», порівнювалось 26 з 67, і на Forge 26.x лаунчер відкидав усі моди з
+        // вимогою до Forge (Xaero's Minimap «[67.0.6,)»). «10.13.4.1614-1.7.10» і «26.0.63» не чіпаються
         int dash = v.indexOf('-');
-        return dash > 0 && v.substring(0, dash).matches("1\\.[0-9.]+") ? v.substring(dash + 1) : v;
+        return dash > 0 && v.substring(0, dash).matches("(?:1|2[0-9])\\.[0-9.]+") ? v.substring(dash + 1) : v;
     }
 
     private static String read(File f) {

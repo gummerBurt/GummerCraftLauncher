@@ -1,5 +1,6 @@
 package com.gummer.launcher.account;
 
+import com.gummer.launcher.util.LauncherUa;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.gummer.launcher.account.ServerAccount.AccountException;
 import com.gummer.launcher.account.ServerAccount.Login;
@@ -108,7 +109,7 @@ public final class FriendTransfer {
             c.setRequestMethod("POST");
             c.setDoOutput(true);
             c.setFixedLengthStreamingMode(len);
-            c.setRequestProperty("User-Agent", Toolbox.USER_AGENT);
+            c.setRequestProperty("User-Agent", LauncherUa.USER_AGENT);
             c.setRequestProperty("Content-Type", "application/octet-stream");
             c.setRequestProperty("X-GC-Token", l.token);
             c.setRequestProperty("X-GC-Invite", id);
@@ -139,7 +140,7 @@ public final class FriendTransfer {
             c.setReadTimeout(TIMEOUT_MS);
             c.setRequestMethod("POST");
             c.setDoOutput(true);
-            c.setRequestProperty("User-Agent", Toolbox.USER_AGENT);
+            c.setRequestProperty("User-Agent", LauncherUa.USER_AGENT);
             c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
             byte[] body = ("token=" + URLEncoder.encode(l.token, "UTF-8") + "&id=" + URLEncoder.encode(inviteId, "UTF-8"))
                     .getBytes(StandardCharsets.UTF_8);

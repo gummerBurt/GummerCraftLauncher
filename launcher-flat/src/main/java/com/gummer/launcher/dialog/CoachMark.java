@@ -1,5 +1,6 @@
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.prefs.LauncherPrefs;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.persistence.Persistence;
 import com.skcraft.launcher.util.SharedLocale;
@@ -59,7 +60,9 @@ public final class CoachMark extends JComponent {
                 if (inClose(e.getPoint())) {
                     close();
                 } else {
+                    Object onBody = getClientProperty("gc.onBody");
                     close();
+                    if (onBody instanceof Runnable) ((Runnable) onBody).run();
                     if (CoachMark.this.target instanceof AbstractButton) ((AbstractButton) CoachMark.this.target).doClick();
                 }
             }
@@ -95,6 +98,7 @@ public final class CoachMark extends JComponent {
         final Timer t = new Timer(500, null);
         t.addActionListener(e -> {
             if (launcher.getConfig().isManageTipSeen() || ++tries[0] > 40) {
+                manageShownRun = true; // і коли кнопку так і не показали: палітра не чекає до наступного запуску
                 t.stop();
                 return;
             }
@@ -104,7 +108,96 @@ public final class CoachMark extends JComponent {
             }
             if (++tries[1] < 3) return;
             t.stop();
+            manageShownRun = true;
             show(frame, button, SharedLocale.tr("manage.tip.title"), SharedLocale.tr("manage.tip.text"), SharedLocale.tr("manage.tip.open"));
+        });
+        t.start();
+    }
+
+    /**
+     * 19.12.2026 (тест 1.46, гаммер: «коли я відкрив палітру, підказок я не бачив»): виноску «Збірка» в цьому запуску вже
+     * показали, а потім її закрила інша (папки на «Робочому столі») чи сам гравець. Палітра тоді більше не чекає
+     * {@code manageTipSeen} до наступного запуску.
+     */
+    private static boolean manageShownRun;
+
+    /** Палітра редактора інтерфейсу: виноску бачили або редактор уже відкривали (LauncherPrefs). */
+    public static final String EDITOR_SEEN = "tip.editorSeen";
+    /** «Нова папка» на «Робочому столі»: те саме. */
+    public static final String FOLDERS_SEEN = "tip.foldersSeen";
+    /** Скільки разів показати виноску, на яку не клацнули, перш ніж більше не показувати. */
+    private static final int TIP_SHOWS = 3;
+
+    /**
+     * 18.12.2026 (гаммер: «Для тих хто вперше відкрив лаунчер після 1.46 треба показати підказку на палітрі "спробуй
+     * кастомізувати сторінку збірки" ... для тих хто вперше скачав лаунчер - перше підказка про налаштування збірки, а
+     * потім про кастомізацію сторінки збірки»): виноска над палітрою. Лише коли підказку «Збірка» вже пройдено
+     * ({@code manageTipSeen}: у тих, хто оновився, вона давно пройдена), палітра на екрані (сцена збірки, не GummerCraft і
+     * не StalDayZ) і головне вікно активне (не під «Керуванням збіркою»). Тож у нового гравця вона з'являється, коли він
+     * закрив «Керування збіркою».
+     */
+    public static void editorTip(final RootPaneContainer frame, final Launcher launcher) {
+        later(frame, EDITOR_SEEN, () -> {
+            if (launcher == null || !(launcher.getConfig().isManageTipSeen() || (manageShownRun && (current == null || !current.isVisible())))) return null;
+            com.gummer.launcher.look.UiPlace p = com.gummer.launcher.look.UiPlace.current();
+            return p != null ? p.entryButton() : null;
+        }, "uiedit.tip", 1500);
+    }
+
+    /**
+     * 18.12.2026 (гаммер: «Хто вперше зайшов на нього після оновлення 1.46 - показати підказку "ти можеш створити папки
+     * для збірок та відсортувати їх як забажаєш"»): виноска над «Нова папка» на «Робочому столі», один раз.
+     */
+    public static void foldersTip(final JComponent newFolder) {
+        // 19.12.2026 (гаммер: «підказка на робочому столі зявляється десь за секунду після того як на нього перейти»): одразу
+        later(null, FOLDERS_SEEN, () -> newFolder, "folders.tip", 100);
+    }
+
+    /** Кнопку, на яку вказувала виноска, натиснули: виноску більше не показувати. */
+    public static void used(String key) {
+        if (!LauncherPrefs.getBoolean(key, false)) LauncherPrefs.set(key, true);
+        if (current != null && key.equals(current.getClientProperty("gc.tipKey"))) current.close();
+    }
+
+    /**
+     * Чекати, поки кнопка покажеться у вікні, яке зараз активне, і поки немає іншої виноски, потім waitMs (палітра 1,5 с, папки одразу) і показати.
+     * Чекає до 30 хв за запуск. Показана {@link #TIP_SHOWS} рази без кліку: більше не показується.
+     */
+    private static void later(final RootPaneContainer frame, final String key, final java.util.function.Supplier<JComponent> target, final String lang,
+                              final int waitMs) {
+        if (LauncherPrefs.getBoolean(key, false)) return;
+        final int[] tries = {0, 0};
+        final Timer t = new Timer(100, null); // крок 100 мс: виноска через waitMs, як кнопка стала на екрані
+        t.addActionListener(e -> {
+            if (LauncherPrefs.getBoolean(key, false) || ++tries[0] > 18000) {
+                t.stop();
+                return;
+            }
+            JComponent b = target.get();
+            Window w = b != null && b.isShowing() ? SwingUtilities.getWindowAncestor(b) : null;
+            RootPaneContainer root = frame != null ? frame : w instanceof RootPaneContainer ? (RootPaneContainer) w : null;
+            // 19.12.2026: виноска, схована разом зі своєю кнопкою (на «Робочому столі» немає «Налаштування збірки»), іншим
+            // не заважає: раніше підказка папок у нового гравця не з'являлась зовсім, доки не пройдено «Налаштування збірки»
+            boolean busy = current != null && current.isVisible();
+            if (b == null || !b.isShowing() || !b.isVisible() || w == null || !w.isActive() || busy || root == null
+                    || (frame instanceof Window && w != frame)) {
+                tries[1] = 0;
+                return;
+            }
+            if (++tries[1] * 100 < waitMs) return;
+            t.stop();
+            int shown = 0;
+            try {
+                shown = Integer.parseInt(LauncherPrefs.getString(key + ".shown", "0"));
+            } catch (NumberFormatException ignored) {
+            }
+            LauncherPrefs.set(key + ".shown", String.valueOf(shown + 1));
+            if (shown + 1 >= TIP_SHOWS) LauncherPrefs.set(key, true);
+            show(root, b, SharedLocale.tr(lang + ".title"), SharedLocale.tr(lang + ".text"), SharedLocale.tr(lang + ".open"));
+            if (current != null) {
+                current.putClientProperty("gc.tipKey", key);
+                current.putClientProperty("gc.onBody", (Runnable) () -> LauncherPrefs.set(key, true));
+            }
         });
         t.start();
     }
@@ -129,9 +222,7 @@ public final class CoachMark extends JComponent {
         try {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-            g2.setColor(RING);
-            g2.setStroke(new BasicStroke(2f));
-            g2.draw(new RoundRectangle2D.Float(1f, 1f, c.getWidth() - 2f, c.getHeight() - 2f, arc, arc));
+            com.gummer.launcher.look.Edge.pill(g2, 0, 0, c.getWidth(), c.getHeight(), arc + 2, null, RING, 2.0);
         } finally {
             g2.dispose();
         }

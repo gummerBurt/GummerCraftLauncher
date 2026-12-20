@@ -36,6 +36,7 @@ public final class UpdateBadges {
     private static final long TTL = 6 * 60 * 60 * 1000L;
     private static final Map<String, Info> INFO = new ConcurrentHashMap<String, Info>();
     private static volatile boolean running;
+    private static final Set<String> IDENT_TRIED = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
     private static final Set<String> ART_TRIED = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
 
     /** Що знайдено для збірки. */
@@ -105,8 +106,14 @@ public final class UpdateBadges {
     public static void refresh(final Launcher launcher, final Runnable changed) {
         if (running || launcher == null) return;
         final List<Instance> todo = new ArrayList<Instance>();
+        // 19.12.2026 (FTB Continuum 2 Сергія): модпак, імпортований з файлу, раз за запуск пробуємо впізнати на його сайті
+        // (MrpackUpdate.identify), і лише тоді шукаємо йому оновлення
+        final List<Instance> ident = new ArrayList<Instance>();
         synchronized (launcher.getInstances()) {
             for (Instance i : launcher.getInstances().getInstances()) {
+                if (i != null && i.isLocal() && i.peekDir() != null && MrpackUpdate.needsIdentify(i) && IDENT_TRIED.add(i.peekDir().getPath())) {
+                    ident.add(i);
+                }
                 if (!eligible(i)) continue;
                 Info known = of(i);
                 // 17.11.2026: збірки з уже відомим оновленням теж одразу: це нагріває кеш ModUpdates і MrpackUpdate, і у вікні
@@ -143,11 +150,14 @@ public final class UpdateBadges {
                 if (got && changed != null) javax.swing.SwingUtilities.invokeLater(changed);
             });
         }
-        if (todo.isEmpty()) return;
+        if (todo.isEmpty() && ident.isEmpty()) return;
         running = true;
         ModrinthBrowse.POOL.submit(() -> {
             boolean any = false;
             try {
+                for (Instance i : ident) {
+                    if (MrpackUpdate.identify(i) && !todo.contains(i)) todo.add(i);
+                }
                 for (Instance i : todo) {
                     Info before = of(i);
                     Info now = compute(i);

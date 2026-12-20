@@ -26,7 +26,7 @@ import sys
 import urllib.request
 import zipfile
 
-RELEASE_URL = "https://cdn.gummer.cc/launcher/install/release.json"
+RELEASE_URL = "https://cdn.gummercraft.fun/launcher/install/release.json"
 PROPS = "com/skcraft/launcher/launcher.properties"
 # ключі launcher.properties, які законно відрізняються між офіційною і вашою збіркою
 EXPECTED_PROPS = {"microsoftClientId", "commit", "branch", "pipelineId"}

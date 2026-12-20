@@ -1,5 +1,6 @@
 package com.gummer.launcher.account;
 
+import com.gummer.launcher.util.LauncherUa;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gummer.launcher.prefs.LauncherPrefs;
@@ -94,6 +95,8 @@ public final class ServerAccount {
         public String nick, proof;
         /** 06.12.2026: {@code bad_credentials} при вході, а такого ніка на сервері немає зовсім (сервер з 06.12 каже {@code account:false}). */
         public boolean noAccount;
+        /** 18.12.2026: уся відповідь сервера з помилкою (чат: {@code wait} для chat_slow, {@code hosts} для chat_link) або null. */
+        public JsonNode body;
 
         public AccountException(String code, int retryAfter, Throwable cause) {
             super(code, cause);
@@ -189,17 +192,54 @@ public final class ServerAccount {
         return new Login(token, LauncherPrefs.getString(K_NICK, ""), LauncherPrefs.getString(K_UUID, ""), exp);
     }
 
+    /*
+     * 19.12.2026, тест гаммера (147, 158): «Після зміни аккаунту чат лишається так наче я досі на попередньому», «пишу в
+     * підтримку - пвд прийшло від теста». Про вхід і вихід ніхто нікого не сповіщав. Тепер один сигнал для всіх, кому
+     * важливо, хто зараз в акаунті (чат, push, підтримка): інший нік, вхід чи вихід. Той самий нік ще раз не сигнал.
+     */
+    private static final java.util.List<Runnable> accountListeners = new java.util.concurrent.CopyOnWriteArrayList<Runnable>();
+
+    /** Кличеться в потоці, що ввійшов чи вийшов (може бути і потік вікна): без мережі і довгої роботи. */
+    public static void addAccountListener(Runnable r) {
+        accountListeners.add(r);
+    }
+
+    public static void removeAccountListener(Runnable r) {
+        accountListeners.remove(r);
+    }
+
+    /** Нік збереженого входу, без розшифровки токена; порожній: входу немає. */
+    public static String savedNick() {
+        return LauncherPrefs.getString(K_TOKEN, "").isEmpty() ? "" : LauncherPrefs.getString(K_NICK, "");
+    }
+
+    private static void accountChanged(String was) {
+        if (savedNick().equalsIgnoreCase(was)) return;
+        for (Runnable r : accountListeners) {
+            try {
+                r.run();
+            } catch (RuntimeException e) {
+                java.util.logging.Logger.getLogger(ServerAccount.class.getName())
+                        .log(java.util.logging.Level.WARNING, "Account listener failed", e);
+            }
+        }
+    }
+
     private static void remember(Login l) {
+        String was = savedNick();
         LauncherPrefs.set(K_NICK, l.nick);
         LauncherPrefs.set(K_UUID, l.uuid);
         LauncherPrefs.set(K_EXPIRES, String.valueOf(l.expires));
         LauncherPrefs.set(K_TOKEN, protect(l.token));
+        accountChanged(was);
     }
 
     /** Вийти: забути токен (на сервері нічого не міняється). */
     public static void forget() {
+        String was = savedNick();
         LauncherPrefs.set(K_TOKEN, "");
         LauncherPrefs.set(K_EXPIRES, "0");
+        accountChanged(was);
     }
 
     // ------------------------------------------------------------------ запити
@@ -338,6 +378,14 @@ public final class ServerAccount {
     }
 
     /**
+     * 18.12.2026: дії спільноти без токена ({@code hello}, {@code online}, {@code card}, {@code chat_list}): читати і
+     * рахуватись в онлайні можуть і ті, хто не ввійшов. Див. {@link Community}.
+     */
+    public JsonNode socialPublic(String action, int timeoutMs, String... kv) throws IOException {
+        return post(Target.GUMMERCRAFT, "s/" + action, form(kv), timeoutMs);
+    }
+
+    /**
      * 07.12.2026 (скін-система, тест): скіни гравців за ніками з бази SkinsRestorer GummerCraft, без токена:
      * {@code {"skins": {"нік малими": {"value", "signature", "from": "gc" | "dayz"}}}}; ніка без скіна у відповіді немає.
      * {@code from: dayz}: скіна GummerCraft немає, це скін StalDayZ. Див. {@code com.gummer.launcher.lan.GameSkins}.
@@ -356,6 +404,7 @@ public final class ServerAccount {
         post(target, "skin", new Body(out.toByteArray(), "multipart/form-data; boundary=" + boundary), SKIN_TIMEOUT_MS);
         // 14.11.2026: «готово» лише тоді, коли сервер справді прив'язав скін до гравця, а не лише відповів ok
         if (!status(target, login).hasSkin) throw new AccountException("skin_not_saved", 0, null);
+        FriendHeads.forget(login.uuid); // своя голова в «Спільноті» і друзях одразу нова
     }
 
     /**
@@ -390,7 +439,7 @@ public final class ServerAccount {
             try {
                 conn.setConnectTimeout(TIMEOUT_MS);
                 conn.setReadTimeout(TIMEOUT_MS);
-                conn.setRequestProperty("User-Agent", Toolbox.USER_AGENT);
+                conn.setRequestProperty("User-Agent", LauncherUa.USER_AGENT);
                 if (conn.getResponseCode() != 200) return null;
                 String type = conn.getContentType();
                 if (type == null || !type.toLowerCase().startsWith("image/")) return null;
@@ -452,14 +501,16 @@ public final class ServerAccount {
             conn.setReadTimeout(timeout);
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
-            conn.setRequestProperty("User-Agent", Toolbox.USER_AGENT);
+            conn.setRequestProperty("User-Agent", LauncherUa.USER_AGENT);
             conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("Accept-Encoding", "gzip"); // список онлайн на 1000 гравців: ~200 КБ проти ~25
             conn.setRequestProperty("Content-Type", body.type);
             try (OutputStream os = conn.getOutputStream()) {
                 os.write(body.data);
             }
             code = conn.getResponseCode();
             InputStream in = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            if (in != null && "gzip".equalsIgnoreCase(conn.getContentEncoding())) in = new java.util.zip.GZIPInputStream(in);
             resp = in == null ? new byte[0] : readAll(in, 1 << 20);
         } catch (IOException e) {
             throw new AccountException("network", 0, e);
@@ -480,6 +531,7 @@ public final class ServerAccount {
             ae.nick = n.hasNonNull("nick") ? n.path("nick").asText() : null;
             ae.proof = n.hasNonNull("proof") ? n.path("proof").asText() : null;
             ae.noAccount = n.has("account") && !n.path("account").asBoolean(true);
+            ae.body = n;
             throw ae;
         }
         return n;
