@@ -145,7 +145,12 @@ final class LoaderSwap {
             if (!aside.renameTo(jar)) log.warning("Loader swap: could not put back " + jar.getName());
         }
         if (name == null || name.equals(jar.getName())) return null;
-        if (!ModRollback.keep(jar, name, mi != null && mi.version != null ? mi.version : "?", hit.id)) jar.delete();
+        try {
+            ModRollback.replace(jar, new File(dir, name), mi != null && mi.version != null ? mi.version : "?", hit.id);
+        } catch (IOException e) {
+            log.info("Loader swap: " + jar.getName() + " is in use: " + e);
+            return null;
+        }
         log.info("Loader swap: " + jar.getName() + " -> " + name + " (CurseForge)");
         return new File(dir, name);
     }

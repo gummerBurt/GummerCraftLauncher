@@ -23,6 +23,25 @@ public interface UiFace {
     String SIZED = "gummer.uiFace.sized";
 
     /**
+     * 22.12.2026: кнопку зроблено в іншому вигляді лаунчера, тож і складена вона, як там: {@link #SLOT} картинка над
+     * підписом (Liquid Glass), {@link #FLAT} картинка ліворуч від підпису (Класика). Немає: як завжди.
+     */
+    String KIND = "gummer.uiFace.kind";
+    String SLOT = "slot", FLAT = "flat";
+
+    /** 22.12.2026: така кнопка разом з підписом у стільки разів менша (Double), бо сцена вікна нижча за авторську. */
+    String ZOOM = "gummer.uiFace.zoom";
+
+    static double zoom(javax.swing.JComponent c) {
+        Object z = c.getClientProperty(ZOOM);
+        return z instanceof Double ? (Double) z : 1.0;
+    }
+
+    static java.awt.Rectangle scaled(java.awt.Rectangle r, double z) {
+        return r == null || z == 1.0 ? r : new java.awt.Rectangle((int) Math.floor(r.x * z), (int) Math.floor(r.y * z), (int) Math.ceil(r.width * z), (int) Math.ceil(r.height * z));
+    }
+
+    /**
      * Що показувати. icon: своя картинка гравця замість значка кнопки (null: своя кнопки); text, frame, back: підпис,
      * рамка і фон (заливка) кнопки; tx, ty: зсув підпису в частках ширини і висоти кнопки (16.12.2026 ~19:30).
      */
@@ -47,6 +66,15 @@ public interface UiFace {
         public final String font;
 
         public Face(BufferedImage icon, boolean text, boolean frame, boolean back, double tx, double ty, double ts, int textColor, String font) {
+            this(icon, text, frame, back, tx, ty, ts, textColor, font, 1f);
+        }
+
+        /** 20.12.2026: непрозорість фону кнопки від 0 до 1 (UiLayout.Style#ba), рамка і підпис як були. */
+        public final float backAlpha;
+
+        public Face(BufferedImage icon, boolean text, boolean frame, boolean back, double tx, double ty, double ts, int textColor, String font,
+                    float backAlpha) {
+            this.backAlpha = Math.max(0f, Math.min(1f, backAlpha));
             this.textColor = textColor;
             this.font = font;
             this.ts = ts;
@@ -63,13 +91,19 @@ public interface UiFace {
             return (int) Math.round(tx * w);
         }
 
+        /** Колір фону з урахуванням непрозорості фону кнопки. */
+        public java.awt.Color back(java.awt.Color c) {
+            if (c == null || backAlpha >= 1f) return c;
+            return new java.awt.Color(c.getRed(), c.getGreen(), c.getBlue(), Math.round(c.getAlpha() * backAlpha));
+        }
+
         public int dy(int h) {
             return (int) Math.round(ty * h);
         }
 
         public boolean same(Face o) {
             return o != null && icon == o.icon && text == o.text && frame == o.frame && back == o.back && tx == o.tx && ty == o.ty && ts == o.ts
-                    && textColor == o.textColor && java.util.Objects.equals(font, o.font);
+                    && textColor == o.textColor && java.util.Objects.equals(font, o.font) && backAlpha == o.backAlpha;
         }
     }
 
@@ -121,8 +155,21 @@ public interface UiFace {
          * замінює колір рядків (не тіні), свій шрифт замінює шрифт тієї ж висоти, рядок лишається з тим самим центром.
          */
         public java.awt.Rectangle paint(java.awt.Graphics2D g, Face face) {
+            return paint(g, face, 0);
+        }
+
+        /**
+         * {@code room}: ширина кнопки (0: не зважати). 22.12.2026: у меншому вікні збільшена кнопка вужчає
+         * ({@link com.gummer.launcher.prefs.UiLayout#fitStyle}), а збільшений підпис ні, і «Налаштування» обрізалось на
+         * «алаштуванн». Підпис росте, лише доки вміщається, а ширший свій шрифт трохи меншає.
+         */
+        public java.awt.Rectangle paint(java.awt.Graphics2D g0, Face face, int room) {
             double ts = face != null ? face.ts : 1;
             java.awt.Font own = face != null ? UiFace.font(face.font) : null;
+            boolean plain = ts == 1 && own == null;
+            java.awt.Graphics2D g = plain ? g0 : (java.awt.Graphics2D) g0.create();
+            // без дробових метрик рядок на дробовому масштабі малюється до 12 % ширшим, ніж міряється
+            if (!plain) g.setRenderingHint(java.awt.RenderingHints.KEY_FRACTIONALMETRICS, java.awt.RenderingHints.VALUE_FRACTIONALMETRICS_ON);
             java.awt.Color tc = face != null && face.textColor >= 0 ? new java.awt.Color(face.textColor) : null;
             java.awt.Rectangle at = null;
             for (Object[] it : items) {
@@ -150,6 +197,10 @@ public interface UiFace {
                     }
                 }
             }
+            if (at != null && room > 0) {
+                double side = face != null && face.tx == 0 ? 2 * Math.min(at.getCenterX(), room - at.getCenterX()) : room;
+                if (at.width * ts > side) ts = Math.max(Math.min(ts, 0.7), side / at.width);
+            }
             if (!items.isEmpty()) {
                 java.awt.Graphics2D d = (java.awt.Graphics2D) g.create();
                 try {
@@ -174,6 +225,7 @@ public interface UiFace {
                         (int) Math.ceil(nw), (int) Math.ceil(nh));
             }
             items.clear();
+            if (!plain) g.dispose();
             return at;
         }
     }
@@ -245,11 +297,20 @@ public interface UiFace {
         if (hover && !pressed) k *= 1.05;
         int iw = Math.max(1, (int) Math.round(img.getWidth() * k)), ih = Math.max(1, (int) Math.round(img.getHeight() * k));
         double ds = Math.max(1.0, g.getTransform().getScaleX());
-        BufferedImage s = Cache.sized(img, Math.max(1, (int) Math.round(iw * ds)), Math.max(1, (int) Math.round(ih * ds)));
+        int pw = Math.max(1, (int) Math.round(iw * ds)), ph = Math.max(1, (int) Math.round(ih * ds));
+        BufferedImage s = img instanceof MovingImage ? MovingImage.frameFor(img, pw, ph) : Cache.sized(img, pw, ph);
         Graphics2D g2 = (Graphics2D) g.create();
         try {
             g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            g2.drawImage(s, x + (w - iw) / 2, y + (h - ih) / 2 + (pressed ? 1 : 0), iw, ih, null);
+            int ix = x + (w - iw) / 2, iy = y + (h - ih) / 2 + (pressed ? 1 : 0);
+            // 23.12.2026: картинка вже в точках екрана, тож копіюється точка в точку, а не масштабується на кожен кадр
+            java.awt.geom.AffineTransform at = g2.getTransform();
+            if (s.getWidth() == pw && s.getHeight() == ph && at.getScaleX() == ds && at.getScaleY() == ds && at.getShearX() == 0 && at.getShearY() == 0) {
+                g2.setTransform(java.awt.geom.AffineTransform.getTranslateInstance(Math.round(at.getTranslateX() + ix * ds), Math.round(at.getTranslateY() + iy * ds)));
+                g2.drawImage(s, 0, 0, null);
+            } else {
+                g2.drawImage(s, ix, iy, iw, ih, null);
+            }
         } finally {
             g2.dispose();
         }

@@ -149,6 +149,14 @@ public final class ModInfo implements java.io.Serializable {
      * 6.0.8 для Fabric хоче Fabric Loader 0.17.2, а збірка на 0.16.0), і тоді гра не запуститься взагалі.
      */
     public final Map<String, String> loaderMin = new java.util.TreeMap<String, String>();
+    /**
+     * 23.12.2026 (тест 1.47: набір «Більше ФПС» у збірці з .mrpack на Fabric Loader 0.19.3, гра не запустилась): Sodium 0.9.4
+     * сам модлоадера не обмежує, але несе вкладені частини Fabric API, без яких не працює, а їм потрібен Fabric Loader
+     * 0.20.0. Id вкладеного мода, від якого залежить цей мод -> потрібна йому версія Fabric Loader. Діє, лише якщо той самий
+     * id не дає інший мод збірки (окремий старіший Fabric API): тоді гра бере його. Питати через
+     * {@link LoaderVersion#needOf(ModInfo, File)}.
+     */
+    public final Map<String, String> nestedLoader = new java.util.TreeMap<String, String>();
 
     private ModInfo(String id, String name, String version, String description, String url, String iconPath) {
         this.id = blankToNull(id);
@@ -237,7 +245,8 @@ public final class ModInfo implements java.io.Serializable {
         // 3 (13.12.2026, тікет #399): залежності з чужих блоків «[[dependencies.examplemod]]» більше не читаються
         // 4 (13.12.2026): незаповнений шаблон neoforge.mods.toml більше не основний опис
         // 5 (15.12.2026, тікети #425, #426): вкладене в неописаний jar мода Fabric більше не рахується
-        private static final int FORMAT = 5;
+        // 6 (23.12.2026, тікет #595): «type = incompatible» з «mandatory = true» більше не обов'язкова залежність
+        private static final int FORMAT = 6;
         private static final java.util.Set<String> ALLOWED = new java.util.HashSet<String>(java.util.Arrays.asList(
                 ModInfo.class.getName(), String.class.getName(), java.util.TreeSet.class.getName(), java.util.TreeMap.class.getName(),
                 java.util.ArrayList.class.getName(), java.util.HashSet.class.getName(), java.util.HashMap.class.getName(),
@@ -324,7 +333,8 @@ public final class ModInfo implements java.io.Serializable {
                     String path = k.substring(0, b);
                     File jar = new File(path);
                     if (!jar.isFile()) jar = new File(path + InstanceMods.DISABLED);
-                    if (jar.isFile()) keep.add(e);
+                    // 22.12.2026: замінений мод з тим самим ім'ям лишав і старий запис: лише розмір і час, як зараз на диску
+                    if (jar.isFile() && k.equals(path + "|" + jar.length() + "|" + jar.lastModified())) keep.add(e);
                 }
                 File dir = f.getParentFile();
                 if (dir != null && !dir.isDirectory() && !dir.mkdirs()) return;
@@ -506,7 +516,24 @@ public final class ModInfo implements java.io.Serializable {
         }
         // вкладені моди (Fabric API: fabric-api-base, fabric-lifecycle-events-v1...): інші моди залежать саме від них
         for (JsonNode j : n.path("jars")) nested(zip, j.path("file").asText(null), m);
+        m.nestedLoader.keySet().retainAll(m.depends);
+        m.nestedLoader.values().removeAll(java.util.Collections.singleton(ANY_LOADER));
         return m;
+    }
+
+    private static final String ANY_LOADER = "0";
+
+    /** Скільки вкладений мод Fabric вимагає від Fabric Loader; однаковий id у двох вкладених jar: найменше з двох. */
+    private void nestedLoader(JsonNode fabric) {
+        String min = fabricMin(fabric.path("depends").get("fabricloader"));
+        if (min == null) min = ANY_LOADER;
+        java.util.List<String> ids = new java.util.ArrayList<String>();
+        ids.add(fabric.path("id").asText(""));
+        for (JsonNode p : fabric.path("provides")) ids.add(p.asText(""));
+        for (String id : ids) {
+            String k = id.trim().toLowerCase(Locale.ROOT), was = nestedLoader.get(k);
+            if (!k.isEmpty() && (was == null || ModVersionFix.compare(min, was) < 0)) nestedLoader.put(k, min);
+        }
     }
 
     /** Рядок або масив рядків з JSON (умови версій Fabric). */
@@ -648,8 +675,10 @@ public final class ModInfo implements java.io.Serializable {
                 found = true;
             } else if (n.equals("fabric.mod.json") || n.equals("quilt.mod.json")) {
                 JsonNode j = MAPPER.readTree(readEntry(in));
-                if (n.startsWith("fabric")) fabricIds(j, m);
-                else quiltIds(j.path("quilt_loader"), m);
+                if (n.startsWith("fabric")) {
+                    fabricIds(j, m);
+                    m.nestedLoader(j);
+                } else quiltIds(j.path("quilt_loader"), m);
                 // 17.11.2026 ~23:30: бібліотеці Loom дає id з групи Maven (org_incendo_cloud-annotations), а моди
                 // вимагають коротке («cloud» в Impactor): ще і хвіст після групи, і його перше слово
                 String nid = j.path("id").asText("");
@@ -745,6 +774,25 @@ public final class ModInfo implements java.io.Serializable {
             // не jar: без залежностей
         }
         return out;
+    }
+
+    /** Чи є в jar мод для Forge до 1.13 (клас з анотацією {@code @Mod}): лише тоді порожній {@link #legacyRequired} щось означає. */
+    public static boolean legacyMod(File jar) {
+        try (ZipFile zip = new ZipFile(jar)) {
+            int scanned = 0;
+            for (java.util.Enumeration<? extends java.util.zip.ZipEntry> en = zip.entries(); en.hasMoreElements() && scanned < 3000; ) {
+                java.util.zip.ZipEntry e = en.nextElement();
+                if (e.isDirectory() || !e.getName().endsWith(".class") || e.getSize() > 512 * 1024) continue;
+                scanned++;
+                try (java.io.InputStream in = zip.getInputStream(e)) {
+                    String s = new String(com.google.common.io.ByteStreams.toByteArray(in), java.nio.charset.StandardCharsets.ISO_8859_1);
+                    if (s.contains("Lnet/minecraftforge/fml/common/Mod;") || s.contains("Lcpw/mods/fml/common/Mod;")) return true;
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // не jar
+        }
+        return false;
     }
 
     private static ModInfo mcmod(JsonNode n, File jar) {
@@ -887,12 +935,16 @@ public final class ModInfo implements java.io.Serializable {
             String owner = d.get(DEP_OWNER);
             if (!templated && !ownIds.isEmpty() && owner != null && !owner.isEmpty() && !owner.contains("${") && !ownIds.contains(owner)) continue;
             // Forge: mandatory = true; NeoForge 1.20.2+: type = "required"; лише серверні залежності клієнту не потрібні
-            boolean required = "true".equalsIgnoreCase(d.get("mandatory")) || "required".equalsIgnoreCase(d.get("type"));
-            if (required && !"SERVER".equalsIgnoreCase(d.get("side"))) m.depend(d.get("modId"));
-            if (!"SERVER".equalsIgnoreCase(d.get("side"))) m.needs(d.get("modId"), mavenMin(d.get("versionRange")));
-            // 03.12.2026: повний діапазон; «incompatible» це breaksMaven, «discouraged» лише попередження NeoForge
+            // 23.12.2026 (тікет #595, Dragon Survival 2.0.78): автор лишив і старе «mandatory = true», і «type =
+            // "incompatible"» для geckoanimfix та trinketsandbaubles. NeoForge слухає type, а лаунчер вимагав ВСТАНОВИТИ ці
+            // моди і радив вимкнути Dragon Survival, з яким гра працює. Тож є type: mandatory не рахується
             String type = d.get("type") == null ? "" : d.get("type").trim().toLowerCase(Locale.ROOT);
-            if (!"SERVER".equalsIgnoreCase(d.get("side")) && !"incompatible".equals(type) && !"discouraged".equals(type)) {
+            boolean unwanted = "incompatible".equals(type) || "discouraged".equals(type);
+            boolean required = "required".equals(type) || !unwanted && !"optional".equals(type) && "true".equalsIgnoreCase(d.get("mandatory"));
+            if (required && !"SERVER".equalsIgnoreCase(d.get("side"))) m.depend(d.get("modId"));
+            if (!unwanted && !"SERVER".equalsIgnoreCase(d.get("side"))) m.needs(d.get("modId"), mavenMin(d.get("versionRange")));
+            // 03.12.2026: повний діапазон; «incompatible» це breaksMaven, «discouraged» лише попередження NeoForge
+            if (!"SERVER".equalsIgnoreCase(d.get("side")) && !unwanted) {
                 m.needsMaven(d.get("modId"), d.get("versionRange"));
             }
             String depId = d.get("modId") == null ? "" : d.get("modId").trim().toLowerCase(Locale.ROOT);

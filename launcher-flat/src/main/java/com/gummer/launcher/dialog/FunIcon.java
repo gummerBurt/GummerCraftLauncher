@@ -4,6 +4,8 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.look.LookTheme;
+
 import javax.swing.*;
 import java.awt.*;
 import java.awt.geom.*;
@@ -27,7 +29,23 @@ public final class FunIcon implements Icon {
         /** 16.12.2026: значки папок збірок */
         SWORD, PICKAXE, HEART,
         /** 18.12.2026: «Спільнота» (листи, меню повідомлення) */
-        MAIL, REPLY, PIN, EYE, FLAG, PENCIL
+        MAIL, REPLY, PIN, EYE, FLAG, PENCIL,
+        /** 20.12.2026: «Скріншоти спільноти» */
+        CAMERA,
+        /** 21.12.2026: «Популярні» (раніше те саме серце, що у «Вподобаних») і «Обговорення» (раніше стрілка «відповісти») */
+        FLAME, FORUM,
+        /** 22.12.2026: лічильник переглядів (гаммер: «Іконка "око" як в телеграмі»), сіре око без перекреслення */
+        VIEWS,
+        /** 22.12.2026: порожнє серце (ще не вподобано), наліпка, посилання, час, гра */
+        HEART_LINE, STICKER, LINK, CLOCK, GAMEPAD,
+        /** 22.12.2026: лоббі (будиночок тепер у «Головної») */
+        DOOR,
+        /** 22.12.2026: схематика у «Спільноті»: креслення */
+        BLUEPRINT,
+        /** 23.12.2026: значки за досягнення ({@link AwardIcons}) */
+        RINGS, MOON, TROPHY, BUOY, DRAGON, WITHER, MEDAL, COMPASS, GC,
+        /** 23.12.2026: «Крамничка»: ятка зі смугастим дашком */
+        SHOP
     }
 
     private final Kind kind;
@@ -67,8 +85,52 @@ public final class FunIcon implements Icon {
     /** Колір цифри кроку: один зелений для всіх (до 28.11.2026 по колу зелений, синій, помаранчевий, фіолетовий, рожевий). */
     static final Color NUM = new Color(0x2EB872);
 
+    /*
+     * 23.12.2026 (гаммер: «скрол в "Головній" йде в 3 фпс»): згладжені фігури відеокарта (Direct3D) отримує маскою шматок за
+     * шматком. Заміряно: 24 значки 30x30 фігурами 4,7 мс на кадр, готовими картинками 0,27 мс. Тому значок малюється раз
+     * на розмір і масштаб екрана, а далі копіюється.
+     */
+    private static final int LARGEST = 96, PAD = 2;
+    private static final java.util.Map<java.util.List<Object>, java.awt.image.BufferedImage> MADE =
+            new java.util.LinkedHashMap<java.util.List<Object>, java.awt.image.BufferedImage>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<java.util.List<Object>, java.awt.image.BufferedImage> e) {
+                    return size() > 400;
+                }
+            };
+
     @Override
     public void paintIcon(Component c, Graphics g0, int x, int y) {
+        java.awt.geom.AffineTransform at = ((Graphics2D) g0).getTransform();
+        double sc = at.getScaleX();
+        if (size > LARGEST || !com.gummer.launcher.look.DevicePixels.plain(at) || Math.abs(at.getScaleY() - sc) > 1e-6 || sc > 4) {
+            shapes(g0, x, y);
+            return;
+        }
+        LookTheme.Palette p = LookTheme.palette();
+        java.util.List<Object> key = java.util.Arrays.<Object>asList(kind, size, number, sc, p.text2, p.text3);
+        java.awt.image.BufferedImage img;
+        synchronized (MADE) {
+            img = MADE.get(key);
+            if (img == null) {
+                int d = (int) Math.ceil(size * sc) + 2 * PAD;
+                img = new java.awt.image.BufferedImage(d, d, java.awt.image.BufferedImage.TYPE_INT_ARGB_PRE);
+                Graphics2D g = img.createGraphics();
+                g.translate(PAD, PAD);
+                g.scale(sc, sc);
+                shapes(g, 0, 0);
+                g.dispose();
+                MADE.put(key, img);
+            }
+        }
+        Graphics2D g = (Graphics2D) g0.create();
+        g.setTransform(java.awt.geom.AffineTransform.getTranslateInstance(
+                Math.round(at.getTranslateX() + x * sc) - PAD, Math.round(at.getTranslateY() + y * sc) - PAD));
+        g.drawImage(img, 0, 0, null);
+        g.dispose();
+    }
+
+    private void shapes(Graphics g0, int x, int y) {
         Graphics2D g = (Graphics2D) g0.create();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
@@ -106,22 +168,65 @@ public final class FunIcon implements Icon {
             case STAR: star(g); break;
             case COMPUTER: computer(g); break;
             case PALETTE: palette(g); break;
+            case BLUEPRINT: blueprint(g); break;
             case BOLT: bolt(g); break;
             case SWORD: sword(g); break;
             case PICKAXE: pickaxe(g); break;
             case HEART: heart(g); break;
             case MAIL: mail(g); break;
             case REPLY: reply(g); break;
+            case FLAME: flame(g); break;
+            case FORUM: forum(g); break;
             case PIN: pin(g); break;
             case EYE: eye(g); break;
+            case VIEWS: views(g); break;
+            case HEART_LINE: heartLine(g); break;
+            case STICKER: sticker(g); break;
+            case LINK: link(g); break;
+            case CLOCK: clock(g); break;
+            case GAMEPAD: gamepad(g); break;
+            case DOOR: door(g); break;
             case FLAG: flag(g); break;
             case PENCIL: pencil(g); break;
+            case CAMERA: camera(g); break;
+            case RINGS: AwardIcons.rings(g); break;
+            case MOON: AwardIcons.moon(g); break;
+            case TROPHY: AwardIcons.trophy(g); break;
+            case BUOY: AwardIcons.buoy(g); break;
+            case DRAGON: AwardIcons.dragon(g); break;
+            case WITHER: AwardIcons.wither(g); break;
+            case MEDAL: AwardIcons.medal(g); break;
+            case COMPASS: AwardIcons.compass(g); break;
+            case GC: AwardIcons.gc(g); break;
+            case SHOP: shop(g); break;
         }
         g.dispose();
     }
 
     private static void stroke(Graphics2D g, float w) {
         g.setStroke(new BasicStroke(w, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+    }
+
+    /** Ятка: прилавок і дашок у червоно-білу смугу. */
+    private static void shop(Graphics2D g) {
+        g.setColor(new Color(0x8A5A34));
+        g.fill(new Rectangle2D.Double(.12, .4, .08, .52));
+        g.fill(new Rectangle2D.Double(.8, .4, .08, .52));
+        g.setColor(new Color(0xB97B47));
+        g.fill(new RoundRectangle2D.Double(.08, .62, .84, .3, .08, .08));
+        g.setColor(new Color(0xD69A5F));
+        g.fill(new RoundRectangle2D.Double(.05, .57, .9, .12, .08, .08));
+        g.setColor(new Color(0xFFD23F));
+        g.fill(new Ellipse2D.Double(.41, .7, .18, .18));
+        Color[] c = {new Color(0xE63946), new Color(0xF7F7F7)};
+        for (int i = 0; i < 5; i++) {
+            double x = .04 + i * .184;
+            g.setColor(c[i % 2]);
+            g.fill(new Rectangle2D.Double(x, .1, .185, .25));
+            g.fill(new Ellipse2D.Double(x, .26, .184, .18));
+        }
+        g.setColor(new Color(0, 0, 0, 40));
+        g.fill(new Rectangle2D.Double(.04, .1, .92, .05));
     }
 
     /** Конверт. */
@@ -133,6 +238,48 @@ public final class FunIcon implements Icon {
         g.setColor(new Color(0xB7791F));
         stroke(g, .075f);
         g.draw(v);
+    }
+
+    /** Вогник: «Популярні». */
+    private static void flame(Graphics2D g) {
+        Path2D p = new Path2D.Double();
+        p.moveTo(.54, .04);
+        p.curveTo(.58, .24, .84, .36, .84, .63);
+        p.curveTo(.84, .83, .69, .96, .5, .96);
+        p.curveTo(.31, .96, .16, .83, .16, .63);
+        p.curveTo(.16, .49, .23, .39, .31, .3);
+        p.curveTo(.33, .4, .37, .45, .43, .47);
+        p.curveTo(.4, .31, .42, .16, .54, .04);
+        p.closePath();
+        g.setColor(new Color(0xF4511E));
+        g.fill(p);
+        Path2D in = new Path2D.Double();
+        in.moveTo(.52, .48);
+        in.curveTo(.55, .58, .68, .62, .68, .76);
+        in.curveTo(.68, .87, .6, .93, .5, .93);
+        in.curveTo(.4, .93, .32, .87, .32, .76);
+        in.curveTo(.32, .66, .45, .62, .52, .48);
+        in.closePath();
+        g.setColor(new Color(0xFFC93C));
+        g.fill(in);
+    }
+
+    /** Дві репліки, одна відповідає іншій: «Обговорення». */
+    private static void forum(Graphics2D g) {
+        g.setColor(new Color(0x3D8BFD));
+        g.fill(new RoundRectangle2D.Double(.04, .08, .68, .48, .2, .2));
+        Path2D a = new Path2D.Double();
+        a.moveTo(.16, .5); a.lineTo(.16, .74); a.lineTo(.38, .54); a.closePath();
+        g.fill(a);
+        g.setColor(new Color(0x22B07D));
+        g.fill(new RoundRectangle2D.Double(.34, .42, .62, .4, .2, .2));
+        Path2D b = new Path2D.Double();
+        b.moveTo(.84, .76); b.lineTo(.84, .97); b.lineTo(.64, .8); b.closePath();
+        g.fill(b);
+        g.setColor(WHITE);
+        g.fill(new RoundRectangle2D.Double(.16, .2, .42, .07, .07, .07));
+        g.fill(new RoundRectangle2D.Double(.46, .54, .38, .07, .07, .07));
+        g.fill(new RoundRectangle2D.Double(.46, .66, .26, .07, .07, .07));
     }
 
     /** Стрілка «відповісти». */
@@ -175,6 +322,39 @@ public final class FunIcon implements Icon {
         g.setColor(new Color(0xE63946));
         stroke(g, .1f);
         g.draw(new Line2D.Double(.16, .88, .84, .12));
+    }
+
+    /**
+     * Перегляди, як у Telegram (22.12.2026, скрін гаммера): суцільне око, у ньому прозоре кільце і зіниця. Колір той
+     * самий, що в числа поряд.
+     */
+    private static void views(Graphics2D g) {
+        Path2D e = new Path2D.Double();
+        e.moveTo(0, .5);
+        e.curveTo(.13, .27, .3, .15, .5, .15); e.curveTo(.7, .15, .87, .27, 1, .5);
+        e.curveTo(.87, .73, .7, .85, .5, .85); e.curveTo(.3, .85, .13, .73, 0, .5);
+        e.closePath();
+        Area eye = new Area(e);
+        eye.subtract(new Area(new Ellipse2D.Double(.265, .265, .47, .47)));
+        eye.add(new Area(new Ellipse2D.Double(.365, .365, .27, .27)));
+        g.setColor(LookTheme.palette().text3);
+        g.fill(eye);
+    }
+
+    /** Фотоапарат: «Скріншоти спільноти». */
+    private static void camera(Graphics2D g) {
+        g.setColor(new Color(0x4A5568));
+        g.fill(new RoundRectangle2D.Double(.3, .14, .4, .2, .08, .08));
+        g.setColor(new Color(0x2D3748));
+        g.fill(new RoundRectangle2D.Double(.04, .26, .92, .62, .16, .16));
+        g.setColor(new Color(0xE8EDF2));
+        g.fill(new Ellipse2D.Double(.29, .35, .42, .42));
+        g.setColor(new Color(0x3D8BFD));
+        g.fill(new Ellipse2D.Double(.37, .43, .26, .26));
+        g.setColor(WHITE);
+        g.fill(new Ellipse2D.Double(.43, .48, .08, .08));
+        g.setColor(new Color(0xF7C948));
+        g.fill(new Ellipse2D.Double(.78, .33, .1, .1));
     }
 
     /** Прапорець: «поскаржитись». */
@@ -244,7 +424,7 @@ public final class FunIcon implements Icon {
     }
 
     /** Серце. */
-    private static void heart(Graphics2D g) {
+    private static Path2D heartShape() {
         Path2D h = new Path2D.Double();
         h.moveTo(.5, .9);
         h.curveTo(.12, .62, .02, .42, .1, .26);
@@ -252,8 +432,76 @@ public final class FunIcon implements Icon {
         h.curveTo(.56, .1, .8, .08, .9, .26);
         h.curveTo(.98, .42, .88, .62, .5, .9);
         h.closePath();
+        return h;
+    }
+
+    /** Лише контур: так видно, що ще не вподобано. */
+    private static void heartLine(Graphics2D g) {
+        g.setColor(LookTheme.palette().text2);
+        stroke(g, .09f);
+        g.draw(heartShape());
+    }
+
+    /** Наліпка: усміхнений квадрат із загнутим кутом. */
+    private static void sticker(Graphics2D g) {
+        Path2D s = new Path2D.Double();
+        s.moveTo(.26, .08); s.lineTo(.74, .08); s.quadTo(.92, .08, .92, .26); s.lineTo(.92, .58); s.lineTo(.58, .92); s.lineTo(.26, .92);
+        s.quadTo(.08, .92, .08, .74); s.lineTo(.08, .26); s.quadTo(.08, .08, .26, .08); s.closePath();
+        g.setColor(new Color(0xFFC53D));
+        g.fill(s);
+        Path2D f = new Path2D.Double();
+        f.moveTo(.92, .58); f.lineTo(.7, .58); f.quadTo(.58, .58, .58, .7); f.lineTo(.58, .92); f.closePath();
+        g.setColor(new Color(0xFFE9A8));
+        g.fill(f);
+        g.setColor(new Color(0x7A4B00));
+        g.fill(new Ellipse2D.Double(.28, .3, .11, .14));
+        g.fill(new Ellipse2D.Double(.58, .3, .11, .14));
+        stroke(g, .07f);
+        g.draw(new Arc2D.Double(.28, .36, .3, .28, 200, 130, Arc2D.OPEN));
+    }
+
+    /** Дві ланки ланцюжка. */
+    private static void link(Graphics2D g) {
+        Shape one = new RoundRectangle2D.Double(-.24, -.12, .48, .24, .24, .24);
+        g.setColor(new Color(0x3D8BFD));
+        stroke(g, .1f);
+        for (int i = 0; i < 2; i++) {
+            java.awt.geom.AffineTransform t = new java.awt.geom.AffineTransform();
+            t.translate(i == 0 ? .36 : .64, i == 0 ? .64 : .36);
+            t.rotate(-Math.PI / 4);
+            g.draw(t.createTransformedShape(one));
+        }
+    }
+
+    private static void clock(Graphics2D g) {
+        g.setColor(new Color(0xF1F4F8));
+        g.fill(new Ellipse2D.Double(.08, .08, .84, .84));
+        g.setColor(new Color(0x3D8BFD));
+        stroke(g, .09f);
+        g.draw(new Ellipse2D.Double(.1, .1, .8, .8)); // edge-ok: малюнок іконки
+        g.setColor(new Color(0x1B2A41));
+        stroke(g, .08f);
+        g.draw(new Line2D.Double(.5, .5, .5, .27));
+        g.draw(new Line2D.Double(.5, .5, .66, .6));
+    }
+
+    private static void gamepad(Graphics2D g) {
+        Path2D b = new Path2D.Double();
+        b.moveTo(.28, .26); b.lineTo(.72, .26); b.curveTo(.92, .26, .99, .6, .96, .76); b.curveTo(.92, .9, .78, .84, .7, .68);
+        b.lineTo(.3, .68); b.curveTo(.22, .84, .08, .9, .04, .76); b.curveTo(.01, .6, .08, .26, .28, .26); b.closePath();
+        g.setColor(new Color(0x5DB436));
+        g.fill(b);
+        g.setColor(WHITE);
+        stroke(g, .08f);
+        g.draw(new Line2D.Double(.31, .38, .31, .56));
+        g.draw(new Line2D.Double(.22, .47, .4, .47));
+        g.fill(new Ellipse2D.Double(.6, .46, .1, .1));
+        g.fill(new Ellipse2D.Double(.71, .36, .1, .1));
+    }
+
+    private static void heart(Graphics2D g) {
         g.setColor(new Color(0xE63946));
-        g.fill(h);
+        g.fill(heartShape());
         g.setColor(new Color(0xFF8A94));
         g.fill(new Ellipse2D.Double(.2, .24, .14, .12));
     }
@@ -267,6 +515,29 @@ public final class FunIcon implements Icon {
         g.draw(p);
         g.setColor(new Color(0xFFD43B));
         g.fill(p);
+    }
+
+    /** Прочинені двері, за ними світло: заходь у світ. */
+    private static void door(Graphics2D g) {
+        g.setColor(new Color(0x7A4A2E));
+        g.fill(new RoundRectangle2D.Double(.16, .06, .68, .88, .1, .1));
+        g.setColor(new Color(0xFFD65C));
+        g.fill(new Rectangle2D.Double(.25, .15, .5, .79));
+        g.setColor(new Color(0xFFF1B8));
+        g.fill(new Rectangle2D.Double(.56, .15, .19, .79));
+        Path2D leaf = new Path2D.Double();
+        leaf.moveTo(.25, .15); leaf.lineTo(.58, .24); leaf.lineTo(.58, .97); leaf.lineTo(.25, .94); leaf.closePath();
+        g.setColor(new Color(0xB5713F));
+        g.fill(leaf);
+        g.setColor(new Color(0x9A5C31));
+        Path2D top = new Path2D.Double();
+        top.moveTo(.31, .27); top.lineTo(.52, .32); top.lineTo(.52, .53); top.lineTo(.31, .51); top.closePath();
+        g.fill(top);
+        Path2D low = new Path2D.Double();
+        low.moveTo(.31, .61); low.lineTo(.52, .63); low.lineTo(.52, .87); low.lineTo(.31, .85); low.closePath();
+        g.fill(low);
+        g.setColor(new Color(0xFFD65C));
+        g.fill(new Ellipse2D.Double(.505, .55, .055, .055));
     }
 
     private static void house(Graphics2D g) {
@@ -739,6 +1010,25 @@ public final class FunIcon implements Icon {
     }
 
     /** Палітра художника: ресурспаки, вигляд. */
+    /** Синій аркуш з білим кресленням будинку. */
+    private static void blueprint(Graphics2D g) {
+        g.setColor(new Color(0x2F6FD6));
+        g.fill(new RoundRectangle2D.Double(.08, .1, .84, .8, .14, .14));
+        g.setColor(new Color(255, 255, 255, 60));
+        g.setStroke(new BasicStroke(.02f));
+        for (int i = 1; i < 4; i++) {
+            g.draw(new java.awt.geom.Line2D.Double(.08 + i * .21, .12, .08 + i * .21, .88));
+            g.draw(new java.awt.geom.Line2D.Double(.1, .1 + i * .2, .9, .1 + i * .2));
+        }
+        g.setColor(Color.WHITE);
+        g.setStroke(new BasicStroke(.06f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        Path2D h = new Path2D.Double();
+        h.moveTo(.24, .5); h.lineTo(.5, .26); h.lineTo(.76, .5);
+        h.moveTo(.3, .48); h.lineTo(.3, .74); h.lineTo(.7, .74); h.lineTo(.7, .48);
+        h.moveTo(.44, .74); h.lineTo(.44, .58); h.lineTo(.56, .58); h.lineTo(.56, .74);
+        g.draw(h);
+    }
+
     private static void palette(Graphics2D g) {
         java.awt.geom.Area a = new java.awt.geom.Area(new Ellipse2D.Double(.06, .12, .88, .76));
         a.subtract(new java.awt.geom.Area(new Ellipse2D.Double(.56, .56, .2, .18)));
@@ -760,6 +1050,31 @@ public final class FunIcon implements Icon {
     static void centerText(Graphics2D g, Font f, String s, double cx, double cy) {
         java.awt.font.GlyphVector gv = f.createGlyphVector(new java.awt.font.FontRenderContext(null, true, true), s);
         java.awt.geom.Rectangle2D b = gv.getVisualBounds();
-        g.fill(gv.getOutline((float) (cx - b.getCenterX()), (float) (cy - b.getCenterY())));
+        double mid = b.getCenterX();
+        // 22.12.2026 (гаммер: «знов баг з цифрою в кружечку»): рамка «1» стояла точно по центру, але носик тягне її
+        // вліво, а ніжка (майже вся фарба) була на піксель правіше. Цифри рівняються за масою, як бачить око
+        if (!s.isEmpty() && Character.isDigit(s.charAt(0))) mid = massX(gv.getOutline(), mid);
+        g.fill(gv.getOutline((float) (cx - mid), (float) (cy - b.getCenterY())));
+    }
+
+    /** Центр маси фігури по горизонталі (отвори в «0», «8» віднімаються: їхній контур обходиться в інший бік). */
+    static double massX(Shape s, double usual) {
+        double area = 0, moment = 0, sx = 0, sy = 0, px = 0, py = 0;
+        double[] c = new double[6];
+        for (java.awt.geom.PathIterator it = s.getPathIterator(null, .02); !it.isDone(); it.next()) {
+            int kind = it.currentSegment(c);
+            double x = kind == java.awt.geom.PathIterator.SEG_CLOSE ? sx : c[0], y = kind == java.awt.geom.PathIterator.SEG_CLOSE ? sy : c[1];
+            if (kind == java.awt.geom.PathIterator.SEG_MOVETO) {
+                sx = x;
+                sy = y;
+            } else {
+                double cross = px * y - x * py;
+                area += cross;
+                moment += (px + x) * cross;
+            }
+            px = x;
+            py = y;
+        }
+        return Math.abs(area) < 1e-6 ? usual : moment / (3 * area);
     }
 }

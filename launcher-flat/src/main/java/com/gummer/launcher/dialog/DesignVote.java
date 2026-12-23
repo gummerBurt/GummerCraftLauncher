@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.support.SupportService;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.util.HttpRequest;
@@ -73,7 +74,7 @@ public final class DesignVote extends JPanel {
     private final String likeUrl;
 
     private int count = -1;
-    private JComponent likePill;
+    private JComponent likePill, themePill;
 
     /** 17.11.2026: збільшення в розгорнутому склі (плашки малюються в масштабі, ряди і ширина лайка тут). */
     public void setZoom(double z) {
@@ -82,6 +83,7 @@ public final class DesignVote extends JPanel {
         lay.setLayoutConstraints("insets 0, gap " + g + " " + gy + ", novisualpadding, aligny top");
         lay.setRowConstraints("[" + r + "!][" + r + "!]");
         if (likePill != null) lay.setComponentConstraints(likePill, "w " + com.gummer.launcher.look.Zoom.px(z, 58) + "!");
+        if (themePill != null) lay.setComponentConstraints(themePill, "w " + com.gummer.launcher.look.Zoom.px(z, 34) + "!, wrap");
         revalidate();
         repaint();
     }
@@ -111,7 +113,9 @@ public final class DesignVote extends JPanel {
                 liked = k[1] == 1;
             }
         }
-        add(new LookPill(), "span 2, growx, wrap");
+        boolean glass = com.gummer.launcher.FancyLauncher.LOOK_GLASS.equals(look);
+        add(new LookPill(), glass ? "span 2, split 2, growx, pushx" : "span 2, growx, wrap");
+        if (glass) add(themePill = new ThemePill(), "w 34!, wrap");
         if (!likeUrl.isEmpty()) {
             add(likePill = new LikePill(), "w 58!");
             NET.submit(() -> request(null));
@@ -183,11 +187,6 @@ public final class DesignVote extends JPanel {
                 }
 
                 @Override
-                public void mousePressed(MouseEvent e) {
-                    pressedAt = System.currentTimeMillis();
-                }
-
-                @Override
                 public void mouseReleased(MouseEvent e) {
                     // 18.11.2026 (власник: «інколи в повноекранному режимі, коли клацаєш по кнопці зміни дизайну, вона не
                     // спрацьовує»): mouseClicked Swing не шле, якщо миша між натисканням і відпусканням зсунулась хоч на піксель.
@@ -197,9 +196,6 @@ public final class DesignVote extends JPanel {
                 }
             });
         }
-
-        /** Коли натиснули на плашку (меню, відкрите нею, закривається на цьому ж натисканні). */
-        long pressedAt;
 
         abstract void clicked();
 
@@ -302,31 +298,11 @@ public final class DesignVote extends JPanel {
             return zoomed(120, 28);
         }
 
-        /**
-         * Коли меню востаннє закрилось. Відкрите меню закривається вже на натисканні миші (поза меню, тобто і на самій
-         * плашці), а клік приходить після відпускання і відкривав його знову: другий клац «не закривав» (16.11.2026).
-         */
-        private long menuClosedAt;
-
+        /** Повторний клік закриває меню (той самий захист, що в решти кнопок: {@link Emoji#again}). */
         @Override
         void clicked() {
-            // 20.12.2026: меню закрилось саме цим натисканням (раніше 400 мс до відпускання: неквапливий клік відкривав знову)
-            if (Math.abs(pressedAt - menuClosedAt) < 250) return;
             JPopupMenu menu = new JPopupMenu();
-            menu.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
-                @Override
-                public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
-                }
-
-                @Override
-                public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) {
-                    menuClosedAt = System.currentTimeMillis();
-                }
-
-                @Override
-                public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) {
-                }
-            });
+            if (Emoji.again(menu, this)) return;
             ButtonGroup group = new ButtonGroup();
             for (final String id : LOOKS) {
                 String html = "<html><b>" + tr("options.look." + id) + "</b><br><span style='color:#9AA0A9'>"
@@ -361,10 +337,12 @@ public final class DesignVote extends JPanel {
             FontMetrics fp = g2.getFontMetrics(plain), fb = g2.getFontMetrics(bold);
             int ty = (h - fp.getHeight()) / 2 + fp.getAscent();
             int x = 32;
-            g2.setFont(plain);
-            g2.setColor(DIM);
-            g2.drawString(prefix, x, ty);
-            x += fp.stringWidth(prefix);
+            if (x + fp.stringWidth(prefix) + fb.stringWidth(lookTitle) + 26 <= w) { // поруч кнопка теми: на слово «Вигляд» місця може не бути
+                g2.setFont(plain);
+                g2.setColor(DIM);
+                g2.drawString(prefix, x, ty);
+                x += fp.stringWidth(prefix);
+            }
             g2.setFont(bold);
             g2.setColor(TEXT);
             g2.drawString(lookTitle, x, ty);
@@ -377,6 +355,49 @@ public final class DesignVote extends JPanel {
             g2.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g2.setColor(hover ? TEXT : DIM);
             g2.draw(arrow);
+            g2.dispose();
+        }
+    }
+
+    /** 22.12.2026: світла і темна тема Liquid Glass, сонце чи місяць: та, що зараз. */
+    private final class ThemePill extends Pill {
+        ThemePill() {
+            putClientProperty(CommunityDock.KEEP, Boolean.TRUE); // видно, як змінюється відкритий чат
+            tip();
+        }
+
+        private void tip() {
+            setToolTipText(tr(com.gummer.launcher.look.LookTheme.dark() ? "design.themeDarkTip" : "design.themeLightTip"));
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            return zoomed(34, 28);
+        }
+
+        @Override
+        void clicked() {
+            com.gummer.launcher.look.LookTheme.dark(!com.gummer.launcher.look.LookTheme.dark());
+            tip();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = background(g, false);
+            double cx = lw() / 2.0, cy = lh() / 2.0;
+            g2.setColor(hover ? TEXT : DIM);
+            if (com.gummer.launcher.look.LookTheme.dark()) {
+                java.awt.geom.Area moon = new java.awt.geom.Area(new java.awt.geom.Ellipse2D.Double(cx - 6, cy - 6, 12, 12));
+                moon.subtract(new java.awt.geom.Area(new java.awt.geom.Ellipse2D.Double(cx - 2.2, cy - 7.4, 11, 11)));
+                g2.fill(moon);
+            } else {
+                g2.fill(new java.awt.geom.Ellipse2D.Double(cx - 3.4, cy - 3.4, 6.8, 6.8));
+                g2.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                for (int i = 0; i < 8; i++) {
+                    double a = Math.PI * i / 4;
+                    g2.draw(new java.awt.geom.Line2D.Double(cx + Math.cos(a) * 5.6, cy + Math.sin(a) * 5.6, cx + Math.cos(a) * 7.4, cy + Math.sin(a) * 7.4));
+                }
+            }
             g2.dispose();
         }
     }
@@ -485,7 +506,7 @@ public final class DesignVote extends JPanel {
             com.gummer.launcher.look.LookUi.primary(send);
             com.gummer.launcher.look.LookUi.secondary(cancel);
             com.gummer.launcher.look.LookUi.decorate(this, owner);
-            setLocationRelativeTo(owner);
+            LookUi.center(this, owner);
         }
 
         private void submit(SupportService support, String look, String lookTitle) {

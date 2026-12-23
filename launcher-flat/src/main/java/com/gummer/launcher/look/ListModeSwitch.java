@@ -28,13 +28,20 @@ public final class ListModeSwitch extends JComponent {
     }
 
     private final String[] labels;
-    private final Listener listener;
+    private final java.util.function.IntConsumer listener;
     private int selected;
     private int hover = -1;
 
     public ListModeSwitch(String all, String installed, boolean installedOnly, Listener listener) {
-        this.labels = new String[]{installed, all};
-        this.selected = installedOnly ? 0 : 1;
+        this(new String[]{installed, all}, installedOnly ? 0 : 1, i -> {
+            if (listener != null) listener.changed(i == 0);
+        });
+    }
+
+    /** 23.12.2026: скільки завгодно вкладок (третя, «Мапи», на сторінці CurseForge); слухач дістає номер. */
+    public ListModeSwitch(String[] labels, int selected, java.util.function.IntConsumer listener) {
+        this.labels = labels.clone();
+        this.selected = selected;
         this.listener = listener;
         PadNav.zone(this, 1); // 18.12.2026 (107): своя зона клавіатури, Ctrl+Tab перемикає
         setFont(UIManager.getFont("Label.font").deriveFont(Font.BOLD, 12f));
@@ -43,12 +50,12 @@ public final class ListModeSwitch extends JComponent {
         MouseAdapter mouse = new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
-                choose(e.getX() < split(getWidth()) ? 0 : 1);
+                choose(at(e.getX()));
             }
 
             @Override
             public void mouseMoved(MouseEvent e) {
-                int h = e.getX() < split(getWidth()) ? 0 : 1;
+                int h = at(e.getX());
                 if (h != hover) {
                     hover = h;
                     repaint();
@@ -77,9 +84,9 @@ public final class ListModeSwitch extends JComponent {
         addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {
-                if (e.getKeyCode() == KeyEvent.VK_LEFT) choose(0);
-                else if (e.getKeyCode() == KeyEvent.VK_RIGHT) choose(1);
-                else if (e.getKeyCode() == KeyEvent.VK_SPACE || e.getKeyCode() == KeyEvent.VK_ENTER) choose(1 - selected);
+                if (e.getKeyCode() == KeyEvent.VK_LEFT) choose(Math.max(0, ListModeSwitch.this.selected - 1));
+                else if (e.getKeyCode() == KeyEvent.VK_RIGHT) choose(Math.min(ListModeSwitch.this.labels.length - 1, ListModeSwitch.this.selected + 1));
+                else if (e.getKeyCode() == KeyEvent.VK_SPACE || e.getKeyCode() == KeyEvent.VK_ENTER) choose((ListModeSwitch.this.selected + 1) % ListModeSwitch.this.labels.length);
             }
         });
     }
@@ -88,11 +95,26 @@ public final class ListModeSwitch extends JComponent {
         return selected == 0;
     }
 
-    /** Межа між вкладками для ширини w: пропорційно ширині підписів (з однаковим запасом по боках кожного). */
-    private int split(int w) {
-        FontMetrics fm = getFontMetrics(getFont());
-        double a = TextFit.widest(fm.getFont(), labels[0]) + 20, b = TextFit.widest(fm.getFont(), labels[1]) + 20;
-        return (int) Math.round(w * a / (a + b));
+    /** Лівий край вкладки i для ширини w: пропорційно ширині підписів (з однаковим запасом по боках кожного). */
+    private int edge(int i, int w) {
+        double before = 0, all = 0;
+        for (int k = 0; k < labels.length; k++) {
+            double one = TextFit.widest(getFont(), labels[k]) + 20;
+            all += one;
+            if (k < i) before += one;
+        }
+        return (int) Math.round(w * before / all);
+    }
+
+    private int at(int x) {
+        int i = 0;
+        while (i < labels.length - 1 && x >= edge(i + 1, getWidth())) i++;
+        return i;
+    }
+
+    /** Відкрити вкладку з коду, як клац гравця. */
+    public void select(int index) {
+        choose(index);
     }
 
     /** 17.11.2026: перемкнути з коду (рядок «+ Додати збірку»), як клац гравця. */
@@ -104,7 +126,7 @@ public final class ListModeSwitch extends JComponent {
         if (index == selected) return;
         selected = index;
         repaint();
-        if (listener != null) listener.changed(selected == 0);
+        if (listener != null) listener.accept(index);
     }
 
     @Override
@@ -112,7 +134,8 @@ public final class ListModeSwitch extends JComponent {
         FontMetrics fm = getFontMetrics(getFont());
         // 17.11.2026 (власник: «"встановлені" трохи погано в кнопку залазять»): по 10 px запасу з боків тексту (більше
         // не влазить верхня панель Бібліотеки у найменшому вікні: «Змінити скін» виїжджала за край)
-        int w = TextFit.widest(fm.getFont(), labels[0]) + TextFit.widest(fm.getFont(), labels[1]) + 2 * 20; // 20.11.2026: половини за довжиною підписів
+        int w = 0; // 20.11.2026: половини за довжиною підписів
+        for (String l : labels) w += TextFit.widest(fm.getFont(), l) + 20;
         double z = Zoom.of(this); // 17.11.2026: збільшення в розгорнутому склі
         return new Dimension(Zoom.px(z, w), Zoom.px(z, 32));
     }
@@ -138,30 +161,32 @@ public final class ListModeSwitch extends JComponent {
         Color hoverFill = p.glass() ? new Color(255, 255, 255, 18) : new Color(p.surface3.getRed(), p.surface3.getGreen(), p.surface3.getBlue(), 110);
         g2.setColor(track);
         g2.fillRoundRect(0, 0, w, h, arc, arc);
-        int half = split(w);
-        int x = selected == 0 ? 3 : half + 1;
-        int kw = (selected == 0 ? half : w - half) - 4;
         if (hover >= 0 && hover != selected) {
             g2.setColor(hoverFill);
-            int hx = hover == 0 ? 3 : half + 1;
-            g2.fillRoundRect(hx, 3, (hover == 0 ? half : w - half) - 4, h - 6, arc - 4, arc - 4);
+            tab(g2, hover, w, h, arc);
         }
         g2.setColor(knob);
-        g2.fillRoundRect(x, 3, kw, h - 6, arc - 4, arc - 4);
+        tab(g2, selected, w, h, arc);
         if (isFocusOwner() && FocusVisible.on()) {
             Edge.pill(g2, 0, 0, w, h, arc, null, new Color(p.accent.getRed(), p.accent.getGreen(), p.accent.getBlue(), 150));
         }
         g2.setFont(getFont());
         FontMetrics fm = g2.getFontMetrics();
-        for (int i = 0; i < 2; i++) {
-            int cx = i == 0 ? half / 2 + 1 : half + (w - half) / 2;
+        for (int i = 0; i < labels.length; i++) {
+            int left = edge(i, w), wide = edge(i + 1, w) - left;
+            int cx = left + wide / 2 + (i == 0 ? 1 : 0);
             String s = labels[i];
-            int room = (i == 0 ? half : w - half) - 10;
+            int room = wide - 10;
             while (fm.stringWidth(s) > room && s.length() > 2) s = s.substring(0, s.length() - 2) + "…";
             g2.setColor(i == selected ? p.text : p.text3);
             g2.drawString(s, cx - fm.stringWidth(s) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());
         }
         g2.dispose();
+    }
+
+    private void tab(Graphics2D g2, int i, int w, int h, int arc) {
+        int left = edge(i, w);
+        g2.fillRoundRect(i == 0 ? 3 : left + 1, 3, edge(i + 1, w) - left - 4, h - 6, arc - 4, arc - 4);
     }
 
 }

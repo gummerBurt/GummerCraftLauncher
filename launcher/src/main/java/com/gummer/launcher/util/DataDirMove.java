@@ -373,7 +373,7 @@ public final class DataDirMove {
                 Path out = dst.resolve(src.relativize(file).toString());
                 try {
                     Files.copy(file, out, StandardCopyOption.COPY_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS);
-                    if (Files.isRegularFile(file) && Files.size(out) != attrs.size())
+                    if (CloudFiles.isFile(file, attrs) && Files.size(out) != attrs.size())
                         throw new IOException("size mismatch after copy: " + file);
                 } catch (IOException e) {
                     if (!tolerant) throw e;

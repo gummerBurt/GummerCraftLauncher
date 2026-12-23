@@ -289,6 +289,7 @@ public final class PreLaunchCheck {
         // 3. бракує обов'язкового мода (серед того, що лишиться увімкненим)
         Set<String> have = new HashSet<String>();
         for (Map.Entry<InstanceMods.Mod, ModInfo> e : info.entrySet()) if (!off.contains(e.getKey())) have.addAll(e.getValue().provides);
+        for (java.io.File f : InstanceMods.versionMods(instance)) have.addAll(ModInfo.of(f).provides); // 23.12.2026 (тікет #594)
         for (Map.Entry<InstanceMods.Mod, ModInfo> e : info.entrySet()) {
             // 13.12.2026 (гаммер: «в "моди" пише, що бракує мода, про це мав би писати і сам помічник - інформація вже є,
             // і вона достовірна»): та сама перевірка, що на вкладці «Моди» (InstanceManageDialog.updateDependencyWarnings:

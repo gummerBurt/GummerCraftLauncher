@@ -288,6 +288,11 @@ public final class Stills {
         return expectAt != 0 && System.nanoTime() - expectAt < 300_000_000L;
     }
 
+    /** 23.12.2026: перехід ось-ось почнеться і сам зніме нове скло гостя ({@link Guest#take}): окремо його не знімати. */
+    public boolean coming() {
+        return expecting();
+    }
+
     /** r одразу, якщо переходу немає, інакше коли картинки переходу знято і вони не перезнімаються. */
     public void afterTaken(Runnable r) {
         if (!frozen && !expecting() && !(on && !holding)) r.run();

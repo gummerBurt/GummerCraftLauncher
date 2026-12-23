@@ -82,6 +82,7 @@ public final class WinTaskbar {
                 log.info("Taskbar pin: SetCurrentProcessExplicitAppUserModelID returned 0x" + Integer.toHexString(hr));
                 return;
             }
+            registerName();
             Toolkit.getDefaultToolkit().addAWTEventListener(e -> {
                 if (e.getID() == WindowEvent.WINDOW_OPENED && e.getSource() instanceof Frame) {
                     apply((Window) e.getSource());
@@ -93,6 +94,27 @@ public final class WinTaskbar {
             log.info("Taskbar pin: app id " + APP_ID + ", relaunch " + command);
         } catch (Throwable t) {
             log.log(Level.INFO, "Taskbar pin: not available", t);
+        }
+    }
+
+    /*
+     * 21.12.2026 (гаммер, скрін сповіщення «test написав тобі» з заголовком «Zulu Platform x64 Architecture»): сповіщення
+     * Windows підписує програму за ідентифікатором {@link #APP_ID}, а для нього ніде не записано назви, тому Windows брала
+     * опис файлу javaw.exe з Java від Azul. Назва для ідентифікатора записується в реєстр поточного користувача
+     * (HKCU\Software\Classes\AppUserModelId\GummerCraft.Launcher, DisplayName), як це роблять програми без ярлика в «Пуску».
+     */
+    private static void registerName() {
+        try {
+            String key = "Software\\Classes\\AppUserModelId\\" + APP_ID;
+            com.sun.jna.platform.win32.WinReg.HKEY hk = com.sun.jna.platform.win32.WinReg.HKEY_CURRENT_USER;
+            if (!com.sun.jna.platform.win32.Advapi32Util.registryKeyExists(hk, key)) com.sun.jna.platform.win32.Advapi32Util.registryCreateKey(hk, key);
+            if (!NAME.equals(com.sun.jna.platform.win32.Advapi32Util.registryValueExists(hk, key, "DisplayName")
+                    ? com.sun.jna.platform.win32.Advapi32Util.registryGetStringValue(hk, key, "DisplayName") : null)) {
+                com.sun.jna.platform.win32.Advapi32Util.registrySetStringValue(hk, key, "DisplayName", NAME);
+                log.info("Notifications: app name " + NAME + " registered for " + APP_ID);
+            }
+        } catch (Throwable t) {
+            log.log(Level.INFO, "Notifications: app name not registered", t);
         }
     }
 

@@ -45,6 +45,11 @@ import java.util.zip.ZipOutputStream;
  *     прибирає. Зовнішні і самописні моди працюють, а ставиться саме той файл, який перевірено (власник посилання не
  *     підмінить його після перевірки). Посилання на інші сайти чи без https і так не ставились: вони викидаються.
  *     Моди з {@code cdn.modrinth.com} лишаються посиланнями (модерація Modrinth) і тут не скануються.</li>
+ * <li>20.12.2026 (Іззя: «захист від модів яких немає на оф ресурсах і хеш яких не співпадає з тим що на оф ресурсах»):
+ *     адреса {@code cdn.modrinth.com} нічого не доводить, бо там лежать і файли чернеток, яких ніхто не перевіряв. Тому
+ *     sha1 кожного такого файлу звіряється зі списком Modrinth ({@link com.gummer.launcher.manage.ModPages#published});
+ *     невідомий качається сюди і проходить той самий шлях, що файл з чужого сайту. Невідомий мод, який називає себе
+ *     відомим ({@code ModPages.pretends}), показується окремо як можлива підробка ({@link Unknown#pretends}).</li>
  * </ul>
  */
 public final class FriendPackCheck {
@@ -89,15 +94,25 @@ public final class FriendPackCheck {
         byte[] get(java.net.URL url) throws IOException, InterruptedException;
     }
 
+    /** Які sha1 з індексу опубліковано на Modrinth (у пробах підміняється). */
+    interface Published {
+        Set<String> of(java.util.Collection<String> sha1) throws IOException;
+    }
+
+    static Published published = com.gummer.launcher.manage.ModPages::published;
+
     static Fetcher fetcher = url -> com.gummer.launcher.modrinth.MrpackPacks.fetch(url, null);
 
     public static final class Unknown {
         public final String path;
         public final String name;
+        /** Назва відомого мода, яким цей файл себе називає, хоча на сайтах такого файлу немає, або null. */
+        public final String pretends;
 
-        Unknown(String path, String name) {
+        Unknown(String path, String name, String pretends) {
             this.path = path;
             this.name = name;
+            this.pretends = pretends;
         }
     }
 
@@ -122,9 +137,66 @@ public final class FriendPackCheck {
         public boolean blocked() {
             return !badPaths.isEmpty() || !malware.isEmpty() || clean == null;
         }
+
+        /** Є моди, яким лаунчер не може довіряти без гравця. */
+        public boolean doubtful() {
+            return !unknown.isEmpty() || !suspicious.isEmpty();
+        }
+
+        public boolean fakes() {
+            for (Unknown u : unknown) if (u.pretends != null) return true;
+            return false;
+        }
+
+        /** Копія {@link #clean} без невідомих і підозрілих модів. */
+        public File withoutUnknown() throws IOException {
+            return withoutUnknown(new File(clean.getPath() + ".safe.mrpack"));
+        }
+
+        /**
+         * 23.12.2026: те саме для файлу, який гравець обрав на своєму ПК ({@link #look}): копія не поруч з його файлом, а
+         * моди за посиланнями прибираються ще й з індексу.
+         */
+        public File withoutUnknown(File out) throws IOException {
+            Set<String> skip = new HashSet<String>();
+            for (Unknown u : unknown) skip.add(u.path);
+            for (String s : suspicious) skip.add(s.substring(0, Math.max(0, s.indexOf(": "))));
+            try (ZipFile in = com.gummer.launcher.manage.WorldImport.open(clean); ZipOutputStream o = new ZipOutputStream(new FileOutputStream(out))) {
+                Enumeration<? extends ZipEntry> en = in.entries();
+                while (en.hasMoreElements()) {
+                    ZipEntry e = en.nextElement();
+                    if (skip.contains(e.getName())) continue;
+                    o.putNextEntry(new ZipEntry(e.getName()));
+                    byte[] data;
+                    try (InputStream i = in.getInputStream(e)) {
+                        data = readAll(i, FriendTransfer.MAX_SIZE);
+                    }
+                    o.write(e.getName().equals("modrinth.index.json") ? withoutLinks(data, skip) : data);
+                    o.closeEntry();
+                }
+            }
+            return out;
+        }
     }
 
     private FriendPackCheck() {
+    }
+
+    /** Індекс без файлів з цими шляхами; якщо таких немає, байти ті самі. */
+    private static byte[] withoutLinks(byte[] index, Set<String> skip) throws IOException {
+        com.fasterxml.jackson.databind.ObjectMapper m = new com.fasterxml.jackson.databind.ObjectMapper();
+        com.fasterxml.jackson.databind.JsonNode root;
+        try {
+            root = m.readTree(index);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            return index; // зламаний індекс: про це скаже сам імпорт
+        }
+        if (root == null || !root.isObject()) return index;
+        com.fasterxml.jackson.databind.node.ArrayNode keep = m.createArrayNode();
+        for (com.fasterxml.jackson.databind.JsonNode f : root.path("files")) if (!skip.contains(f.path("path").asText(""))) keep.add(f);
+        if (keep.size() == root.path("files").size()) return index;
+        ((com.fasterxml.jackson.databind.node.ObjectNode) root).set("files", keep);
+        return m.writeValueAsBytes(root);
     }
 
     static String ext(String name) {
@@ -226,21 +298,81 @@ public final class FriendPackCheck {
         if (!hasIndex) r.badPaths.add("modrinth.index.json");
         if (r.badPaths.isEmpty() && r.malware.isEmpty()) r.clean = clean;
         else clean.delete();
-        if (r.clean != null && !jars.isEmpty()) {
-            Map<File, String> pages = com.gummer.launcher.manage.ModPages.resolve(new ArrayList<File>(jars.keySet()));
-            for (Map.Entry<File, String> e : jars.entrySet()) {
-                if (pages.containsKey(e.getKey())) r.known++;
-                else {
-                    String p = e.getValue();
-                    r.unknown.add(new Unknown(p, p.substring(p.lastIndexOf('/') + 1)));
-                }
-            }
-        }
+        if (r.clean != null) name(r, jars);
         for (File f : jars.keySet()) f.delete();
         jarDir.delete();
         log.info("Friend pack check: bad paths " + r.badPaths + ", malware " + r.malware + ", removed " + r.removed
                 + ", external " + r.external + ", suspicious " + r.suspicious + ", jars known " + r.known + ", unknown " + r.unknown.size());
         return r;
+    }
+
+    /** Які з модів, що лежать у файлі, є на Modrinth чи CurseForge; решта в {@link Report#unknown}. */
+    private static void name(Report r, Map<File, String> jars) throws InterruptedException {
+        if (jars.isEmpty()) return;
+        Map<File, String> pages = com.gummer.launcher.manage.ModPages.resolve(new ArrayList<File>(jars.keySet()));
+        int asked = 0;
+        for (Map.Entry<File, String> e : jars.entrySet()) {
+            if (pages.containsKey(e.getKey())) {
+                r.known++;
+                continue;
+            }
+            String p = e.getValue();
+            r.unknown.add(new Unknown(p, p.substring(p.lastIndexOf('/') + 1),
+                    asked++ < 40 ? com.gummer.launcher.manage.ModPages.pretends(e.getKey()) : null));
+        }
+    }
+
+    /**
+     * 20.12.2026: файл збірки, який гравець обрав на своєму ПК (друг міг скинути його в Discord): лише подивитись, нічого не
+     * міняючи. Модпак, який сам є на Modrinth чи CurseForge, не перевіряється. {@link Report#clean} тут сам файл. null:
+     * питати нема про що.
+     */
+    public static Report look(File pack, File workDir) throws IOException, InterruptedException {
+        if (!pack.isFile() || !com.gummer.launcher.manage.ModPages.resolve(java.util.Collections.singletonList(pack)).isEmpty()) return null;
+        Report r = new Report();
+        r.clean = pack;
+        Map<File, String> jars = new LinkedHashMap<File, String>();
+        File jarDir = new File(workDir, "jars");
+        jarDir.mkdirs();
+        int[] jarNo = {0};
+        byte[] index = null;
+        try (ZipFile zip = com.gummer.launcher.manage.WorldImport.open(pack)) {
+            Enumeration<? extends ZipEntry> en = zip.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry e = en.nextElement();
+                boolean main = e.getName().equals("modrinth.index.json");
+                // лише те, що гра завантажить як мод: у zip цілої теки гри тисячі інших jar (бібліотеки, версії)
+                boolean mod = isCode(e.getName()) && ("/" + e.getName().replace('\\', '/').toLowerCase(Locale.ROOT)).contains("/mods/");
+                if (e.isDirectory() || !main && !mod) continue;
+                byte[] data;
+                try (InputStream in = zip.getInputStream(e)) {
+                    data = readAll(in, FriendTransfer.MAX_SIZE);
+                }
+                if (main) index = data;
+                else scanCode(r, jars, jarDir, jarNo, e.getName(), data);
+            }
+            if (index != null) links(r, index);
+            name(r, jars);
+        } finally {
+            for (File f : jars.keySet()) f.delete();
+            jarDir.delete();
+        }
+        log.info("Pack file check: malware " + r.malware + ", suspicious " + r.suspicious + ", jars known " + r.known + ", unknown " + r.unknown.size());
+        return r.malware.isEmpty() && !r.doubtful() ? null : r;
+    }
+
+    /** Моди за посиланнями, яких Modrinth не знає: файл не з Modrinth або з неопублікованого проєкту. */
+    private static void links(Report r, byte[] index) throws IOException {
+        Map<String, String> byHash = new LinkedHashMap<String, String>();
+        for (com.fasterxml.jackson.databind.JsonNode f : new com.fasterxml.jackson.databind.ObjectMapper().readTree(index).path("files")) {
+            String path = f.path("path").asText("");
+            if (isCode(path)) byHash.put(f.path("hashes").path("sha1").asText("").toLowerCase(Locale.ROOT), path);
+        }
+        if (byHash.isEmpty()) return;
+        Set<String> ok = published.of(byHash.keySet());
+        for (Map.Entry<String, String> e : byHash.entrySet()) {
+            if (!ok.contains(e.getKey())) r.unknown.add(new Unknown(e.getValue(), e.getValue().substring(e.getValue().lastIndexOf('/') + 1), null));
+        }
     }
 
     private static void scanCode(Report r, Map<File, String> jars, File jarDir, int[] jarNo, String name, byte[] data) throws IOException {
@@ -276,10 +408,20 @@ public final class FriendPackCheck {
         }
         com.fasterxml.jackson.databind.node.ArrayNode keep = m.createArrayNode();
         long total = 0;
+        Set<String> hashes = new HashSet<String>();
+        for (com.fasterxml.jackson.databind.JsonNode f : root.path("files")) {
+            String h = f.path("hashes").path("sha1").asText("").toLowerCase(Locale.ROOT);
+            if (h.matches("[0-9a-f]{40}")) hashes.add(h);
+        }
+        Set<String> real = hashes.isEmpty() ? hashes : published.of(hashes);
         for (com.fasterxml.jackson.databind.JsonNode f : root.path("files")) {
             String path = f.path("path").asText("");
             if (badPath(path)) {
                 r.badPaths.add("modrinth.index.json: " + path);
+                continue;
+            }
+            if (EXECUTABLE.contains(ext(path)) || !ext(path).isEmpty() && !ALLOWED.contains(ext(path))) {
+                r.removed.add(path);
                 continue;
             }
             List<String> trusted = new ArrayList<String>(), other = new ArrayList<String>();
@@ -295,6 +437,10 @@ public final class FriendPackCheck {
                 }
                 if (host.equals(TRUSTED_HOST)) trusted.add(s);
                 else if (com.gummer.launcher.modrinth.MrpackPacks.HOSTS.contains(host)) other.add(s);
+            }
+            if (!trusted.isEmpty() && !real.contains(f.path("hashes").path("sha1").asText("").toLowerCase(Locale.ROOT))) {
+                other.addAll(0, trusted); // лежить на cdn.modrinth.com, але Modrinth такого файлу не показує нікому
+                trusted.clear();
             }
             if (!trusted.isEmpty()) {
                 com.fasterxml.jackson.databind.node.ObjectNode copy = ((com.fasterxml.jackson.databind.node.ObjectNode) f).deepCopy();

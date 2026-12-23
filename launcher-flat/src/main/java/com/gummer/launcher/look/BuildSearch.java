@@ -30,7 +30,7 @@ public final class BuildSearch {
 
     /** Поле «Пошук збірок»; {@code changed} отримує запит (обрізаний, може бути порожнім) після кожної зміни. */
     public static JTextField field(final Consumer<String> changed) {
-        final JTextField f = new JTextField();
+        final JTextField f = SearchFocus.of(new JTextField());
         f.putClientProperty("JTextField.placeholderText", tr("launcher.searchBuilds"));
         f.putClientProperty("JTextField.showClearButton", true);
         f.putClientProperty("JTextField.leadingIcon", new MagnifierIcon());
@@ -63,6 +63,34 @@ public final class BuildSearch {
             }
         });
         return f;
+    }
+
+    /** 23.12.2026: напис «Нічого не знайдено» замість порожнього списку. */
+    public static JLabel nothing() {
+        JLabel l = new JLabel(tr("quick.none"), SwingConstants.CENTER);
+        l.setForeground(LookTheme.palette().text2);
+        l.setBorder(BorderFactory.createEmptyBorder(14, 8, 14, 8));
+        return l;
+    }
+
+    /** Показати чи прибрати {@link #nothing} вгорі списку. */
+    public static void nothing(JScrollPane list, boolean on) {
+        boolean was = list.getClientProperty("gc.nothing") != null;
+        if (on == was) return;
+        if (on) {
+            JViewport usual = list.getColumnHeader(); // у таблиці тут свій (порожній) заголовок
+            JViewport v = new JViewport();
+            v.setOpaque(false);
+            v.setView(nothing());
+            list.putClientProperty("gc.nothing", usual == null ? Boolean.TRUE : usual);
+            list.setColumnHeader(v);
+        } else {
+            Object usual = list.getClientProperty("gc.nothing");
+            list.putClientProperty("gc.nothing", null);
+            list.setColumnHeader(usual instanceof JViewport ? (JViewport) usual : null);
+        }
+        list.revalidate();
+        list.repaint();
     }
 
     /** Правило для {@link InstanceTableModel#setFilter}: null, якщо запит порожній (показати все). */

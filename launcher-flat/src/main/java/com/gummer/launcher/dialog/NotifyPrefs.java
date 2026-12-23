@@ -37,8 +37,19 @@ public final class NotifyPrefs {
     /** 18.12.2026: сповіщення Windows замість картки, коли лаунчер згорнутий чи йде гра (особисті і згадки). */
     public static final String WINDOWS = "notify.windows";
 
+    /** 21.12.2026: нова відповідь у темі форуму, на яку я підписаний (мої теми і ті, де я відповідав). */
+    public static final String FORUM = "notify.forum";
+    /** 21.12.2026: нова новина в «Новинах ГаммерКрафту». */
+    public static final String NEWS = "notify.news";
+
+    /** 21.12.2026: коментар до моєї публікації, скріншота чи на моїй стіні; вподобайки за добу одним підсумком. */
+    public static final String COMMENTS = "notify.comments", LIKES = "notify.likes";
+
     /** Усі вимикані, у порядку вкладки. */
-    public static final String[] ALL = {REQUEST, INVITE, MESSAGE, MENTION, WORLD, WANT, JOIN_ASK, JOIN_MINE, AWAY, WINDOWS};
+    /** 22.12.2026: нова версія збірки чи публікація автора, за якими стежу; нові скріншоти після гри. */
+    public static final String FOLLOW = "notify.follow", SHOTS = "notify.shots";
+
+    public static final String[] ALL = {REQUEST, INVITE, MESSAGE, MENTION, COMMENTS, LIKES, FOLLOW, SHOTS, FORUM, NEWS, WORLD, WANT, JOIN_ASK, JOIN_MINE, AWAY, WINDOWS};
 
     private NotifyPrefs() {
     }

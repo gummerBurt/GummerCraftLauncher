@@ -61,9 +61,23 @@ public class FlatLauncherFrame3 extends LauncherFrameFlat3 {
             updatePackBackground();
         });
         updatePackBackground();
+        // 22.12.2026: редактор інтерфейсу і тут: логотип, фон і картинки гравця
+        if (backgroundPanel != null && uiPlace() != null) {
+            uiPlace().setScenery(backgroundPanel.scenery());
+            backgroundPanel.setDecorPainter(uiPlace()::paintDecor);
+        }
+        com.gummer.launcher.look.PackAhead.hook(getInstancesTable(), launcher.getAssets().getDir(), () -> launcher.getConfig().isInstalledOnly(), (i, art) -> {
+            com.gummer.launcher.look.UiPlace p = com.gummer.launcher.look.UiPlace.current();
+            if (backgroundPanel != null) backgroundPanel.ahead(art, p == null ? null : p.sceneAhead(i.getName()));
+        });
     }
 
     private boolean firstSelection = true;
+
+    /** Свій логотип збірки з редактора інтерфейсу, як і свій фон лише у «Встановлених». */
+    private java.awt.image.BufferedImage packLogo(com.skcraft.launcher.Instance selected) {
+        return launcher.getConfig().isInstalledOnly() ? com.gummer.launcher.manage.InstanceArt.logo(selected) : null;
+    }
 
     @Override
     protected void packArtChanged() {
@@ -121,7 +135,7 @@ public class FlatLauncherFrame3 extends LauncherFrameFlat3 {
         // у «Усі» рядок розділу показує оформлення свого завантажувача, навіть якщо у виборі версії модпак; свій фон лише у «Встановлених»
         java.awt.image.BufferedImage art = packArt(selected);
         if (!hold.keep(selected, art, firstSelection, this::updatePackBackground))
-        backgroundPanel.showPack(look, !firstSelection, art);
+        backgroundPanel.showPack(look, !firstSelection, art, uiScene(selected), packLogo(selected));
         showPackButtons(look != null ? look.toLowerCase(java.util.Locale.ROOT) : null);
         firstSelection = false;
 

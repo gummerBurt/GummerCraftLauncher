@@ -94,7 +94,7 @@ public final class ModVersionFix {
                 String have = ModInfo.of(dep.file).forLoader(loader, mcGame).version;
                 if (have == null || have.contains("${")) continue;
                 // «0.0.0», «0.0.0+forge»: версія не задана (заглушка, збірка з середовища розробки), а не стара
-                if (tokens(strip(have, game)).isEmpty()) continue;
+                if (tokens(strip(have, game), true).isEmpty()) continue;
                 // 14.12.2026 (скрін гаммера: «Create Aquatic Ambitions потребує kubejs версії 2101.7.2 або новішої, а стоїть
                 // 2101.7.2-build.381»): порівнювати так, як записано саму вимогу. Вимога з mods.toml (Forge, NeoForge) це
                 // Maven, і «-build.381» там після релізу, навіть коли модлоадер збірки не визначився (null) і бралось semver
@@ -303,7 +303,7 @@ public final class ModVersionFix {
      */
     static int compare(String a, String b, boolean maven) {
         java.util.Set<Object> pre = maven ? PRE_MAVEN : PRE;
-        List<Object> x = tokens(a), y = tokens(b);
+        List<Object> x = tokens(a, maven), y = tokens(b, maven);
         int n = Math.max(x.size(), y.size());
         for (int i = 0; i < n; i++) {
             Object p = i < x.size() ? x.get(i) : null, q = i < y.size() ? y.get(i) : null;
@@ -335,7 +335,13 @@ public final class ModVersionFix {
     private static final java.util.Set<Object> PRE_MAVEN = new java.util.HashSet<Object>(java.util.Arrays.<Object>asList(
             "alpha", "a", "beta", "b", "milestone", "m", "rc", "cr", "snapshot"));
 
-    private static List<Object> tokens(String v) {
+    /**
+     * 23.12.2026 (тікети #597, #598, Forge 1.19.2: «Connectedness потребує reforgium 1.0.12 або новішої, а стоїть 1.0.12a»,
+     * гра при цьому йде): літера a, b чи m це alpha, beta, milestone, лише коли за нею цифра («1.0a1»); сама по собі
+     * («1.6.9a») вона йде ПІСЛЯ 1.6.9 (звірено з {@code ComparableVersion} самого Maven). У semver так само, якщо
+     * літера стоїть одразу за цифрою, а «1.0.0-a» лишається передрелізом.
+     */
+    private static List<Object> tokens(String v, boolean maven) {
         List<Object> out = new ArrayList<Object>();
         if (v == null) return out;
         int plus = v.indexOf('+');
@@ -354,7 +360,11 @@ public final class ModVersionFix {
                             out.add(0L);
                         }
                     } else {
-                        out.add(cur.toString());
+                        String w = cur.toString();
+                        int before = i - w.length() - 1;
+                        boolean late = k != 1 && (w.equals("a") || w.equals("b") || w.equals("m"))
+                                && (maven || before >= 0 && Character.isDigit(v.charAt(before)));
+                        out.add(late ? w + LATE : w);
                     }
                 }
                 cur.setLength(0);
@@ -372,4 +382,6 @@ public final class ModVersionFix {
 
     /** Мітка нижча за будь-яку іншу і за реліз: хвіст «-» у версії («0.9.3-»). */
     private static final String LOWEST = "";
+    /** Позначка літери після релізу («1.6.9a»), щоб вона не збіглась з передрелізом {@link #PRE}. */
+    private static final String LATE = "~";
 }

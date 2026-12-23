@@ -19,8 +19,11 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 20.12.2026 (тікет #521, Prominence II: Hasturian Era 4.2.0): {@code config/fabric_loader_dependencies.json}, яким
  * автор модпака сам змінює залежності модів, і Fabric Loader слухає саме його. У Prominence II там
- * {@code create_questing: -depends ftbquests}, бо FTB Quests на Modrinth немає і гра йде без нього, а лаунчер читав лише
- * jar, писав «Create Questing: бракує ftbquests» і пропонував вимкнути мод модпака.
+ * {@code create_questing: -depends ftbquests}, а лаунчер читав лише jar.
+ * <p>
+ * 21.12.2026 (тікет #557, та сама збірка): гра без FTB Quests НЕ йде. Create Questing на старті завжди звертається до
+ * FTB Library ({@code ThemeSetup.setup}), і без неї вона падає; у #521 вона запускалась лише тому, що Помічник Create
+ * Questing вимкнув. Тому такі перевірені в jar залежності ({@link #HARD}) лаунчер вважає обов'язковими завжди.
  * <p>
  * Формат Fabric: {@code overrides.<id мода>.<depends|breaks|...>}: без знака замінює весь список, {@code -} прибирає
  * названі id, {@code +} додає. Quilt цього файлу не читає. Битий файл: наче його немає (Fabric з ним гру не запустить
@@ -33,6 +36,14 @@ public final class FabricOverrides {
     private static final long MAX = 1024 * 1024;
     /** шлях -> {час зміни, розмір, прочитане}: вікно «Моди» питає на кожну літеру пошуку. */
     private static final Map<String, Object[]> CACHE = new ConcurrentHashMap<String, Object[]>();
+
+    /** Мод -> залежність, без якої він валить гру на старті, навіть якщо автор модпака її зняв (перевірено в коді мода). */
+    private static final Map<String, String> HARD = java.util.Collections.singletonMap("create_questing", "ftbquests");
+
+    /** Справді обов'язкова залежність цього мода (id) або null. */
+    public static String hard(String modId) {
+        return modId == null ? null : HARD.get(modId.toLowerCase(Locale.ROOT));
+    }
 
     private final JsonNode mods;
 
@@ -77,6 +88,8 @@ public final class FabricOverrides {
         else out.addAll(own);
         for (Iterator<String> it = out.iterator(); it.hasNext(); ) if (has(less, it.next())) it.remove();
         add(out, more);
+        String must = hard(mi.id);
+        if (must != null && own.contains(must)) out.add(must);
         return out;
     }
 

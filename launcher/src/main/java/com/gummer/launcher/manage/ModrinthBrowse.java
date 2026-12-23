@@ -109,7 +109,9 @@ public final class ModrinthBrowse {
         SHADER("shader", "shaderpacks", ".zip"),
         MOD("mod", "mods", ".jar"),
         /** 17.11.2026: модпак ставиться окремою збіркою (MrpackPacks), а не в теку. */
-        MODPACK("modpack", "", ".mrpack");
+        MODPACK("modpack", "", ".mrpack"),
+        /** 23.12.2026: мапи, лише CurseForge (на Modrinth такого розділу немає); ставляться через {@link MapCatalog}. */
+        WORLD("world", "saves", ".zip");
 
         public final String projectType;
         public final String folder;
@@ -639,6 +641,16 @@ public final class ModrinthBrowse {
             url.append(sep).append("loaders=").append(enc(l.append(']').toString()));
         }
         JsonNode versions = getJson(url.toString());
+        // 20.12.2026 (тікет #539): Forge Config API Port для Fabric заявлено лише на «26.4», а збірка на 26.4.1, і
+        // залежність Shoulder Surfing Reloaded не ставилась («не знайдено ні на Modrinth, ні на CurseForge»). Для
+        // залежності, якої на точну версію гри немає, береться версія основної гри цієї лінійки (26.4 для 26.4.1)
+        java.util.regex.Matcher line = gameVersion == null ? null : java.util.regex.Pattern.compile("^(\\d+\\.\\d+)\\.\\d+$").matcher(gameVersion);
+        if (versions.size() == 0 && kind == Kind.MOD && fitBuild && versionId == null && line != null && line.matches()) {
+            String base = line.group(1);
+            String again = url.toString().replace(enc("[\"" + gameVersion + "\"]"), enc("[\"" + base + "\"]"));
+            versions = getJson(again);
+            if (versions.size() > 0) log.info("Modrinth " + hit.slug + ": nothing for " + gameVersion + ", taking a version for " + base);
+        }
         // API віддає від найновішої: перша стабільна (release), а якщо таких немає, найновіша бета
         List<JsonNode[]> releases = new ArrayList<JsonNode[]>(), others = new ArrayList<JsonNode[]>();
         JsonNode[] pinned = null;
@@ -849,8 +861,8 @@ public final class ModrinthBrowse {
         try {
             HttpRequest.get(u).execute().expectResponseCode(200).saveContent(part);
             if (!sha(part, "SHA-512").equalsIgnoreCase(sha512)) throw new IOException("sha512 mismatch for " + fileName);
-            if (kind == Kind.MOD && have != null && !have.fits(ModInfo.of(part))) {
-                String n = have.needOf(ModInfo.of(part));
+            if (kind == Kind.MOD && have != null && !have.fits(ModInfo.of(part), dir)) {
+                String n = have.needOf(ModInfo.of(part), dir);
                 log.info("Modrinth " + hit.slug + " " + c[0].path("version_number").asText("?") + " needs " + have.title() + " " + n
                         + ", the pack has " + have.version);
                 if (need[0] == null || ModVersionFix.compare(n, need[0]) < 0) need[0] = n;
@@ -1245,6 +1257,7 @@ public final class ModrinthBrowse {
             String name = importer.importFile(launcher, tmp, hit.id);
             savePackIcon(new File(launcher.getInstancesDir(), name), hit);
             savePackBackground(new File(launcher.getInstancesDir(), name), hit);
+            com.gummer.launcher.modrinth.MrpackPacks.dropIfCancelled(launcher, name);
             return name;
         } finally {
             tmp.delete();
@@ -1303,6 +1316,7 @@ public final class ModrinthBrowse {
                 }
                 if (best != null) url = best.path("raw_url").asText(best.path("url").asText(url));
             } catch (Exception e) {
+                if (e instanceof InterruptedException) Thread.currentThread().interrupt(); // 23.12.2026: «Скасувати»
                 // лишається мініатюра, нижче вона відсіється за розміром
             }
             if (url == null) return;
@@ -1310,6 +1324,7 @@ public final class ModrinthBrowse {
             if (src == null || src.getWidth() < 640) return; // дрібна картинка на весь екран буде «миля»
             InstanceArt.writeBackground(src, target);
         } catch (Exception e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             Logger.getLogger(ModrinthBrowse.class.getName()).log(java.util.logging.Level.FINE, "Pack background not saved", e);
         }
     }
@@ -1348,6 +1363,16 @@ public final class ModrinthBrowse {
         }
     }
 
+    private static final Map<String, String> ICON_OF = new java.util.concurrent.ConcurrentHashMap<String, String>();
+
+    /** 22.12.2026: іконка проєкту за його номером («Недавні збірки» інших гравців); ходить у мережу, не для EDT. */
+    public static BufferedImage projectIcon(String projectId) throws IOException, InterruptedException {
+        if (projectId == null || !projectId.matches("[A-Za-z0-9]{6,12}")) return null;
+        String url = ICON_OF.get(projectId);
+        if (url == null) ICON_OF.put(projectId, url = getJson(API + "project/" + projectId).path("icon_url").asText(""));
+        return url.isEmpty() ? null : icon(url);
+    }
+
     /** Іконка проєкту (лише з cdn.modrinth.com), або null. */
     public static BufferedImage icon(String iconUrl) {
         if (iconUrl == null) return null;
@@ -1376,12 +1401,46 @@ public final class ModrinthBrowse {
                 return webp(data); // більшість іконок Modrinth у WebP, якого ImageIO в Java 8 не знає
             }
             return ImageIO.read(new ByteArrayInputStream(data));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt(); // 23.12.2026: скасування має дійти до того, хто встановлює модпак
+            return null;
         } catch (Exception e) {
             return null;
         }
     }
 
     private static final com.twelvemonkeys.imageio.plugins.webp.WebPImageReaderSpi WEBP = new com.twelvemonkeys.imageio.plugins.webp.WebPImageReaderSpi();
+
+    /**
+     * 22.12.2026: чужа картинка (PNG, JPG, WebP) з байтів: більша за {@code pixels} не розпаковується, велика читається
+     * одразу зменшеною (ширина не менша за {@code want}). null: не картинка.
+     */
+    public static BufferedImage picture(byte[] data, long pixels, int want) {
+        boolean web = data.length > 12 && data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F' && data[8] == 'W' && data[9] == 'E';
+        try (javax.imageio.stream.ImageInputStream in = new com.twelvemonkeys.imageio.stream.ByteArrayImageInputStream(data)) {
+            javax.imageio.ImageReader r = null;
+            if (web) {
+                r = WEBP.createReaderInstance(null);
+            } else {
+                java.util.Iterator<javax.imageio.ImageReader> it = ImageIO.getImageReaders(in);
+                if (it.hasNext()) r = it.next();
+            }
+            if (r == null) return null;
+            try {
+                r.setInput(in, true, true);
+                int w = r.getWidth(0), h = r.getHeight(0);
+                if ((long) w * h > pixels) return null;
+                javax.imageio.ImageReadParam p = r.getDefaultReadParam();
+                int step = Math.max(1, w / Math.max(1, want));
+                if (step > 1 && !web) p.setSourceSubsampling(step, step, 0, 0);
+                return r.read(0, p);
+            } finally {
+                r.dispose();
+            }
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
 
     /** WebP через TwelveMonkeys напряму, без реєстрації в ImageIO (не міняє читання інших картинок лаунчера). */
     private static BufferedImage webp(byte[] data) throws IOException {
@@ -1469,6 +1528,16 @@ public final class ModrinthBrowse {
         if (s == null) return "";
         String n = s.replaceAll("\\s*[(\\[][^)\\]]*[)\\]]\\s*$", "");
         return n.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{Nd}]", "");
+    }
+
+    /** Назви проєктів Modrinth за їх номерами (мережа): список модів збірки у «Спільноті». */
+    public static Map<String, String> titles(List<String> ids) throws IOException, InterruptedException {
+        Map<String, String> out = new java.util.HashMap<String, String>();
+        for (int i = 0; i < ids.size(); i += 200) {
+            List<String> some = new ArrayList<String>(ids.subList(i, Math.min(ids.size(), i + 200)));
+            for (JsonNode p : getJson(API + "projects?ids=" + enc(MAPPER.writeValueAsString(some)))) out.put(p.path("id").asText(""), p.path("title").asText(""));
+        }
+        return out;
     }
 
     static JsonNode getJson(String url) throws IOException, InterruptedException {

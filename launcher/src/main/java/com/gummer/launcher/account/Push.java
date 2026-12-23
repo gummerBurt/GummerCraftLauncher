@@ -213,6 +213,7 @@ public final class Push {
         c.setRequestProperty("User-Agent", LauncherUa.USER_AGENT);
         c.setRequestProperty("Accept", "text/event-stream");
         c.setRequestProperty("Cache-Control", "no-cache");
+        c.setRequestProperty("X-GC-Rich", "1"); // 22.12.2026: наліпки і картки в чаті як є, а не словами
         if (t != null) c.setRequestProperty("X-GC-Push", t);
         String sup = supportTopic;
         if (sup != null) c.setRequestProperty("X-GC-Support", sup);
@@ -258,6 +259,10 @@ public final class Push {
             case "me":
                 Friends.refreshNow();
                 fire(meListeners);
+                break;
+            case "typing": // 22.12.2026: «пише…» в особистих і паті
+                JsonNode who = data == null ? null : parse(data);
+                if (who != null) Plus.typing(who);
                 break;
             case "support":
                 fire(supportListeners);

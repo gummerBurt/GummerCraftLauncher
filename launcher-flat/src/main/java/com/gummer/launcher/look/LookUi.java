@@ -23,6 +23,22 @@ public final class LookUi {
     private LookUi() {
     }
 
+    /**
+     * 23.12.2026: по центру лаунчера і в межах екрана. Сама Java високе вікно, якому бракує місця знизу, ставить збоку від
+     * лаунчера, і форма публікації відкривалась під лівим краєм екрана.
+     */
+    public static void center(Window d, Window owner) {
+        d.setLocationRelativeTo(owner);
+        if (owner == null || !owner.isShowing()) return;
+        GraphicsConfiguration gc = owner.getGraphicsConfiguration();
+        if (gc == null) return;
+        Rectangle s = gc.getBounds(), o = owner.getBounds();
+        Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
+        int x = o.x + (o.width - d.getWidth()) / 2, y = o.y + (o.height - d.getHeight()) / 2;
+        d.setLocation(Math.max(s.x + in.left, Math.min(x, s.x + s.width - in.right - d.getWidth())),
+                Math.max(s.y + in.top, Math.min(y, s.y + s.height - in.bottom - d.getHeight())));
+    }
+
     /** Оформити діалог під поточний вигляд: у Liquid Glass скляне тло з головного вікна. Викликати в кінці конструктора. */
     public static void decorate(JDialog d, Window owner) {
         LookTheme.Palette p = LookTheme.palette();
@@ -57,7 +73,12 @@ public final class LookUi {
     }
 
     public static JLabel title(String text, float size) {
-        JLabel l = new JLabel(text);
+        JLabel l = new JLabel(text) {
+            @Override
+            public FontMetrics getFontMetrics(Font f) { // 23.12.2026: остання літера чи крапка довгого ніка зрізалась на 125%
+                return ScreenMetrics.of(f, super.getFontMetrics(f), getGraphicsConfiguration());
+            }
+        };
         l.setFont(UIManager.getFont("Label.font").deriveFont(Font.BOLD, size));
         l.setForeground(LookTheme.palette().text);
         return l;
@@ -87,6 +108,12 @@ public final class LookUi {
         JTextArea a = new JTextArea(plainText(stripHtml(text))) {
             @Override
             public void scrollRectToVisible(Rectangle r) {
+            }
+
+            // 22.12.2026 (гаммер: «емодзі прапор України в статусі не видно»): статус, дописи і коментарі теж з кольоровими
+            @Override
+            protected void paintComponent(Graphics g0) {
+                com.gummer.launcher.dialog.Emoji.typed(this, g0, g -> super.paintComponent(g));
             }
 
             // 19.11.2026 (власник: «якщо швидко перемикатись в "збірка" між кнопками ресурспаки шейдери моди -
@@ -130,7 +157,9 @@ public final class LookUi {
         a.setEditable(false);
         a.setFocusable(false);
         a.setOpaque(false);
-        a.setBorder(null);
+        // 22.12.2026: перенос рахує літери цілими пікселями, а малюються вони дробовими, рядок до ~1,5 % ширший: без
+        // запасу справа край довгого рядка зрізався («...the first one or searc»)
+        a.setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 0, 0, 7));
         // 17.11.2026: каретка тексту, доданого у фоні (список модів, Modrinth), не прокручує сторінку до себе
         if (a.getCaret() instanceof javax.swing.text.DefaultCaret) {
             ((javax.swing.text.DefaultCaret) a.getCaret()).setUpdatePolicy(javax.swing.text.DefaultCaret.NEVER_UPDATE);

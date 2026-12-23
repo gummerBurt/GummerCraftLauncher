@@ -61,14 +61,40 @@ public final class RoundBg {
         try {
             d.setTransform(new AffineTransform()); // фізичні пікселі; область малювання (clip) лишається та сама
             d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-            for (int i = 0; i < 3; i++) {
-                for (int j = 0; j < 3; j++) {
+            for (int i = 0; i < 3; i += 2) {
+                for (int j = 0; j < 3; j += 2) {
                     d.drawImage(p, dx[i], dy[j], dx[i + 1], dy[j + 1], sx[i], sx[j], sx[i + 1], sx[j + 1], null);
                 }
+            }
+            // 23.12.2026: краї і середина це суцільні смуги, тож звичайна заливка. Раніше вони розтягувались з одного
+            // пікселя, а без відеокарти Java рахує таке по пікселю: третина всього часу прокрутки сторінки гравця
+            for (int k = 0; k < s; ) {
+                int rgb = p.getRGB(c, k), to = k + 1;
+                while (to < s && p.getRGB(c, to) == rgb) to++;
+                fill(d, rgb, dx[1], at(k, c, dy), dx[2], at(to, c, dy)); // згори донизу посередині
+                k = to;
+            }
+            for (int k = 0; k < s; ) {
+                int rgb = p.getRGB(k, c), to = k + 1;
+                while (to < s && k != c && to != c && p.getRGB(to, c) == rgb) to++;
+                if (k < c) fill(d, rgb, dx[0] + k, dy[1], dx[0] + to, dy[2]);
+                else if (k > c) fill(d, rgb, dx[2] + k - c - 1, dy[1], dx[2] + to - c - 1, dy[2]);
+                k = to;
             }
         } finally {
             d.dispose();
         }
+    }
+
+    /** Рядок зразка {@code k} на екрані: єдиний рядок середини ({@code c}) розтягнутий на всю висоту. */
+    private static int at(int k, int c, int[] dy) {
+        return k <= c ? dy[0] + k : dy[2] + k - c - 1;
+    }
+
+    private static void fill(Graphics2D d, int argb, int x0, int y0, int x1, int y1) {
+        if (argb >>> 24 == 0 || x1 <= x0 || y1 <= y0) return;
+        d.setColor(new Color(argb, true));
+        d.fillRect(x0, y0, x1 - x0, y1 - y0);
     }
 
     private static BufferedImage patch(int c, double ds, int arc, Color fill, Color line, int inset) {

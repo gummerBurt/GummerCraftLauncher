@@ -384,6 +384,7 @@ public class LauncherFrameFlat2 extends JFrame {
         DesignVote vote = DesignVote.create(this, launcher, supportService, com.gummer.launcher.FancyLauncher.LOOK_CLASSIC);
         if (vote != null) railBottom.add(vote, "h " + DesignVote.HEIGHT + "!, gaptop 12");
         // 13.12.2026 (гаммер: «кнопочка котрою гравці його зможуть відкрити завжди»): «Що нового в X»
+        UsersParty.watch(this, launcher); // 23.12.2026: салют на 10 000 гравців
         railBottom.add(WhatsNew.link(this, launcher, Ui.TEXT_2, Ui.TEXT), "gaptop 12");
         JComponent sourceLink = createSourceLink();
         if (sourceLink != null) {
@@ -403,7 +404,7 @@ public class LauncherFrameFlat2 extends JFrame {
         if (accountChip != null) {
             topBar.add(accountChip, "h 36!, wmax 150");
             topBar.add(skinChip, "h 36!, w pref+24!, gapright 8"); // MigLayout не додає бічні insets у pref цієї плашки
-            CommunityDock.shiftAside(accountChip, skinChip); // 18.12.2026: відкрита спільнота не ховає акаунт і скіни
+            CommunityDock.keepOpen(accountChip, skinChip); // клік по них не згортає спільноту
         }
         topBar.add(wikiButton);
         if (supportButton != null) {
@@ -477,6 +478,7 @@ public class LauncherFrameFlat2 extends JFrame {
                 "[" + Ui.DOCK_H + "!, center]")) {
             @Override
             protected void paintComponent(Graphics g) {
+                if (uiPlace != null && uiPlace.wholeScene()) return; // 22.12.2026: своя смуга в самому інтерфейсі
                 g.setColor(Ui.SURFACE);
                 g.fillRect(0, 0, getWidth(), getHeight());
                 chromeTint(g, false, getWidth(), getHeight()); // 16.12.2026 ~20:00: свій колір смуги
@@ -485,7 +487,8 @@ public class LauncherFrameFlat2 extends JFrame {
             }
         };
         dock.setOpaque(true);
-        dock.add(createDockIdentity(), "wmin 0");
+        dockIdentity = createDockIdentity();
+        dock.add(dockIdentity, "wmin 0");
         com.gummer.launcher.look.PadNav.zone(dock, 4);
         setupVersionBox();
         manageButton.setToolTipText(tr("manage.tooltip"));
@@ -825,7 +828,7 @@ public class LauncherFrameFlat2 extends JFrame {
         return row >= 0 && row < instancesModel.getRowCount() ? instancesModel.getInstanceAt(row) : searchKeep;
     }
 
-    private JPanel dockRef;
+    private JPanel dockRef, dockIdentity;
 
     /**
      * 20.11.2026 (власник: «все по вертикалі централізовано»): без поля версії (збірки GummerCraft, StalDayZ) «Збірка»
@@ -1333,6 +1336,28 @@ public class LauncherFrameFlat2 extends JFrame {
         g.fillRect(0, 0, w, h);
     }
 
+    /** 22.12.2026: інтерфейс з іншого вигляду лаунчера займає всю сцену (без панелі запуску), список збірок у кольорі меню. */
+    private void applyScene() {
+        if (uiPlace == null || dockRef == null) return;
+        boolean whole = uiPlace.wholeScene();
+        if (dockIdentity.isVisible() == whole) {
+            dockIdentity.setVisible(!whole);
+            dockRef.setOpaque(!whole);
+            dockRef.repaint();
+        }
+        if (containerRef instanceof com.gummer.launcher.FlatBackgroundPanel2) {
+            ((com.gummer.launcher.FlatBackgroundPanel2) containerRef).setDockHeight(whole ? 0 : Ui.DOCK_H);
+        }
+        boolean plain = uiPlace.chrome(true, Ui.SURFACE) == null;
+        if (instancesTable.isOpaque() != plain) {
+            instancesTable.setOpaque(plain);
+            instanceScroll.setOpaque(plain);
+            instanceScroll.getViewport().setOpaque(plain);
+            instanceScroll.getVerticalScrollBar().setOpaque(plain);
+            instanceScroll.repaint();
+        }
+    }
+
     private final class ClassicUiHost implements com.gummer.launcher.look.UiPlace.Host {
         @Override
         public Rectangle area(Component in) {
@@ -1447,6 +1472,7 @@ public class LauncherFrameFlat2 extends JFrame {
         public void moved() {
             if (containerRef != null && topBarRef != null) updateLogoLimit(containerRef, topBarRef);
             if (dockRef != null) fitDock(); // назві збірки місце звільненої кнопки
+            applyScene();
         }
     }
 
@@ -1586,12 +1612,7 @@ public class LauncherFrameFlat2 extends JFrame {
     /** Іконка збірки 32 px, збільшена для панелі запуску (з оригіналу, у фізичних пікселях, без розмиття). */
     private Icon scaledIcon(Icon icon, int size) {
         return bigIcons.computeIfAbsent(icon, i -> {
-            if (i instanceof com.skcraft.launcher.swing.CrispIcon) return ((com.skcraft.launcher.swing.CrispIcon) i).resized(size, size);
-            java.awt.image.BufferedImage src = new java.awt.image.BufferedImage(i.getIconWidth(), i.getIconHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
-            Graphics2D g = src.createGraphics();
-            i.paintIcon(null, g, 0, 0);
-            g.dispose();
-            return new com.skcraft.launcher.swing.CrispIcon(src, size, size);
+            return com.skcraft.launcher.swing.CrispIcon.sized(i, size, size);
         });
     }
 
@@ -1626,12 +1647,14 @@ public class LauncherFrameFlat2 extends JFrame {
         if (InstanceTableModel.isBrowser(i)) {
             row.sub = InstanceTableModel.isDesktopRow(i) ? tr("launcher.desktopRowSub", instancesModel.localBuilds().size()) // 25.11.2026
                     : tr(InstanceTableModel.isAddRow(i) ? "launcher.addBuildSub" : InstanceTableModel.isImportRow(i)
-                    ? "launcher.importRowSub" : "launcher.modrinthRowSub"); // 17.11.2026, 19.11.2026 імпорт
+                    ? "launcher.importRowSub" : InstanceTableModel.browserSub(i)); // 17.11.2026, 19.11.2026 імпорт
             row.subColor = Ui.TEXT_3;
             return row;
         }
-        if (instancesModel.isInstalledOnly() && InstanceTableModel.isNamed(i) && i.isInstalled() && !i.isUpdatePending()) {
-            row.sub = derivedSubtitle(i); // «Встановлені»: копія чи модпак окремим рядком, під назвою розділ і версія
+        if (instancesModel.isInstalledOnly() && InstanceTableModel.isNamed(i) && !i.isOrphaned() && i.isLocal()) {
+            // «Встановлені»: копія чи модпак окремим рядком, під назвою розділ і версія; 23.12.2026 і до першого запуску (там двічі стояла назва)
+            row.sub = derivedSubtitle(i);
+            if (!i.isInstalled()) row.subColor = Ui.TEXT_3;
             return row;
         }
         if (i.isOrphaned()) {
@@ -1667,7 +1690,7 @@ public class LauncherFrameFlat2 extends JFrame {
     /** Висоти рядків (підписи розділів) і «порожньо», коли список уже завантажився, а збірок немає. */
     private void refreshListLayout() {
         PackList.updateHeights(instancesTable, this::packRow);
-        listCards.show(listHolder, instancesLoadedOnce && instancesModel.getRowCount() == 0 ? "empty" : "list");
+        listCards.show(listHolder, instancesLoadedOnce && !searchOn && instancesModel.getRowCount() == 0 ? "empty" : "list");
     }
 
     /** Порожній список: що сталося і що зробити, з кнопкою повтору. */
@@ -1960,12 +1983,14 @@ public class LauncherFrameFlat2 extends JFrame {
     // ------------------------------------------------------------------ 1.32: дії для вікон помилок і вильотів
 
     private void registerUiHooks() {
+        LaunchBar.target(this, instancesTable, instancesModel, launchButton, this::getSelectedInstance); // 22.12.2026: смужка «ЗАПУСК» у панелі спільноти
         com.gummer.launcher.ui.UiHooks.support = supportService == null ? null
                 : (owner, topic, text, crashed) -> com.gummer.launcher.dialog.SupportDialog.showPrefilled(
                         owner != null ? owner : LauncherFrameFlat2.this, supportService, this::getSelectedInstance, topic, text, crashed);
         com.gummer.launcher.ui.UiHooks.instanceSettings = (owner, instance) -> InstanceSettingsDialogFlat.open(LauncherFrameFlat2.this, instance);
         com.gummer.launcher.ui.UiHooks.reinstall = (owner, instance) -> confirmHardUpdate(instance);
         com.gummer.launcher.ui.UiHooks.openMods = (owner, instance) -> openManage(instance, InstanceManageDialog.MODS);
+        com.gummer.launcher.ui.UiHooks.openManage = (owner, instance) -> openManage(instance, InstanceManageDialog.GENERAL);
         com.gummer.launcher.ui.UiHooks.openHelper = (owner, instance) -> openHelper(instance); // 01.12.2026: «Помічник»
         // 01.12.2026: «Запуск» збірки з тим, що помічник лагодить сам: спершу «Помічник» (лише значки, без перечитування
         // списку збірок посеред запуску)
@@ -1973,6 +1998,7 @@ public class LauncherFrameFlat2 extends JFrame {
                 launcher, instance, () -> com.gummer.launcher.manage.BuildDoctor.Badges.refresh(launcher, this::badgesChanged));
         // 26.11.2026: галочка «Гра з другом» у вікні вибору акаунта перед запуском (без переходу на іншу збірку)
         com.gummer.launcher.ui.UiHooks.showInstance = this::refreshInstancesQuietly; // 28.11.2026
+        com.gummer.launcher.ui.UiHooks.selectInstance = this::openFromHome; // 22.12.2026: клік по збірці на «Головній»
         com.gummer.launcher.ui.UiHooks.launchInstance = this::launchFor; // 29.11.2026: «Приєднатись до друга»
         // 29.11.2026: клік по сповіщенню про друзів відкриває «Акаунт ГК» (лише коли вікно лаунчера видно, не посеред гри)
         // 29.11.2026: вікно «Акаунт ГК» будується наперед, через 2,5 с після появи головного (перше відкриття без
@@ -1989,7 +2015,13 @@ public class LauncherFrameFlat2 extends JFrame {
         prebuildAccount.setInitialDelay(2500);
         prebuildAccount.start();
         com.gummer.launcher.ui.UiHooks.openAccount = () -> {
-            if (isShowing() && accountChip != null) ServerAccountDialog.showFor(this, launcher, supportService, this::getSelectedInstance, () -> accountChip.refresh());
+            // 21.12.2026 (гаммер: «всередині оверлею неможливо відкрити ні пп, ні список друзів ні свою аватарку»): під час гри головне
+            // вікно сховане, тоді акаунт, листи і друзі відкриваються поверх гри, у вікні оверлею (GameOverlay.owner)
+            if ((isShowing() || GameOverlay.showing()) && accountChip != null) ServerAccountDialog.showFor(this, launcher, supportService, this::getSelectedInstance, () -> accountChip.refresh());
+        };
+        // 21.12.2026 (#550): після входу через Microsoft у «Запуск» пропозиція ввійти цією ліцензією в Акаунт ГК
+        com.gummer.launcher.ui.UiHooks.afterMicrosoft = s -> {
+            if (isShowing() && accountChip != null) ServerAccountDialog.offerMicrosoft(this, launcher, supportService, this::getSelectedInstance, () -> accountChip.refresh(), s);
         };
         com.gummer.launcher.ui.UiHooks.buildQuiz = (owner, instance) -> NewBuildQuiz.ask(owner, launcher, instance); // 28.11.2026
         com.gummer.launcher.ui.UiHooks.newPassword = (owner, nick) -> NewPasswordDialog.openFromGame(this, launcher, nick); // 30.11.2026
@@ -2094,7 +2126,7 @@ public class LauncherFrameFlat2 extends JFrame {
 
     private void refreshFriendPromo() {
         Instance sel = getSelectedInstance();
-        if (friendSticker != null) friendSticker.setVisible(FriendPromo.worth(sel));
+        if (friendSticker != null) friendSticker.showFor(sel); // 21.12.2026: і попередження, якщо мода під версію немає
     }
 
     private void friendSwitch(String name) {
@@ -2136,9 +2168,9 @@ public class LauncherFrameFlat2 extends JFrame {
 
             @Override
             public void copyCreated(String name) {
-                launcher.getConfig().setLastInstance(name);
-                com.skcraft.launcher.persistence.Persistence.commitAndForget(launcher.getConfig());
-                loadInstances();
+                // 23.12.2026: список відновлював вибір із пам'яті вкладки, і замість нової копії лишалась вибраною стара збірка
+                afterCatalogInstall(name);
+                refreshInstancesQuietly();
             }
 
             @Override
@@ -2159,6 +2191,11 @@ public class LauncherFrameFlat2 extends JFrame {
             @Override
             public boolean openModPage(com.gummer.launcher.manage.ModrinthBrowse.Hit hit, boolean curse) {
                 return LauncherFrameFlat2.this.openModPage(hit, curse);
+            }
+
+            @Override
+            public boolean openMaps(Instance i) {
+                return LauncherFrameFlat2.this.openMaps(i);
             }
 
             @Override
@@ -2251,6 +2288,7 @@ public class LauncherFrameFlat2 extends JFrame {
                 menuItem.addActionListener(e -> FriendPlayDialog.open(this, launcher, selected,
                         () -> openManage(selected, InstanceManageDialog.IMPEX), this::friendSwitch));
                 popup.add(menuItem);
+                HubPublish.lobbyMenu(this, popup, selected, widgetIcon); // 22.12.2026: «Створити лоббі»
             }
 
             if (selected.isLoaderPack()) {
@@ -2368,6 +2406,7 @@ public class LauncherFrameFlat2 extends JFrame {
                 menuItem.addActionListener(e -> openManage(selected, InstanceManageDialog.IMPEX));
                 popup.add(menuItem);
             }
+            HubPublish.menu(this, popup, selected, downloadIcon); // 22.12.2026: «Поділитися зі спільнотою»
             menuItem = new JMenuItem(tr("mrpack.importMenu"), downloadIcon);
             menuItem.addActionListener(e -> importMrpack());
             popup.add(menuItem);
@@ -2405,7 +2444,10 @@ public class LauncherFrameFlat2 extends JFrame {
     private void importMrpack() {
         final File file = new com.gummer.launcher.swing.NativeFileDialog(this).title(tr("mrpack.chooseTitle"))
                 .filter("Modrinth, CurseForge (.mrpack, .zip)", "mrpack", "zip").openFile();
-        if (file == null) return;
+        if (file != null) FriendInvite.trusted(this, launcher, file, f -> importMrpack(f));
+    }
+
+    private void importMrpack(final File file) {
         final com.gummer.launcher.modrinth.MrpackPacks importer = new com.gummer.launcher.modrinth.MrpackPacks();
         com.google.common.util.concurrent.ListenableFuture<String> task = launcher.getExecutor().submit(
                 () -> importer.importFile(launcher, file));
@@ -2415,8 +2457,8 @@ public class LauncherFrameFlat2 extends JFrame {
         future.addListener(() -> {
             try {
                 String name = task.get();
-                launcher.getConfig().setLastInstance(name);
-                loadInstances();
+                if (name != null) afterCatalogInstall(name); // 23.12.2026: одразу показати нову збірку, а не ту, що була вибрана
+                refreshInstancesQuietly();
             } catch (Exception ignored) {
                 // помилку вже показав addErrorDialogCallback
             }
@@ -2659,16 +2701,26 @@ public class LauncherFrameFlat2 extends JFrame {
         if (page == null || hit == null) return false;
         Instance row = curse ? InstanceTableModel.CURSEFORGE : InstanceTableModel.MODRINTH;
         page.focusMod(hit);
+        if (showCatalogRow(row)) return true;
+        page.focusMod(null);
+        return false;
+    }
+
+    /** 23.12.2026: «Знайти мапи» зі «Світів» збірки: сторінка CurseForge, вкладка «Мапи». */
+    private boolean openMaps(Instance build) {
+        if (curseforgePage == null) return false;
+        curseforgePage.focusMaps(build);
+        return showCatalogRow(InstanceTableModel.CURSEFORGE);
+    }
+
+    private boolean showCatalogRow(Instance row) {
         launcher.getConfig().setLastInstanceAll(row.getName());
         if (listSwitchRef != null && listSwitchRef.isInstalledOnly()) {
             listSwitchRef.setInstalledOnly(false); // слухач перемикача: setInstalledOnly(false), він вибирає запам'ятований рядок
         } else {
             reselect(row.getName());
         }
-        if (getSelectedInstance() != row) {
-            page.focusMod(null);
-            return false;
-        }
+        if (getSelectedInstance() != row) return false;
         toFront();
         return true;
     }
@@ -2789,6 +2841,20 @@ public class LauncherFrameFlat2 extends JFrame {
         });
     }
 
+    /** 22.12.2026: клік по збірці на «Головній»: показати її у «Встановлених». null: «Додати +», обрати нову збірку. */
+    private void openFromHome(Instance instance) {
+        boolean installed = instance != null;
+        if (installed) {
+            launcher.getConfig().setLastInstanceInstalled(instance.getName());
+            instancesModel.revealSectionOf(instance); // розділ міг бути згорнутий
+        } else {
+            launcher.getConfig().setLastInstanceAll(InstanceTableModel.MODRINTH.getName());
+        }
+        if (listSwitchRef != null && listSwitchRef.isInstalledOnly() != installed) listSwitchRef.setInstalledOnly(installed);
+        else if (installed) selectPack(instance);
+        else reselect(InstanceTableModel.MODRINTH.getName());
+    }
+
     /** 25.11.2026: клік по збірці на «Робочому столі»: вибрати її в списку, як клік там (вибір запам'ятовується). */
     private void openFromDesktop(Instance instance) {
         if (instance == null) return;
@@ -2845,6 +2911,7 @@ public class LauncherFrameFlat2 extends JFrame {
         }
         keepUnderSearch(was);
         instancesTable.repaint();
+        com.gummer.launcher.look.BuildSearch.nothing(instanceScroll, searchOn && instancesModel.getRowCount() == 0);
     }
 
     /** Пошук триває (вибір у списку знімається без зміни сторінки) і збірка, чия сторінка лишилась відкритою. */
@@ -2859,6 +2926,14 @@ public class LauncherFrameFlat2 extends JFrame {
     /** Список під час пошуку перебудовано: вибрати рядок відкритої сторінки, якщо він є, інакше нічого не вибирати. */
     private void keepUnderSearch(Instance was) {
         int row = was != null ? instancesModel.rowOf(was.getName()) : -1;
+        if (row < 0 && !searchOn && was != null) { // 23.12.2026: обрали знайдене у згорнутому розділі: після пошуку розгорнути його
+            searching = true;
+            try {
+                if (instancesModel.revealSectionOf(was)) row = instancesModel.rowOf(was.getName());
+            } finally {
+                searching = false;
+            }
+        }
         searching = true;
         try {
             if (row >= 0) {

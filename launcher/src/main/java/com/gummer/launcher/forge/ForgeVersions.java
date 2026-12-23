@@ -499,7 +499,7 @@ public final class ForgeVersions {
     }
 
     /** NeoForge: 21.1.77 -> 1.21.1, 21.0.5 -> 1.21, 26.3.0.100 -> 26.3, 26.1.2.126 -> 26.1.2 */
-    static String neoMc(String v) {
+    public static String neoMc(String v) {
         Matcher m = NEO_MC.matcher(v);
         if (!m.matches()) return null;
         int a = Integer.parseInt(m.group(1));

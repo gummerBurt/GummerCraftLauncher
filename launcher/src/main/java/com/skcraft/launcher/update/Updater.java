@@ -111,6 +111,27 @@ public class Updater extends BaseUpdater implements Callable<Instance>, Progress
         boolean updateDesired = (instance.isUpdatePending() || updateRequired);
         boolean updateCapable = (instance.getManifestURL() != null);
 
+        // 20.12.2026 (тікет #532, Windows 7): у збірки .mrpack чи копії адресу версії Mojang ставить список збірок за
+        // версією з mrpack.json. Якщо на той момент список версій не завантажився чи версії в ньому не знайшлось, запуск
+        // падав з «update information ... is no longer available» на кожну спробу. Тепер ще раз тут, зі свіжим списком
+        if (updateDesired && !updateCapable && (instance.isMrpack() || instance.isCopy())) {
+            String mc = com.gummer.launcher.manage.InstanceCopies.minecraftVersionOf(instance);
+            if (mc != null) {
+                for (com.gummer.launcher.vanilla.VanillaVersions.Release r : com.gummer.launcher.vanilla.VanillaVersions.releases(launcher)) {
+                    if (r.id.equals(mc)) {
+                        instance.setManifestURL(new java.net.URL(r.url));
+                        break;
+                    }
+                }
+            }
+            updateCapable = instance.getManifestURL() != null;
+            if (!updateCapable && updateRequired) {
+                log.info("Update required for " + instance.getTitle() + " but its Minecraft version is unknown: " + mc);
+                throw new LauncherException("No Minecraft version for " + instance.getName(), mc == null
+                        ? SharedLocale.tr("updater.buildNoVersion") : SharedLocale.tr("updater.buildVersionUnknown", mc));
+            }
+        }
+
         // disabled: local (offline) accounts also count as "offline" here and must still be able to update
         // if (!online && updateRequired) {
         //     log.info("Can't update " + instance.getTitle() + " because offline");

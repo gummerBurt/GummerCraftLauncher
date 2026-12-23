@@ -12,11 +12,25 @@ import java.util.Map;
  */
 public final class TextAA {
 
+    /**
+     * 22.12.2026 (фото гаммера з Mac: літери чату навскоси, прокрутиш, і стає добре): Java на Mac завжди просить згладжування
+     * LCD, а її малювання через Metal (типове з Java 19) ламає такі літери: ширину рядка картинки літери рахує без
+     * вирівнювання (JDK-8349701 і JDK-8367873, виправлено лише в Java 28). Сама macOS з 10.14 LCD не вживає, тож на Mac
+     * згладжування звичайне сіре, як в інших програмах, і до зламаного коду Java діло не доходить.
+     */
+    public static final boolean GRAY = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac")
+            || Boolean.getBoolean("gummer.text.gray");
+
     private TextAA() {
     }
 
+    /** Для написів Swing (кнопки, поля, повідомлення); до створення вікон. */
+    public static void install() {
+        if (GRAY) javax.swing.UIManager.put(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+    }
+
     public static void apply(Graphics2D g) {
-        Object hints = Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints");
+        Object hints = GRAY ? null : Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints");
         if (hints instanceof Map) {
             g.addRenderingHints((Map<?, ?>) hints);
         } else {

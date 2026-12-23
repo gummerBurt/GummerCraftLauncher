@@ -94,7 +94,7 @@ public class HotbarSlot extends JButton implements com.gummer.launcher.swing.UiF
             int need = 0;
             // 22.11.2026 ~22:00 (власник: на його екрані знову «Налаштуван…»): рядок міряється найширшим з можливих
             // малювань (масштаб Windows 100-200%, дробові метрики і без), бо Swing міряє вужче, ніж потім малює
-            for (String l : captionLines(cfm, Integer.MAX_VALUE / 2, width - 10)) need = Math.max(need, com.gummer.launcher.look.TextFit.widest(cf, l));
+            for (String l : captionLines(caption, cfm, Integer.MAX_VALUE / 2, width - 10)) need = Math.max(need, com.gummer.launcher.look.TextFit.widest(cf, l));
             width = Math.max(width, need + 8); // по 4 px з боків, щоб текст не лягав на рамку слота
         }
         Dimension d = new Dimension(width, HEIGHT);
@@ -137,7 +137,7 @@ public class HotbarSlot extends JButton implements com.gummer.launcher.swing.UiF
     }
 
     /** Підпис в один рядок, якщо влазить в oneLine; інакше два рядки з розривом на пробілі, що дає найвужчий довший рядок. */
-    private String[] captionLines(FontMetrics fm, int max, int oneLine) {
+    private static String[] captionLines(String caption, FontMetrics fm, int max, int oneLine) {
         String c = caption == null ? "" : caption;
         if (fm.stringWidth(c) <= oneLine) return new String[]{c};
         String[] best = null;
@@ -159,6 +159,90 @@ public class HotbarSlot extends JButton implements com.gummer.launcher.swing.UiF
         return best;
     }
 
+    /** Значок кнопки в квадраті s x s. */
+    public interface Mark {
+        void paint(Graphics2D g, int x, int y, int s);
+    }
+
+    /**
+     * 22.12.2026: кнопка іншого вигляду лаунчера, складена як слот: картинка над підписом (або сама картинка). Повертає,
+     * де підпис. Своїх кнопок Liquid Glass це не стосується, вони малюються нижче.
+     */
+    public static java.awt.Rectangle paintSlot(Graphics2D g2, int w, int h, Font base, Face face, String caption, Mark mark, boolean hover, boolean pressed) {
+        int dy = pressed ? 1 : 0;
+        if (face.back) {
+            g2.setColor(face.back(pressed ? new Color(0, 0, 0, 170) : hover ? new Color(60, 60, 60, 170) : new Color(0, 0, 0, 130)));
+            g2.fillRect(3, 3, w - 6, h - 6);
+        }
+        if (face.frame) {
+            g2.setColor(new Color(255, 255, 255, hover ? 235 : 60));
+            g2.setStroke(new BasicStroke(2f));
+            g2.drawRect(2, 2, w - 5, h - 5);
+            g2.setStroke(new BasicStroke(1f));
+        }
+        g2.setFont(base.deriveFont(Font.BOLD, 11f));
+        FontMetrics fm = g2.getFontMetrics();
+        String[] lines = face.text ? captionLines(caption, fm, w - 4, w - 10) : new String[0];
+        int pad = face.frame || face.back ? 6 : 0;
+        int textH = lines.length == 0 ? 0 : 15 + (lines.length - 1) * (fm.getAscent() + 1) + 2;
+        if (face.icon != null) {
+            com.gummer.launcher.swing.UiFace.paintIcon(g2, face.icon, pad, pad, w - 2 * pad, h - 2 * pad - textH, hover, pressed);
+        } else if (mark != null) {
+            int s = Math.max(12, Math.min(Math.min(w, h - textH) - 16, 34));
+            mark.paint(g2, (w - s) / 2, Math.max(4, (h - textH - s) / 2) + dy, s);
+        }
+        int lineH = fm.getAscent() + 1;
+        com.gummer.launcher.swing.UiFace.Labels ll = new com.gummer.launcher.swing.UiFace.Labels();
+        for (int i = 0; i < lines.length; i++) {
+            int tx = (w - fm.stringWidth(lines[i])) / 2 + face.dx(w), ty = h - 15 - (lines.length - 1 - i) * lineH + dy + face.dy(h);
+            g2.setColor(new Color(40, 40, 40));
+            if (face.textColor < 0 || luma(face.textColor) > 110) ll.add(g2, lines[i], tx + 1, ty + 1, false);
+            g2.setColor(hover ? Color.WHITE : new Color(225, 225, 225));
+            ll.add(g2, lines[i], tx, ty, true);
+        }
+        return ll.paint(g2, face, w);
+    }
+
+    /** Навпаки: кнопка Класики в Liquid Glass, картинка ліворуч від підпису. */
+    private java.awt.Rectangle paintFlat(Graphics2D g2, int w, int h, boolean pressed) {
+        int dy = pressed ? 1 : 0;
+        if (face.back) {
+            g2.setColor(face.back(pressed ? new Color(0, 0, 0, 200) : hover ? new Color(70, 74, 84, 220) : new Color(38, 40, 47, 220)));
+            g2.fillRoundRect(0, 0, w, h, 6, 6);
+        }
+        if (face.frame && (hover || highlight || !face.back)) {
+            com.gummer.launcher.look.Edge.pill(g2, 0, 0, w, h, 6, null, highlight ? accent : new Color(255, 255, 255, hover ? 150 : 90), 1.5);
+        }
+        g2.setFont(getFont().deriveFont(Font.BOLD, 13f));
+        FontMetrics fm = g2.getFontMetrics();
+        int s = face.icon != null ? h - 8 : Math.min(24, h - 8);
+        int room = Math.max(20, w - s - 20);
+        // 22.12.2026: «Вікі та FAQ» у кнопці, яку зробили під «Вікі», рвалось на «Ві FAQ»: перше слово, як у Класиці
+        String cap = fm.stringWidth(caption) > 2 * room && caption.indexOf(' ') > 0 ? caption.substring(0, caption.indexOf(' ')) : caption;
+        String[] lines = face.text ? captionLines(cap, fm, room, w - s - 24) : new String[0];
+        int lw = 0;
+        for (String l : lines) lw = Math.max(lw, fm.stringWidth(l));
+        if (lines.length == 0 && face.icon != null) {
+            int pad = face.frame || face.back ? 4 : 0;
+            com.gummer.launcher.swing.UiFace.paintIcon(g2, face.icon, pad, pad, w - 2 * pad, h - 2 * pad, hover, pressed);
+            return null;
+        }
+        int x = Math.max(6, (w - s - (lines.length == 0 ? 0 : 8 + lw)) / 2);
+        if (face.icon != null) com.gummer.launcher.swing.UiFace.paintIcon(g2, face.icon, x, 4, s, s, hover, pressed);
+        else if (icon != null) paintMark(g2, x, (h - s) / 2 + dy, s);
+        com.gummer.launcher.swing.UiFace.Labels ll = new com.gummer.launcher.swing.UiFace.Labels();
+        int lineH = fm.getHeight() - 2, ty = (h - lineH * lines.length) / 2 + fm.getAscent() - 1 + dy;
+        g2.setColor(Color.WHITE);
+        for (int i = 0; i < lines.length; i++) ll.add(g2, lines[i], x + s + 8 + face.dx(w), ty + i * lineH + face.dy(h), true);
+        return ll.paint(g2, face, w);
+    }
+
+    private void paintMark(Graphics2D g2, int x, int y, int s) {
+        double ds = com.gummer.launcher.look.DevicePixels.scale(g2);
+        int px = com.gummer.launcher.look.DevicePixels.px(s, ds);
+        com.gummer.launcher.look.DevicePixels.draw(g2, com.gummer.launcher.look.DevicePixels.cached(icon, px, px, true), x, y, s, s);
+    }
+
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = (Graphics2D) g.create();
@@ -168,16 +252,22 @@ public class HotbarSlot extends JButton implements com.gummer.launcher.swing.UiF
             g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
             int w = getWidth(), h = getHeight();
             boolean pressed = getModel().isPressed() && getModel().isArmed();
+            if (FLAT.equals(getClientProperty(KIND))) {
+                labelAt = paintFlat(g2, w, h, pressed);
+                SupportUnread.paint(g2, badge, w - 2, 2, new Color(0x1A, 0x1A, 0x1A));
+                return;
+            }
 
             // клітинка: темна, з тінню зверху-зліва і світлим краєм знизу-справа (вдавлена, як слот інвентарю)
             // 16.12.2026 ~19:00: без рамки (редактор інтерфейсу) немає країв клітинки, ~19:30 без фону немає її заливки
             BufferedImage faceIcon = face.icon;
             boolean faceFrame = face.frame;
             if (face.back) {
-                g2.setColor(pressed ? new Color(0, 0, 0, 120) : hover ? new Color(255, 255, 255, 34) : new Color(255, 255, 255, 12));
+                // 20.12.2026: прозорість фону кнопки з редактора
+                g2.setColor(face.back(pressed ? new Color(0, 0, 0, 120) : hover ? new Color(255, 255, 255, 34) : new Color(255, 255, 255, 12)));
                 g2.fillRect(3, 3, w - 6, h - 6);
                 if (highlight) { // 24.11.2026: зелений відтінок клітинки
-                    g2.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), pressed ? 30 : hover ? 62 : 44));
+                    g2.setColor(face.back(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), pressed ? 30 : hover ? 62 : 44)));
                     g2.fillRect(3, 3, w - 6, h - 6);
                 }
             }
@@ -194,11 +284,13 @@ public class HotbarSlot extends JButton implements com.gummer.launcher.swing.UiF
             int dy = pressed ? 1 : 0;
             Font font = getFont().deriveFont(Font.BOLD, 11f);
             g2.setFont(font);
+            // 23.12.2026: кнопка зі своїм виглядом з редактора малює підпис ширше, ніж міряє, і «Керування» торкалось рамки
+            g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
             FontMetrics fm = g2.getFontMetrics();
             // 22.11.2026: довгий підпис у два рядки (див. конструктор); для двох рядків іконка трохи менша і вище,
             // щоб текст її не торкався
             // «…» лише якщо рядок справді не влазить у слот з відступом 2 px з боків (слот уже міряний з запасом)
-            String[] lines = face.text ? captionLines(fm, w - 4, w - 10) : new String[0];
+            String[] lines = face.text ? captionLines(caption, fm, w - 4, w - 10) : new String[0];
             boolean two = lines.length > 1;
             if (faceIcon != null) {
                 // своя іконка гравця: над підписом, а без підпису на всю кнопку (без рамки і фону до самого краю)
@@ -225,11 +317,12 @@ public class HotbarSlot extends JButton implements com.gummer.launcher.swing.UiF
                 // 16.12.2026 ~19:30: підпис можна зсунути по кнопці (редактор інтерфейсу)
                 int tx = (w - fm.stringWidth(text)) / 2 + face.dx(w), ty = h - 15 - (lines.length - 1 - i) * lineH + dy + face.dy(h);
                 g2.setColor(new Color(40, 40, 40));
-                ll.add(g2, text, tx + 1, ty + 1, false);
+                // 22.12.2026: під темним підписом (свій колір з редактора) темна тінь лише розмазувала літери
+                if (face.textColor < 0 || luma(face.textColor) > 110) ll.add(g2, text, tx + 1, ty + 1, false);
                 g2.setColor(hover || highlight ? Color.WHITE : new Color(225, 225, 225));
                 ll.add(g2, text, tx, ty, true);
             }
-            labelAt = ll.paint(g2, face); // 16.12.2026 ~19:35: свій розмір підпису
+            labelAt = ll.paint(g2, face, w); // 16.12.2026 ~19:35: свій розмір підпису
 
             // 24.11.2026: виділений слот: зелена рамка в 2 пікселі (при наведенні її змінює біла)
             if (highlight && !hover && faceFrame) {
@@ -253,6 +346,10 @@ public class HotbarSlot extends JButton implements com.gummer.launcher.swing.UiF
         } finally {
             g2.dispose();
         }
+    }
+
+    private static double luma(int rgb) {
+        return .299 * (rgb >> 16 & 255) + .587 * (rgb >> 8 & 255) + .114 * (rgb & 255);
     }
 
     /** Темна смуга хотбару, в яку кладуться слоти. */
@@ -308,10 +405,15 @@ public class HotbarSlot extends JButton implements com.gummer.launcher.swing.UiF
             });
 
             private int level() {
-                if (!inner.isEnabled()) return 0;
+                if (!inner.isEnabled() || shaped()) return 0;
                 double t = (System.currentTimeMillis() - start) / 2200.0 * Math.PI * 2;
                 double k = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(t));
                 return (int) Math.round(k * GLOW_LEVELS);
+            }
+
+            /** 22.12.2026: картинка своєї форми (сонце, човен): прямокутна рамка сяйва навколо неї зайва. */
+            private boolean shaped() {
+                return inner instanceof com.gummer.launcher.swing.CustomImageButton && ((com.gummer.launcher.swing.CustomImageButton) inner).ownShape();
             }
 
             @Override
@@ -329,7 +431,7 @@ public class HotbarSlot extends JButton implements com.gummer.launcher.swing.UiF
             @Override
             protected void paintComponent(Graphics g) {
                 int l = level < 0 ? level() : level;
-                if (!inner.isEnabled()) l = 0;
+                if (!inner.isEnabled() || shaped()) l = 0;
                 if (l <= 0) return;
                 Graphics2D g2 = (Graphics2D) g.create();
                 try {

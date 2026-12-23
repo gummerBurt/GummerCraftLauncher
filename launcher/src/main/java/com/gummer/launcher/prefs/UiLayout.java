@@ -130,6 +130,21 @@ public final class UiLayout {
          */
         public final int tc;
         public final String tf;
+        /**
+         * 20.12.2026 (гаммер: «дай можливість кнопкам не лише ховати фон, а й робити фон кожної прозорим чи
+         * напівпрозорим ... як з прозорістю бокової панелі»): непрозорість фону кнопки у відсотках (0-99), -1 звичайний
+         * (100 %). Як «Непрозорість бокового меню», лише для однієї кнопки; рамка і підпис лишаються як були.
+         */
+        public final int ba;
+
+        /** Непрозорість фону від 0 до 1. */
+        public float backAlpha() {
+            return ba < 0 ? 1f : ba / 100f;
+        }
+
+        public Style withBackAlpha(int a) {
+            return new Style(scale, angle, color, w, h, img, noText, noFrame, noBack, tx, ty, ts, tc, tf, a);
+        }
 
         public Style(double scale, double angle, int color) {
             this(scale, angle, color, 1, 1, null, false, false);
@@ -151,6 +166,12 @@ public final class UiLayout {
 
         public Style(double scale, double angle, int color, double w, double h, String img, boolean noText, boolean noFrame,
                      boolean noBack, double tx, double ty, double ts, int tc, String tf) {
+            this(scale, angle, color, w, h, img, noText, noFrame, noBack, tx, ty, ts, tc, tf, -1);
+        }
+
+        public Style(double scale, double angle, int color, double w, double h, String img, boolean noText, boolean noFrame,
+                     boolean noBack, double tx, double ty, double ts, int tc, String tf, int ba) {
+            this.ba = ba < 0 || ba >= 100 ? -1 : ba;
             this.tc = tc < 0 ? -1 : tc & 0xFFFFFF;
             this.tf = tf != null && FONTS.contains(tf) ? tf : null;
             this.scale = clamp(Double.isNaN(scale) ? 1 : scale, STYLE_MIN, STYLE_MAX);
@@ -185,47 +206,47 @@ public final class UiLayout {
 
         /** Своя іконка, без підпису, рамки чи фону, або зсунутий підпис. */
         public boolean hasFace() {
-            return img != null || noText || noFrame || noBack || !plainText();
+            return img != null || noText || noFrame || noBack || ba >= 0 || !plainText();
         }
 
         public Style withScale(double s) {
-            return new Style(s, angle, color, w, h, img, noText, noFrame, noBack, tx, ty, ts, tc, tf);
+            return new Style(s, angle, color, w, h, img, noText, noFrame, noBack, tx, ty, ts, tc, tf, ba);
         }
 
         public Style withAngle(double a) {
-            return new Style(scale, a, color, w, h, img, noText, noFrame, noBack, tx, ty, ts, tc, tf);
+            return new Style(scale, a, color, w, h, img, noText, noFrame, noBack, tx, ty, ts, tc, tf, ba);
         }
 
         public Style withColor(int c) {
-            return new Style(scale, angle, c, w, h, img, noText, noFrame, noBack, tx, ty, ts, tc, tf);
+            return new Style(scale, angle, c, w, h, img, noText, noFrame, noBack, tx, ty, ts, tc, tf, ba);
         }
 
         public Style withBox(double nw, double nh) {
-            return new Style(scale, angle, color, nw, nh, img, noText, noFrame, noBack, tx, ty, ts, tc, tf);
+            return new Style(scale, angle, color, nw, nh, img, noText, noFrame, noBack, tx, ty, ts, tc, tf, ba);
         }
 
         public Style withImage(String file) {
-            return new Style(scale, angle, color, w, h, file, noText, noFrame, noBack, tx, ty, ts, tc, tf);
+            return new Style(scale, angle, color, w, h, file, noText, noFrame, noBack, tx, ty, ts, tc, tf, ba);
         }
 
         public Style withNoText(boolean on) {
-            return new Style(scale, angle, color, w, h, img, on, noFrame, noBack, tx, ty, ts, tc, tf);
+            return new Style(scale, angle, color, w, h, img, on, noFrame, noBack, tx, ty, ts, tc, tf, ba);
         }
 
         public Style withNoFrame(boolean on) {
-            return new Style(scale, angle, color, w, h, img, noText, on, noBack, tx, ty, ts, tc, tf);
+            return new Style(scale, angle, color, w, h, img, noText, on, noBack, tx, ty, ts, tc, tf, ba);
         }
 
         public Style withNoBack(boolean on) {
-            return new Style(scale, angle, color, w, h, img, noText, noFrame, on, tx, ty, ts, tc, tf);
+            return new Style(scale, angle, color, w, h, img, noText, noFrame, on, tx, ty, ts, tc, tf, ba);
         }
 
         public Style withTextColor(int c) {
-            return new Style(scale, angle, color, w, h, img, noText, noFrame, noBack, tx, ty, ts, c, tf);
+            return new Style(scale, angle, color, w, h, img, noText, noFrame, noBack, tx, ty, ts, c, tf, ba);
         }
 
         public Style withFont(String f) {
-            return new Style(scale, angle, color, w, h, img, noText, noFrame, noBack, tx, ty, ts, tc, f);
+            return new Style(scale, angle, color, w, h, img, noText, noFrame, noBack, tx, ty, ts, tc, f, ba);
         }
 
         /** Те саме, але без своєї картинки (код «Поділитися»: картинок у ньому немає). */
@@ -234,11 +255,11 @@ public final class UiLayout {
         }
 
         public Style withTextSize(double z) {
-            return new Style(scale, angle, color, w, h, img, noText, noFrame, noBack, tx, ty, z, tc, tf);
+            return new Style(scale, angle, color, w, h, img, noText, noFrame, noBack, tx, ty, z, tc, tf, ba);
         }
 
         public Style withText(double x, double y) {
-            return new Style(scale, angle, color, w, h, img, noText, noFrame, noBack, x, y, ts, tc, tf);
+            return new Style(scale, angle, color, w, h, img, noText, noFrame, noBack, x, y, ts, tc, tf, ba);
         }
     }
 
@@ -300,8 +321,30 @@ public final class UiLayout {
     }
 
     /** Розкладка одного вигляду. */
+    /**
+     * 22.12.2026 (гаммер: «Зроби всі пресети універсальними між виглядами інтерфейсів»): розмір кнопки у вигляді лаунчера,
+     * де її малювали. Ширина і висота зі стилю це множники до нього, а в Liquid Glass і Класиці та сама кнопка різна.
+     */
+    public static final class Base {
+        public final String look;
+        public final double w, h;
+
+        public Base(String look, double w, double h) {
+            this.look = look;
+            this.w = clamp(w, 8, 1000);
+            this.h = clamp(h, 8, 1000);
+        }
+    }
+
+    /** Вигляди лаунчера з редактором; у цьому порядку шукається інтерфейс збірки, якого в самому вигляді ще немає. */
+    static final String[] LOOKS = {"glass", "classic", "library"};
+
     public static final class Look {
         public double side = 1.0;
+        /** Розміри кнопок зі своєю картинкою, шириною чи висотою там, де їх зробили (див. {@link Base}). */
+        public final Map<String, Base> bases = new LinkedHashMap<String, Base>();
+        /** Вигляд лаунчера, у якому це зробили (null: у цьому самому або ще не записано). */
+        public String from;
         public final Map<String, Spot> blocks = new LinkedHashMap<String, Spot>();
         public final Map<String, double[]> scenes = new LinkedHashMap<String, double[]>();
         /** 16.12.2026: розмір, поворот і колір кнопок (лише тих, що стоять на своєму місці). */
@@ -326,6 +369,8 @@ public final class UiLayout {
             c.barColor = barColor;
             c.barAlpha = barAlpha;
             c.blocks.putAll(blocks);
+            c.bases.putAll(bases);
+            c.from = from;
             for (Map.Entry<String, double[]> e : scenes.entrySet()) c.scenes.put(e.getKey(), e.getValue().clone());
             c.styles.putAll(styles);
             for (Decor d : decor) c.decor.add(d.copy());
@@ -368,6 +413,21 @@ public final class UiLayout {
         public void setStyle(String id, Style s) {
             if (s == null || s.isPlain()) styles.remove(id);
             else styles.put(id, s);
+        }
+
+        /**
+         * В іншому вигляді лаунчера кнопка береться з розміром звідти, де її зробили: у неї своя картинка, ширина чи
+         * висота, або її винесено на сцену (інакше ряд кнопок 100 x 88 у Класиці, де вони 155 x 36, розсувався сходинками).
+         */
+        public boolean boxed(String id) {
+            Style st = styles.get(id);
+            return st != null && (st.img != null || !st.plainBox()) || TILES.contains(id) && blocks.containsKey(id);
+        }
+
+        /** Розмір кнопки id з іншого вигляду лаунчера, ніж look, або null (звичайний розмір у цьому вигляді). */
+        public Base baseFor(String id, String look) {
+            Base b = bases.get(id);
+            return b == null || b.look.equals(look) || !boxed(id) ? null : b;
         }
 
         /** Логотип і фон збірки, або звичайні (нулі й одиниці). Завжди нова копія. */
@@ -536,8 +596,85 @@ public final class UiLayout {
                 changed = true;
             }
             if (changed) write(all);
+            if (!all.has(buildKey(own, build))) {
+                Look c = borrowed(all, look, build, win, share);
+                if (c != null) {
+                    c.side = clampSide(all.path(own).path("side").asDouble(1.0));
+                    return c;
+                }
+            }
         }
         return load(own, build);
+    }
+
+    /**
+     * Інтерфейс збірки, зроблений в іншому вигляді лаунчера, або null. Нічого не пишеться: поки гравець не змінив його тут
+     * сам, він той самий в усіх виглядах.
+     */
+    private static Look borrowed(ObjectNode all, String look, String build, boolean win, double share) {
+        for (String o : LOOKS) {
+            if (o.equals(look)) continue;
+            JsonNode same = all.get(buildKey(modeLook(o, win), build));
+            if (same != null) return sourced(parseNode(same), o);
+            JsonNode other = all.get(buildKey(modeLook(o, !win), build));
+            if (other != null) return sourced(transfer(parseNode(other), win, share), o);
+        }
+        return null;
+    }
+
+    /** Вигляд зроблено у вигляді лаунчера look: кнопкам без записаного розміру дописати тодішній (до 1.47 не писався). */
+    public static Look sourced(Look l, String look) {
+        if (l == null) return null;
+        if (l.from == null) l.from = look;
+        java.util.Set<String> ids = new java.util.LinkedHashSet<String>(l.styles.keySet());
+        ids.addAll(l.blocks.keySet());
+        for (String id : ids) {
+            if (!l.boxed(id) || l.bases.containsKey(id)) continue;
+            double[] d = plainSize(look, id);
+            if (d != null) l.bases.put(id, new Base(look, d[0], d[1]));
+        }
+        return l;
+    }
+
+    /** Кнопки, які в різних виглядах лаунчера мають різну форму (акаунт, скіни й мова скрізь майже однакові). */
+    private static final java.util.Set<String> TILES = new java.util.HashSet<String>(java.util.Arrays.asList("options", "wiki", "support", "helper", "mods", "manage", "launch"));
+
+    public static boolean isTile(String id) {
+        return TILES.contains(id);
+    }
+
+    /** Звичайний розмір кнопки у вигляді лаунчера (заміряно українською, масштаб 1), або null. */
+    private static double[] plainSize(String look, String id) {
+        boolean glass = "glass".equals(look);
+        if (!glass && !"classic".equals(look)) return null;
+        switch (id) {
+            case "account":
+                return glass ? new double[]{112, 36} : new double[]{109, 36};
+            case "skins":
+                return glass ? new double[]{112, 36} : new double[]{93, 36};
+            case "lang":
+                return glass ? new double[]{112, 32} : new double[]{78, 36};
+            case "users":
+                return glass ? new double[]{112, 36} : null;
+            case "options":
+                return glass ? new double[]{100, 88} : new double[]{155, 36};
+            case "wiki":
+                return glass ? new double[]{100, 88} : new double[]{76, 36};
+            case "support":
+                return glass ? new double[]{100, 88} : new double[]{139, 36};
+            case "version":
+                return glass ? new double[]{212, 96} : null;
+            case "helper":
+                return glass ? new double[]{72, 88} : new double[]{130, 44};
+            case "mods":
+                return glass ? new double[]{72, 88} : new double[]{90, 44};
+            case "manage":
+                return glass ? new double[]{74, 88} : new double[]{126, 44};
+            case "launch":
+                return glass ? new double[]{320, 123} : new double[]{232, 68};
+            default:
+                return null;
+        }
     }
 
     /** У збірки build є свій вигляд у режимі win (хоч і звичайний). */
@@ -568,11 +705,56 @@ public final class UiLayout {
             c.side = 1.0;
             // 18.12.2026: звичайний вигляд при своєму в іншому режимі лишається порожнім записом, інакше наступний
             // перехід у цей режим знову переніс би вигляд з іншого
-            if (c.isDefault() && !all.has(buildKey(otherMode(look), build))) all.remove(buildKey(look, build));
+            // 22.12.2026: і при своєму в іншому вигляді лаунчера, інакше звичайний тут знову замінився б тим
+            if (c.isDefault() && !elsewhere(all, look, build)) all.remove(buildKey(look, build));
             else if (c.isDefault()) all.set(buildKey(look, build), MAPPER.createObjectNode());
             else all.set(buildKey(look, build), toJson(c));
         }
         write(all);
+    }
+
+    /** Прибрати запис збірки build у цьому вигляді (на відміну від звичайного вигляду, запис може прийти з іншого). */
+    public static synchronized void forget(String look, String build) {
+        ObjectNode all = root(LauncherPrefs.getString(PREF, ""));
+        if (all.remove(buildKey(look, build)) != null) write(all);
+    }
+
+    /**
+     * Забрати записи збірки build в усіх виглядах лаунчера, окрім look: далі вони показують її вигляд з look. Повертає забране
+     * (ключ вигляду з режимом -> запис), щоб його можна було повернути через {@link #save}.
+     */
+    public static synchronized java.util.Map<String, Look> takeOther(String look, String build) {
+        java.util.Map<String, Look> taken = new java.util.LinkedHashMap<String, Look>();
+        for (String o : LOOKS) {
+            if (o.equals(look)) continue;
+            for (boolean win : new boolean[]{false, true}) {
+                String k = modeLook(o, win);
+                if (!hasMode(o, build, win)) continue;
+                taken.put(k, load(k, build));
+                forget(k, build);
+            }
+        }
+        return taken;
+    }
+
+    /** Вигляд лаунчера з ключа {@link #modeLook}. */
+    public static String plainLook(String key) {
+        return key.endsWith(WIN) ? key.substring(0, key.length() - WIN.length()) : key;
+    }
+
+    /** Ключ {@link #modeLook} належить режиму win. */
+    public static boolean isMode(String key, boolean win) {
+        return key.endsWith(WIN) == win;
+    }
+
+    /** У збірки є запис в іншому режимі чи в іншому вигляді лаунчера. */
+    private static boolean elsewhere(ObjectNode all, String look, String build) {
+        for (String o : LOOKS)
+            for (boolean win : new boolean[]{false, true}) {
+                String k = modeLook(o, win);
+                if (!k.equals(look) && all.has(buildKey(k, build))) return true;
+            }
+        return false;
     }
 
     /**
@@ -641,8 +823,17 @@ public final class UiLayout {
         return t.length() > PRESET_NAME_MAX ? t.substring(0, PRESET_NAME_MAX).trim() : t;
     }
 
-    /** Назви пресетів вигляду, як їх зберігали. */
+    /**
+     * Назви пресетів, спершу збережені в цьому вигляді лаунчера, потім в інших (22.12.2026, гаммер: «Зроби всі пресети
+     * універсальними між виглядами інтерфейсів»). Однакова назва одна.
+     */
     public static synchronized List<String> presets(String look) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<String>(presetsOf(look));
+        for (String o : LOOKS) out.addAll(presetsOf(o));
+        return new ArrayList<String>(out);
+    }
+
+    private static List<String> presetsOf(String look) {
         List<String> out = new ArrayList<String>();
         String p = PRESET + look + "/";
         java.util.Iterator<String> it = root(LauncherPrefs.getString(PREF, "")).fieldNames();
@@ -658,9 +849,10 @@ public final class UiLayout {
         String n = presetName(name);
         if (n == null || l == null) return false;
         ObjectNode all = root(LauncherPrefs.getString(PREF, ""));
-        if (!all.has(presetKey(look, n)) && presets(look).size() >= PRESETS_MAX) return false;
+        if (!all.has(presetKey(look, n)) && presetsOf(look).size() >= PRESETS_MAX) return false;
         ObjectNode json = shareJson(l, build, true);
         json.remove("side");
+        for (String o : LOOKS) all.remove(presetKey(o, n)); // список один, тож і назва одна
         all.set(presetKey(look, n), json);
         write(all);
         return true;
@@ -668,14 +860,19 @@ public final class UiLayout {
 
     /** Пресет name для збірки build, або null (немає). Ширина бокового меню з нього не береться. */
     public static synchronized Look loadPreset(String look, String name, String build) {
-        JsonNode n = root(LauncherPrefs.getString(PREF, "")).get(presetKey(look, name));
+        ObjectNode all = root(LauncherPrefs.getString(PREF, ""));
+        String from = look;
+        JsonNode n = all.get(presetKey(look, name));
+        for (int i = 0; i < LOOKS.length && n == null; i++) n = all.get(presetKey(from = LOOKS[i], name));
         if (n == null || !n.isObject()) return null;
-        return fromShareJson(n.toString(), build);
+        return sourced(fromShareJson(n.toString(), build), from);
     }
 
     public static synchronized void deletePreset(String look, String name) {
         ObjectNode all = root(LauncherPrefs.getString(PREF, ""));
-        if (all.remove(presetKey(look, name)) != null) write(all);
+        boolean any = all.remove(presetKey(look, name)) != null;
+        for (String o : LOOKS) any |= all.remove(presetKey(o, name)) != null;
+        if (any) write(all);
     }
 
     /** Тека збірки дістала іншу назву (BuildFolders.renamed): її логотип і фон ідуть за нею в усіх виглядах. */
@@ -722,6 +919,66 @@ public final class UiLayout {
             }
         }
         if (any) LauncherPrefs.set(PREF, all.toString());
+    }
+
+    // ---- 22.12.2026 (гаммер: «потрібна кнопка "застосувати цей інтерфейс до всіх збірок"»)
+
+    /** Записи, які були в збірок перед останнім {@link #spread}: ключ -> запис або null (запису не було). */
+    static final String BEFORE = "uiLayoutBefore";
+
+    /** У збірки є свій (не звичайний) інтерфейс хоч в одному вигляді лаунчера. */
+    public static synchronized boolean touched(String build) {
+        ObjectNode all = root(LauncherPrefs.getString(PREF, ""));
+        for (String k : keysOf(build)) if (all.path(k).size() > 0) return true;
+        return false;
+    }
+
+    private static List<String> keysOf(String build) {
+        List<String> out = new ArrayList<String>();
+        for (String o : LOOKS) for (boolean win : new boolean[]{false, true}) out.add(buildKey(modeLook(o, win), build));
+        return out;
+    }
+
+    /** Збережений інтерфейс збірки from (в усіх виглядах лаунчера і режимах) збіркам to, одним записом. */
+    public static synchronized void spread(String from, java.util.Collection<String> to) {
+        ObjectNode all = root(LauncherPrefs.getString(PREF, "")), before = MAPPER.createObjectNode();
+        List<String> src = keysOf(from);
+        for (String build : to) {
+            if (build.equals(from)) continue;
+            List<String> dst = keysOf(build);
+            for (int i = 0; i < src.size(); i++) {
+                JsonNode was = all.get(dst.get(i)), n = all.get(src.get(i));
+                before.set(dst.get(i), was); // null пишеться як NullNode
+                if (n == null) {
+                    all.remove(dst.get(i));
+                    continue;
+                }
+                Look l = n.size() == 0 ? null : fromShareJson(shareJson(parseNode(n), from, true).toString(), build);
+                all.set(dst.get(i), l == null ? MAPPER.createObjectNode() : toJson(l));
+            }
+        }
+        LauncherPrefs.set(BEFORE, before.toString()); // спершу копія, потім зміна
+        write(all);
+    }
+
+    /** Чи є що повернути після {@link #spread}. */
+    public static boolean canUnspread() {
+        return !LauncherPrefs.getString(BEFORE, "").isEmpty();
+    }
+
+    /** Повернути інтерфейси, які були перед останнім {@link #spread}; false: нічого повертати. */
+    public static synchronized boolean unspread() {
+        ObjectNode before = root(LauncherPrefs.getString(BEFORE, ""));
+        if (before.size() == 0) return false;
+        ObjectNode all = root(LauncherPrefs.getString(PREF, ""));
+        for (java.util.Iterator<Map.Entry<String, JsonNode>> it = before.fields(); it.hasNext(); ) {
+            Map.Entry<String, JsonNode> e = it.next();
+            if (e.getValue().isObject()) all.set(e.getKey(), e.getValue());
+            else all.remove(e.getKey());
+        }
+        write(all);
+        LauncherPrefs.set(BEFORE, "");
+        return true;
     }
 
     /** Однакові розкладки (як їх було б записано). */
@@ -809,8 +1066,22 @@ public final class UiLayout {
                         s.path("w").asDouble(1), s.path("h").asDouble(1), s.hasNonNull("img") ? s.get("img").asText() : null,
                         s.path("nt").asBoolean(false), s.path("nf").asBoolean(false), s.path("nb").asBoolean(false),
                         s.path("tx").asDouble(0), s.path("ty").asDouble(0),
-                        s.path("ts").asDouble(1), color(s.path("tc").asText("")), s.hasNonNull("tf") ? s.get("tf").asText() : null);
+                        s.path("ts").asDouble(1), color(s.path("tc").asText("")), s.hasNonNull("tf") ? s.get("tf").asText() : null,
+                        s.path("ba").asInt(-1));
                 if (!st.isPlain()) l.styles.put(e.getKey(), st);
+            }
+        }
+        String from = n.path("from").asText("");
+        if (java.util.Arrays.asList(LOOKS).contains(from)) l.from = from;
+        JsonNode base = n.get("base");
+        if (base != null && base.isObject()) {
+            java.util.Iterator<Map.Entry<String, JsonNode>> it = base.fields();
+            while (it.hasNext()) {
+                Map.Entry<String, JsonNode> e = it.next();
+                JsonNode a = e.getValue();
+                String look = a.path(0).asText("");
+                double w = a.path(1).asDouble(0), h = a.path(2).asDouble(0);
+                if (java.util.Arrays.asList(LOOKS).contains(look) && w > 0 && h > 0 && l.boxed(e.getKey())) l.bases.put(e.getKey(), new Base(look, w, h));
             }
         }
         JsonNode removed = n.get("removed");
@@ -989,7 +1260,24 @@ public final class UiLayout {
     /** Імена всіх картинок, на які посилаються збережені розкладки всіх виглядів (решту з теки можна прибрати). */
     public static synchronized java.util.Set<String> usedImages() {
         java.util.Set<String> out = new java.util.HashSet<String>();
-        ObjectNode all = root(LauncherPrefs.getString(PREF, ""));
+        used(root(LauncherPrefs.getString(PREF, "")), out);
+        used(root(LauncherPrefs.getString(BEFORE, "")), out); // 22.12.2026: і ті, які можна повернути
+        return out;
+    }
+
+    /**
+     * 23.12.2026: імена картинок інтерфейсу збірки в усіх виглядах і режимах (прочитати їх наперед). Лише читає, на відміну
+     * від {@link #loadMode}, що на першому показі ще й переносить інтерфейс у свій режим.
+     */
+    public static synchronized java.util.Set<String> imagesOf(String build) {
+        ObjectNode all = root(LauncherPrefs.getString(PREF, "")), own = MAPPER.createObjectNode();
+        for (String k : keysOf(build)) if (all.has(k)) own.set(k, all.get(k));
+        java.util.Set<String> out = new java.util.LinkedHashSet<String>();
+        used(own, out);
+        return out;
+    }
+
+    private static void used(ObjectNode all, java.util.Set<String> out) {
         java.util.Iterator<Map.Entry<String, JsonNode>> it = all.fields();
         while (it.hasNext()) {
             JsonNode look = it.next().getValue();
@@ -998,7 +1286,6 @@ public final class UiLayout {
             JsonNode st = look.get("styles"); // 16.12.2026 ~19:00: і свої іконки кнопок
             if (st != null && st.isObject()) for (JsonNode x : st) if (x.hasNonNull("img")) out.add(x.get("img").asText(""));
         }
-        return out;
     }
 
     static ObjectNode toJson(Look l) {
@@ -1045,12 +1332,20 @@ public final class UiLayout {
                 if (v.noText) s.put("nt", true);
                 if (v.noFrame) s.put("nf", true);
                 if (v.noBack) s.put("nb", true);
+                if (v.ba >= 0) s.put("ba", v.ba);
                 if (v.tx != 0) s.put("tx", round(v.tx));
                 if (v.ty != 0) s.put("ty", round(v.ty));
                 if (v.ts != 1) s.put("ts", round(v.ts));
                 if (v.tc >= 0) s.put("tc", colorText(v.tc));
                 if (v.tf != null) s.put("tf", v.tf);
             }
+        }
+        if (l.from != null && !l.isDefault()) o.put("from", l.from);
+        ObjectNode bs = null;
+        for (Map.Entry<String, Base> e : l.bases.entrySet()) {
+            if (!l.boxed(e.getKey())) continue;
+            if (bs == null) bs = o.putObject("base");
+            bs.putArray(e.getKey()).add(e.getValue().look).add(round(e.getValue().w)).add(round(e.getValue().h));
         }
         if (!l.removed.isEmpty()) {
             ArrayNode r = o.putArray("removed");
@@ -1092,6 +1387,11 @@ public final class UiLayout {
 
     /** Де стоїть блок розміру size у сцені area (координати вікна), масштаб zoom. Завжди всередині сцени. */
     public static Rectangle place(Spot s, Dimension size, Rectangle area, double zoom) {
+        return clamp(placeFree(s, size, area, zoom), area);
+    }
+
+    /** 22.12.2026: те саме, але блок може вийти за сцену: прозорі поля кнопки зі своєю картинкою в кутку лишаються за краєм. */
+    public static Rectangle placeFree(Spot s, Dimension size, Rectangle area, double zoom) {
         double z = zoom > 0 ? zoom : 1;
         int w = Math.min(size.width, area.width), h = Math.min(size.height, area.height);
         // 18.12.2026: прив'язка до центру спершу ставить центр групи в ту саму частку сцени (fx, fy), потім зсув кнопки
@@ -1099,7 +1399,7 @@ public final class UiLayout {
                 : area.getCenterX() + s.fx * area.width + s.x * z - w / 2.0;
         double y = s.ay == 0 ? area.y + s.y * z : s.ay == 1 ? area.y + area.height - s.y * z - h
                 : area.getCenterY() + s.fy * area.height + s.y * z - h / 2.0;
-        return clamp(new Rectangle((int) Math.round(x), (int) Math.round(y), w, h), area);
+        return new Rectangle((int) Math.round(x), (int) Math.round(y), w, h);
     }
 
     /**

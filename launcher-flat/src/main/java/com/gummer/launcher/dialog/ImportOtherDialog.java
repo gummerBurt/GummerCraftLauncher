@@ -44,6 +44,8 @@ public final class ImportOtherDialog {
     private static final String FIT = "gummer.import.fit";
     /** 16.12.2026: скільки висоти бракує вікну після розкладки ({@link #grow} доростає на стільки). */
     private static final String LACK = "gummer.import.lack";
+    /** Найменша висота вікна, за якої видно і нижні кнопки. */
+    private static final String LEAST = "gummer.import.least";
     /** 16.12.2026: «Перенести лише світ» ще не пораховано: невидима, але місце займає (hidemode 0), щоб вікно не стрибало. */
     private static final String ONLY_WAIT = "newline, skip 1, growx 0, h 28!, gaptop 6, hidemode 0";
     /** Світів немає: місця не займає. */
@@ -230,7 +232,7 @@ public final class ImportOtherDialog {
         final Map<LauncherImport.Found, JPanel> rows = new HashMap<LauncherImport.Found, JPanel>();
         final Map<LauncherImport.Found, Long> played = new HashMap<LauncherImport.Found, Long>();
         final List<LauncherImport.Found> shown = new ArrayList<LauncherImport.Found>();
-        final JTextField search = new JTextField();
+        final JTextField search = com.gummer.launcher.look.SearchFocus.of(new JTextField());
         search.putClientProperty("JTextField.placeholderText", SharedLocale.tr("import.find.search"));
         search.putClientProperty("JTextField.showClearButton", true);
         final JComboBox<Opt> loaderBox = new JComboBox<Opt>(), sourceBox = new JComboBox<Opt>();
@@ -397,18 +399,32 @@ public final class ImportOtherDialog {
         // 16.12.2026 (гаммер: «коли я тисну збірку, "перенести світи" наполовину закриває одну зі збірок»): MigLayout
         // віддавав висоту рядку «Перенести світи» за рахунок списку, бо список мав лише hmin 70. Тепер мінімум списку
         // це всі його картки (але не більше межі прокрутки): рядок світів не може його стиснути, росте вікно (grow)
+        // 20.12.2026 (тікет #542: «інтерфейс з кнопкою "перенести" опиняється за межами екрана, коли вибираєш саму
+        // збірку»): пів екрана під список на низькому екрані (ноутбук, масштаб 125-150%) не лишало місця решті вікна, і
+        // рядок «Перенести світи» виштовхував кнопки за край. Тепер межа списку це те, що лишилось від екрана без
+        // панелі задач після решти рядків, і менше за свій вміст вікно не стиснути.
+        final int[] cap = {listCap};
         d.getRootPane().putClientProperty(FIT, (Runnable) () -> {
+            MigLayout m = (MigLayout) root.getLayout();
+            m.setComponentConstraints(scroll, "h 0!, wmin 0");
+            root.invalidate();
+            int others = root.getPreferredSize().height;
+            JComponent wr = worldsRow[0];
+            if (wr != null && !wr.isVisible()) others += wr.getPreferredSize().height + 12; // gap 10 у KidUi.column + gaptop 2
+            int frame = root.getHeight() > 0 ? d.getHeight() - root.getHeight() : 40;
+            cap[0] = Math.max(90, Math.min(listCap, workArea(d, owner).height - 40 - frame - others));
             Insets in = scroll.getInsets();
-            int need = Math.min(listCap, list.getPreferredSize().height + in.top + in.bottom);
-            ((MigLayout) root.getLayout()).setComponentConstraints(scroll,
-                    "hmin " + Math.max(70, need) + ", hmax " + listCap + ", growy, pushy, wmin 0");
+            int need = Math.max(70, Math.min(cap[0], list.getPreferredSize().height + in.top + in.bottom));
+            m.setComponentConstraints(scroll, "hmin " + need + ", hmax " + listCap + ", growy, pushy, wmin 0");
+            root.invalidate();
+            d.getRootPane().putClientProperty(LEAST, frame + others + need);
         });
         // скільки пікселів бракує зараз: список нижчий за свої картки (до межі прокрутки) чи нижні кнопки не влазять.
         // Рахується з того, що вийшло після розкладки, бо getPreferredSize вікна (з обгорткою LookUi.decorate)
         // виходив на ~30 пікселів меншим за потрібне
         d.getRootPane().putClientProperty(LACK, (java.util.function.IntUnaryOperator) extra -> {
             Insets in = scroll.getInsets();
-            int need = Math.min(listCap, list.getPreferredSize().height + in.top + in.bottom);
+            int need = Math.min(cap[0], list.getPreferredSize().height + in.top + in.bottom);
             return Math.max(need + extra - scroll.getHeight(), root.getMinimumSize().height - root.getHeight());
         });
 
@@ -539,9 +555,9 @@ public final class ImportOtherDialog {
         LookUi.decorate(d, owner);
         d.pack();
         d.setMinimumSize(new Dimension(720, 300));
-        d.setLocationRelativeTo(owner);
+        LookUi.center(d, owner);
         grow(d); // до показу: запас під «Перенести світи» і список під усі картки, без стрибка після відкриття
-        d.setLocationRelativeTo(owner);
+        LookUi.center(d, owner);
         d.setVisible(true);
     }
 
@@ -598,6 +614,22 @@ public final class ImportOtherDialog {
      */
     static void grow(JDialog d) {
         if (!d.isDisplayable()) return;
+        growTo(d);
+        Object least = d.getRootPane().getClientProperty(LEAST);
+        if (least instanceof Integer) d.setMinimumSize(new Dimension(720, Math.min((Integer) least, d.getHeight())));
+    }
+
+    /** Екран вікна без панелі задач. */
+    private static Rectangle workArea(Window d, Window owner) {
+        GraphicsConfiguration gc = d.getGraphicsConfiguration() != null ? d.getGraphicsConfiguration()
+                : owner != null ? owner.getGraphicsConfiguration() : null;
+        if (gc == null) return GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        Rectangle r = gc.getBounds();
+        Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
+        return new Rectangle(r.x + in.left, r.y + in.top, r.width - in.left - in.right, r.height - in.top - in.bottom);
+    }
+
+    private static void growTo(JDialog d) {
         // 16.12.2026 (гаммер: «вікно імпорт ... відкривається вперше» з півтора збірками, «хочу, аби вікно було одразу
         // хоча б на дві збірки із запасом»): кнопка «Перенести лише світ» з'являється в картці пізніше, а
         // card.revalidate() зупиняється на JScrollPane (він validate root), тож розкладка вікна лишалась старою і
@@ -606,7 +638,12 @@ public final class ImportOtherDialog {
         Object fit = d.getRootPane().getClientProperty(FIT);
         if (fit instanceof Runnable) ((Runnable) fit).run();
         d.validate();
-        Rectangle s = d.getGraphicsConfiguration() != null ? d.getGraphicsConfiguration().getBounds() : new Rectangle(0, 0, 1280, 800);
+        Rectangle s = workArea(d, d.getOwner());
+        if (d.getHeight() > s.height - 40) { // pack рахував список на пів екрана
+            d.setSize(d.getWidth(), s.height - 40);
+            d.setLocation(d.getX(), Math.max(s.y + 20, Math.min(d.getY(), s.y + 20)));
+            d.validate();
+        }
         // і місце під «Перенести світи» одразу: рядок з'являється, коли вибрано збірку зі світом, і раніше забирав
         // висоту в списку
         Object reserve = d.getRootPane().getClientProperty(RESERVE);
@@ -618,19 +655,19 @@ public final class ImportOtherDialog {
             for (int i = 0; i < 3; i++) {
                 int more = ((java.util.function.IntUnaryOperator) lack).applyAsInt(extra);
                 if (more <= 0) return;
-                if (!setHeight(d, s, Math.min(d.getHeight() + more, s.height - 80))) return;
+                if (!setHeight(d, s, Math.min(d.getHeight() + more, s.height - 40))) return;
                 d.validate();
             }
             return;
         }
         Dimension p = d.getPreferredSize();
-        setHeight(d, s, Math.min(p.height + extra, s.height - 80));
+        setHeight(d, s, Math.min(p.height + extra, s.height - 40));
     }
 
     /** Висота вікна, лише більша за теперішню, не нижче краю екрана. false: не виросло. */
     private static boolean setHeight(JDialog d, Rectangle s, int h) {
         if (h <= d.getHeight()) return false;
-        int y = Math.max(s.y + 20, Math.min(d.getY(), s.y + s.height - 40 - h));
+        int y = Math.max(s.y + 20, Math.min(d.getY(), s.y + s.height - 20 - h));
         d.setBounds(d.getX(), y, d.getWidth(), h);
         return true;
     }
@@ -650,6 +687,10 @@ public final class ImportOtherDialog {
 
     /** Файл модпака (.mrpack Modrinth чи .zip CurseForge): той самий імпорт, що з меню списку збірок. */
     private static void importPackFile(Window owner, Launcher launcher, File file, Consumer<String> onImported) {
+        FriendInvite.trusted(owner, launcher, file, f -> importTrusted(owner, launcher, f, onImported));
+    }
+
+    private static void importTrusted(Window owner, Launcher launcher, File file, Consumer<String> onImported) {
         final com.gummer.launcher.modrinth.MrpackPacks importer = new com.gummer.launcher.modrinth.MrpackPacks();
         com.google.common.util.concurrent.ListenableFuture<String> task = launcher.getExecutor().submit(
                 () -> importer.importFile(launcher, file));

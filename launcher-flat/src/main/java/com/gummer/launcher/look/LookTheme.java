@@ -85,9 +85,43 @@ public final class LookTheme {
         }
     }
 
+    /*
+     * 22.12.2026 (гаммер: «Ліквід глас є ліквід глас. Зроби перемикач - світлі тема - класичний ліквід глас, темна тема -
+     * той ліквід глас котрий зараз фоном темний коли розширити вікно чатів»). Лише для Liquid Glass: у темній скло всюди
+     * затемнене сильніше, а розділи панелі мають рівне тло.
+     */
+    private static final String PREF_DARK = "look.glassDark";
+    private static Boolean dark;
+
+    /** Темна тема Liquid Glass (у Класиці і Бібліотеці завжди false). */
+    public static boolean dark() {
+        if (dark == null) dark = com.gummer.launcher.prefs.LauncherPrefs.getBoolean(PREF_DARK, false);
+        return dark && palette().glass();
+    }
+
+    /** Перемкнути тему і одразу перемалювати всі вікна. Потік Swing. */
+    public static void dark(boolean on) {
+        if (dark() == on) return;
+        dark = on;
+        com.gummer.launcher.prefs.LauncherPrefs.set(PREF_DARK, on);
+        // 22.12.2026 (гаммер: «Перемикання світлої темної теми має бути миттєвим ... деякі вікна перемикають теми
+        // поступово, лупить по очах»): скло вікон перетікало 240 мс, панель чекала таймера, а решта перемальовувалась
+        // коли прийде черга. Тепер спершу все скло, потім усі вікна одним проходом
+        for (java.awt.Window w : java.awt.Window.getWindows()) {
+            if (w instanceof java.awt.Frame && w.isShowing() && w instanceof javax.swing.RootPaneContainer) Backdrop.themeChanged(w);
+        }
+        for (java.awt.Window w : java.awt.Window.getWindows()) {
+            if (!w.isShowing()) continue;
+            if (w instanceof javax.swing.RootPaneContainer) ((javax.swing.RootPaneContainer) w).getRootPane().repaint();
+            else w.repaint();
+        }
+        javax.swing.RepaintManager.currentManager(null).paintDirtyRegions();
+        java.awt.Toolkit.getDefaultToolkit().sync();
+    }
+
     public static final Palette GLASS = new Palette(FancyLauncher.LOOK_GLASS,
             0x111317, 0x1B1E23, 0x24282E, 0x2E333A, 0x343941,
-            0xF4F5F7, 0xC2C7CE, 0x939AA4,
+            0xF4F5F7, 0xC2C7CE, 0xA6ADB7, // 22.12.2026: дрібний сірий текст світліший, бо лежить просто на склі
             0x4E9E2C, 0x5DB436, 0x428A24, 0x9BE06A, 0xFFFFFF, 14, 12);
     public static final Palette CLASSIC = new Palette(FancyLauncher.LOOK_CLASSIC,
             0x0F1013, 0x16171B, 0x1F2126, 0x292C33, 0x2A2D33,
@@ -201,6 +235,21 @@ public final class LookTheme {
         put("CheckBox.icon.focusedBorderColor", p.accentHover);
         put("CheckBox.icon.hoverBorderColor", p.text2);
         put("RadioButton.icon.centerColor", Color.WHITE);
+        // 23.12.2026: тема macOS малює прапорці «заповненим» видом зі своїми ключами, і кольори вище не діяли: прапорці були
+        // сині, а вимкнений зливався зі склом
+        put("CheckBox.icon[filled].background", p.surface2);
+        put("CheckBox.icon[filled].borderColor", p.text3);
+        put("CheckBox.icon[filled].hoverBorderColor", p.text2);
+        put("CheckBox.icon[filled].focusedBorderColor", p.accentHover);
+        put("CheckBox.icon[filled].selectedBackground", p.accent);
+        put("CheckBox.icon[filled].selectedBorderColor", p.accent);
+        put("CheckBox.icon[filled].hoverSelectedBackground", p.accentHover);
+        put("CheckBox.icon[filled].pressedSelectedBackground", p.accent);
+        put("CheckBox.icon[filled].checkmarkColor", Color.WHITE);
+        UIManager.put("CheckBox.icon[filled].borderWidth", 1f);
+        // значок читає кольори лише коли створюється: без нового після зміни вигляду лишались би попередні
+        UIManager.put("CheckBox.icon", new com.formdev.flatlaf.icons.FlatCheckBoxIcon());
+        UIManager.put("RadioButton.icon", new com.formdev.flatlaf.icons.FlatRadioButtonIcon());
 
         put("Slider.trackValueColor", p.accent);
         put("Slider.trackColor", p.surface3);

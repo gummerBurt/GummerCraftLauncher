@@ -263,7 +263,7 @@ public final class Worlds {
     static boolean same(File a, File b) throws IOException {
         java.nio.file.attribute.BasicFileAttributes at = Files.readAttributes(a.toPath(),
                 java.nio.file.attribute.BasicFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS);
-        if (at.isSymbolicLink() || at.isOther()) return false;
+        if (com.gummer.launcher.util.CloudFiles.isLink(a.toPath(), at)) return false;
         if (at.isDirectory()) {
             String[] x = a.list((d, n) -> !n.equals("session.lock")), y = b.list((d, n) -> !n.equals("session.lock"));
             if (x == null || y == null || x.length != y.length) return false;

@@ -80,7 +80,6 @@ final class AccountChip3 extends JPanel {
             }
         });
         setToolTipText(tr("tooltip.serverAccount"));
-        FriendBadge.follow(this); // 30.11.2026: число новин від друзів, як на «Підтримці»
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         addMouseListener(new MouseAdapter() {
             @Override
@@ -173,27 +172,5 @@ final class AccountChip3 extends JPanel {
         if (isFocusOwner()) com.gummer.launcher.ui3.Ui.focusRing(g2, getWidth(), getHeight(), arc);
         g2.dispose();
         super.paintComponent(g);
-    }
-
-    /** 30.11.2026: червоне число (заявки, запрошення, повідомлення від друзів) поверх тексту плашки. */
-    @Override
-    protected void paintChildren(Graphics g) {
-        super.paintChildren(g);
-        Graphics2D g2 = (Graphics2D) g.create();
-        try {
-            FriendBadge.paint(this, g2, com.gummer.launcher.ui3.Ui.BG);
-        } finally {
-            g2.dispose();
-        }
-    }
-
-    @Override
-    public String getToolTipText() {
-        return FriendBadge.tooltip(super.getToolTipText());
-    }
-
-    @Override
-    public Insets getInsets() {
-        return FriendBadge.insets(this, super.getInsets());
     }
 }

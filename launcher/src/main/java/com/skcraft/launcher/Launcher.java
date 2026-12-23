@@ -104,6 +104,7 @@ public final class Launcher {
         com.skcraft.launcher.swing.SwingHelper.setNewLauncherDownloadUrl(properties.getProperty("newLauncherDownloadUrl"));
         com.gummer.launcher.support.SupportLogBuffer.install(); // лог лаунчера для звернень у підтримку (1.32)
         com.gummer.launcher.support.LauncherLogFile.install(this.baseDir); // і у файл logs/launcher.log (16.11.2026)
+        com.gummer.launcher.util.RedirectGuard.logState();
         com.gummer.launcher.util.JavaSecurity.protectLauncherJvm(); // 1.36.1, java4shell: прапорець для Java лаунчера
         // 06.12.2026: прочитані описи модів на диску, щоб старт не перечитував усі jar усіх збірок (ModInfo.DiskCache)
         com.gummer.launcher.manage.ModInfo.useDiskCache(new File(this.baseDir, "cache/modinfo.bin"));

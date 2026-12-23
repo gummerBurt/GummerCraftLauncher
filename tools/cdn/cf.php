@@ -21,7 +21,7 @@
  *   {"categories":true} -> {"categories":[{"id","name","slug"}]} (категорії модпаків, кеш 1 день).
  *
  * З 24.11.2026 (моди, ресурспаки, шейдери CurseForge у лаунчері, як Modrinth):
- *   "search" ще з "class" (4471 модпаки за замовчуванням, 6 моди, 12 ресурспаки, 6552 шейдери);
+ *   "search" ще з "class" (4471 модпаки за замовчуванням, 6 моди, 12 ресурспаки, 6552 шейдери, з 23.12.2026 ще 17 мапи);
  *   {"categories":classId} -> категорії цього класу (лише верхній рівень);
  *   {"projectFiles":{"id","game"?,"loader"?}} -> {"files":[... "deps":[{"modId","type":required|incompatible}]],
  *     "mod":{...}, "latest":[{"game","loader","file","type"}]} (лише моди, ресурспаки, шейдери; кеш 30 хв).
@@ -223,8 +223,8 @@ function mod_short(array $m): array
     ];
 }
 
-/** 24.11.2026: класи проєктів, які показує лаунчер: модпаки, моди, ресурспаки, шейдери. */
-const CLASSES = [4471, 6, 12, 6552];
+/** 24.11.2026: класи проєктів, які показує лаунчер: модпаки, моди, ресурспаки, шейдери, з 23.12.2026 мапи (Worlds). */
+const CLASSES = [4471, 6, 12, 6552, 17];
 
 /** Клас з запиту ("class"), без нього модпаки (як у першій версії сторінки CurseForge). */
 function class_of(array $q): int
@@ -349,7 +349,8 @@ function file_short(array $f): array
 /**
  * 24.11.2026: файли мода, ресурспака чи шейдера (не модпака) під гру і завантажувач, від новішого, до 200, і
  * "latest" (найновіший файл на кожну пару гра+завантажувач з latestFilesIndexes: з нього видно, у які збірки мод
- * підходить). Без "game" лише latest і mod, файлів не тягнемо.
+ * підходить). Без "game" лише latest і mod, файлів не тягнемо. Мапа (клас 17): завжди
+ * всі файли, бо в новішу збірку встає і мапа, зроблена під старішу гру.
  */
 function do_project_files(array $q): void
 {
@@ -364,7 +365,7 @@ function do_project_files(array $q): void
     if ($c !== null) reply(200, $c);
     $mod = cf_get("/mods/$id", [])['data'];
     $cls = (int)($mod['classId'] ?? 0);
-    if (!in_array($cls, [6, 12, 6552], true)) reply(400, ['error' => 'not a mod']);
+    if (!in_array($cls, [6, 12, 6552, 17], true)) reply(400, ['error' => 'not a mod']);
     $latest = [];
     foreach ($mod['latestFilesIndexes'] ?? [] as $x) {
         $latest[] = [
@@ -375,8 +376,9 @@ function do_project_files(array $q): void
         ];
     }
     $files = [];
-    if ($game !== '') {
-        $params = ['gameVersion' => $game, 'pageSize' => 50];
+    if ($game !== '' || $cls === 17) {
+        $params = ['pageSize' => 50];
+        if ($game !== '') $params['gameVersion'] = $game;
         if ($loader !== '') $params['modLoaderType'] = LOADERS[$loader];
         for ($index = 0; $index < 200; $index += 50) {
             $params['index'] = $index;

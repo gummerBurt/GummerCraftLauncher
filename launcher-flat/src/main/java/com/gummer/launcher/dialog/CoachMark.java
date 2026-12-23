@@ -88,6 +88,11 @@ public final class CoachMark extends JComponent {
         addMouseMotionListener(mouse);
     }
 
+    /** 22.12.2026: жодної виноски на екрані (знайомство з розділами не з'являється поверх неї). */
+    static boolean idle() {
+        return current == null || !current.isVisible();
+    }
+
     /** Рамка на кнопці і (з затримкою) виноска, якщо вікно збірки ще ні разу не відкривали. */
     public static void manageTip(final RootPaneContainer frame, final Launcher launcher, final JComponent button) {
         if (launcher == null || button == null || launcher.getConfig().isManageTipSeen()) return;
@@ -106,7 +111,7 @@ public final class CoachMark extends JComponent {
                 tries[1] = 0;
                 return;
             }
-            if (++tries[1] < 3) return;
+            if (SectionTour.showing() || ++tries[1] < 3) return;
             t.stop();
             manageShownRun = true;
             show(frame, button, SharedLocale.tr("manage.tip.title"), SharedLocale.tr("manage.tip.text"), SharedLocale.tr("manage.tip.open"));
@@ -178,7 +183,7 @@ public final class CoachMark extends JComponent {
             RootPaneContainer root = frame != null ? frame : w instanceof RootPaneContainer ? (RootPaneContainer) w : null;
             // 19.12.2026: виноска, схована разом зі своєю кнопкою (на «Робочому столі» немає «Налаштування збірки»), іншим
             // не заважає: раніше підказка папок у нового гравця не з'являлась зовсім, доки не пройдено «Налаштування збірки»
-            boolean busy = current != null && current.isVisible();
+            boolean busy = current != null && current.isVisible() || SectionTour.showing();
             if (b == null || !b.isShowing() || !b.isVisible() || w == null || !w.isActive() || busy || root == null
                     || (frame instanceof Window && w != frame)) {
                 tries[1] = 0;

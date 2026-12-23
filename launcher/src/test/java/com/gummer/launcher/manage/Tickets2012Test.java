@@ -33,6 +33,8 @@ public class Tickets2012Test {
         i.setDir(dir);
         mod(i, "Create_Questing-FABRIC-1.20.1-1.0.0.jar", "{\"schemaVersion\":1,\"id\":\"create_questing\",\"name\":\"Create Questing\",\"version\":\"1.0.0\","
                 + "\"depends\":{\"minecraft\":\"~1.20.1\",\"ftbquests\":\"*\",\"create\":\"*\"}}");
+        mod(i, "quest_book-1.0.0.jar", "{\"schemaVersion\":1,\"id\":\"quest_book\",\"name\":\"Quest Book\",\"version\":\"1.0.0\","
+                + "\"depends\":{\"minecraft\":\"~1.20.1\",\"questlib\":\"*\"}}");
         if (overrides != null) {
             Files.write(new File(dir, "minecraft/config/fabric_loader_dependencies.json").toPath(), overrides.getBytes("UTF-8"));
         }
@@ -49,14 +51,21 @@ public class Tickets2012Test {
     public void packOverrideRemovesTheDependency() throws Exception {
         String without = missing(build(null));
         assertTrue(without, without.contains("ftbquests") && without.contains("create"));
-        String with = missing(build("{\"version\":1,\"overrides\":{\"create_questing\":{\"-depends\":{\"ftbquests\":\"*\"}}}}"));
-        assertFalse(with, with.contains("ftbquests"));
+        assertTrue(without, without.contains("questlib"));
+        String with = missing(build("{\"version\":1,\"overrides\":{\"quest_book\":{\"-depends\":{\"questlib\":\"*\"}},"
+                + "\"create_questing\":{\"-depends\":{\"ftbquests\":\"*\"}}}}"));
+        assertFalse(with, with.contains("questlib"));
         assertTrue(with, with.contains("create"));
+        // 21.12.2026, #557: без FTB Quests Create Questing валить гру, хоч автор модпака залежність і зняв
+        assertTrue(with, with.contains("ftbquests"));
     }
 
     @Test
     public void replacedListAndBrokenFile() throws Exception {
-        assertEquals("", missing(build("{\"version\":1,\"overrides\":{\"create_questing\":{\"depends\":{\"minecraft\":\"*\"}}}}")));
+        String replaced = missing(build("{\"version\":1,\"overrides\":{\"quest_book\":{\"depends\":{\"minecraft\":\"*\"}},"
+                + "\"create_questing\":{\"depends\":{\"minecraft\":\"*\"}}}}"));
+        assertFalse(replaced, replaced.contains("questlib"));
+        assertTrue(replaced, replaced.contains("ftbquests"));
         assertTrue(missing(build("{oops")).contains("ftbquests"));
     }
 

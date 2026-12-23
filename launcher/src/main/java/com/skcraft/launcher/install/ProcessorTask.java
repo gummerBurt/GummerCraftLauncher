@@ -1,6 +1,7 @@
 package com.skcraft.launcher.install;
 
 import com.google.common.collect.Lists;
+import com.gummer.launcher.install.PreparedLoader;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.model.loader.InstallProcessor;
 import com.skcraft.launcher.model.loader.LoaderManifest;
@@ -62,6 +63,14 @@ public class ProcessorTask implements InstallTask {
 		// пропускає процесор, коли всі його файли вже є з правильним sha1: так само і тут
 		if (outputsReady(outputs)) {
 			log.info(String.format("Processor '%s': outputs already valid, skipping", processor.getJar()));
+			progress = 1.0;
+			return;
+		}
+
+		// 23.12.2026: NeoForge не каже, які файли мають вийти (outputs порожнє): дивимось за власним записом (PreparedLoader)
+		PreparedLoader prepared = new PreparedLoader(launcher.getLibrariesDir(), launcher.getTemporaryDir(), processor.getJar(), programArgs);
+		if (outputs.isEmpty() && (prepared.ready() || prepared.busy())) {
+			log.info(String.format("Processor '%s': files already prepared, skipping", processor.getJar()));
 			progress = 1.0;
 			return;
 		}
@@ -166,6 +175,7 @@ public class ProcessorTask implements InstallTask {
 				progress = (double) i / total;
 			}
 		}
+		if (outputs.isEmpty()) prepared.save();
 	}
 
 	/** Усі файли процесора вже є і їхній sha1 збігається з очікуваним (порожній список: не знаємо, тож запускати). */

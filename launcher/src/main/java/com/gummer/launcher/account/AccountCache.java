@@ -66,6 +66,11 @@ public final class AccountCache {
             this.png = png;
             this.image = image;
         }
+
+        /** 20.12.2026: байти PNG як їх віддав сервер (кнопка «Зберегти на ПК»), null якщо немає. */
+        public byte[] png() {
+            return png == null ? null : png.clone();
+        }
     }
 
     private static final List<Runnable> listeners = new CopyOnWriteArrayList<Runnable>();
@@ -260,7 +265,7 @@ public final class AccountCache {
             Integer seen = threadUnread.get(k);
             if (threads.containsKey(k) && seen != null && seen == f.unread) continue;
             try {
-                JsonNode resp = Friends.ask("msg_list", "nick", f.nick, "after", "0", "peek", "1");
+                JsonNode resp = Friends.ask("msg_list", "rich", "1", "nick", f.nick, "after", "0", "peek", "1");
                 List<JsonNode> list = new ArrayList<JsonNode>();
                 for (JsonNode m : resp.path("messages")) list.add(m);
                 List<JsonNode> old = threads.get(k);

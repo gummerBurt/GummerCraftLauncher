@@ -5,6 +5,7 @@
 package com.gummer.launcher.dialog;
 
 import com.gummer.launcher.account.Community;
+import com.gummer.launcher.account.Cosmetics;
 import com.gummer.launcher.account.Friends;
 import com.gummer.launcher.account.ServerAccount;
 import com.gummer.launcher.look.LookTheme;
@@ -29,7 +30,6 @@ final class PlayerCard {
     /** Чи я модератор чату (відповідь {@code chat_me}, береться при першому відкритті картки чи меню). */
     private static volatile Boolean mod;
     private static volatile String modFor;
-    private static JDialog openNow;
 
     private PlayerCard() {
     }
@@ -55,53 +55,61 @@ final class PlayerCard {
      * відповідь сервера лише міняє написи на місці.</p>
      */
     static void open(final Window owner, final String nick) {
-        ServerAccount.Login me = ServerAccount.saved();
-        if (me != null && me.nick.equalsIgnoreCase(nick)) {
-            ServerAccountDialog.openTab(0);
-            return;
-        }
-        isMod();
-        if (openNow != null) openNow.dispose();
-        JDialog d = DockUi.dialog(owner, nick, false);
-        openNow = d;
-        View v = new View(d, Community.known(nick));
-        Community.Card was = Community.cardNow(nick);
-        if (was != null) v.fill(was);
-        DockUi.show(d, v.root, owner);
-        v.load();
+        // 20.12.2026 (гаммер: «розширення сторінки гравця "як в стімі"»): картка стала лівою половиною сторінки гравця
+        ProfileWindow.open(owner, nick);
     }
 
     /** Вміст картки: усі місця є одразу, {@link #fill} міняє лише написи. */
     static final class View {
         static final int W = 384;
-        final JPanel root = DockUi.column(W);
-        private final JDialog d;
+        /** Вужче за це кнопки по одній у рядку. */
+        private static final int NARROW = 350;
+        final JPanel root;
+        private final ProfilePage.Host host;
+        private final int w;
         private final String nick;
         private final JLabel head = new JLabel(), name, status = new JLabel();
+        /** 22.12.2026 (гаммер: «Нехай обраний плащ показується і в "Публічній сторінці" гравця»): праворуч від ніка. */
+        private final JLabel cape = new JLabel();
         private final JPanel chips = new JPanel(new BorderLayout());
         private final JTextArea about = KidUi.text(" ", 13.5f, false);
         private final JLabel hours = value(), chat = value(), since = value(), fav = value();
-        private JButton tester, clear;
-        private boolean isTester;
+        /** {@code hasAbout}: статус чи улюблене заповнено, є що прибирати модератору. */
+        private boolean isTester, hasAbout;
+        /** Відповідь сервера (чи помилка) вже є: до неї в плитках самі крапки. */
+        boolean loaded;
+        /** Мут або бан діє зараз: інакше знімати нічого. */
+        private boolean isMuted;
 
-        View(JDialog d, Community.Player pl) {
-            this.d = d;
+        private final boolean own;
+
+        /** {@code w}: ширина картки; 21.12.2026 картка живе і в панелі спільноти, де вона вужча за вікно. */
+        View(ProfilePage.Host host, Community.Player pl, boolean own, int w) {
+            this.host = host;
+            this.w = w;
+            root = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 10", "[" + w + "!,fill]", ""));
+            root.setOpaque(false);
+            this.own = own;
             this.nick = pl.nick;
             name = LookUi.title(pl.nick, 20f);
-            JPanel top = new JPanel(new MigLayout("insets 0, gap 14 3, fillx", "[][0:0:,grow,fill]", "[][][20!]"));
+            JPanel top = new JPanel(new MigLayout("insets 0, gap 14 3, fillx, hidemode 3", "[][0:0:,grow,fill][]", "[][][20!,grow]push"));
             top.setOpaque(false);
-            top.add(head, "spany 3, aligny top");
-            top.add(name, "wrap, wmin 0");
+            // 22.12.2026 (гаммер: «аватарку обрізає, довгі ніки не видно»): місця названо прямо. Перенос рядка стояв на плащі, а
+            // схований плащ (його в гравця немає) рядка не переносить: статус ставав праворуч від ніка і забирав у нього місце
+            top.add(head, "cell 0 0 1 3, aligny top");
+            top.add(name, "cell 1 0, wmin 0");
+            top.add(cape, "cell 2 0 1 3, aligny top");
             status.setIconTextGap(7);
             status.setFont(status.getFont().deriveFont(13f));
-            top.add(status, "wrap, wmin 0");
+            top.add(status, "cell 1 1, wmin 0");
             chips.setOpaque(false);
-            top.add(chips, "wmin 0, growy");
+            top.add(chips, "cell 1 2, wmin 0, growy");
             root.add(top);
 
             JPanel say = LookUi.card("insets 10 14 10 14, fillx", "[0:0:,grow,fill]", "");
             say.add(about, "h 36!, wmin 0");
             root.add(say);
+            if (own) aboutOnClick(say);
 
             JPanel facts = new JPanel(new MigLayout("insets 0, gap 8 8, fillx, wrap 2", "[0:0:,grow,fill,sg f][0:0:,grow,fill,sg f]", ""));
             facts.setOpaque(false);
@@ -110,10 +118,8 @@ final class PlayerCard {
             facts.add(tile(FunIcon.Kind.GRASS, since, tr("community.card.tSince"), null));
             facts.add(tile(FunIcon.Kind.BOX, fav, tr("community.card.tFav"), null));
             root.add(facts);
-            root.add(buttons(), "gaptop 4");
-            JButton close = LookUi.secondary(new JButton(tr("serverAccount.close")));
-            close.addActionListener(e -> d.dispose());
-            root.add(DockUi.buttons(close));
+            root.add(own ? ownButtons() : buttons(), "gaptop 4");
+            // 20.12.2026 (гаммер: «кнопку "закрити" ... нашо вона треба? є ж хрестик»): лише хрестик вікна
             player(pl, pl.status, true);
             about("");
         }
@@ -122,9 +128,10 @@ final class PlayerCard {
             return DockUi.plain("...", 15f, true, LookTheme.palette().text);
         }
 
-        private static JPanel tile(FunIcon.Kind icon, JLabel value, String caption, String tip) {
-            JPanel t = LookUi.card("insets 9 12 9 10, gap 10 0, fillx", "[][0:0:,grow,fill]", "[]0[]");
-            t.add(FunIcon.label(icon, 28), "spany 2, aligny center");
+        private JPanel tile(FunIcon.Kind icon, JLabel value, String caption, String tip) {
+            boolean slim = w < NARROW; // у вузькій панелі «Повідомлень в чаті» інакше не влазить
+            JPanel t = LookUi.card(slim ? "insets 9 8 9 5, gap 7 0, fillx" : "insets 9 12 9 10, gap 10 0, fillx", "[][0:0:,grow,fill]", "[]0[]");
+            t.add(FunIcon.label(icon, slim ? 20 : 28), "spany 2, aligny center");
             t.add(value, "wrap, wmin 0");
             t.add(DockUi.plain(caption, 11.5f, false, LookTheme.palette().text3), "wmin 0");
             t.setToolTipText(tip);
@@ -134,16 +141,31 @@ final class PlayerCard {
         private void player(Community.Player pl, boolean online, boolean used) {
             LookTheme.Palette p = LookTheme.palette();
             head.setIcon(new AccountUi.Avatar(nick, 68, null, false, pl.uuid, pl.avatar));
-            name.setForeground(ProfileBadges.nickColor(pl.badges, p.text));
+            Color own = Trinkets.nick(Cosmetics.of(nick, Cosmetics.NICK));
+            name.setForeground(own != null ? own : ProfileBadges.nickColor(pl.badges, p.text));
+            String worn = Cosmetics.of(nick, Cosmetics.CAPE);
+            boolean has = worn != null && Trinkets.known(worn);
+            cape.setVisible(has);
+            cape.setIcon(has ? Trinkets.cape(worn, 64) : null);
+            cape.setToolTipText(has ? tr("cos.capeOn", tr("cos.item." + worn)) : null);
+            fitName(w - head.getIcon().getIconWidth() - 14 - (has ? cape.getIcon().getIconWidth() + 14 : 0));
             boolean want = online && pl.wantUntil * 1000 > System.currentTimeMillis();
             String st = want ? FriendNotices.wantWhere(pl.wantWhere) : !used ? tr("community.card.noLauncher")
                     : pl.status ? CommunityDock.statusText(pl, online) : tr("community.loading");
             status(st, online ? AccountUi.ONLINE : AccountUi.OFFLINE, want ? p.accentText : p.text2);
             chips.removeAll();
-            JComponent c = ProfileBadges.chips(pl.badges);
-            if (c != null) chips.add(c, BorderLayout.CENTER);
+            JComponent c = ProfileBadges.chips(pl.badges, this.own ? this::awards : null);
+            if (c != null) chips.add(ProfileBadges.fit(c, w - head.getIcon().getIconWidth() - 14 - (has ? cape.getIcon().getIconWidth() + 14 : 0)), BorderLayout.CENTER);
             chips.revalidate();
             isTester = pl.badges.contains("tester");
+        }
+
+        /** Нік видно повністю: довгий (до 16 літер) малюється меншим шрифтом. */
+        private void fitName(int room) {
+            Font f = name.getFont();
+            float size = 20f;
+            while (size > 12f && name.getFontMetrics(f.deriveFont(size)).stringWidth(nick) * 1.06 + 2 > room) size -= .5f;
+            name.setFont(f.deriveFont(size));
         }
 
         private void status(String text, Color dot, Color fg) {
@@ -151,6 +173,60 @@ final class PlayerCard {
             status.setText(text);
             status.setToolTipText(text);
             status.setForeground(fg);
+        }
+
+        /** 22.12.2026: свій статус міняється кліком по ньому: Enter зберігає, Esc повертає як було. */
+        private void aboutOnClick(final JPanel say) {
+            about.setCursor(Cursor.getPredefinedCursor(Cursor.TEXT_CURSOR));
+            about.setToolTipText(tr("profile.about.editTip"));
+            about.setFocusable(false);
+            about.addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override
+                public void mouseReleased(java.awt.event.MouseEvent e) {
+                    final Community.Card c = Community.cardNow(nick);
+                    if (c == null || !SwingUtilities.isLeftMouseButton(e)) return;
+                    final JTextField f = AccountUi.field(Emoji.field(c.about), tr("community.profile.aboutHint"));
+                    ((javax.swing.text.AbstractDocument) f.getDocument()).setDocumentFilter(new CommunityDock.Limit(ProfileBadges.ABOUT_MAX));
+                    final boolean[] done = {false};
+                    final Runnable back = () -> {
+                        say.removeAll();
+                        say.add(about, "h 36!, wmin 0");
+                        say.revalidate();
+                        say.repaint();
+                    };
+                    final Runnable save = () -> {
+                        if (done[0]) return;
+                        done[0] = true;
+                        final String t = f.getText().trim();
+                        back.run();
+                        if (t.equals(c.about)) return;
+                        about(t);
+                        CommunityDock.background(() -> {
+                            Community.setProfile(t, c.fav, c.showHours);
+                            return Community.card(nick);
+                        }, View.this::fill, ex -> {
+                            about(c.about);
+                            CommunityDock.toastError(ex);
+                        });
+                    };
+                    f.addActionListener(x -> save.run());
+                    f.registerKeyboardAction(x -> {
+                        done[0] = true;
+                        back.run();
+                    }, KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_FOCUSED);
+                    f.addFocusListener(new java.awt.event.FocusAdapter() {
+                        @Override
+                        public void focusLost(java.awt.event.FocusEvent x) {
+                            if (!x.isTemporary()) save.run();
+                        }
+                    });
+                    say.removeAll();
+                    say.add(f, "h 36!, wmin 0");
+                    say.revalidate();
+                    say.repaint();
+                    f.requestFocusInWindow();
+                }
+            });
         }
 
         private void about(String text) {
@@ -172,20 +248,38 @@ final class PlayerCard {
             chat.setText(String.valueOf(c.chatMessages));
             since.setText(c.registered > 0 ? new SimpleDateFormat("dd.MM.yyyy").format(new Date(c.registered * 1000)) : "-");
             fav.setText(c.fav.isEmpty() ? "-" : c.fav);
+            fav.setFont(fav.getFont().deriveFont(c.fav.length() > 13 ? 12f : 15f)); // «StalDayZ [АЛЬФА]» обрізалось на «[АЛЬ...»
             fav.setToolTipText(c.fav.isEmpty() ? null : CommunityDock.esc(c.fav));
             isTester = c.tester;
-            if (tester != null) tester.setText(tr(isTester ? "community.mod.untester" : "community.mod.tester"));
-            if (clear != null) clear.setEnabled(!c.about.isEmpty() || !c.fav.isEmpty());
+            isMuted = c.muted;
+            hasAbout = !c.about.isEmpty() || !c.fav.isEmpty();
             root.revalidate();
             root.repaint();
         }
 
         void load() {
             CommunityDock.background(() -> Community.card(nick), c -> {
-                if (d.isDisplayable()) fill(c);
+                loaded = true;
+                fill(c);
             }, ex -> {
-                if (d.isDisplayable()) status(CommunityDock.errorText(ex), AccountUi.OFFLINE, LookTheme.palette().danger);
+                loaded = true;
+                status(CommunityDock.errorText(ex), AccountUi.OFFLINE, LookTheme.palette().danger);
+                status.setToolTipText(CommunityDock.errorText(ex)); // у рядку під ніком довга причина обрізається
+                // 23.12.2026: «...» це «чекай», а чекати вже нічого
+                for (JLabel v : new JLabel[]{hours, chat, since, fav}) if ("...".equals(v.getText())) v.setText("-");
             });
+        }
+
+        /** 23.12.2026: разом з розділами сторінки, інакше прибрані модератором опис і соцмережі лишались на екрані. */
+        private void loadPage() {
+            ProfilePage p = (ProfilePage) SwingUtilities.getAncestorOfClass(ProfilePage.class, root);
+            if (p != null) p.reload();
+            else load();
+        }
+
+        /** 22.12.2026: сторінку гравця можна показати другові в розмові. */
+        private void share() {
+            ShareCards.share(SwingUtilities.getWindowAncestor(root), "[gcuser:" + nick + "]", nick);
         }
 
         private JButton button(FunIcon.Kind icon, String text, Runnable action) {
@@ -194,9 +288,56 @@ final class PlayerCard {
             return b;
         }
 
+        /** Кнопки по дві в рядку, а у вузькій панелі по одній: інакше написи обрізаються. */
+        private MigLayout buttonGrid() {
+            return w < NARROW ? new MigLayout("insets 0, wrap 1, gap 8 8, fillx", "[0:0:,grow,fill]", "[36!]")
+                    : new MigLayout("insets 0, wrap 2, gap 8 8, fillx", "[0:0:,grow,fill,sg b][0:0:,grow,fill,sg b]", "[36!]");
+        }
+
+        /** 23.12.2026: «Значки»: здобуті, решта з поступом і вибір двох. */
+        private void awards() {
+            AwardsWindow.open(host.window(), () -> {
+                Community.Card c = Community.cardNow(nick);
+                if (c != null) fill(c);
+            });
+        }
+
+        /** Своя сторінка: «Змінити профіль» і «Мій акаунт» замість кнопок для іншого гравця. */
+        private JPanel ownButtons() {
+            JPanel bs = new JPanel(buttonGrid());
+            bs.setOpaque(false);
+            JButton edit = LookUi.primary(KidUi.iconButton(new JButton(tr("community.profile.edit")), FunIcon.Kind.PENCIL));
+            edit.addActionListener(e -> {
+                CommunityDock.background(() -> {
+                    Community.Card c = Community.cardNow(nick);
+                    return c != null ? c : Community.card(nick);
+                }, c -> ProfileBadges.edit(host.window(), c, () -> host.open(nick)), CommunityDock::toastError);
+            });
+            bs.add(edit);
+            bs.add(button(FunIcon.Kind.SHIELD, tr("profile.account"), () -> {
+                host.close();
+                ServerAccountDialog.openMine();
+            }));
+            final JButton awards = button(FunIcon.Kind.TROPHY, tr("community.awards.title"), this::awards); // 23.12.2026
+            bs.add(awards, "span, growx");
+            // 22.12.2026: гардероб; сервер його не віддає (магазин закрито) - кнопки немає
+            Wardrobe.whenOpen(() -> {
+                bs.remove(awards);
+                bs.add(awards);
+                bs.add(button(FunIcon.Kind.STAR, tr("cos.title"), () -> Wardrobe.open(host.window(), () -> {
+                    Community.Card c = Community.cardNow(nick);
+                    if (c != null) fill(c);
+                    root.getTopLevelAncestor().repaint();
+                })));
+                bs.add(button(FunIcon.Kind.SHOP, tr("shop.title"), () -> Shop.open(host.window())), "span, growx"); // 23.12.2026
+                bs.revalidate();
+            });
+            return bs;
+        }
+
         private JPanel buttons() {
             final CommunityDock.Rel rel = CommunityDock.relation(Friends.state(), nick);
-            JPanel bs = new JPanel(new MigLayout("insets 0, wrap 2, gap 8 8, fillx", "[0:0:,grow,fill,sg b][0:0:,grow,fill,sg b]", "[36!]"));
+            JPanel bs = new JPanel(buttonGrid());
             bs.setOpaque(false);
             final JButton friend = LookUi.primary(KidUi.iconButton(new JButton(friendLabel(rel)), FunIcon.Kind.FRIENDS));
             friend.setEnabled(rel == CommunityDock.Rel.NONE || rel == CommunityDock.Rel.INCOMING);
@@ -215,50 +356,76 @@ final class PlayerCard {
             });
             bs.add(friend);
             JButton write = button(FunIcon.Kind.MAIL, tr("community.card.write"), () -> {
-                d.dispose();
-                ServerAccountDialog.openMessages(nick);
+                host.close();
+                CommunityDock.openMail(nick);
             });
             write.setEnabled(rel == CommunityDock.Rel.FRIEND);
             write.setToolTipText(rel == CommunityDock.Rel.FRIEND ? null : tr("community.card.writeOnlyFriends"));
             bs.add(write);
             bs.add(button(FunIcon.Kind.FLAG, tr("community.card.report"), () -> {
                 if (!CommunityDock.needLogin()) return;
-                String why = CommunityDock.askReason(d, tr("community.report.titlePlayer", nick), null);
+                String why = CommunityDock.askReason(host.window(), tr("community.report.titlePlayer", nick), null, true);
                 if (why == null) return;
                 CommunityDock.background(() -> {
                     Community.reportPlayer(nick, why);
                     return null;
-                }, r -> Toasts.show(FunIcon.Kind.SHIELD, tr("community.report.sentTitle"), tr("community.report.sent"), null), CommunityDock::toastError);
+                }, r -> Toasts.done(FunIcon.Kind.SHIELD, tr("community.report.sentTitle"), tr("community.report.sent")), CommunityDock::toastError);
             }));
             final boolean ign = Community.isIgnored(nick);
             JButton ignore = button(FunIcon.Kind.EYE, tr(ign ? "community.card.unignore" : "community.card.ignore"), () -> {
                 Community.setIgnored(nick, !ign);
-                d.dispose();
+                host.close();
             });
             ignore.setToolTipText(tr("community.card.ignoreTip"));
             bs.add(ignore);
-            if (!isMod()) return bs;
-            // 19.12.2026 (гаммер): дії модератора окремим розділом з підписом, не впереміш з кнопками гравця
-            JLabel modHead = new JLabel(tr("community.mod.section"), new FunIcon(FunIcon.Kind.SHIELD, 16), SwingConstants.LEFT);
-            modHead.setFont(modHead.getFont().deriveFont(Font.BOLD, 12f));
-            modHead.setForeground(LookTheme.palette().text3);
-            bs.add(modHead, "span 2, gaptop 10");
-            JButton mute = LookUi.danger(KidUi.iconButton(new JButton(tr("community.mod.mute1h", nick)), FunIcon.Kind.MIC));
-            mute.addActionListener(e -> mute(60, "community.mod.muted"));
-            bs.add(mute, "span 2"); // довгий напис з ніком: на всю ширину
-            tester = button(FunIcon.Kind.WRENCH, tr("community.mod.tester"), () -> CommunityDock.background(() -> {
+            JButton share = button(FunIcon.Kind.SEND, tr("community.share.item"), this::share);
+            if (!isMod()) {
+                bs.add(share, "span");
+                return bs;
+            }
+            // 22.12.2026 (гаммер: «Кнопки "Модератор" на сторінках гравців виведи в якісь окремі менюшки, на три крапки
+            // якісь, бо дуже заважають»): усі дії модератора в меню поруч з «Поділитись»
+            bs.add(share, "span, split 2, growx");
+            final DockUi.Round[] dots = new DockUi.Round[1];
+            dots[0] = new DockUi.Round(new DockUi.Dots3(), 36, null, tr("community.mod.section"), null, () -> modMenu(dots[0]));
+            bs.add(dots[0], "growx 0, w 36!");
+            return bs;
+        }
+
+        /** Дії модератора: мут і бан, його сторінка, значок тестера, зняти мут, прибрати статус і соцмережі. */
+        private void modMenu(JComponent at) {
+            JPopupMenu m = DockUi.menu();
+            // 21.12.2026 (гаммер: «можливість мютити на тиждень і назавжди»): вікно вибору мут чи бан на годину, добу,
+            // тиждень або назавжди з причиною
+            DockUi.item(m, FunIcon.Kind.MIC, tr("community.mod.punishMenu", nick), () -> ModTools.punish(host.window(), nick, this::load));
+            // 22.12.2026 (гаммер: «чому я можу натиснути "розмютити" того хто замючений не був?»)
+            if (isMuted) DockUi.item(m, FunIcon.Kind.CHECK, tr("community.mod.unpunish"), () -> mute(0, "community.mod.unmuted"));
+            DockUi.item(m, FunIcon.Kind.SHIELD, tr("community.modpage.title"), () -> ModPage.open(host.window(), nick));
+            DockUi.separator(m);
+            DockUi.item(m, FunIcon.Kind.WRENCH, tr(isTester ? "community.mod.untester" : "community.mod.tester"), () -> CommunityDock.background(() -> {
                 Community.modTester(nick, !isTester);
                 return null;
             }, r -> load(), CommunityDock::toastError));
-            bs.add(tester, "span 2");
-            bs.add(button(FunIcon.Kind.CHECK, tr("community.mod.unmute"), () -> mute(0, "community.mod.unmuted")));
-            clear = button(FunIcon.Kind.TRASH, tr("community.mod.clearAbout"), () -> CommunityDock.background(() -> {
+            DockUi.separator(m);
+            if (hasAbout) DockUi.item(m, FunIcon.Kind.TRASH, tr("community.mod.clearAbout"), () -> CommunityDock.background(() -> {
                 Community.modClearAbout(nick);
                 return null;
             }, r -> load(), CommunityDock::toastError));
-            clear.setEnabled(false);
-            bs.add(clear);
-            return bs;
+            DockUi.item(m, FunIcon.Kind.TRASH, tr("community.mod.clearSoc"), () -> CommunityDock.background(() -> {
+                Community.modClearSoc(nick);
+                return null;
+            }, r -> {
+                Toasts.done(FunIcon.Kind.SHIELD, tr("community.mod.mutedTitle"), tr("community.mod.socCleared", nick));
+                loadPage();
+            }, CommunityDock::toastError));
+            DockUi.item(m, FunIcon.Kind.TRASH, tr("community.mod.clearBio"), () -> CommunityDock.background(() -> {
+                Community.modClearBio(nick);
+                return null;
+            }, r -> {
+                Toasts.done(FunIcon.Kind.SHIELD, tr("community.mod.mutedTitle"), tr("community.mod.bioCleared", nick));
+                loadPage();
+            }, CommunityDock::toastError));
+            DockUi.showInside(m, at, 0, at.getHeight() + 2);
         }
 
         private void mute(int minutes, String done) {
@@ -266,7 +433,7 @@ final class PlayerCard {
                 Community.modMute(nick, minutes);
                 return null;
             }, r -> {
-                Toasts.show(FunIcon.Kind.SHIELD, tr("community.mod.mutedTitle"), tr(done, nick), null);
+                Toasts.done(FunIcon.Kind.SHIELD, tr("community.mod.mutedTitle"), tr(done, nick));
                 load();
             }, CommunityDock::toastError);
         }

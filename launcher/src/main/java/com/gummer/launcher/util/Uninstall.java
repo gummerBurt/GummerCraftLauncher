@@ -241,7 +241,7 @@ public final class Uninstall {
         try {
             java.nio.file.attribute.BasicFileAttributes a = java.nio.file.Files.readAttributes(f.toPath(),
                     java.nio.file.attribute.BasicFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS);
-            return a.isSymbolicLink() || a.isOther(); // junction на Windows: isOther
+            return CloudFiles.isLink(f.toPath(), a); // junction на Windows: isOther, тека OneDrive теж, але це не посилання
         } catch (IOException | RuntimeException e) {
             return true; // не знаємо, що це: не розгортаємо
         }

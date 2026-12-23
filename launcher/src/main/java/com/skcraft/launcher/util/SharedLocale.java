@@ -80,6 +80,9 @@ public class SharedLocale {
                 MessageFormat formatter = new MessageFormat(tr(key));
                 formatter.setLocale(getLocale());
                 return formatter.format(args);
+            } catch (IllegalArgumentException e) { // 23.12.2026: «${ключ}» без перекладу чи зайва дужка не мають валити вікно
+                log.log(Level.WARNING, "Bad message " + key, e);
+                return tr(key);
             } catch (MissingResourceException e) {
                 log.log(Level.WARNING, "Failed to find message", e);
             }

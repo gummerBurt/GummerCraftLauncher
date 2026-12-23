@@ -214,7 +214,7 @@ public final class CompatFix {
                 } else {
                     com.skcraft.launcher.install.FileMover.move(part, dest);
                     used = true;
-                    if (!ModRollback.keep(old.file, fileName, oldVersion, pid)) Files.deleteIfExists(old.file.toPath());
+                    ModRollback.replace(old.file, dest, oldVersion, pid);
                 }
                 if (pid != null) ModrinthBrowse.record(dir, pid, fileName);
                 String r = old.name + " -> " + fileName;
@@ -317,7 +317,7 @@ public final class CompatFix {
                     if (dest.equals(old.file)) ModRollback.keep(old.file, fileName, oldVersion, hid);
                     com.skcraft.launcher.install.FileMover.move(part, dest);
                     used = true;
-                    if (!dest.equals(old.file) && !ModRollback.keep(old.file, fileName, oldVersion, hid)) Files.deleteIfExists(old.file.toPath());
+                    if (!dest.equals(old.file)) ModRollback.replace(old.file, dest, oldVersion, hid);
                 }
                 ModrinthBrowse.record(dir, hid, fileName);
                 String r = old.name + " -> " + fileName;
@@ -366,7 +366,8 @@ public final class CompatFix {
         String ldr0 = PreLaunchCheck.loaderOf(instance);
         if (PreLaunchCheck.breaks(c, other, ldr0, game)) return "it breaks " + other.name;
         if (PreLaunchCheck.breaks(other, c, ldr0, game)) return other.name + " breaks it";
-        if (have != null && !have.fits(c)) return "needs " + have.title() + " " + have.needOf(c);
+        File mods = InstanceMods.peekModsDir(instance);
+        if (have != null && !have.fits(c, mods)) return "needs " + have.title() + " " + have.needOf(c, mods);
         if (!c.mcFabric.isEmpty() && Boolean.FALSE.equals(McRange.fabric(c.mcFabric, game))) return "not for Minecraft " + game;
         String cv = McRange.plainModVersion(c.version);
         for (InstanceMods.Mod m : InstanceMods.list(instance)) {

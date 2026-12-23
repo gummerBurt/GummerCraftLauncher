@@ -89,7 +89,11 @@ public class LaunchSupervisor {
         final long start = System.nanoTime();
         Thread t = new Thread(() -> {
             try {
-                check.fixable = com.gummer.launcher.manage.BuildDoctor.fixableBeforeLaunch(launcher, instance);
+                java.util.List<String> keys = com.gummer.launcher.manage.BuildDoctor.keysBeforeLaunch(launcher, instance);
+                // 21.12.2026 (тікет #562): з цими проблемами гравець уже вибрав грати, і гра не вилітала
+                boolean accepted = com.gummer.launcher.manage.HelperSeen.accepted(instance, keys);
+                if (accepted) log.info("Launch of " + instance.getName() + ": the player already chose to play with " + keys);
+                check.fixable = accepted ? 0 : keys.size();
             } catch (RuntimeException e) {
                 log.log(Level.FINE, "Pre-launch helper check failed", e);
             } finally {
@@ -144,13 +148,18 @@ public class LaunchSupervisor {
     }
 
     /** «Помічник» перед запуском; false: гравець закрив його хрестиком, запуск скасовано. */
-    private static boolean askHelper(com.gummer.launcher.ui.UiHooks.LaunchHelper lh, Window window, Instance instance) {
+    private boolean askHelper(com.gummer.launcher.ui.UiHooks.LaunchHelper lh, Window window, Instance instance) {
         log.info("Launch of " + instance.getName() + ": fixable problems found, opening the helper first");
         if (!lh.ask(window, instance)) {
             com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
             return false;
         }
         com.gummer.launcher.manage.PreLaunchDialog.skipOnce(instance);
+        // 21.12.2026 (тікет #562): що лишилось після вікна, з тим гравець грає свідомо; у фоні, щоб не тримати запуск
+        Thread t = new Thread(() -> com.gummer.launcher.manage.HelperSeen.accept(instance,
+                com.gummer.launcher.manage.BuildDoctor.keysBeforeLaunch(launcher, instance)), "helper-seen");
+        t.setDaemon(true);
+        t.start();
         return true;
     }
 
@@ -212,11 +221,6 @@ public class LaunchSupervisor {
             // у фоні, поки триває вхід і перевірка файлів
             com.gummer.launcher.util.Gpu.refreshAsync();
 
-            // Store last access date
-            Date now = new Date();
-            instance.setLastAccessed(now);
-            Persistence.commitAndForget(instance);
-
             // 01.12.2026 (власник: «краще одне вікно "помічник", ніж 5 разів "помічник перед запуском"»): у своїй
             // збірці є те, що помічник лагодить сам, тож «Запуск» спершу відкриває «Помічника». «Не треба, грати» запускає
             // далі без вікна перевірки модів (гравець уже бачив усе разом), хрестик скасовує запуск
@@ -265,6 +269,11 @@ public class LaunchSupervisor {
                     if (instance.isVanilla()) return;
                 }
             }
+
+            // Store last access date. 22.12.2026: після вибору акаунта, бо закрите вікно вибору ще не гра, а «Головна» писала
+            // «1 хв тому» і ставила таку збірку першою
+            instance.setLastAccessed(new Date());
+            Persistence.commitAndForget(instance);
 
             // 28.11.2026: перше встановлення збірки версії чи завантажувача: опитувальник «Що додамо в гру?» (набори
             // модів). Після «Гри з другом» не питаємо: гравець уже вибрав, навіщо збірка

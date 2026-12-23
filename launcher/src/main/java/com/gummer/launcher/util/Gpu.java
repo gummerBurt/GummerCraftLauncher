@@ -163,7 +163,98 @@ public final class Gpu {
         return out;
     }
 
+    private static final File PCI = new File("/sys/bus/pci/devices");
+    /** Відбиток відеокарт ({@link #pciPrint}), для якого прочитано {@link #names}. */
+    private static volatile String printed;
+
+    /**
+     * 22.12.2026 (тікет #590, Linux, ноутбук з AMD і NVIDIA: «затримка в пару секунд перед самим запуском»): lspci читає
+     * налаштування кожного пристрою, і ядро для цього будить приспану NVIDIA, а запуск гри чекав на нього щоразу. Які карти
+     * стоять, видно з sysfs без пробудження (ядро пам'ятає class, vendor і device), тож lspci лише коли щось змінилось.
+     *
+     * @return порожньо: sysfs немає чи відеокарт у ньому не видно
+     */
+    static String pciPrint(File devices) {
+        File[] all = devices.listFiles();
+        if (all == null) return "";
+        java.util.Arrays.sort(all);
+        StringBuilder b = new StringBuilder();
+        for (File d : all) {
+            String c = line(new File(d, "class"));
+            if (!c.startsWith("0x03")) continue; // 03: відеокарти
+            b.append(d.getName()).append(' ').append(line(new File(d, "vendor"))).append(' ').append(line(new File(d, "device"))).append(';');
+        }
+        return b.toString();
+    }
+
+    private static String line(File f) {
+        try {
+            return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim();
+        } catch (java.io.IOException | RuntimeException e) {
+            return "";
+        }
+    }
+
+    private static final Pattern REG_VALUE = Pattern.compile("^\\s+(DriverDesc|DriverVersion|ProcessorNameString)\\s+REG_SZ\\s+(.*?)\\s*$");
+
+    /** «Відеокарта: назва, драйвер 8.15.10.2900» з «reg query ... /s /v DriverDesc» і «... /v DriverVersion». */
+    static List<String> drivers(List<String> desc, List<String> version) {
+        java.util.Map<String, String> at = new java.util.HashMap<String, String>();
+        String key = null;
+        for (String l : version) {
+            Matcher m = REG_VALUE.matcher(l);
+            if (l.startsWith("HKEY")) key = l.trim();
+            else if (key != null && m.find()) at.put(key, m.group(2));
+        }
+        List<String> out = new ArrayList<String>();
+        key = null;
+        for (String l : desc) {
+            Matcher m = REG_VALUE.matcher(l);
+            if (l.startsWith("HKEY")) key = l.trim();
+            else if (key != null && m.find()) out.add("Відеокарта: " + m.group(2) + (at.get(key) == null ? "" : ", драйвер " + at.get(key)));
+        }
+        return out;
+    }
+
+    /** Процесор і драйвери відеокарт для system.txt звернення; не вдалось прочитати: порожньо. Не з потоку вікна. */
+    public static String hardware() {
+        StringBuilder b = new StringBuilder();
+        try {
+            if (isWindows()) {
+                List<String> cpu = new ArrayList<String>(), desc = new ArrayList<String>(), version = new ArrayList<String>();
+                reg(cpu, "query", "HKLM\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "/v", "ProcessorNameString");
+                for (String l : cpu) {
+                    Matcher m = REG_VALUE.matcher(l);
+                    if (m.find()) b.append("Процесор: ").append(m.group(2)).append('\n');
+                }
+                reg(desc, "query", DISPLAY_CLASS, "/s", "/v", "DriverDesc");
+                reg(version, "query", DISPLAY_CLASS, "/s", "/v", "DriverVersion");
+                for (String l : drivers(desc, version)) b.append(l).append('\n');
+            } else if (isLinux()) {
+                for (String l : java.nio.file.Files.readAllLines(java.nio.file.Paths.get("/proc/cpuinfo"), java.nio.charset.StandardCharsets.UTF_8)) {
+                    if (!l.startsWith("model name")) continue;
+                    b.append("Процесор: ").append(l.substring(l.indexOf(':') + 1).trim()).append('\n');
+                    break;
+                }
+            }
+        } catch (Exception e) {
+            log.info("Hardware info unavailable: " + e);
+        }
+        return b.toString();
+    }
+
     private static List<String> detect() {
+        String print = isLinux() ? pciPrint(PCI) : "";
+        List<String> known = names;
+        if (!print.isEmpty() && print.equals(printed) && known != null && !known.isEmpty()) return known;
+        long t0 = System.nanoTime();
+        List<String> got = detectNow();
+        if (!got.isEmpty()) printed = print;
+        log.info("GPU list read in " + (System.nanoTime() - t0) / 1000000 + " ms");
+        return got;
+    }
+
+    private static List<String> detectNow() {
         List<String> out = new ArrayList<String>();
         try {
             if (isWindows()) {

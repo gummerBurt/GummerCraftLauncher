@@ -28,6 +28,16 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  */
 final class DockUi {
 
+    /** Прокрутити сторінку до кінця, коли розкладка вже врахувала нові рядки. */
+    static void toEnd(final JComponent body) {
+        SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> {
+            JScrollPane sp = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, body);
+            if (sp == null) return;
+            sp.validate();
+            sp.getVerticalScrollBar().setValue(sp.getVerticalScrollBar().getMaximum());
+        }));
+    }
+
     private DockUi() {
     }
 
@@ -38,11 +48,47 @@ final class DockUi {
         return g;
     }
 
+    private static final Graphics2D RULER = smooth(new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB).createGraphics());
+
+    /**
+     * Ширина тексту так, як його намалює {@link #smooth}. 22.12.2026: метрики самого компонента рахують інше згладжування, і
+     * рядок виходив на кілька пікселів ширшим за розрахований.
+     */
+    static FontMetrics metrics(Font f) {
+        return RULER.getFontMetrics(f);
+    }
+
     static Color alpha(Color c, int a) {
         return new Color(c.getRed(), c.getGreen(), c.getBlue(), a);
     }
 
+    /** Колір з прозорістю для FlatLaf.style: #RRGGBBAA. */
+    static String hexA(Color c, int a) {
+        return String.format("#%02X%02X%02X%02X", c.getRed(), c.getGreen(), c.getBlue(), Math.max(0, Math.min(255, a)));
+    }
+
     // ------------------------------------------------------------------ круглі кнопки
+
+    /** Три крапки в рядок: «ще дії». */
+    static final class Dots3 implements Icon {
+        @Override
+        public void paintIcon(Component c, Graphics g0, int x, int y) {
+            Graphics2D g = smooth(g0);
+            g.setColor(LookTheme.palette().text);
+            for (int i = 0; i < 3; i++) g.fillOval(x + i * 6, y, 4, 4);
+            g.dispose();
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 16;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 4;
+        }
+    }
 
     /** Кругла кнопка з іконкою; {@code count}: червоний лічильник у кутку (0: немає), {@code fill} null: сіра. */
     static final class Round extends JButton {
@@ -105,6 +151,66 @@ final class DockUi {
         }
     }
 
+    /** 22.12.2026 (гаммер: «Аватарка собі самотньо стоїть»): своя аватарка в заголовку, а де є місце, то і з ніком. */
+    static final class Me extends JButton {
+        private static final int H = 32;
+        private boolean named;
+
+        Me(String tip, final Runnable action) {
+            setToolTipText(tip);
+            getAccessibleContext().setAccessibleName(tip);
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setOpaque(false);
+            setBorder(new EmptyBorder(0, 0, 0, 0));
+            putClientProperty("html.disable", Boolean.TRUE);
+            setFont(getFont().deriveFont(Font.BOLD, 13f));
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            addActionListener(e -> action.run());
+        }
+
+        void who(Icon face, String nick) {
+            setIcon(face);
+            setText(nick);
+            revalidate();
+            repaint();
+        }
+
+        int wide(boolean withNick) {
+            String t = getText();
+            return withNick && t != null && !t.isEmpty() ? H + 8 + getFontMetrics(getFont()).stringWidth(t) + 14 : H;
+        }
+
+        /** Скільки місця дали, так і виглядає: повна ширина з ніком чи сама голова. */
+        void named(boolean on) {
+            named = on;
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            return new Dimension(wide(named), H);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g0) {
+            Graphics2D g = smooth(g0);
+            LookTheme.Palette p = LookTheme.palette();
+            int w = Math.min(getWidth(), wide(named)), y = (getHeight() - H) / 2;
+            g.setColor(getModel().isRollover() || getModel().isPressed() ? p.surface3 : p.surface2);
+            g.fillRoundRect(0, y, w, H, H, H);
+            Icon i = getIcon();
+            if (i != null) i.paintIcon(this, g, (H - i.getIconWidth()) / 2, y + (H - i.getIconHeight()) / 2);
+            if (named && getText() != null) {
+                g.setFont(getFont());
+                g.setColor(p.text);
+                FontMetrics fm = g.getFontMetrics();
+                g.drawString(getText(), H + 8, y + (H - fm.getHeight()) / 2 + fm.getAscent());
+            }
+            g.dispose();
+        }
+    }
+
     /** Червоний лічильник, правий верхній кут у точці (right, top). */
     static void badge(Graphics2D g, int n, int right, int top, Font base) {
         String s = n > 99 ? "99+" : String.valueOf(n);
@@ -114,6 +220,31 @@ final class DockUi {
         g.fillRoundRect(right - w, top, w, h, h, h);
         g.setColor(Color.WHITE);
         FunIcon.centerText(g, f, s, right - w / 2.0, top + h / 2.0);
+    }
+
+    /** Хрестик «закрити» кольором тексту. */
+    static Icon cross(final int size) {
+        return new Icon() {
+            @Override
+            public void paintIcon(Component c, Graphics g0, int x, int y) {
+                Graphics2D g = smooth(g0);
+                g.setColor(LookTheme.palette().text2);
+                g.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g.draw(new java.awt.geom.Line2D.Double(x + 1, y + 1, x + size - 1, y + size - 1));
+                g.draw(new java.awt.geom.Line2D.Double(x + size - 1, y + 1, x + 1, y + size - 1));
+                g.dispose();
+            }
+
+            @Override
+            public int getIconWidth() {
+                return size;
+            }
+
+            @Override
+            public int getIconHeight() {
+                return size;
+            }
+        };
     }
 
     // ------------------------------------------------------------------ меню
@@ -161,6 +292,26 @@ final class DockUi {
      * «Згадати @[Own», «Копіювати текс»).
      */
     static void showInside(JPopupMenu menu, Component c, int x, int y) {
+        // 21.12.2026 (гаммер: «ми вчора фіксили шо повторне натискання на кнопку має закривати йобане випадаюче меню ...
+        // а зараз повторне натискання закриває і миттєво відкриває його знову»): кнопки меню спільноти (дошка, сортування,
+        // «...» тем, збірок і скрінів, гра паті, вкладення) не мали захисту, що є в смайликів і «Поділитись збіркою».
+        // Тепер він тут, один на всі: меню кнопки відкрите чи щойно закрилось цим натисканням, і воно не відкривається знову
+        if (!Emoji.again(menu, c)) place(menu, c, x, y);
+    }
+
+    /** Меню, що стає в тій самій кнопці після відповіді диска чи сервера: {@link Emoji#ask}. */
+    static <T> void menuLater(final JComponent b, java.util.concurrent.Callable<T> job, final java.util.function.Consumer<T> show) {
+        final Object key = Emoji.ask(b);
+        if (key == null) return;
+        CommunityDock.background(job, r -> {
+            if (Emoji.ready(b, key)) show.accept(r);
+        }, ex -> {
+            if (Emoji.ready(b, key)) CommunityDock.toastError(ex);
+        });
+    }
+
+    /** Лише місце: меню цілком у вікні. Повторний клік рахує той, хто кличе (дзвіночок смуги). */
+    static void place(JPopupMenu menu, Component c, int x, int y) {
         Window w = SwingUtilities.getWindowAncestor(c);
         Dimension d = menu.getPreferredSize();
         if (w != null && w.isShowing() && c.isShowing()) {
@@ -169,8 +320,17 @@ final class DockUi {
             Rectangle wr = w.getBounds();
             Insets in = w.getInsets();
             int right = wr.x + wr.width - in.right - 4, bottom = wr.y + wr.height - in.bottom - 4;
-            if (at.x + d.width > right) at.x = Math.max(wr.x + in.left + 4, right - d.width);
-            if (at.y + d.height > bottom) at.y = Math.max(wr.y + in.top + 4, bottom - d.height);
+            int left = wr.x + in.left + 4, top = wr.y + in.top + 4;
+            if (at.x + d.width > right) at.x = Math.max(left, right - d.width);
+            // 22.12.2026: меню під кнопкою, якому не вистачає місця, не накриває її (другий клік влучав би в пункт меню,
+            // а не в кнопку): стає над нею, а як і там тісно, то збоку
+            Rectangle a = new Rectangle(c.getLocationOnScreen(), c.getSize());
+            if (at.y >= a.y + a.height && at.y + d.height > bottom && a.height < 260) {
+                if (a.y - 2 - d.height >= top) at.y = a.y - 2 - d.height;
+                else if (a.x + a.width + 2 + d.width <= right) at.x = a.x + a.width + 2;
+                else if (a.x - 2 - d.width >= left) at.x = a.x - 2 - d.width;
+            }
+            if (at.y + d.height > bottom) at.y = Math.max(top, bottom - d.height);
             SwingUtilities.convertPointFromScreen(at, c);
             x = at.x;
             y = at.y;
@@ -267,6 +427,51 @@ final class DockUi {
             });
         }
 
+        /*
+         * 22.12.2026 (гаммер: «Чому сторінка друга відкривається тільки коли клацну на аву, але не відкривається на
+         * нік?»): напис з підказкою ловить мишу сам, і клік по ньому до рядка не доходив. Такі написи віддають мишу рядку;
+         * кнопки і все, що слухає мишу для себе, не чіпаємо.
+         */
+        private final MouseAdapter pass = new MouseAdapter() {
+            private void up(MouseEvent e) {
+                Row.this.dispatchEvent(SwingUtilities.convertMouseEvent(e.getComponent(), e, Row.this));
+            }
+
+            @Override
+            public void mousePressed(MouseEvent e) {
+                up(e);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                up(e);
+            }
+
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                up(e);
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                up(e);
+            }
+        };
+
+        private void passMouse(Container c) {
+            for (Component k : c.getComponents()) {
+                if (k instanceof AbstractButton || k instanceof javax.swing.text.JTextComponent) continue;
+                if (k instanceof JComponent && ((JComponent) k).getToolTipText() != null && k.getMouseListeners().length == 1) k.addMouseListener(pass); // єдиний слухач: підказка
+                if (k instanceof Container) passMouse((Container) k);
+            }
+        }
+
+        @Override
+        public void doLayout() {
+            super.doLayout();
+            passMouse(this);
+        }
+
         @Override
         protected void paintComponent(Graphics g0) {
             if (!hover) return;
@@ -293,8 +498,7 @@ final class DockUi {
         @Override
         protected void paintComponent(Graphics g0) {
             Graphics2D g = smooth(g0);
-            g.setColor(bg);
-            g.fillRoundRect(0, 0, getWidth(), getHeight(), arc, arc);
+            com.gummer.launcher.look.RoundBg.paint(g, getWidth(), getHeight(), arc, bg, null, 0); // готові кути, не фігура на кожен кадр
             if (bar != null) {
                 g.clip(new java.awt.geom.RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), arc, arc));
                 g.setColor(bar);
@@ -308,7 +512,11 @@ final class DockUi {
     static JPanel twoLines(String who, String what, Color whoColor, Color whatColor) {
         JPanel t = new JPanel(new GridLayout(2, 1, 0, 0));
         t.setOpaque(false);
-        JLabel a = plain(who, 11.5f, true, whoColor), b = plain(what, 11.5f, false, whatColor);
+        JComponent a = plain(who, 11.5f, true, whoColor);
+        JComponent b = Emoji.has(what) ? Emoji.line(what, UIManager.getFont("Label.font").deriveFont(11.5f), whatColor) : plain(what, 11.5f, false, whatColor);
+        // 23.12.2026: при 125% трикрапка виходила на кілька пікселів за край напису, і остання крапка зрізалась
+        a.setBorder(new EmptyBorder(0, 0, 0, 8));
+        if (b instanceof JLabel) b.setBorder(new EmptyBorder(0, 0, 0, 8));
         a.setMinimumSize(new Dimension(0, a.getPreferredSize().height));
         b.setMinimumSize(new Dimension(0, b.getPreferredSize().height));
         t.add(a);
@@ -317,7 +525,12 @@ final class DockUi {
     }
 
     static JLabel plain(String s, float size, boolean bold, Color fg) {
-        JLabel l = new JLabel();
+        JLabel l = new JLabel() {
+            @Override
+            public FontMetrics getFontMetrics(Font f) {
+                return com.gummer.launcher.look.ScreenMetrics.of(f, super.getFontMetrics(f), getGraphicsConfiguration());
+            }
+        };
         l.putClientProperty("html.disable", Boolean.TRUE); // нік і текст гравця: ніколи не розмітка
         l.setText(s);
         l.setFont(l.getFont().deriveFont(bold ? Font.BOLD : Font.PLAIN, size));
@@ -331,7 +544,12 @@ final class DockUi {
         FontMetrics fm = c.getFontMetrics(f);
         int w = 0;
         boolean emoji = Emoji.has(s);
-        for (String line : s.split("\n", -1)) w = Math.max(w, fm.stringWidth(line) + (emoji ? fm.getHeight() : 3));
+        for (String line : s.split("\n", -1)) w = Math.max(w, emoji ? Emoji.width(line, f, fm) + 6 : fm.stringWidth(line) + 3);
+        if (c instanceof JTextPane) { // 23.12.2026: з посиланням чи емодзі літери ширші за FontMetrics, і остання зрізалась
+            c.setSize(Short.MAX_VALUE, Short.MAX_VALUE);
+            w = Math.max(w, c.getPreferredSize().width + 1);
+        }
+        if (w > max) BuildShare.slack(c);
         w = Math.max(14, Math.min(max, w));
         Dimension d = fixed(c, w).getPreferredSize();
         c.setMinimumSize(d); // у поля свій найменший розмір (~60 px), і бульбашка «ок» була втричі ширша за текст
@@ -343,10 +561,17 @@ final class DockUi {
         JPanel p = new JPanel(new MigLayout("insets 40 16 20 16, wrap 1, fillx, gap 0 10", "[grow,center]", ""));
         p.setOpaque(false);
         p.add(FunIcon.label(icon, 56));
-        JTextArea a = KidUi.text(text, 13.5f, true);
-        int w = Math.min(230, a.getFontMetrics(a.getFont()).stringWidth(text) + 6);
+        // 23.12.2026: рядки по центру під значком (поле з переносом тулило кілька рядків до лівого краю)
+        JTextArea like = KidUi.text(text, 13.5f, true);
+        JTextPane a = Emoji.view(text, like.getFont(), like.getForeground());
+        javax.swing.text.SimpleAttributeSet mid = new javax.swing.text.SimpleAttributeSet();
+        javax.swing.text.StyleConstants.setAlignment(mid, javax.swing.text.StyleConstants.ALIGN_CENTER);
+        a.getStyledDocument().setParagraphAttributes(0, a.getDocument().getLength() + 1, mid, false);
+        a.setFocusable(false);
+        int w = Math.min(230, a.getFontMetrics(a.getFont()).stringWidth(text) + 12);
         a.setSize(w, Short.MAX_VALUE);
-        p.add(a, "w " + w + "!, wmin 0");
+        // 23.12.2026: висота одразу стала: до першої розкладки поле рахувало її для ширини значка, і підказка стрибала
+        p.add(a, "w " + w + "!, h " + a.getPreferredSize().height + "!");
         return p;
     }
 
@@ -386,12 +611,17 @@ final class DockUi {
 
         @Override
         protected void paintComponent(Graphics g0) {
+            draw(g0, getWidth(), getHeight());
+        }
+
+        /** Самі крапки посередині місця {@code w} на {@code h}: фаза за годинником, тож зміна малювальника не видна. */
+        static void draw(Graphics g0, int w, int h) {
             Graphics2D g = smooth(g0);
             double t = LookTheme.LITE ? 0 : System.currentTimeMillis() % 1200 / 1200.0;
             for (int i = 0; i < 3; i++) {
                 double k = LookTheme.LITE ? 0.5 : Math.max(0, Math.sin((t - i * 0.14) * 2 * Math.PI)); // 0..1, кожна трохи пізніше
                 g.setColor(alpha(LookTheme.palette().text2, 90 + (int) (165 * k)));
-                double d = 9, x = getWidth() / 2.0 + (i - 1) * 18 - d / 2, y = getHeight() / 2.0 - d / 2 - 6 * k;
+                double d = 9, x = w / 2.0 + (i - 1) * 18 - d / 2, y = h / 2.0 - d / 2 - 6 * k;
                 g.fill(new java.awt.geom.Ellipse2D.Double(x, y, d, d));
             }
             g.dispose();
@@ -410,10 +640,39 @@ final class DockUi {
 
     /** Вікно в стилі лаунчера: Esc закриває, скло під ним ставить {@link #show}. */
     static JDialog dialog(Window owner, String title, boolean modal) {
+        owner = GameOverlay.owner(owner); // поверх гри вікна спільноти належать оверлею, а не схованому лаунчеру
         final JDialog d = new JDialog(owner, title, modal ? Dialog.ModalityType.DOCUMENT_MODAL : Dialog.ModalityType.MODELESS);
         d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
-        d.getRootPane().registerKeyboardAction(e -> d.dispose(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        d.getRootPane().registerKeyboardAction(e -> {
+            // 21.12.2026: Esc при відкритому меню закривав і меню, і все вікно разом з написаною темою
+            if (MenuSelectionManager.defaultManager().getSelectedPath().length > 0) MenuSelectionManager.defaultManager().clearSelectedPath();
+            else d.dispose();
+        }, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        if (!modal) {
+            JDialog was = OPEN.put(title, d);
+            if (was != null && was != owner) was.dispose(); // те саме вікно з іншим вмістом стає на місце попереднього
+            d.addWindowListener(new java.awt.event.WindowAdapter() {
+                @Override
+                public void windowClosed(java.awt.event.WindowEvent e) {
+                    OPEN.values().remove(d);
+                }
+            });
+        }
         return d;
+    }
+
+    /** Відкриті немодальні вікна за назвою. */
+    private static final java.util.Map<String, JDialog> OPEN = new java.util.HashMap<String, JDialog>();
+
+    /**
+     * 22.12.2026 (гаммер: «скільки клацнув стільки створилось сторінок "запросити друга"»): вікно з такою назвою вже
+     * відкрите: вивести його наперед, друге не створювати. false: його немає.
+     */
+    static boolean raise(String title) {
+        JDialog d = OPEN.get(title);
+        if (d == null || !d.isShowing()) return false;
+        d.toFront();
+        return true;
     }
 
     /** Колонка вмісту шириною {@code w}. */
@@ -426,7 +685,15 @@ final class DockUi {
         JPanel h = new JPanel(new MigLayout("insets 0, gap 12 2, fillx", "[][0:0:,grow,fill]", "[]0[]"));
         h.setOpaque(false);
         h.add(FunIcon.label(icon, 42), sub == null ? "" : "spany 2, aligny top");
-        h.add(LookUi.title(title, 18f), "wrap, wmin 0");
+        JLabel t = LookUi.title(title, 18f);
+        if (t.getPreferredSize().width > w - 54) {
+            // 23.12.2026: «Скарга на запис на стіні гравця ...» обрізався трьома крапками, тепер другий рядок
+            JTextArea two = KidUi.text(title, 16f, false);
+            two.setFont(t.getFont().deriveFont(16f));
+            h.add(fixed(two, w - 54), "wrap, wmin 0, aligny center");
+        } else {
+            h.add(t, "wrap, wmin 0");
+        }
         if (sub != null) h.add(fixed(KidUi.text(sub, 13f, true), w - 54), "wmin 0");
         return h;
     }
@@ -446,12 +713,32 @@ final class DockUi {
         return p;
     }
 
+    /** 22.12.2026: вікно змінило висоту: підігнати і не дати йому вийти за край екрана. */
+    static void refit(JDialog d) {
+        if (!d.isShowing()) return;
+        Rectangle was = d.getBounds();
+        d.pack();
+        GraphicsConfiguration gc = d.getGraphicsConfiguration();
+        Rectangle s = gc.getBounds();
+        Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
+        int top = s.y + in.top, max = s.y + s.height - in.bottom - d.getHeight();
+        d.setLocation(was.x, Math.max(top, Math.min(was.y + (was.height - d.getHeight()) / 2, max)));
+    }
+
     static void show(JDialog d, JPanel content, Window owner) {
         d.setContentPane(content);
         LookUi.decorate(d, owner);
         d.pack();
+        d.pack(); // 23.12.2026: висота рядка кнопок залежить від ширини, а її видно лише тепер (внизу лишалась порожня смуга)
+        // 23.12.2026: великий масштаб Windows чи малий екран: вікно не вище екрана, список у ньому стає нижчим
+        GraphicsConfiguration gc = owner != null ? owner.getGraphicsConfiguration() : d.getGraphicsConfiguration();
+        if (gc != null) {
+            Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
+            int most = gc.getBounds().height - in.top - in.bottom;
+            if (d.getHeight() > most) d.setSize(d.getWidth(), most);
+        }
         d.setResizable(false);
-        d.setLocationRelativeTo(owner);
+        LookUi.center(d, owner);
         d.setVisible(true);
     }
 }

@@ -41,19 +41,64 @@ public final class LoginTicket {
     }
 
     /** Перед {@code ProcessBuilder.start()} гри, у фоновому потоці запуску (до ~6 с мережі). */
-    public static void beforeLaunch(Properties launcherProperties, Instance instance, Session session, Map<String, String> env) {
+    public static boolean beforeLaunch(Properties launcherProperties, Instance instance, Session session, Map<String, String> env) {
         env.remove(ENV);
         try {
             ServerAccount.Login login = ServerAccount.saved();
-            if (login == null || session == null || session.getName() == null || !session.getName().equalsIgnoreCase(login.nick)) return;
+            if (login == null || session == null || session.getName() == null || !session.getName().equalsIgnoreCase(login.nick)) return false;
             boolean dz = isStalDayZ(instance);
             String ticket = new ServerAccount(launcherProperties).ticket(login, dz ? "dz" : "gc");
             if (dz && !ticket.isEmpty()) env.put(ENV, ticket);
             log.info("Login ticket issued: " + (dz ? "StalDayZ" : "GummerCraft") + " for " + login.nick);
+            return !dz;
         } catch (ServerAccount.AccountException e) {
             log.info("Login ticket not issued: " + e.code);
         } catch (Throwable t) {
             log.info("Login ticket not issued: " + t);
         }
+        return false;
+    }
+
+    /** Дозвіл GummerCraft живе 10 хв на сервері ({@code LA_TICKET_TTL['gc']}), оновлюємо трохи раніше. */
+    static final long REFRESH_MS = 9 * 60 * 1000L;
+    /** Не довше доби: довша гра без перезапуску рідкість, а потік не має жити вічно. */
+    static final long REFRESH_MAX_MS = 24 * 60 * 60 * 1000L;
+
+    /**
+     * 20.12.2026 (тікет #549): дозвіл одноразовий і гасне на першому вході. Гравець вийшов з сервера в одиночну гру,
+     * повернувся через пів години (сесія AuthMe вже минула), і сервер просив пароль, хоча лаунчер ще той самий. Поки
+     * процес гри живий, лаунчер раз на 9 хв бере новий дозвіл GummerCraft (нік і адреса, без секрету, тож нічого
+     * в гру передавати не треба). StalDayZ так не вміє: його дозвіл секретний і йде грі один раз змінною середовища.
+     * Сервер дає 20 дозволів на годину, тут до 7. Вийшов з акаунта лаунчера чи сервер відмовив назавжди: зупиняємось.
+     */
+    public static void keepFresh(final Properties launcherProperties, final Process process) {
+        if (process == null) return;
+        final ServerAccount.Login first = ServerAccount.saved();
+        if (first == null) return;
+        Thread t = new Thread(() -> {
+            long until = System.currentTimeMillis() + REFRESH_MAX_MS;
+            while (System.currentTimeMillis() < until) {
+                try {
+                    Thread.sleep(REFRESH_MS);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (!process.isAlive()) return;
+                ServerAccount.Login login = ServerAccount.saved();
+                if (login == null || !first.nick.equalsIgnoreCase(login.nick)) return;
+                try {
+                    new ServerAccount(launcherProperties).ticket(login, "gc");
+                } catch (ServerAccount.AccountException e) {
+                    if ("token_invalid".equals(e.code) || "staff".equals(e.code) || "bad_request".equals(e.code)) {
+                        log.info("Login ticket refresh stopped: " + e.code);
+                        return;
+                    }
+                } catch (Throwable e) {
+                    // мережа: спробуємо наступного разу
+                }
+            }
+        }, "Login ticket refresh");
+        t.setDaemon(true);
+        t.start();
     }
 }

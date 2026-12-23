@@ -335,7 +335,7 @@ public final class WorldImportDialog {
         m.add(reveal);
         JMenuItem del = new JMenuItem(tr("worldBackups.delete"));
         del.addActionListener(e -> {
-            if (!SwingHelper.confirmDialog(d, wrap(tr("worldBackups.deleteAsk", f.zip.getName())), tr("worldBackups.title"))) return;
+            if (!SwingHelper.confirmDialog(d, tr("worldBackups.deleteAsk", f.zip.getName()), tr("worldBackups.title"))) return;
             if (!com.gummer.launcher.manage.GamePrevious.toTrash(f.zip) || f.zip.exists()) {
                 say(tr("worldBackups.deleteFailed", f.zip.getName()));
                 return;
@@ -477,11 +477,11 @@ public final class WorldImportDialog {
                     String names = String.join(", ", m.mods.subList(0, Math.min(8, m.mods.size())));
                     if (m.mods.size() > 8) names = tr("worldImport.more", names, m.mods.size() - 8);
                     calmDown();
-                    if (!SwingHelper.confirmDialog(d, wrap(tr("worldImport.missing", names) + keep), tr("worldImport.title"))) return;
+                    if (!SwingHelper.confirmDialog(d, tr("worldImport.missing", names) + keep, tr("worldImport.title"))) return;
                 } else if (!m.sure && f.modded() && !String.valueOf(f.loader()).equals(section)) {
                     safe = false;
                     calmDown();
-                    if (!SwingHelper.confirmDialog(d, wrap(tr("worldImport.otherLoader", loaderTitle(f)) + keep), tr("worldImport.title"))) return;
+                    if (!SwingHelper.confirmDialog(d, tr("worldImport.otherLoader", loaderTitle(f)) + keep, tr("worldImport.title"))) return;
                 }
                 copyInto(f, target, move && safe);
             }
@@ -499,23 +499,6 @@ public final class WorldImportDialog {
             WorldImport.importTo(launcher, f, target, move);
             return null;
         }, f, target.getTitle());
-    }
-
-    /** JOptionPane не переносить довгі рядки: перенос по словах за ~80 знаків. */
-    static String wrap(String s) {
-        StringBuilder out = new StringBuilder();
-        int n = 0;
-        for (String w : s.split(" ")) {
-            if (n > 0 && n + w.length() > 80) {
-                out.append('\n');
-                n = 0;
-            } else if (n > 0) {
-                out.append(' ');
-            }
-            out.append(w);
-            n += w.length() + 1;
-        }
-        return out.toString();
     }
 
     private void asNew(final WorldImport.Found f, final boolean mods) {

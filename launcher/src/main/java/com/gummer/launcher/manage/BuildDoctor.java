@@ -210,6 +210,11 @@ public final class BuildDoctor {
             ids.addAll(mi.provides);
             if (mi.id != null) ids.add(mi.id.toLowerCase(Locale.ROOT));
         }
+        for (File f : InstanceMods.versionMods(instance)) { // 23.12.2026 (тікет #594): bspkrsCore у mods/1.7.10
+            ModInfo mi = ModInfo.of(f);
+            ids.addAll(mi.provides);
+            if (mi.id != null) ids.add(mi.id.toLowerCase(Locale.ROOT));
+        }
         return ids;
     }
 
@@ -351,7 +356,7 @@ public final class BuildDoctor {
                 for (InstanceMods.Mod m : InstanceMods.list(instance)) {
                     if (!m.enabled) continue;
                     ModInfo mi = ModInfo.of(m.file);
-                    String n = lv.needOf(mi);
+                    String n = lv.needOf(mi, m.file.getParentFile());
                     // мод іншої гри (його показує перевірка модів вище) вимагає модлоадер іншої гри: не наша вимога
                     if (n == null || lv.satisfies(n) || !lv.forGame(n)) continue;
                     if (need == null || ModVersionFix.compare(n, need) > 0) {
@@ -470,11 +475,11 @@ public final class BuildDoctor {
                     int want = MemoryAdvice.forMods(mods);
                     if (max < want) {
                         int half = MemoryAdvice.halfOfPc();
-                        if (half > 0 && half < want && max >= half - 512) {
+                        if (half > 0 && half < want && MemoryAdvice.nearMost(max)) {
                             // 19.12.2026 (тікет #501): грі вже дано майже половину пам'яті ПК, більше ПК не дасть, і
                             // попередження лише лякало гравця та йшло в тікет
                         } else if (half > 0 && half < want) {
-                            r.findings.add(new Finding(Kind.MEMORY, tr("helper.find.memoryPc", MemoryAdvice.gb(total), mods, MemoryAdvice.gb(want)), false, true));
+                            r.findings.add(new Finding(Kind.MEMORY, tr("helper.find.memoryPc", MemoryAdvice.gb(total), mods, MemoryAdvice.gb(MemoryAdvice.most())), false, true));
                         } else {
                             r.findings.add(new Finding(Kind.MEMORY, tr("helper.find.memoryLow", MemoryAdvice.gb(max), mods, MemoryAdvice.gb(want)), false, true));
                         }
@@ -667,6 +672,9 @@ public final class BuildDoctor {
                 String path = e.getKey(), sha1 = e.getValue().path("sha1").asText("");
                 boolean mod = path.startsWith("mods/");
                 if (!mod && !path.startsWith("resourcepacks/") && !path.startsWith("shaderpacks/") || !sha1.matches("[0-9a-fA-F]{40}")) continue;
+                // 23.12.2026 (тікети #597, #598): «ComplementaryReimagined_r5.5.1.zip.txt» це налаштування шейдера, які
+                // переписує сама гра, а не пошкоджений файл
+                if (path.toLowerCase(Locale.ROOT).endsWith(".txt")) continue;
                 File f = new File(content, path);
                 if (!f.isFile()) f = new File(content, path + InstanceMods.DISABLED);
                 // 11.12.2026: модпак поставив мод вимкненим («x.jar.disabled»), а гравець його увімкнув
@@ -724,7 +732,12 @@ public final class BuildDoctor {
             String console = "";
             File c = new File(instance.getDir(), com.skcraft.launcher.launch.LaunchProcessHandler.CONSOLE_FILE);
             if (c.isFile() && c.lastModified() >= started) console = new String(Files.readAllBytes(c.toPath()), StandardCharsets.UTF_8);
-            return unlessOff(instance, started, CrashAnalyzer.analyze(instance, started, console, exit));
+            CrashAnalyzer.Diagnosis d = CrashAnalyzer.analyze(instance, started, console, exit);
+            if (d != null && "horizonMount".equals(d.key) && com.gummer.launcher.util.RedirectGuard.goneSince(ended)) {
+                log.info("Helper: the last crash of " + instance.getName() + " was under the installer's guard, which is gone now");
+                return null;
+            }
+            return unlessOff(instance, started, d);
         } catch (IOException | RuntimeException e) {
             log.info("Helper: last crash unreadable: " + e);
             return null;
@@ -853,13 +866,14 @@ public final class BuildDoctor {
         }
         // 1б. мод під новішу Java (04.12.2026, тікет #230): збірка далі на ній, і встановлення це докачає
         int java = newerJava(before.crash);
-        if (java > 0) {
+        if (java > 0 && !instance.isLaunchwrapperForge()) { // 20.12.2026 (тікет #537): Forge до 1.12.2 лише на Java 8
             instance.setJavaAtLeast(java);
             res.done.add(tr("helper.done.newerJava", java));
             res.needsInstall = true;
         }
         // 2. файли модпака
         if (!before.badPackFiles.isEmpty()) {
+            Map<String, String> own = new java.util.LinkedHashMap<String, String>();
             for (String path : before.badPackFiles) {
                 check();
                 say.accept(tr("helper.step.packFile", path.substring(path.lastIndexOf('/') + 1)));
@@ -867,7 +881,30 @@ public final class BuildDoctor {
                     redownloadPackFile(instance, path);
                     res.done.add(tr("helper.done.packFile", path.substring(path.lastIndexOf('/') + 1)));
                 } catch (IOException e) {
-                    res.failed.add(tr("helper.fail.packFile", path.substring(path.lastIndexOf('/') + 1)));
+                    log.info("Helper: " + path + " not downloaded again: " + e);
+                    own.put(path, packSha1(instance, path));
+                }
+            }
+            // 22.12.2026 (тікет #583): файл лежить у самому модпаку, і окремо його ніде немає
+            Map<String, byte[]> back = Collections.emptyMap();
+            if (!own.isEmpty()) {
+                try {
+                    back = com.gummer.launcher.modrinth.MrpackUpdate.originals(instance, own);
+                } catch (InterruptedException e) {
+                    throw e;
+                } catch (Exception e) {
+                    log.info("Helper: the modpack file was not read: " + e);
+                }
+            }
+            for (String path : own.keySet()) {
+                String file = path.substring(path.lastIndexOf('/') + 1);
+                try {
+                    if (!back.containsKey(path)) throw new IOException("Not in the modpack: " + path);
+                    putPackFile(instance, path, back.get(path));
+                    res.done.add(tr("helper.done.packFile", file));
+                } catch (IOException e) {
+                    log.info("Helper: " + e);
+                    res.failed.add(tr("helper.fail.packFile", file));
                 }
             }
         }
@@ -1131,6 +1168,15 @@ public final class BuildDoctor {
         if (!back.isEmpty()) res.done.add(tr("helper.done.loaderBack", String.join(", ", back)));
     }
 
+    static String packSha1(Instance instance, String path) {
+        try {
+            return MAPPER.readTree(new File(instance.getDir(), com.gummer.launcher.modrinth.MrpackPacks.FILES)).path("files").path(path)
+                    .path("sha1").asText("");
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
     /** Файл модпака заново з Modrinth за його sha1 (той самий файл байт у байт), з тим самим станом вкл/викл. */
     static void redownloadPackFile(Instance instance, String path) throws IOException, InterruptedException {
         JsonNode files = MAPPER.readTree(new File(instance.getDir(), com.gummer.launcher.modrinth.MrpackPacks.FILES)).path("files");
@@ -1167,6 +1213,10 @@ public final class BuildDoctor {
             }
             if (!sha1.equals(sha1(data))) throw new IOException("Hash mismatch after download: " + path);
         }
+        putPackFile(instance, path, data);
+    }
+
+    private static void putPackFile(Instance instance, String path, byte[] data) throws IOException {
         File content = instance.getContentDir();
         File target = new File(content, path);
         if (!target.isFile() && new File(content, path + InstanceMods.DISABLED).isFile()) target = new File(content, path + InstanceMods.DISABLED);
@@ -1287,8 +1337,11 @@ public final class BuildDoctor {
             m.put("mods", mods.isDirectory());
             m.put("config", config.isDirectory());
             m.put("options", options.isFile());
-            MAPPER.writerWithDefaultPrettyPrinter().writeValue(new File(tmp, "snapshot.json"), m);
-            if (!tmp.renameTo(d)) throw new IOException("Cannot finish snapshot " + d);
+            // 23.12.2026 (тікет #603, OneDrive): щойно створену теку ще тримає синхронізація, і перейменування цілком не
+            // вдається; moveDir пробує кілька разів, далі переносить по файлах
+            moveDir(tmp.toPath(), d.toPath());
+            // останнім: знімок без snapshot.json (перенесення обірвалось) не чинний, і «Повернути як було» його не візьме
+            MAPPER.writerWithDefaultPrettyPrinter().writeValue(new File(d, "snapshot.json"), m);
             log.info("Helper snapshot of " + instance.getName() + " in " + d);
             return d;
         }
@@ -1530,21 +1583,27 @@ public final class BuildDoctor {
      * файлів гри (їх «Запуск» доставляє сам). Без мережі, мілісекунди.
      */
     public static int fixableBeforeLaunch(Launcher launcher, Instance i) {
-        int n = 0;
+        return keysBeforeLaunch(launcher, i).size();
+    }
+
+    /** 21.12.2026 (тікет #562): те саме, що {@link #fixableBeforeLaunch}, але кожна проблема ключем для {@link HelperSeen}. */
+    public static List<String> keysBeforeLaunch(Launcher launcher, Instance i) {
+        List<String> n = new ArrayList<String>();
         try {
-            n += PreLaunchCheck.find(i).size();
-            n += ModVersionFix.find(i).size();
-            n += ConfigRepair.findFast(i).isEmpty() ? 0 : 1; // 15.12.2026: без повторного читання незмінених
+            for (PreLaunchCheck.Issue is : PreLaunchCheck.find(i)) n.add(HelperSeen.key(is));
+            for (ModVersionFix.Problem p : ModVersionFix.find(i)) n.add(HelperSeen.line("dep|" + p));
+            List<String> configs = ConfigRepair.findFast(i); // 15.12.2026: без повторного читання незмінених
+            if (!configs.isEmpty()) n.add(HelperSeen.line("config|" + configs));
             // 13.12.2026 (статистика: 63 тихі вильоти «пошкоджені файли» за тиждень): битий jar видно до запуску
-            n += brokenJars(i, Collections.<String>emptyList()).size();
+            for (InstanceMods.Mod m : brokenJars(i, Collections.<String>emptyList())) n.add("jar|" + m.file.getName());
             // 16.12.2026 (тікет #453): Horizon з таким модом не запуститься зовсім
             if (i.isHorizon() && launcher != null) {
-                n += com.gummer.launcher.horizon.HorizonMods.blocked(launcher.getBaseDir(), i.getContentDir(),
-                        com.gummer.launcher.horizon.Horizon.minecraft(launcher)).size();
+                for (String id : com.gummer.launcher.horizon.HorizonMods.blocked(launcher.getBaseDir(), i.getContentDir(),
+                        com.gummer.launcher.horizon.Horizon.minecraft(launcher)).keySet()) n.add("horizon|" + id);
             }
-            if (blankFile(new File(i.getContentDir(), "options.txt"))) n++;
+            if (blankFile(new File(i.getContentDir(), "options.txt"))) n.add("options");
             File jvm = javaDir(launcher, i);
-            if (jvm != null && jvm.isDirectory() && !com.gummer.launcher.util.BundledJava.hasJavaBinary(jvm)) n++;
+            if (jvm != null && jvm.isDirectory() && !com.gummer.launcher.util.BundledJava.hasJavaBinary(jvm)) n.add("java");
         } catch (RuntimeException e) {
             log.log(Level.FINE, "Helper check for " + i.getName() + " failed", e);
         }

@@ -201,7 +201,17 @@ public class Btn extends JButton implements com.gummer.launcher.swing.UiFace {
             boolean hover = enabled && m.isRollover();
             boolean pressed = enabled && m.isArmed() && m.isPressed();
             if (!enabled) g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.4f));
-            int w = getWidth(), h = getHeight(), arc = Ui.RADIUS;
+            double z = com.gummer.launcher.swing.UiFace.zoom(this);
+            int w = (int) Math.round(getWidth() / z), h = (int) Math.round(getHeight() / z), arc = Ui.RADIUS;
+            if (z != 1.0) g2.scale(z, z);
+            if (SLOT.equals(getClientProperty(KIND))) { // 22.12.2026: інтерфейс з Liquid Glass, картинка над підписом
+                labelAt = com.gummer.launcher.dialog.HotbarSlot.paintSlot(g2, w, h, getFont(), face, String.join(" ", lines()),
+                        glyph == null ? null : (q, x, y, s) -> glyph.paint(q, x, y, s, glyphPaint(Ui.TEXT)), hover, pressed);
+                labelAt = com.gummer.launcher.swing.UiFace.scaled(labelAt, z);
+                com.gummer.launcher.dialog.SupportUnread.paint(g2, badge, w - 7, 7, Ui.BG);
+                if (isFocusOwner()) Ui.focusRing(g2, w, h, arc);
+                return;
+            }
 
             Color fill = null;
             Color stroke = null;
@@ -237,6 +247,7 @@ public class Btn extends JButton implements com.gummer.launcher.swing.UiFace {
             }
             if (!faceFrame) stroke = null;
             int ldx = face.dx(w), ldy = face.dy(h);
+            fill = face.back(fill); // 20.12.2026: прозорість фону кнопки з редактора
             if (fill != null) {
                 g2.setColor(fill);
                 g2.fillRoundRect(0, 0, w, h, arc, arc);
@@ -300,7 +311,7 @@ public class Btn extends JButton implements com.gummer.launcher.swing.UiFace {
                     label(g2, fm, Ui.fit(ls[i], fm, w - x - Ui.S2 - badgeSpace), x + ldx, ty + i * lineH + ldy);
                 }
             }
-            labelAt = labels.paint(g2, face); // 16.12.2026 ~19:35: свій розмір підпису
+            labelAt = com.gummer.launcher.swing.UiFace.scaled(labels.paint(g2, face, w), z); // 16.12.2026 ~19:35: свій розмір підпису
             // нові відповіді підтримки: червоний значок з числом у правому верхньому куті
             com.gummer.launcher.dialog.SupportUnread.paint(g2, badge, w - 2, 2, Ui.BG);
             if (isFocusOwner()) Ui.focusRing(g2, w, h, arc);

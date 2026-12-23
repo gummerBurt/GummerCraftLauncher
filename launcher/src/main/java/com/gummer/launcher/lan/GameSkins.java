@@ -145,17 +145,19 @@ public final class GameSkins {
             String nick = session.getName();
             if (nick == null || !nick.matches("[A-Za-z0-9_]{1,32}")) return clear(file, "nick " + nick + " cannot have a skin");
 
-            String[] own = fetchOwn(baseDir, nick, launcherProperties);
+            String[] own = mine(baseDir, nick, launcherProperties);
             boolean useDayz = !gummerCraftPack;
             StringBuilder sb = new StringBuilder("nick=").append(nick).append('\n');
-            if (own != null && (useDayz || !"dayz".equals(own[2]))) {
+            boolean skin = own != null && own[0] != null;
+            if (skin && (useDayz || !"dayz".equals(own[2]))) {
                 sb.append("value=").append(own[0]).append('\n').append("signature=").append(own[1]).append('\n');
                 sb.append("from=").append(own[2]).append('\n');
             }
+            if (own != null && own[3] != null) sb.append("cape=").append(own[3]).append('\n'); // 22.12.2026: плащ з «Прикрас»
             dir.mkdirs();
             Files.write(file.toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
-            log.info("Skins: own skin " + (own == null ? "none" : "from " + own[2] + (useDayz || !"dayz".equals(own[2]) ? "" : ", not used in a GummerCraft build"))
-                    + ", others by nick" + (useDayz ? " (StalDayZ skin if there is no GummerCraft one)" : ""));
+            log.info("Skins: own skin " + (!skin ? "none" : "from " + own[2] + (useDayz || !"dayz".equals(own[2]) ? "" : ", not used in a GummerCraft build"))
+                    + (own == null || own[3] == null ? "" : ", cape " + own[3].substring(own[3].lastIndexOf('/') + 1)) + ", others by nick" + (useDayz ? " (StalDayZ skin if there is no GummerCraft one)" : ""));
             return useDayz ? "skins=1,dayz=1" : "skins=1";
         } catch (Exception e) {
             log.log(Level.INFO, "Skins: not this time", e);
@@ -194,8 +196,8 @@ public final class GameSkins {
             if (session == null || launcherProperties == null || !enabled(baseDir)) return null;
             String nick = session.getName();
             if (nick == null || !nick.matches("[A-Za-z0-9_]{1,32}")) return null;
-            String[] own = fetchOwn(baseDir, nick, launcherProperties);
-            if (own == null) {
+            String[] own = mine(baseDir, nick, launcherProperties);
+            if (own == null || own[0] == null) {
                 log.info("Skins: Horizon, no own skin for " + nick);
                 return null;
             }
@@ -237,25 +239,63 @@ public final class GameSkins {
         return best == null ? null : best.getName().substring(0, best.getName().length() - ".txt".length());
     }
 
-    /** Свій скін {текстура, підпис, звідки (gc / dayz)} з сервера, без мережі з диска; null, якщо скіна немає. */
+    /**
+     * 22.12.2026 (гаммер: «Не те шо плаща нема, ше й скін не мій»): у «Спільноті» він gummer, а нік гри був test, і свого в
+     * test немає. Чого немає в ніка гри, береться з акаунта GummerCraft, у який увійшов гравець: скін і плащ окремо. Це
+     * бачить лише він сам, інші шукають скін за ніком у грі, про це каже вікно вибору акаунта.
+     */
+    static String[] mine(File baseDir, String nick, Properties launcherProperties) {
+        String account = ServerAccount.savedNick();
+        if (!account.matches("[A-Za-z0-9_]{1,32}") || account.equalsIgnoreCase(nick)) return fetchOwn(baseDir, nick, launcherProperties);
+        String[] other = fetchOwn(baseDir, account, launcherProperties);
+        String[] own = fetchOwn(baseDir, nick, launcherProperties); // другим: lastNick бере найновіший файл
+        String[] all = join(own, other);
+        if (all != own) log.info("Skins: " + nick + " has no " + (own == null || own[0] == null ? "skin" : "cape") + " of its own, using the account " + account);
+        return all;
+    }
+
+    /** {@code own}, доповнений з {@code other}: немає скіна чи немає плаща. Нічого не додалось: той самий {@code own}. */
+    static String[] join(String[] own, String[] other) {
+        if (other == null) return own;
+        if (own == null) return other;
+        boolean skin = own[0] == null && other[0] != null, cape = own[3] == null && other[3] != null;
+        if (!skin && !cape) return own;
+        String[] s = skin ? other : own;
+        return new String[]{s[0], s[1], s[2], cape ? other[3] : own[3]};
+    }
+
+    /**
+     * Свій скін {текстура, підпис, звідки (gc / dayz), адреса плаща} з сервера, без мережі з диска. Є лише плащ: перші три
+     * null; немає плаща: останнє null; немає нічого: null.
+     */
     static String[] fetchOwn(File baseDir, String nick, Properties launcherProperties) {
         File cache = new File(new File(new File(baseDir, "launcher"), "skins"), nick.toLowerCase(Locale.ROOT) + ".txt");
         try {
-            JsonNode n = new ServerAccount(launcherProperties).textures(nick).path("skins").path(nick.toLowerCase(Locale.ROOT));
-            String[] s = n.isObject() ? new String[]{n.path("value").asText(""), n.path("signature").asText(""), n.path("from").asText("gc")} : null;
-            if (s != null && (s[0].isEmpty() || s[1].isEmpty())) s = null;
+            JsonNode all = new ServerAccount(launcherProperties).textures(nick), n = all.path("skins").path(nick.toLowerCase(Locale.ROOT));
+            String cape = all.path("capes").path(nick.toLowerCase(Locale.ROOT)).asText("");
+            String[] s = pack(n.path("value").asText(""), n.path("signature").asText(""), n.path("from").asText("gc"), cape);
             cache.getParentFile().mkdirs();
-            Files.write(cache.toPath(), (s == null ? "none\n" : s[0] + "\n" + s[1] + "\n" + s[2] + "\n").getBytes(StandardCharsets.UTF_8));
+            Files.write(cache.toPath(), (s == null ? "none\n" : or(s[0]) + "\n" + or(s[1]) + "\n" + or(s[2]) + "\n" + or(s[3]) + "\n").getBytes(StandardCharsets.UTF_8));
             return s;
         } catch (IOException e) {
             log.info("Skins: server did not answer (" + e + "), using the saved skin");
             try {
                 if (!cache.isFile()) return null;
                 String[] l = new String(Files.readAllBytes(cache.toPath()), StandardCharsets.UTF_8).split("\\r?\\n");
-                return l.length >= 3 && !l[0].isEmpty() && !l[1].isEmpty() ? new String[]{l[0], l[1], l[2]} : null;
+                return l.length >= 3 ? pack(l[0], l[1], l[2], l.length > 3 ? l[3] : "") : null;
             } catch (IOException e2) {
                 return null;
             }
         }
+    }
+
+    private static String or(String s) {
+        return s == null ? "" : s;
+    }
+
+    static String[] pack(String value, String signature, String from, String cape) {
+        boolean skin = !value.isEmpty() && !signature.isEmpty();
+        cape = cape.matches("https://skin[.]gummercraft[.]fun/resources/capes/[a-z0-9_]{1,40}[.]png") ? cape : null;
+        return !skin && cape == null ? null : new String[]{skin ? value : null, skin ? signature : null, skin ? from : null, cape};
     }
 }

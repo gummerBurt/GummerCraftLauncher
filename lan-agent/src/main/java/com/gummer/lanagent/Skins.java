@@ -39,6 +39,9 @@ import java.util.concurrent.TimeUnit;
  *     «немає» теж пам'ятається. У потоці малювання мережа ніколи не чекається; в інших потоках не довше 2 с. Два збої
  *     мережі поспіль, і агент до кінця гри більше не питає.</li>
  * </ul>
+ * <p>22.12.2026 (гаммер: «З'єднуй плащі з лаунчера з грою (як скіни)»): плащ з «Прикрас» лаунчера. Своє правило: плащ
+ * отримує і той, у кого скін уже є, але лише якщо плаща в нього немає (плащ від Mojang чи сервера не чіпається), і лише
+ * картинка з нашої адреси {@link #CAPES}. Будь-яка помилка: усе як було, без плаща.</p>
  * Де що в authlib: до 1.20.1 {@code getTextures(GameProfile, boolean)}, з 1.20.2 {@code getPackedTextures} (потік
  * малювання: лише позначка з ніком) і {@code unpackTextures} (фоновий потік: справжній скін замість позначки).
  */
@@ -46,6 +49,9 @@ final class Skins {
 
     static final String FILE = "gummer-skin.txt";
     static final String MARK = "gummer-skin:";
+    /** 1.20.2+: «скін свій, додай лише плащ»: {@code gummer-cape:<нік>|<справжні текстури>}, підпис справжній. */
+    static final String CAPE_MARK = "gummer-cape:";
+    static final String CAPES = "https://skin.gummercraft.fun/resources/capes/";
     private static final String DEFAULT_API = "https://skin.gummercraft.fun/api/launcher/textures";
     private static final String[] NONE = new String[0];
     private static final int BATCH = 32;
@@ -55,8 +61,12 @@ final class Skins {
     private final String api;
     private volatile String[] own;
     private volatile boolean ownRead;
-    /** Нік малими → {текстура, підпис} або {@link #NONE}. */
+    /** Нік малими → {текстура чи null, підпис чи null, адреса плаща чи null} або {@link #NONE}. */
     private final Map<String, String[]> cache = new ConcurrentHashMap<String, String[]>();
+    /** Офлайн-UUID ніків: профіль у кадрі перевіряється часто. */
+    private final Map<String, UUID> offlineIds = new ConcurrentHashMap<String, UUID>();
+    /** Нік → {справжні текстури, позначка з плащем}: щоб не складати той самий рядок у кожному кадрі. */
+    private final Map<String, Object[]> marked = new ConcurrentHashMap<String, Object[]>();
     private final Map<String, CountDownLatch> waiting = new ConcurrentHashMap<String, CountDownLatch>();
     private final LinkedBlockingQueue<String> queue = new LinkedBlockingQueue<String>();
     private volatile Thread worker;
@@ -67,6 +77,19 @@ final class Skins {
         this.cfg = cfg;
         String a = System.getProperty("gummer.skins.api");
         this.api = a != null && a.startsWith("http") ? a : DEFAULT_API;
+        userAgent();
+    }
+
+    /**
+     * Картинку плаща качає сама гра, з Java 8 вона представляється «Java/1.8.0_...», а таким Cloudflare відмовляє (403).
+     * Властивість дописує назву спереду. Чуже значення і новіші Java не чіпаються.
+     */
+    private static void userAgent() {
+        try {
+            if (System.getProperty("java.version", "").startsWith("1.") && System.getProperty("http.agent") == null) System.setProperty("http.agent", "Minecraft");
+        } catch (SecurityException ignored) {
+            // без плаща
+        }
     }
 
     // ------------------------------------------------------------------ обгортки authlib
@@ -75,13 +98,17 @@ final class Skins {
     Object textures(Method orig, Object self, Object[] args) {
         Object r = Hook.call(orig, self, args);
         try {
-            if (!(r instanceof Map) || !((Map<?, ?>) r).isEmpty() || args.length < 1) return r;
+            if (!(r instanceof Map) || args.length < 1) return r;
             String[] s = lookup(args[0], mayWait());
             if (s == null) return r;
-            Object[] again = args.clone();
-            again[0] = profileWith(orig.getDeclaringClass().getClassLoader(), args[0], s);
-            Object r2 = orig.invoke(self, again);
-            return r2 instanceof Map && !((Map<?, ?>) r2).isEmpty() ? r2 : r;
+            ClassLoader cl = orig.getDeclaringClass().getClassLoader();
+            if (((Map<?, ?>) r).isEmpty() && s[0] != null) {
+                Object[] again = args.clone();
+                again[0] = profileWith(cl, args[0], s);
+                Object r2 = orig.invoke(self, again);
+                if (r2 instanceof Map && !((Map<?, ?>) r2).isEmpty()) r = r2;
+            }
+            return s[2] == null ? r : withCape(cl, (Map<?, ?>) r, s[2]);
         } catch (Throwable t) {
             once("textures", t);
             return r;
@@ -92,21 +119,24 @@ final class Skins {
     Object packed(Method orig, Object self, Object[] args) {
         Object r = Hook.call(orig, self, args);
         try {
-            if (r != null || args.length < 1) return r;
+            if (args.length < 1) return r;
             String name = eligible(args[0]);
-            if (name == null) return null;
-            if (!isOwn(name)) {
-                String key = name.toLowerCase(Locale.ROOT);
-                String[] c = cache.get(key);
-                if (c == NONE) return null;
-                if (c == null) {
-                    if (off) return null;
-                    request(key);
-                }
-            } else if (own() == null) {
-                return null;
+            if (name == null) return r;
+            String key = name.toLowerCase(Locale.ROOT);
+            String[] c = isOwn(name) ? own() : cache.get(key);
+            if (c == NONE || c == null && (off || isOwn(name))) return r;
+            if (c == null) request(key);
+            ClassLoader cl = orig.getDeclaringClass().getClassLoader();
+            if (r == null) return property(cl, MARK + name, null);
+            if (c != null && c[2] == null) return r; // скін є, плаща в нас немає
+            String value = String.valueOf(Hook.accessor(r, "value", "getValue"));
+            Object[] m = marked.get(key);
+            if (m == null || !value.equals(m[0])) {
+                Object sig = Hook.accessor(r, "signature", "getSignature");
+                m = new Object[]{value, property(cl, CAPE_MARK + name + "|" + value, sig == null ? null : String.valueOf(sig))};
+                marked.put(key, m);
             }
-            return property(orig.getDeclaringClass().getClassLoader(), MARK + name, null);
+            return m[1];
         } catch (Throwable t) {
             once("packed", t);
             return r;
@@ -121,31 +151,95 @@ final class Skins {
         } catch (Throwable ignored) {
             // інша authlib
         }
+        ClassLoader cl = orig.getDeclaringClass().getClassLoader();
+        if (value != null && value.startsWith(CAPE_MARK)) {
+            int i = value.indexOf('|');
+            Object[] again = args.clone();
+            try {
+                Object sig = Hook.accessor(args[0], "signature", "getSignature");
+                again[0] = property(cl, value.substring(i + 1), sig == null ? null : String.valueOf(sig));
+            } catch (Throwable t) {
+                once("cape", t);
+                return empty(orig);
+            }
+            return caped(cl, Hook.call(orig, self, again), value.substring(CAPE_MARK.length(), i));
+        }
         if (value == null || !value.startsWith(MARK)) return Hook.call(orig, self, args);
         String name = value.substring(MARK.length());
         String[] s = null;
         try {
             s = isOwn(name) ? own() : waitFor(name.toLowerCase(Locale.ROOT), true);
-            if (s != null) {
+            if (s != null && s[0] != null) {
                 Object[] again = args.clone();
-                again[0] = property(orig.getDeclaringClass().getClassLoader(), s[0], s[1]);
-                return Hook.call(orig, self, again);
+                again[0] = property(cl, s[0], s[1]);
+                return caped(cl, Hook.call(orig, self, again), name);
             }
         } catch (Throwable t) {
             once("unpack", t);
         }
-        // скіна немає: порожні текстури (позначку саму authlib розібрати не зможе)
+        // скіна немає: порожні текстури (позначку саму authlib розібрати не зможе) і, можливо, плащ
+        Object none = empty(orig);
+        if (none != null) return caped(cl, none, name);
+        Object[] again = args.clone();
         try {
-            return orig.getReturnType().getField("EMPTY").get(null);
-        } catch (Throwable t) {
-            Object[] again = args.clone();
-            try {
-                again[0] = property(orig.getDeclaringClass().getClassLoader(), "", null);
-            } catch (Throwable t2) {
-                return null;
-            }
-            return Hook.call(orig, self, again);
+            again[0] = property(cl, "", null);
+        } catch (Throwable t2) {
+            return null;
         }
+        return Hook.call(orig, self, again);
+    }
+
+    private static Object empty(Method unpack) {
+        try {
+            return unpack.getReturnType().getField("EMPTY").get(null);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------------ плащ
+
+    /** Authlib до 1.20.1: копія таблиці текстур з плащем, якщо його там немає. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static Object withCape(ClassLoader cl, Map<?, ?> r, String url) throws Exception {
+        Class type = Class.forName("com.mojang.authlib.minecraft.MinecraftProfileTexture$Type", false, cl);
+        Object cape = Enum.valueOf(type, "CAPE");
+        if (r.containsKey(cape)) return r;
+        Map m = new HashMap(r);
+        m.put(cape, texture(cl, url));
+        return m;
+    }
+
+    private static Object texture(ClassLoader cl, String url) throws Exception {
+        Class<?> t = Class.forName("com.mojang.authlib.minecraft.MinecraftProfileTexture", false, cl);
+        try {
+            return t.getConstructor(String.class, Map.class).newInstance(url, new HashMap<String, String>());
+        } catch (NoSuchMethodException e) {
+            return t.getConstructor(String.class).newInstance(url); // найстаріша authlib
+        }
+    }
+
+    /** Authlib 5+: ті самі текстури з плащем; немає чого додати чи помилка: як було. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private Object caped(ClassLoader cl, Object r, String name) {
+        try {
+            String[] s = r == null ? null : isOwn(name) ? own() : waitFor(name.toLowerCase(Locale.ROOT), true);
+            if (s == null || s[2] == null || Hook.accessor(r, "cape") != null) return r;
+            Object skin = Hook.accessor(r, "skin"), state = Hook.accessor(r, "signatureState");
+            // гра малює іншого гравця лише з підписаними текстурами; без скіна підписувати нічого, тож плащ не губиться
+            if (skin == null) state = Enum.valueOf((Class) state.getClass(), "SIGNED");
+            for (java.lang.reflect.Constructor<?> c : r.getClass().getDeclaredConstructors()) {
+                if (c.getParameterTypes().length == 4) return c.newInstance(skin, texture(cl, s[2]), Hook.accessor(r, "elytra"), state);
+            }
+        } catch (Throwable t) {
+            once("cape", t);
+        }
+        return r;
+    }
+
+    /** Лише наші картинки: сервер помилився чи його підмінили, а гра чужого не завантажить. */
+    static String goodCape(Object url) {
+        return url instanceof String && ((String) url).startsWith(CAPES) && ((String) url).substring(CAPES.length()).matches("[a-z0-9_]{1,40}[.]png") ? (String) url : null;
     }
 
     // ------------------------------------------------------------------ хто отримує скін
@@ -167,7 +261,12 @@ final class Skins {
         if (!name.matches("[A-Za-z0-9_]{1,32}")) return null;
         if (isOwn(name)) return name;
         Object id = Hook.accessor(profile, "getId", "id");
-        if (!(id instanceof UUID) || !id.equals(offline(name))) return null;
+        UUID mine = offlineIds.get(name);
+        if (mine == null) {
+            if (offlineIds.size() > 2000) offlineIds.clear();
+            offlineIds.put(name, mine = offline(name));
+        }
+        if (!(id instanceof UUID) || !id.equals(mine)) return null;
         return name;
     }
 
@@ -184,21 +283,23 @@ final class Skins {
         if (ownRead) return own;
         synchronized (this) {
             if (ownRead) return own;
-            String v = null, s = null;
+            String v = null, s = null, cape = null;
             try {
                 File f = new File(Hook.World.gameDir(), FILE);
                 if (f.isFile()) {
                     for (String line : new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).split("\\r?\\n")) {
                         if (line.startsWith("value=")) v = line.substring(6).trim();
                         else if (line.startsWith("signature=")) s = line.substring(10).trim();
+                        else if (line.startsWith("cape=")) cape = goodCape(line.substring(5).trim());
                     }
                 }
             } catch (Throwable t) {
                 Hook.log("skins: could not read " + FILE + ": " + t);
             }
-            own = v != null && !v.isEmpty() && s != null && !s.isEmpty() ? new String[]{v, s} : null;
+            boolean skin = v != null && !v.isEmpty() && s != null && !s.isEmpty();
+            own = skin || cape != null ? new String[]{skin ? v : null, skin ? s : null, cape} : null;
             ownRead = true;
-            Hook.log("skins: own skin " + (own != null ? "from the launcher" : "not set"));
+            Hook.log("skins: own skin " + (skin ? "from the launcher" : "not set") + (cape == null ? "" : ", cape " + cape.substring(CAPES.length())));
             return own;
         }
     }
@@ -314,6 +415,11 @@ final class Skins {
         Map<String, String[]> out = new HashMap<String, String[]>();
         if (!(root instanceof Map)) throw new java.io.IOException("not JSON");
         Object skins = ((Map<?, ?>) root).get("skins");
+        Object capes = ((Map<?, ?>) root).get("capes");
+        if (capes instanceof Map) for (Map.Entry<?, ?> e : ((Map<?, ?>) capes).entrySet()) {
+            String url = goodCape(e.getValue());
+            if (url != null) out.put(String.valueOf(e.getKey()).toLowerCase(Locale.ROOT), new String[]{null, null, url});
+        }
         if (!(skins instanceof Map)) return out;
         for (Map.Entry<?, ?> e : ((Map<?, ?>) skins).entrySet()) {
             if (!(e.getValue() instanceof Map)) continue;
@@ -322,7 +428,9 @@ final class Skins {
             if (!(v instanceof String) || !(s instanceof String)) continue;
             // скін StalDayZ замість GummerCraft лише там, де лаунчер дозволив (не в збірках GummerCraft)
             if ("dayz".equals(from) && !cfg.dayz) continue;
-            out.put(String.valueOf(e.getKey()).toLowerCase(Locale.ROOT), new String[]{(String) v, (String) s});
+            String key = String.valueOf(e.getKey()).toLowerCase(Locale.ROOT);
+            String[] cape = out.get(key);
+            out.put(key, new String[]{(String) v, (String) s, cape == null ? null : cape[2]});
         }
         return out;
     }

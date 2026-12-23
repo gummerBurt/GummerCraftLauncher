@@ -96,6 +96,14 @@ public final class LauncherLogFile extends Handler {
         return 0;
     }
 
+    /** 22.12.2026 (тікет #590): поруч відкрито ще один лаунчер, і гру міг запускати він; його лог (null: цей лаунчер один). */
+    public static File otherLog(File baseDir) {
+        LauncherLogFile l = instance;
+        if (l == null || "launcher.log".equals(l.file.getName())) return null;
+        File f = new File(new File(baseDir, "logs"), "launcher.log");
+        return f.isFile() ? f : null;
+    }
+
     /** Файл попереднього запуску (null, якщо його немає). */
     public static File previousLog(File baseDir) {
         File f = new File(new File(baseDir, "logs"), "launcher-1.log");

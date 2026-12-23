@@ -1,5 +1,6 @@
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.look.LookUi;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.swing.SwingHelper;
 import lombok.extern.java.Log;
@@ -28,8 +29,8 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  *
  * <p>Текст береться з {@code CHANGELOG.md} кореня репо, який збірка кладе в jar ({@code launcher/build.gradle},
  * ресурс {@link #RESOURCE}), тож він завжди про цю версію і показується без інтернету. Українська частина: розділи
- * {@code ## версія} зі списками до {@code ## English changelog}; англійська: абзаци {@code **версія:** текст} після
- * нього. Яку частину брати, каже ключ lang {@code whatsNew.part} (uk / en). Показуються останні {@link #SHOWN} версій,
+ * {@code ## версія} зі списками до {@code ## English changelog}; англійська: абзаци {@code **версія:** текст} або
+ * списки під {@code **версія:**} після нього. Рядок {@code   - } з відступом це перелік усередині пункту. Яку частину брати, каже ключ lang {@code whatsNew.part} (uk / en). Показуються останні {@link #SHOWN} версій,
  * решта за посиланням на повну історію на GitHub.</p>
  *
  * <p>Автопоказ ({@link #showIfUpdated}): у теці даних файл {@code whats-new.txt} з версією, для якої вікно вже
@@ -153,7 +154,7 @@ public final class WhatsNew {
         d.getContentPane().add(bottom, BorderLayout.SOUTH);
         d.getRootPane().setDefaultButton(close);
         d.setSize(new Dimension(Math.round(660 * scale()), Math.round(560 * scale())));
-        d.setLocationRelativeTo(owner);
+        LookUi.center(d, owner);
         SwingUtilities.invokeLater(() -> scroll.getVerticalScrollBar().setValue(0));
         d.setVisible(true);
     }
@@ -225,13 +226,20 @@ public final class WhatsNew {
                 if (m.matches()) {
                     if (out.size() >= SHOWN) break;
                     cur = new Entry(SwingHelper.htmlEscape(m.group(1).trim()));
-                    cur.items.add(inline(m.group(2)));
+                    // з 1.46 англійська версія теж список під рядком **версія:**, тоді тексту в самому рядку немає
+                    if (!m.group(2).trim().isEmpty()) cur.items.add(inline(m.group(2)));
                     out.add(cur);
+                    continue;
                 }
-                continue;
+                if (!line.startsWith("- ")) continue;
             }
             if (cur == null || line.isEmpty()) continue;
-            if (line.startsWith("- ") || line.startsWith("* ")) {
+            if (raw.startsWith("  - ") && !cur.items.isEmpty()) {
+                // перелік усередині пункту («Панель праворуч» і її розділи)
+                int last = cur.items.size() - 1;
+                String it = cur.items.get(last), li = "<li>" + inline(line.substring(2)) + "</li></ul>";
+                cur.items.set(last, it.endsWith("</ul>") ? it.substring(0, it.length() - 5) + li : it + "<ul style='margin-top:3px;margin-bottom:3px'>" + li);
+            } else if (line.startsWith("- ") || line.startsWith("* ")) {
                 cur.items.add(inline(line.substring(2)));
             } else if (raw.startsWith("  ") && !cur.items.isEmpty()) {
                 int last = cur.items.size() - 1;

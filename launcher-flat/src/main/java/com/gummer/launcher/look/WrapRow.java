@@ -20,6 +20,7 @@ import java.awt.Insets;
 public final class WrapRow extends FlowLayout {
 
     public static final int H = 32;
+    private static final String FIXED = "gc.wrapRow.h";
 
     public WrapRow() {
         super(LEFT, 8, 6);
@@ -39,9 +40,17 @@ public final class WrapRow extends FlowLayout {
     }
 
     public static void add(JPanel row, Component c, int index) {
-        Dimension d = c.getPreferredSize();
-        c.setPreferredSize(new Dimension(d.width, H));
+        ((javax.swing.JComponent) c).putClientProperty(FIXED, Boolean.TRUE);
         row.add(c, index);
+    }
+
+    /**
+     * 21.12.2026: ширину питаємо щоразу. Раніше її запам'ятовували до того, як кнопка з'явиться у вікні з його шрифтом, і
+     * «Оновити до 1» обрізалось до «Оновити д...».
+     */
+    private static Dimension pref(Component c) {
+        Dimension d = c.getPreferredSize();
+        return c instanceof javax.swing.JComponent && ((javax.swing.JComponent) c).getClientProperty(FIXED) != null ? new Dimension(d.width, H) : d;
     }
 
     @Override
@@ -69,7 +78,7 @@ public final class WrapRow extends FlowLayout {
             boolean first = true;
             for (Component c : target.getComponents()) {
                 if (!c.isVisible()) continue;
-                Dimension d = preferred ? c.getPreferredSize() : c.getMinimumSize();
+                Dimension d = preferred ? pref(c) : c.getMinimumSize();
                 if (!first && rowW + getHgap() + d.width > max) {
                     w = Math.max(w, rowW);
                     h += rowH + getVgap();
@@ -97,7 +106,7 @@ public final class WrapRow extends FlowLayout {
             boolean first = true;
             for (Component c : target.getComponents()) {
                 if (!c.isVisible()) continue;
-                Dimension d = c.getPreferredSize();
+                Dimension d = pref(c);
                 int cw = Math.min(d.width, Math.max(0, max));
                 if (!first && x + getHgap() + cw > max) {
                     y += rowH + getVgap();

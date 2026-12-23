@@ -4,6 +4,43 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.47
+
+- **Панель «соцмережі» лаунчера.** У версії 1.46 тут жив лише чат та онлайн, та вам настільки сподобалась ця ідея, що ми вирішили розширити її. Тепер в цій панелі ти знайдеш десять нових розділів, швидкий пошук (Ctrl + K) та дзвіночок з історією сповіщень. Панель можна збільшити аж до середини вікна, і більшість вкладок до цього пристосовуються та діляться на два вікна.
+  - **«Головна»** - твій особистий «рекап». Тут ти знайдеш останню збірку з кнопкою «Грати», оновлення модів, друзів онлайн та нове у «Спільноті».
+  - **«Чат і онлайн»** - загальний чат лаунчера з наліпками, швидкими відповідями, чернетками, емодзі та іншими елементами сучасного месенджера. Тепер він відкривається там, де ти закінчив перед закриттям чату.
+  - **«Повідомлення»** - розмови з друзями, в які тепер можна надсилати картинки, збірки та скріншоти. Історія повідомлень більше не видаляється.
+  - **«Друзі»** - заявки, активність друзів та додавання до друзів за посиланням чи кодом.
+  - **«Приватні лоббі»** - до 8 друзів зі своїм чатом. Ви разом обираєте збірку та створюєте «сервер», призначаєте вечір гри та заходите в гру.
+  - **«Публічні лоббі»** - відкриті світи інших гравців. Свій світ теж можна відкрити або знайти компанію для гри.
+  - **«Спільнота»** - збірки, інтерфейси, схематики та скріншоти від гравців для гравців. Свою збірку, інтерфейс, схематику та скріни можна опублікувати в «Спільноті» одним кліком (просто поділитись в спільноту), а вміст, опублікований іншими гравцями, можна легко встановити собі або зберегти до колекції, а також оцінити та прокоментувати.
+  - **«Моя колекція»** - все, що ти зберіг зі «Спільноти» не встановлюючи, «на потім».
+  - **«Обговорення»** - маленький форум лаунчера: теми про збірки, моди та допомогу. Обговорення синхронізуються з нашим Discord, канал обговорення-лаунчера.
+  - **«Новини»** - новини лаунчера та серверів ГаммерКрафту.
+- **Хмарні збереження.** Налаштування та список збірок з модами зберігаються в акаунті ГК, і на іншому комп'ютері збірки можна встановити знову. Світи в хмару не потрапляють.
+- **Оверлей лаунчера поверх гри.** Shift + Tab у грі відкриє «Спільноту» в якості оверлею: чат, друзів, лоббі, обговорення та нотатки до збірки. Комбінацію клавіш можна змінити в налаштуваннях.
+- **Схематики.** В «Керування збіркою» ти знайдеш нову вкладку - Схематики: споруди та ферми з каталогу MineMev та схематики від інших гравців у «Спільноті». Мод, який потрібен для користування схематиками, лаунчер встановить автоматично разом з першою завантаженою схематикою.
+- **Мапи з CurseForge.** На сторінці «CurseForge» у «Додати +» ти знайдеш нову вкладку «Мапи» - пригодницькі мапи, паркур, головоломки та інші світи. Лаунчер покаже твої збірки, в яких мапа відкриється, або автоматично створить нову збірку під її версію гри. Знайти мапи можна і в розділі «Світи» в «Керування збіркою».
+- **Публічна сторінка гравця.** На ній ти побачиш недавні збірки, скріншоти, посилання на соцмережі, 16 значків за досягнення в лаунчері та стіну, де друзі можуть залишити запис. Що з цього бачать інші гравці, ти можеш обрати у новому розділі налаштувань лаунчера «Приватність».
+- **Прикраси та «Крамничка» для їх купівлі.** Тепер в ГК лаунчері можна за невеликий донат на розробку та підтримку лаунчера придбати елементи декору для свого профілю в лаунчері. Рамки аватарки, шапки, фони, кольори ніку та плащі - а деякі рамки, шапки та фони ще і анімовані! Їх бачать усі користувачі лаунчера, а плащ видно в кожній грі тим, хто теж грає через наш лаунчер.
+- **Світла та темна теми Liquid Glass.** Перемкнути їх можна кнопкою з сонцем або місяцем біля вибору вигляду.
+- **Редактор інтерфейсу.** Він працює в усіх трьох виглядах лаунчера, а картинкою тепер може бути і GIF-анімація для кнопок або просто самостійна картинка - як тобі завгодно. Також тепер можна застосувати один інтерфейс до всіх збірок одразу.
+- **Чат під час встановлення.** Доки лаунчер встановлює чи оновлює збірку, ти можеш писати в чат та особисті повідомлення і користуватись панеллю «Спільноти».
+- **Захист від підроблених модів.** Якщо в чужій збірці є невідомі моди або файл видає себе за відомий мод, лаунчер попередить про це до встановлення та запропонує встановити збірку без них.
+- **Помічник.** Він навчився пояснювати та виправляти набагато більше вильотів, серед них: збій драйвера відеокарти, відсутні моди FTB, невідповідні версії модів та моди, яких не вистачає для входу у світ друга. Хибних порад стало менше, і про ту саму проблему Помічник не питає двічі.
+- **«Спитати спільноту».** Ця кнопка у вікні вильоту створить тему в «Допомозі» з назвою збірки та логом.
+- **Популярні модпаки.** DawnCraft - Echoes of Legends більше не вилітає через мод e4mc, а GT New Horizons - через новішу Java. Для Prominence II: Hasturian Era та JoJo's Bizarre Modpack вікно вильоту назве мод, через який гра не запускається.
+- **«Необхідне оновлення».** Збірки з файлу .mrpack, копії збірок та імпортовані збірки на NeoForge для Minecraft 26 більше не застрягають на цьому написі.
+- **Моди з теки в OneDrive.** Якщо теку гри на Windows 11 синхронізує OneDrive, лаунчер знову бачить усі моди збірки та не пише, що їх бракує.
+- **Встановлення модів.** Лаунчер точніше підбирає залежності, а Sodium та Embeddium встановлює лише тоді, коли вони працюють з модлоадером збірки. Після оновлення мода під час гри в збірці більше не залишаються дві його версії.
+- **NeoForge.** Гра більше не вилітає, якщо в цей час встановлювати чи оновлювати іншу збірку на тій самій версії.
+- **Vanilla (Rust).** Вона більше не закривається з помилкою «os error 448», якщо запустити її одразу після встановлення лаунчера.
+- **Акаунт ГК.** Вікно «Прив'язати ліцензію до акаунта» знову відкривається, а сервер не попросить пароль, якщо ти вийшов в одиночну гру та повернувся. Також тепер в акаунті ГК ти знайдеш інформацію про те, скільки ти награв у кожній збірці.
+- **Скіни.** Якщо в ніка, з яким ти граєш, немає скіна, ти побачиш на собі скін свого акаунта ГК. Скін тепер також можна завантажити та зберегти на ПК.
+- **Гра з другом.** Ванільну збірку з файлу теж можна відкрити для друга. Якщо для версії гри ще немає потрібного мода, лаунчер попередить про це заздалегідь (для 26.4, на жаль, досі немає гри з другом - слідкуємо за оновленнями модів для цього).
+- **Linux, Mac та Steam Deck.** Літери на Mac більше не перетворюються на кольорові плями, гра на ноутбуках з Linux може запускатись швидше, а в ігровому режимі Steam Deck лаунчер можна закрити кнопкою «Вийти» внизу смуги праворуч.
+- **Дрібні виправлення.** Збірки перемикаються швидше, пошук знаходить їх і в згорнутих розділах, свій фон більше не зсувається вбік, а підказки зникають вчасно.
+
 ## 1.46.1
 
 - **Онлайн та проведений час у збірках.** У збірках із зірочкою лічильник онлайну більше не з'їжджає на інший рядок, а проведений у збірці час видно повністю. У GummerCraft під назвою показано зіграний час, а не версію Minecraft.
@@ -870,6 +907,43 @@
 ---
 
 ## English changelog
+
+**1.47:**
+
+- **The launcher's "social network" panel.** In 1.46 only the chat and the online list lived here, and you liked the idea so much that we decided to expand it. Now this panel has ten new sections, quick search (Ctrl + K) and a bell with recent notifications. You can widen it up to the middle of the window, and most sections adapt to that and split into two panes.
+  - **"Home"** - your personal recap. Here you will find your last build with a "Play" button, mod updates, friends online and new posts in the "Community".
+  - **"Chat & online"** - the launcher's general chat with stickers, quick replies, drafts, emoji and other things you expect from a modern messenger. It now opens where you were when you closed the chat.
+  - **"Messages"** - talks with friends where you can now send pictures, builds and screenshots. The message history is no longer deleted.
+  - **"Friends"** - friend requests, friends' activity and adding friends by a link or a code.
+  - **"Private lobbies"** - up to 8 friends with their own chat. Together you pick a build and create a "server", set a game night and join the game.
+  - **"Public lobbies"** - open worlds of other players. You can open your own world too, or find company to play with.
+  - **"Community"** - builds, interfaces, schematics and screenshots from players for players. You can publish your own build, interface, schematic or screenshots in the "Community" in one click (just share to the community), and easily install what other players publish or save it to your collection, rate it and leave a comment.
+  - **"My collection"** - everything you saved from the "Community" for later without installing it.
+  - **"Discussions"** - a small launcher forum: topics about builds, mods and help. Discussions are synced with our Discord, the обговорення-лаунчера channel.
+  - **"News"** - launcher and GummerCraft server news.
+- **Cloud saves.** Your settings and the list of your builds with their mods are kept in your GC account, so you can install the builds again on another computer. Worlds are not uploaded.
+- **Launcher overlay on top of the game.** Shift + Tab in the game opens the "Community" as an overlay: the chat, friends, lobbies, discussions and build notes. You can change the shortcut in the settings.
+- **Schematics.** "Manage build" has a new tab, Schematics: buildings and farms from the MineMev catalog and schematics from other players in the "Community". The launcher automatically installs the mod you need to use schematics together with the first one you download.
+- **Maps from CurseForge.** The CurseForge page in "Add +" has a new tab, Maps: adventure maps, parkour, puzzles and other worlds. The launcher shows your builds that can open the map, or automatically makes a new build with its game version. You can also find maps from the Worlds section of "Manage build".
+- **Public player page.** It shows recent builds, screenshots, social media links, 16 badges for achievements in the launcher and a wall where friends can write. In the new "Privacy" section of the launcher settings you can choose what other players see.
+- **Cosmetics and the Shop to buy them.** In the GC launcher you can now get decorations for your launcher profile for a small donation that supports the launcher and its development. Avatar frames, hats, backgrounds, nick colours and capes, and some of the frames, hats and backgrounds are animated! All launcher users see them, and players who also use our launcher see your cape in every game.
+- **Light and dark Liquid Glass themes.** Switch them with the sun or moon button next to the look picker.
+- **Interface editor.** It works in all three launcher looks, and a picture can now be a GIF animation, for buttons or just as a picture on its own, whatever you like. You can also apply one interface to all your builds at once.
+- **Chat during installation.** While the launcher installs or updates a build, you can write in the chat and in private messages and use the "Community" panel.
+- **Protection from fake mods.** If someone else's build has unknown mods or a file pretends to be a well-known mod, the launcher warns you before installing and offers to install the build without them.
+- **Helper.** It learned to explain and fix many more crashes, among them graphics driver failures, missing FTB mods, mismatched mod versions and mods you lack to join a friend's world. It gives fewer wrong tips and does not ask twice about the same problem.
+- **"Ask the community".** This button in the crash window creates a topic in "Help" with the build name and the log.
+- **Popular modpacks.** DawnCraft - Echoes of Legends no longer crashes because of the e4mc mod, and GT New Horizons because of a newer Java. For Prominence II: Hasturian Era and JoJo's Bizarre Modpack the crash window names the mod that stops the game.
+- **"Update required".** Builds from .mrpack files, build copies and imported NeoForge builds for Minecraft 26 no longer get stuck on this message.
+- **Mods in a OneDrive folder.** If OneDrive syncs the game folder on Windows 11, the launcher sees all mods of a build again and does not say they are missing.
+- **Installing mods.** The launcher picks dependencies more precisely and installs Sodium and Embeddium only when they work with the mod loader of the build. Updating a mod during the game no longer leaves two versions of it in the build.
+- **NeoForge.** The game no longer crashes when another build on the same version is being installed or updated.
+- **Vanilla (Rust).** It no longer closes with "os error 448" when you start it right after installing the launcher.
+- **GC account.** The "Link the license to the account" window opens again, and the server does not ask for a password if you left for a singleplayer game and came back. Your GC account now also shows how long you have played in each build.
+- **Skins.** If the nickname you play with has no skin, you see the skin of your GC account on yourself. You can now also download a skin and save it to your PC.
+- **Playing with a friend.** A vanilla build from a file can be opened for a friend too. If the needed mod is not out yet for the game version, the launcher tells you in advance (sadly, there is still no playing with a friend on 26.4, and we are watching mod updates for it).
+- **Linux, Mac and Steam Deck.** Letters on Mac no longer turn into coloured spots, the game may start faster on Linux laptops, and in Steam Deck gaming mode you can close the launcher with the "Quit" button at the bottom of the strip on the right.
+- **Small fixes.** Builds switch faster, search finds them in collapsed sections too, your own background no longer shifts to the side, and tooltips disappear in time.
 
 **1.46.1:**
 

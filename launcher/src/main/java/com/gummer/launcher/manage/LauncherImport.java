@@ -469,6 +469,7 @@ public final class LauncherImport implements ProgressObservable {
         for (ModInfo mi : infos) {
             ModInfo view = forge || neo ? mi.forLoader(loader, game) : mi;
             String min = view.loaderMin.get(loader);
+            if ("fabric".equals(loader)) min = LoaderVersion.nestedNeed(view, infos, min); // 23.12.2026: і вкладені моди
             if (min == null || !THREE_PART.matcher(min).matches()) continue;
             if (need == null || ModVersionFix.compare(min, need) > 0) need = min;
         }
@@ -919,8 +920,7 @@ public final class LauncherImport implements ProgressObservable {
                     if (fv.contains("-") && looksLikeGame(fv.substring(0, fv.indexOf('-')))) f.libMc = fv.substring(0, fv.indexOf('-'));
                 } else if (ga.equals("net.neoforged:neoforge")) {
                     loader(f, "neoforge", g[2]);
-                    String[] nv = g[2].split("\\.");
-                    if (nv.length >= 2 && f.libMc == null) f.libMc = neoMc(nv[0], nv[1]);
+                    if (f.libMc == null) f.libMc = neoMc(g[2]);
                 } else if (ga.equals("net.fabricmc:intermediary") || ga.equals("org.quiltmc:hashed")) {
                     if (looksLikeGame(g[2])) f.libMc = g[2];
                 }
@@ -939,7 +939,7 @@ public final class LauncherImport implements ProgressObservable {
 
     private static final Pattern FABRIC_ID = Pattern.compile("(fabric|quilt)-loader-([0-9A-Za-z.+_-]+?)-([0-9][0-9A-Za-z.\\-]*)");
     private static final Pattern FORGE_ID = Pattern.compile("([0-9][0-9.]*)-forge-?([0-9][0-9A-Za-z.\\-]*)");
-    private static final Pattern NEO_ID = Pattern.compile("neoforge-(([0-9]+)\\.([0-9]+)\\.[0-9A-Za-z.\\-]+)");
+    private static final Pattern NEO_ID = Pattern.compile("neoforge-([0-9]+\\.[0-9]+\\.[0-9A-Za-z.\\-]+)");
     private static final Pattern PLAIN = Pattern.compile("[0-9]+\\.[0-9]+(\\.[0-9]+)?");
 
     /** Без json версії: за самою назвою (fabric-loader-0.15.11-1.20.1, 1.20.1-forge-47.2.0, neoforge-21.1.77, 1.20.1). */
@@ -958,7 +958,7 @@ public final class LauncherImport implements ProgressObservable {
         }
         m = NEO_ID.matcher(id);
         if (m.matches()) {
-            f.mc = neoMc(m.group(2), m.group(3));
+            f.mc = neoMc(m.group(1));
             loader(f, "neoforge", m.group(1));
             return;
         }
@@ -971,9 +971,12 @@ public final class LauncherImport implements ProgressObservable {
         return v != null && v.matches("(?:[ab]?[0-9]+\\.[0-9]+(?:\\.[0-9]+)?(?:[-_][0-9A-Za-z.\\-]+)?|[0-9]{2}w[0-9]{2}[a-z])");
     }
 
-    /** NeoForge 21.1.x = Minecraft 1.21.1, 20.4.x = 1.20.4, 21.0.x = 1.21. */
-    static String neoMc(String major, String minor) {
-        return "0".equals(minor) ? "1." + major : "1." + major + "." + minor;
+    /**
+     * NeoForge 21.1.x = Minecraft 1.21.1, 20.4.x = 1.20.4, 21.0.x = 1.21. 23.12.2026 (тікет #604): 26.3.0.119 = 26.3, а
+     * виходило «1.26.3», і імпортована збірка вічно писала «Необхідне оновлення».
+     */
+    static String neoMc(String v) {
+        return com.gummer.launcher.forge.ForgeVersions.neoMc(v);
     }
 
     private static void loader(Found f, String kind, String v) {
@@ -1142,14 +1145,14 @@ public final class LauncherImport implements ProgressObservable {
                 Files.walkFileTree(from, new SimpleFileVisitor<Path>() {
                     @Override
                     public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) throws IOException {
-                        if (a.isOther() || a.isSymbolicLink()) return FileVisitResult.SKIP_SUBTREE; // junction, symlink
+                        if (com.gummer.launcher.util.CloudFiles.isLink(d, a)) return FileVisitResult.SKIP_SUBTREE; // junction, symlink (тека OneDrive не посилання)
                         Files.createDirectories(to.resolve(from.relativize(d).toString()));
                         return FileVisitResult.CONTINUE;
                     }
 
                     @Override
                     public FileVisitResult visitFile(Path file, BasicFileAttributes a) throws IOException {
-                        if (!a.isRegularFile()) return FileVisitResult.CONTINUE;
+                        if (!com.gummer.launcher.util.CloudFiles.isFile(file, a)) return FileVisitResult.CONTINUE;
                         Path t = to.resolve(from.relativize(file).toString());
                         if (t.getParent() != null) Files.createDirectories(t.getParent());
                         Files.copy(file, t, StandardCopyOption.REPLACE_EXISTING, LinkOption.NOFOLLOW_LINKS);

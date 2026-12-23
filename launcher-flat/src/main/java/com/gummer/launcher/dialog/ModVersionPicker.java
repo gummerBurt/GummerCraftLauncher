@@ -134,7 +134,7 @@ public final class ModVersionPicker {
         LookUi.decorate(d, owner);
         d.pack();
         d.setSize(Math.max(d.getWidth(), 520), d.getHeight());
-        d.setLocationRelativeTo(owner);
+        LookUi.center(d, owner);
         d.setVisible(true);
         return result[0];
     }

@@ -42,11 +42,27 @@ public final class UiHooks {
     }
 
     public static volatile Toast toast;
+    /** 22.12.2026: тло діалогу за поточним виглядом (скло чи колір), для вікон цього модуля; null: без нього. */
+    public static volatile java.util.function.Consumer<javax.swing.JDialog> dialogSkin;
+
+    /** Викликати в кінці побудови вікна, перед {@code pack()}. */
+    public static void skin(javax.swing.JDialog d) {
+        java.util.function.Consumer<javax.swing.JDialog> s = dialogSkin;
+        if (s != null) s.accept(d);
+    }
+    /** 22.12.2026: рамка рівно по фізичних пікселях ({@code look.Edge}), якої цей модуль сам не бачить. */
+    public interface Ring {
+        void draw(java.awt.Graphics2D g, int w, int h, double arc, java.awt.Color line, double width);
+    }
+
+    public static volatile Ring ring;
     public static volatile Support support;
     public static volatile InstanceAction instanceSettings;
     public static volatile InstanceAction reinstall;
     /** 18.11.2026: вікно «Збірка» на вкладці модів (помічник при вильоті: вимкнути, оновити). */
     public static volatile InstanceAction openMods;
+    /** 22.12.2026: «Керування збіркою» на першій сторінці (клік по збірці на «Головній»). */
+    public static volatile InstanceAction openManage;
     /** 18.11.2026: «Повернути версію» модпака Modrinth з резервної копії останнього оновлення. */
     public static volatile InstanceAction rollback;
     /** 19.11.2026: вікно «Збірка» на вкладці «Світи» (помічник при вильоті у світі: бекапи). */
@@ -107,8 +123,25 @@ public final class UiHooks {
     /** 29.11.2026: запустити збірку як кнопкою «Грати» (вибір акаунта, встановлення): «Приєднатись до друга». */
     public static volatile java.util.function.Consumer<com.skcraft.launcher.Instance> launchInstance;
 
+    /** 22.12.2026: показати збірку в головному вікні (клік по збірці на «Головній»), як клік по її рядку в списку. */
+    public static volatile java.util.function.Consumer<com.skcraft.launcher.Instance> selectInstance;
+
     /** 29.11.2026: відкрити вікно «Акаунт ГК» (клік по сповіщенню про друзів). */
     public static volatile Runnable openAccount;
+
+    /**
+     * 21.12.2026 (тікет #550, гаммер: «так, звісно. Нам треба бустити аккаунт ГК»): гравець щойно ввійшов через
+     * Microsoft у «Вибір акаунта» перед запуском. Головне вікно пропонує цією ж ліцензією ввійти в Акаунт ГК (вхід у
+     * «Запуск» акаунт ГК не створює). Викликається на потоці інтерфейсу після закриття вибору акаунта.
+     */
+    public static volatile java.util.function.Consumer<com.skcraft.launcher.auth.Session> afterMicrosoft;
+
+    /** 21.12.2026: «Спитати спільноту» у вікні вильоту: нова тема в «Допомозі» з назвою, текстом і логом (лог можна null). */
+    public interface AskCommunity {
+        void ask(java.awt.Window owner, String title, String text, java.io.File log);
+    }
+
+    public static volatile AskCommunity askCommunity;
 
     /**
      * 30.11.2026: «Забув пароль?» з гри (запит {@code kind=password}, вікно «Час очікування авторизації минув»). Якщо в

@@ -125,13 +125,17 @@ public final class FriendReady {
         return Math.max(10, Math.min(w, h) * 0.46 / 1.2);
     }
 
-    /** Значок у лівому нижньому куті іконки w x h: темне кільце, синє коло, жовті «дві людини». */
+    /**
+     * Значок у лівому нижньому куті іконки w x h: темне кільце, синє коло, жовті «дві людини». 22.12.2026 (гаммер: «на
+     * головній теж погано зі значками ... ті самі граблі кожного разу»): кільце разом з колом у межах іконки. Раніше воно
+     * виступало за край, і всюди, де іконка лежить у JLabel, значок був обрізаний.
+     */
     public static void paintBadge(Graphics g, double x, double y, double w, double h) {
         Graphics2D g2 = (Graphics2D) g.create();
         try {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             double d = badgeSize(w, h), ring = Math.max(1, d * 0.12);
-            double bx = x, by = y + h - d;
+            double bx = x + ring, by = y + h - d - ring;
             g2.setColor(new Color(16, 18, 22));
             g2.fill(new Ellipse2D.Double(bx - ring, by - ring, d + ring * 2, d + ring * 2));
             paintDot(g2, bx, by, d);

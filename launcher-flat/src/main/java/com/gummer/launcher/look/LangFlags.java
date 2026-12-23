@@ -50,33 +50,14 @@ public final class LangFlags extends JComponent {
         repaint();
     }
 
-    /** Коли список закрився: той самий клік по плашці, що його закрив, не має відкрити його знову. */
-    private long menuClosed;
-    private boolean menuWasOpen;
-    /** Натискання дійшло до плашки. На Windows те, що закрило список, Swing може забрати собі, і приходить лише відпускання. */
-    private boolean pressed;
-
     private void openMenu() {
         JPopupMenu menu = new JPopupMenu();
+        if (com.gummer.launcher.dialog.Emoji.again(menu, this)) return; // повторний клік закриває список
         for (final Lang l : langs) {
             JRadioButtonMenuItem item = new JRadioButtonMenuItem(l.getName(), flagIcon(l), l == current);
             item.addActionListener(e -> select(l));
             menu.add(item);
         }
-        menu.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
-            @Override
-            public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
-            }
-
-            @Override
-            public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) {
-                menuClosed = System.currentTimeMillis();
-            }
-
-            @Override
-            public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) {
-            }
-        });
         menu.show(this, getWidth() - menu.getPreferredSize().width, getHeight() + 4);
     }
 
@@ -113,13 +94,6 @@ public final class LangFlags extends JComponent {
         setToolTipText("");
         MouseAdapter m = new MouseAdapter() {
             @Override
-            public void mousePressed(MouseEvent e) {
-                // Swing закриває список на натисканні, перед цією подією, а відкриває його плашка на відпусканні
-                menuWasOpen = System.currentTimeMillis() - menuClosed < 40;
-                pressed = true;
-            }
-
-            @Override
             public void mouseMoved(MouseEvent e) {
                 setHover(indexAt(e.getX(), e.getY()));
             }
@@ -132,13 +106,9 @@ public final class LangFlags extends JComponent {
             @Override
             public void mouseReleased(MouseEvent e) {
                 // як плашки вигляду і акаунта (18.11.2026): по відпусканню всередині, клік з рухом миші теж рахується
-                boolean ours = pressed;
-                pressed = false;
                 if (!SwingUtilities.isLeftMouseButton(e)) return;
                 int i = indexAt(e.getX(), e.getY());
-                if (i >= 0 && dropdown) {
-                    if (ours && !menuWasOpen) openMenu();
-                }
+                if (i >= 0 && dropdown) openMenu();
                 else if (i >= 0) select(langs[i]);
             }
         };

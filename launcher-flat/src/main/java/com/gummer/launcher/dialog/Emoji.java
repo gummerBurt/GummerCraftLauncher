@@ -36,6 +36,8 @@ public final class Emoji {
     /** Ім'я картинки і символи. Порядок вікна вибору. */
     private static final List<String[]> ALL = new ArrayList<String[]>();
     private static final Map<Integer, String> BY_CP = new HashMap<Integer, String>();
+    /** Прапори: символ це дві літери країни (🇺 і 🇦), кожна окрема кодова точка. */
+    private static final Map<String, String> FLAGS = new HashMap<String, String>();
     private static final Map<String, BufferedImage> IMG = new HashMap<String, BufferedImage>();
     private static final String RES = "/com/gummer/launcher/emoji/";
 
@@ -53,7 +55,8 @@ public final class Emoji {
                         IMG.put(name, ImageIO.read(img));
                     }
                     ALL.add(new String[]{name, code.toString()});
-                    BY_CP.put(code.codePointAt(0), name);
+                    if (letter(code.codePointAt(0))) FLAGS.put(code.toString(), name);
+                    else BY_CP.put(code.codePointAt(0), name);
                 }
             }
         } catch (Exception e) {
@@ -62,6 +65,23 @@ public final class Emoji {
     }
 
     private Emoji() {
+    }
+
+    /** Літера прапора. */
+    private static boolean letter(int cp) {
+        return cp >= 0x1F1E6 && cp <= 0x1F1FF;
+    }
+
+    /** Емодзі, що починається на місці {@code i}, або null. */
+    private static String named(String s, int i) {
+        int cp = s.codePointAt(i);
+        return !letter(cp) ? BY_CP.get(cp) : i + 4 <= s.length() ? FLAGS.get(s.substring(i, i + 4)) : null;
+    }
+
+    /** Скільки char займає відоме емодзі на місці {@code i} (разом із «кольоровим» селектором). */
+    private static int span(String s, int i) {
+        int cp = s.codePointAt(i), n = letter(cp) ? 4 : Character.charCount(cp);
+        return i + n < s.length() && s.charAt(i + n) == 0xFE0F ? n + 1 : n;
     }
 
     private static byte[] readAll(InputStream in) throws java.io.IOException {
@@ -131,9 +151,9 @@ public final class Emoji {
             for (int i = 0; i < t.length(); ) {
                 int cp = t.codePointAt(i);
                 int len = Character.charCount(cp);
-                String name = BY_CP.get(cp);
+                String name = named(t, i);
                 if (name != null) {
-                    if (i + len < t.length() && t.charAt(i + len) == '\uFE0F') len++; // ❤️: символ і «кольоровий» селектор
+                    len = span(t, i);
                     SimpleAttributeSet a = new SimpleAttributeSet();
                     a.addAttribute(AbstractDocument.ElementNameAttribute, StyleConstants.IconElementName);
                     StyleConstants.setIcon(a, icon(name, size));
@@ -151,8 +171,23 @@ public final class Emoji {
     public static JTextPane view(String text, Font font, Color fg) {
         JTextPane p = new JTextPane() {
             @Override
+            public FontMetrics getFontMetrics(Font f) {
+                return com.gummer.launcher.look.ScreenMetrics.of(f, super.getFontMetrics(f), getGraphicsConfiguration());
+            }
+
+            @Override
             public boolean getScrollableTracksViewportWidth() {
                 return true;
+            }
+
+            @Override
+            protected void processMouseEvent(java.awt.event.MouseEvent e) {
+                if (!Selections.offText(this, e)) super.processMouseEvent(e); // подвійний клік поза літерами: відповідь
+            }
+
+            @Override
+            protected void processMouseMotionEvent(java.awt.event.MouseEvent e) {
+                if (!Selections.shake(this, e)) super.processMouseMotionEvent(e); // 22.12.2026: рука здригнулась на кліку, це не виділення
             }
         };
         p.setEditorKit(new EvenKit());
@@ -250,11 +285,89 @@ public final class Emoji {
     public static boolean has(String text) {
         if (text == null) return false;
         for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
-            if (BY_CP.containsKey(cp)) return true;
-            i += Character.charCount(cp);
+            if (named(text, i) != null) return true;
+            i += Character.charCount(text.codePointAt(i));
         }
         return false;
+    }
+
+    /**
+     * 20.12.2026 (гаммер: «в закріпленому не видно емодзі»): один рядок з кольоровими емодзі і трьома крапками в кінці,
+     * коли не влазить. Звичайний напис малює емодзі шрифтом Windows, чорно-білими.
+     */
+    static JComponent line(final String text, final Font font, final Color fg) {
+        final JComponent c = new JComponent() {
+            private int px() {
+                return Math.max(14, Math.round(font.getSize2D() * 1.25f));
+            }
+
+            /** Малює (g != null) або лише міряє текст від x; повертає кінець. */
+            private int run(Graphics2D g, String s, int base) {
+                FontMetrics fm = getFontMetrics(font);
+                int x = 0;
+                StringBuilder word = new StringBuilder();
+                for (int i = 0; i <= s.length(); ) {
+                    int cp = i < s.length() ? s.codePointAt(i) : -1;
+                    String name = cp < 0 ? null : named(s, i);
+                    if (cp < 0 || name != null) {
+                        if (word.length() > 0) {
+                            if (g != null) g.drawString(word.toString(), x, base);
+                            x += fm.stringWidth(word.toString());
+                            word.setLength(0);
+                        }
+                        if (cp < 0) break;
+                        if (g != null) icon(name, px()).paintIcon(this, g, x + 1, (getHeight() - px()) / 2);
+                        x += px() + 2;
+                        i += span(s, i);
+                        continue;
+                    }
+                    word.appendCodePoint(cp);
+                    i += Character.charCount(cp);
+                }
+                return x;
+            }
+
+            @Override
+            public Dimension getPreferredSize() {
+                return new Dimension(run(null, text, 0) + 2, getFontMetrics(font).getHeight());
+            }
+
+            @Override
+            protected void paintComponent(Graphics g0) {
+                Graphics2D g = (Graphics2D) g0.create();
+                FontMetrics fm = getFontMetrics(font);
+                String s = text;
+                if (run(null, s, 0) > getWidth()) {
+                    int n = s.length();
+                    while (n > 0 && run(null, s.substring(0, n) + "…", 0) > getWidth()) n = s.offsetByCodePoints(n, -1);
+                    s = s.substring(0, n).trim() + "…";
+                }
+                g.setFont(font);
+                g.setColor(fg);
+                com.gummer.launcher.look.TextAA.apply(g);
+                run(g, s, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+                g.dispose();
+            }
+        };
+        c.setFont(font);
+        return c;
+    }
+
+    /** Ширина рядка з картинками емодзі (шрифт міряє їх інакше, і бульбашка зі смайлами переносила останнє слово). */
+    static int width(String s, Font font, FontMetrics fm) {
+        int w = 0, px = Math.max(16, Math.round(font.getSize2D() * 1.35f)) + 2;
+        StringBuilder word = new StringBuilder();
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            if (named(s, i) != null) {
+                w += px;
+                i += span(s, i);
+            } else {
+                word.appendCodePoint(cp);
+                i += Character.charCount(cp);
+            }
+        }
+        return w + fm.stringWidth(word.toString());
     }
 
     /** Кнопка-смайлик біля поля вводу: вікно з усіма емодзі, клік вставляє символ у поле. */
@@ -265,14 +378,17 @@ public final class Emoji {
         b.setBorderPainted(false);
         b.setFocusPainted(false);
         b.setOpaque(false);
-        b.setMargin(new Insets(0, 2, 0, 2));
+        // 21.12.2026 (гаммер: «зроби зону вибору емодзі більшою ("допомога попадання")»): кнопка ловить клік на 36 px,
+        // а клітинки у вікні стоять впритул і більші, тож між смайлами немає місця, де клік пропадає
+        b.setMargin(new Insets(6, 8, 6, 8));
+        b.setFocusable(false); // 23.12.2026: поле лишається з фокусом, одразу після емодзі можна писати далі
         b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         toggleable(b);
         b.addActionListener(e -> {
             if (skipToggle(b)) return; // повторний клік: вікно щойно закрилось цим же кліком
             final JPopupMenu pop = new JPopupMenu();
             watch(b, pop);
-            JPanel grid = new JPanel(new GridLayout(0, 8, 2, 2));
+            JPanel grid = new JPanel(new GridLayout(0, 8, 0, 0));
             grid.setBorder(new EmptyBorder(6, 6, 6, 6));
             grid.setBackground(LookTheme.palette().surface);
             for (final String[] em : ALL) {
@@ -280,7 +396,15 @@ public final class Emoji {
                 one.setContentAreaFilled(false);
                 one.setBorderPainted(false);
                 one.setFocusPainted(false);
-                one.setMargin(new Insets(3, 3, 3, 3));
+                one.setMargin(new Insets(6, 6, 6, 6));
+                one.setFocusable(false);
+                one.setRolloverEnabled(true);
+                one.getModel().addChangeListener(x -> {
+                    boolean hot = one.getModel().isRollover();
+                    if (hot == one.isContentAreaFilled()) return;
+                    one.setContentAreaFilled(hot); // підсвітка клітинки під мишею: видно, куди влучить клік
+                    one.repaint();
+                });
                 one.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
                 one.addActionListener(x -> {
                     if (target.isEditable() && target.isEnabled()) {
@@ -303,9 +427,35 @@ public final class Emoji {
      * Тому: вікно пише в кнопку, коли закрилось; натискання на кнопку відразу після цього позначає, що відкривати не
      * треба, і дія кнопки цей раз пропускає.
      */
-    private static final String POP_CLOSED = "gc.popClosed", POP_SKIP = "gc.popSkip";
+    private static final String POP_CLOSED = "gc.popClosed", POP_SKIP = "gc.popSkip", POP_OPEN = "gc.popOpen";
 
-    public static void toggleable(final AbstractButton b) {
+    /*
+     * 20.12.2026 (гаммер після 1.46.1: «лкм досі робить цю помилку»): рахувати час натискання і закриття ненадійно
+     * (живий клік гаммера знову відкривав меню, хоча проба Robot проходила). Тепер як у JComboBox: кнопка позначена
+     * «doNotCancelPopup», тож натискання на неї не закриває її ж відкрите меню взагалі, а дія кнопки бачить, що меню
+     * відкрите, і закриває його сама. Без часу і без гонок, скільки б кнопку не тримали. Натискання на іншу кнопку з
+     * меню закриває попереднє, як і раніше (нове меню забирає вибір у MenuSelectionManager).
+     */
+    private static Object hideKey;
+
+    private static Object hideKey() {
+        if (hideKey == null) {
+            Object k = null;
+            try {
+                k = new JComboBox<Object>().getClientProperty("doNotCancelPopup");
+            } catch (RuntimeException ignored) {
+                // без ключа лишається стара перевірка часу
+            }
+            hideKey = k != null ? k : Boolean.FALSE;
+        }
+        return hideKey == Boolean.FALSE ? null : hideKey;
+    }
+
+    public static void toggleable(final JComponent b) {
+        if (b.getClientProperty(POP_SKIP + ".on") != null) return;
+        b.putClientProperty(POP_SKIP + ".on", Boolean.TRUE);
+        Object key = hideKey();
+        if (key != null) b.putClientProperty("doNotCancelPopup", key);
         b.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override
             public void mousePressed(java.awt.event.MouseEvent e) {
@@ -316,13 +466,67 @@ public final class Emoji {
         });
     }
 
-    public static boolean skipToggle(AbstractButton b) {
+    /** Дія кнопки: меню цієї кнопки відкрите (чи щойно закрилось цим натисканням): закрити і нічого не відкривати. */
+    public static boolean skipToggle(JComponent b) {
+        Object open = b.getClientProperty(POP_OPEN);
+        if (open instanceof JPopupMenu && ((JPopupMenu) open).isVisible()) {
+            b.putClientProperty(POP_SKIP, null);
+            ((JPopupMenu) open).setVisible(false);
+            return true;
+        }
         boolean skip = b.getClientProperty(POP_SKIP) != null;
         b.putClientProperty(POP_SKIP, null);
         return skip;
     }
 
-    public static void watch(final AbstractButton b, JPopupMenu pop) {
+    /**
+     * 22.12.2026 (гаммер: «повторний клац по всіх кнопках де це має сенс має закривати те що робить перший клац»): один
+     * захист на всі меню, що відкриваються лівим кліком, і на кнопках, і на намальованих плитках (скріншот у формі
+     * публікації, гравець паті). true: меню цього місця вже відкрите, воно закрилось, нове не показувати. Меню правої
+     * кнопки сюди не потрапляють: там другий клік показує меню іншого рядка.
+     */
+    public static boolean again(JPopupMenu menu, Component c) {
+        if (!(c instanceof AbstractButton) && !(c instanceof JComponent && leftClick())) return false;
+        JComponent b = (JComponent) c;
+        toggleable(b);
+        if (skipToggle(b)) return true;
+        watch(b, menu);
+        return false;
+    }
+
+    private static boolean leftClick() {
+        java.awt.AWTEvent e = java.awt.EventQueue.getCurrentEvent();
+        return e instanceof java.awt.event.MouseEvent && SwingUtilities.isLeftMouseButton((java.awt.event.MouseEvent) e)
+                && !((java.awt.event.MouseEvent) e).isPopupTrigger();
+    }
+
+    private static final String POP_WAIT = "gc.popWait";
+
+    /**
+     * Меню, яке спершу питає диск чи сервер. Перший клік: ключ очікування, з ним потім {@link #ready}. Повторний клік
+     * закриває меню одразу, а поки воно ще не з'явилось, скасовує його (null: нічого не робити).
+     */
+    public static Object ask(JComponent b) {
+        toggleable(b);
+        if (skipToggle(b)) return null;
+        if (b.getClientProperty(POP_WAIT) != null) {
+            b.putClientProperty(POP_WAIT, null);
+            return null;
+        }
+        Object key = new Object();
+        b.putClientProperty(POP_WAIT, key);
+        return key;
+    }
+
+    /** Відповідь прийшла (чи помилка): чи досі чекають саме на неї. */
+    public static boolean ready(JComponent b, Object key) {
+        if (key == null || b.getClientProperty(POP_WAIT) != key) return false;
+        b.putClientProperty(POP_WAIT, null);
+        return true;
+    }
+
+    public static void watch(final JComponent b, final JPopupMenu pop) {
+        b.putClientProperty(POP_OPEN, pop);
         pop.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
             @Override
             public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
@@ -331,11 +535,262 @@ public final class Emoji {
             @Override
             public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) {
                 b.putClientProperty(POP_CLOSED, System.currentTimeMillis());
+                SwingUtilities.invokeLater(() -> {
+                    if (b.getClientProperty(POP_OPEN) == pop && !pop.isVisible()) b.putClientProperty(POP_OPEN, null);
+                });
             }
 
             @Override
             public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) {
             }
         });
+    }
+
+    /*
+     * 21.12.2026 (гаммер: «додати вимальовування емодзі всюди. Поставив емодзі в статус - не малюється. І ще кілька таких
+     * місць бачив»). Кольорові емодзі були лише в бульбашках чату, закріпленому і цитаті: кожне таке місце малювало їх
+     * своїм кодом. Решта (статус, профіль, теми, коментарі, плитки, сповіщення, поля вводу) малює текст шрифтом, а шрифт
+     * лаунчера емодзі не має. Тепер вікна спільноти малюють через {@link Paint}: кожен рядок тексту, де є відоме емодзі,
+     * виходить з картинками замість символу. Розмітка не змінюється: картинка стоїть на місці символу, по його ширині,
+     * тому переноси, «...» і курсор у полях залишаються там, де були.
+     */
+
+    /** Графіка, що малює відомі емодзі картинками (див. {@link Paint}); вже обгорнуту не обгортає вдруге. */
+    static Graphics graphics(Graphics g) {
+        return g instanceof Paint || !(g instanceof Graphics2D) ? g : new Paint((Graphics2D) g);
+    }
+
+    /** Панель, усе всередині якої малюється з кольоровими емодзі ({@link #graphics}). */
+    static JPanel host(JComponent inner) {
+        JPanel p = new JPanel(new BorderLayout()) {
+            @Override
+            public void paint(Graphics g) {
+                super.paint(graphics(g));
+            }
+
+            @Override
+            protected boolean isPaintingOrigin() {
+                return true; // перемальовування будь-чого всередині теж іде через paint вище
+            }
+        };
+        p.setOpaque(false);
+        p.add(inner, BorderLayout.CENTER);
+        return p;
+    }
+
+    /**
+     * 22.12.2026 (гаммер: «коли вкладаєш емодзі в поле вводу, воно чорнобіле»): поле, у якому пишуть. Рядок з емодзі Java
+     * малює готовими обрисами літер, а не текстом, тож {@link Paint} їх не впізнає. Місце кожного емодзі відоме самому полю:
+     * обрис там не малюється, замість нього стає картинка. {@code usual}: звичайне малювання поля (текст, виділення, курсор).
+     */
+    public static void typed(JTextComponent t, Graphics g0, java.util.function.Consumer<Graphics> usual) {
+        String s = t.getText();
+        if (!(g0 instanceof Graphics2D) || !has(s)) {
+            usual.accept(g0);
+            return;
+        }
+        final java.awt.geom.Area holes = new java.awt.geom.Area();
+        Map<Rectangle, String> at = new java.util.LinkedHashMap<Rectangle, String>();
+        FontMetrics fm = t.getFontMetrics(t.getFont());
+        double cap = t.getFont().createGlyphVector(fm.getFontRenderContext(), "Н").getVisualBounds().getHeight();
+        try {
+            for (int i = 0; i < s.length(); ) {
+                int cp = s.codePointAt(i), n = Character.charCount(cp);
+                String name = named(s, i);
+                if (name != null) {
+                    n = span(s, i);
+                    Rectangle a = t.modelToView(i), b = t.modelToView(i + n);
+                    if (a != null && b != null) {
+                        int w = b.y == a.y && b.x > a.x ? b.x - a.x : fm.stringWidth(s.substring(i, i + n));
+                        Rectangle r = new Rectangle(a.x, a.y, w, a.height);
+                        holes.add(new java.awt.geom.Area(r));
+                        int px = Math.min(Math.max(8, w), fm.getHeight());
+                        // картинка по середині великих літер того самого рядка
+                        at.put(new Rectangle(a.x + (w - px) / 2, (int) Math.round(a.y + fm.getAscent() - cap / 2 - px / 2.0), px, px), name);
+                    }
+                }
+                i += n;
+            }
+        } catch (BadLocationException e) {
+            at.clear(); // текст саме змінюється: цей кадр як є
+            holes.reset();
+        }
+        if (g0 instanceof Paint) g0 = ((Paint) g0).raw; // картинки ставимо самі, інакше вийшло б двічі
+        usual.accept(new Outlines((Graphics2D) g0, holes));
+        for (Map.Entry<Rectangle, String> e : at.entrySet()) icon(e.getValue(), e.getKey().width).paintIcon(t, g0, e.getKey().x, e.getKey().y);
+    }
+
+    /** Поле в один рядок, у якому пишуть гравці: з кольоровими емодзі. */
+    static JTextField field(String text) {
+        return new JTextField(text) {
+            @Override
+            protected void paintComponent(Graphics g0) {
+                typed(this, g0, g -> super.paintComponent(g));
+            }
+        };
+    }
+
+    /** Те саме на кілька рядків. */
+    static JTextArea area(String text, int rows, int cols) {
+        return new JTextArea(text, rows, cols) {
+            @Override
+            protected void paintComponent(Graphics g0) {
+                typed(this, g0, g -> super.paintComponent(g));
+            }
+        };
+    }
+
+    /** Не малює обрисів літер на місцях емодзі ({@link #typed}). */
+    private static final class Outlines extends com.formdev.flatlaf.util.Graphics2DProxy {
+        private final java.awt.geom.Area holes;
+
+        Outlines(Graphics2D g, java.awt.geom.Area holes) {
+            super(g);
+            this.holes = holes;
+        }
+
+        @Override
+        public Graphics create() {
+            return new Outlines((Graphics2D) super.create(), holes);
+        }
+
+        private void around(java.awt.geom.Area holes, java.util.function.Consumer<Graphics2D> draw) {
+            Graphics2D g = (Graphics2D) super.create();
+            java.awt.geom.Area rest = new java.awt.geom.Area(new Rectangle(-100000, -100000, 200000, 200000));
+            rest.subtract(holes);
+            g.clip(rest);
+            draw.accept(g);
+            g.dispose();
+        }
+
+        @Override
+        public void drawGlyphVector(java.awt.font.GlyphVector v, float x, float y) {
+            // 23.12.2026: обрис символу буває ширший за своє місце, і праворуч від 🎉 у назві теми стирчав білий хвостик
+            java.awt.geom.Area all = new java.awt.geom.Area(holes);
+            for (int i = 0; i < v.getNumGlyphs(); i++) {
+                java.awt.geom.Rectangle2D place = v.getGlyphLogicalBounds(i).getBounds2D(), ink = v.getGlyphVisualBounds(i).getBounds2D();
+                if (ink.isEmpty() || !holes.contains(x + place.getCenterX(), y - 1)) continue;
+                all.add(new java.awt.geom.Area(new java.awt.geom.Rectangle2D.Double(x + ink.getX() - 1, y + ink.getY() - 1, ink.getWidth() + 2, ink.getHeight() + 2)));
+            }
+            around(all, g -> g.drawGlyphVector(v, x, y));
+        }
+
+        /*
+         * Короткі емодзі (❤, ✅) Java малює звичайним текстом. 23.12.2026: тут теж було вирізане місце, але літера системного
+         * шрифту буває ширша за нього, і праворуч від сердечка в статусі стирчав білий уламок. Тепер символ не малюється
+         * зовсім: лише текст до нього і після нього, на тих самих місцях.
+         */
+        private boolean words(String s, float x, float y) {
+            if (!has(s)) return false;
+            FontMetrics fm = getFontMetrics();
+            int from = 0;
+            for (int i = 0; i < s.length(); ) {
+                boolean emoji = named(s, i) != null;
+                int n = emoji ? span(s, i) : Character.charCount(s.codePointAt(i));
+                if (emoji) {
+                    if (i > from) super.drawString(s.substring(from, i), x + fm.stringWidth(s.substring(0, from)), y);
+                    from = i + n;
+                }
+                i += n;
+            }
+            if (from < s.length()) super.drawString(s.substring(from), x + fm.stringWidth(s.substring(0, from)), y);
+            return true;
+        }
+
+        @Override
+        public void drawString(String s, int x, int y) {
+            if (!words(s, x, y)) super.drawString(s, x, y);
+        }
+
+        @Override
+        public void drawString(String s, float x, float y) {
+            if (!words(s, x, y)) super.drawString(s, x, y);
+        }
+
+        @Override
+        public void drawChars(char[] d, int off, int len, int x, int y) {
+            if (!words(new String(d, off, len), x, y)) super.drawChars(d, off, len, x, y);
+        }
+    }
+
+    /** Текст з відомими емодзі малюється з картинками на місці символів. */
+    static final class Paint extends com.formdev.flatlaf.util.Graphics2DProxy {
+        private final Graphics2D raw;
+
+        Paint(Graphics2D g) {
+            super(g);
+            raw = g;
+        }
+
+        /**
+         * Навмисно порожній. {@link Graphics#finalize} не порожній, тож Java ставила кожен такий об'єкт у чергу прибирання,
+         * а їх створює кожен напис: 22.12.2026 після прокрутки чату в пам'яті лежало 103 тисячі разом із SunGraphics2D.
+         * Swing сам кличе dispose, а порожній метод JVM у чергу не ставить (так само зроблено в SunGraphics2D).
+         */
+        @Override
+        @SuppressWarnings("deprecation")
+        public void finalize() {
+        }
+
+        @Override
+        public Graphics create() {
+            return new Paint((Graphics2D) super.create());
+        }
+
+        @Override
+        public Graphics create(int x, int y, int w, int h) {
+            return new Paint((Graphics2D) super.create(x, y, w, h));
+        }
+
+        @Override
+        public void drawString(String s, int x, int y) {
+            if (has(s)) text(s, x, y);
+            else super.drawString(s, x, y);
+        }
+
+        @Override
+        public void drawString(String s, float x, float y) {
+            if (has(s)) text(s, x, y);
+            else super.drawString(s, x, y);
+        }
+
+        @Override
+        public void drawChars(char[] d, int off, int len, int x, int y) {
+            String s = new String(d, off, len);
+            if (has(s)) text(s, x, y);
+            else super.drawChars(d, off, len, x, y);
+        }
+
+        private void text(String s, float x, float y) {
+            Font f = getFont();
+            FontMetrics fm = getFontMetrics();
+            java.awt.font.FontRenderContext frc = getFontRenderContext();
+            int want = Math.round(f.getSize2D() * 1.15f), most = Math.round(f.getSize2D() * 1.4f);
+            StringBuilder word = new StringBuilder();
+            for (int i = 0; i <= s.length(); ) {
+                int cp = i < s.length() ? s.codePointAt(i) : -1;
+                String name = cp < 0 ? null : named(s, i);
+                if (cp >= 0 && name == null) {
+                    word.appendCodePoint(cp);
+                    i += Character.charCount(cp);
+                    continue;
+                }
+                if (word.length() > 0) {
+                    String w = word.toString();
+                    super.drawString(w, x, y);
+                    x += (float) f.getStringBounds(w, frc).getWidth();
+                    word.setLength(0);
+                }
+                if (cp < 0) break;
+                int n = span(s, i);
+                // ширина символу така, як її поміряла розмітка; картинка по центру цього місця
+                double adv = f.getStringBounds(s.substring(i, i + n), frc).getWidth();
+                int px = (int) Math.min(most, Math.max(want, Math.round(adv)));
+                int ix = (int) Math.round(x + (adv - px) / 2), iy = Math.round(y - fm.getAscent() + (fm.getAscent() + fm.getDescent() - px) / 2f);
+                icon(name, px).paintIcon(null, this, ix, iy);
+                x += (float) adv;
+                i += n;
+            }
+        }
     }
 }

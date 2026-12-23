@@ -116,6 +116,14 @@ public class CustomImageButton extends JButton implements UiFace {
         return false;
     }
 
+    /** Своя картинка не прямокутна: хоч один її кут прозорий. */
+    public boolean ownShape() {
+        BufferedImage i = faceIcon;
+        if (i == null || !i.getColorModel().hasAlpha()) return false;
+        int x = i.getWidth() - 1, y = i.getHeight() - 1;
+        return (i.getRGB(0, 0) >>> 24) < 40 || (i.getRGB(x, 0) >>> 24) < 40 || (i.getRGB(0, y) >>> 24) < 40 || (i.getRGB(x, y) >>> 24) < 40;
+    }
+
     /** Де намальована картинка, коли кнопка не звичайна (своя картинка чи менша за картинку), інакше null. */
     public Rectangle drawnRect() {
         return drawn;

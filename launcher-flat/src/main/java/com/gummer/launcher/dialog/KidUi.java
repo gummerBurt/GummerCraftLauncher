@@ -35,7 +35,7 @@ final class KidUi {
         // висота тексту кеш не скидає, тож скидаємо його самі для всього дерева.
         invalidateAll(d.getContentPane());
         d.pack();
-        d.setLocationRelativeTo(d.getOwner());
+        LookUi.center(d, d.getOwner());
     }
 
     static void invalidateAll(Component c) {
@@ -47,6 +47,29 @@ final class KidUi {
 
     /** 16.12.2026 (гаммер: «зроби картки нижчими трохи ... шоб скролити було легше»): нижчі картки «Налаштувань збірки». */
     static final boolean LOW = false; // 16.12.2026 гаммер: «Поверни розмір карток як були»
+
+    /**
+     * 22.12.2026: слова гравця як є, з емодзі. {@link #text} вирізає з тексту емодзі і все, що схоже на теги: так роблять
+     * для описів з Modrinth, а в дописах і коментарях від «Привіт 🇺🇦» залишалось «Привіт».
+     */
+    static JTextArea said(String s, float size, boolean dim) {
+        JTextArea a = text("", size, dim);
+        a.setText(s);
+        return a;
+    }
+
+    /**
+     * 23.12.2026: допис: посилання в ньому відкриваються (чужі сайти після попередження, {@link ChatLinks}), а рядки зі
+     * смайлами тієї ж висоти, що і решта.
+     */
+    static javax.swing.text.JTextComponent words(String s, float size) {
+        JTextArea a = said(s, size, false);
+        if (!Emoji.has(a.getText()) && !ChatLinks.has(a.getText())) return a;
+        JTextPane v = Emoji.view(a.getText(), a.getFont(), a.getForeground());
+        v.setBorder(a.getBorder());
+        ChatLinks.decorate(v);
+        return v;
+    }
 
     static JTextArea text(String s, float size, boolean dim) {
         JTextArea a = LookUi.body(s, dim);

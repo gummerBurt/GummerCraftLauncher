@@ -138,7 +138,7 @@ public final class CurseBrowse {
                 com.skcraft.launcher.install.FileMover.move(part, target);
             } else {
                 com.skcraft.launcher.install.FileMover.move(part, target);
-                if (!com.gummer.launcher.manage.ModRollback.keep(old, target.getName(), currentNumber, hitId)) java.nio.file.Files.deleteIfExists(old.toPath());
+                com.gummer.launcher.manage.ModRollback.replace(old, target, currentNumber, hitId);
             }
         } finally {
             part.delete();
@@ -522,7 +522,7 @@ public final class CurseBrowse {
      */
     public static final int MAX_RESULTS = 10000;
 
-    /** Клас проєктів CurseForge для виду Modrinth: модпаки 4471, моди 6, ресурспаки 12, шейдери 6552. */
+    /** Клас проєктів CurseForge для виду Modrinth: модпаки 4471, моди 6, ресурспаки 12, шейдери 6552, мапи (Worlds) 17. */
     public static int classOf(ModrinthBrowse.Kind kind) {
         switch (kind) {
             case MOD:
@@ -531,6 +531,8 @@ public final class CurseBrowse {
                 return 12;
             case SHADER:
                 return 6552;
+            case WORLD:
+                return 17;
             default:
                 return 4471;
         }
@@ -545,6 +547,8 @@ public final class CurseBrowse {
                 return "texture-packs";
             case SHADER:
                 return "shaders";
+            case WORLD:
+                return "worlds";
             default:
                 return "modpacks";
         }
@@ -667,6 +671,34 @@ public final class CurseBrowse {
             if (v.loader() != null) out.add(v);
         }
         return out;
+    }
+
+    /**
+     * 23.12.2026: усі файли мапи (клас Worlds), від новішого, з версіями гри; {@code extra} це {@link CurseForge.FileInfo}.
+     * Модлоадера в мап немає. Далі {@link com.gummer.launcher.manage.MapCatalog}.
+     */
+    public static List<ModrinthBrowse.PackVersion> mapFiles(Launcher launcher, ModrinthBrowse.Hit hit)
+            throws IOException, InterruptedException {
+        List<ModrinthBrowse.PackVersion> out = new ArrayList<ModrinthBrowse.PackVersion>();
+        JsonNode a = projectFiles(launcher, hit.id, null, null);
+        for (JsonNode f : a.path("files")) {
+            ModrinthBrowse.PackVersion v = new ModrinthBrowse.PackVersion();
+            v.id = String.valueOf(f.path("id").asInt());
+            v.name = f.path("name").asText(f.path("fileName").asText(v.id));
+            v.number = shortName(v.name, hit.title);
+            v.type = f.path("type").asText("release");
+            v.date = f.path("date").asText("");
+            for (JsonNode g : f.path("games")) v.games.add(g.asText());
+            Collections.sort(v.games, CurseBrowse::compareGame);
+            v.extra = fileInfo(f, a.path("mod"), numericId(hit.id), hit);
+            out.add(v);
+        }
+        // автори кладуть поруч скріншоти, rar і версію для Bedrock: є zip, то лише вони
+        List<ModrinthBrowse.PackVersion> zips = new ArrayList<ModrinthBrowse.PackVersion>();
+        for (ModrinthBrowse.PackVersion v : out) {
+            if (((CurseForge.FileInfo) v.extra).fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".zip")) zips.add(v);
+        }
+        return zips.isEmpty() ? out : zips;
     }
 
     /** Текст помилки «автор дозволяє цей файл лише на сайті, гравець його не скачав». */
@@ -816,6 +848,15 @@ public final class CurseBrowse {
             }
             if (chosen == null) chosen = fallback;
             if (chosen != null) break;
+        }
+        // 20.12.2026 (тікет #539, як у Modrinth): залежність, якої на точну версію гри немає, з версії основної гри
+        // цієї лінійки (26.4 для 26.4.1)
+        if (chosen == null && fileId == null && depth > 0 && kind == ModrinthBrowse.Kind.MOD && game != null
+                && game.matches("\\d+\\.\\d+\\.\\d+")) {
+            String base = game.substring(0, game.lastIndexOf('.'));
+            java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("CurseForge " + hit.slug + ": nothing for "
+                    + game + ", trying " + base);
+            return installFile(launcher, kind, hit, base, loaders, dir, installed, missing, conflicts, seen, depth, null);
         }
         if (chosen == null) throw new IOException(ModrinthBrowse.NO_VERSION);
 
@@ -1123,6 +1164,7 @@ public final class CurseBrowse {
             File dir = new File(launcher.getInstancesDir(), name);
             ModrinthBrowse.savePackIcon(dir, hit);
             ModrinthBrowse.savePackBackground(dir, hit);
+            MrpackPacks.dropIfCancelled(launcher, name);
             return name;
         } finally {
             tmp.delete();

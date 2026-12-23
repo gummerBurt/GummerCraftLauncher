@@ -501,7 +501,7 @@ public final class WorldImport {
         Files.walkFileTree(a, new SimpleFileVisitor<Path>() {
             @Override
             public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes at) throws IOException {
-                if (!d.equals(a) && (at.isOther() || at.isSymbolicLink())) return FileVisitResult.SKIP_SUBTREE;
+                if (!d.equals(a) && com.gummer.launcher.util.CloudFiles.isLink(d, at)) return FileVisitResult.SKIP_SUBTREE;
                 Files.createDirectories(b.resolve(a.relativize(d).toString()));
                 return FileVisitResult.CONTINUE;
             }
@@ -509,7 +509,7 @@ public final class WorldImport {
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes at) throws IOException {
                 // світ копіюється цілим або ніяк: непрочитаний файл регіону це діра у світі
-                if (at.isRegularFile() && !file.getFileName().toString().equals("session.lock")) {
+                if (com.gummer.launcher.util.CloudFiles.isFile(file, at) && !file.getFileName().toString().equals("session.lock")) {
                     Files.copy(file, b.resolve(a.relativize(file).toString()), StandardCopyOption.COPY_ATTRIBUTES);
                 }
                 return FileVisitResult.CONTINUE;

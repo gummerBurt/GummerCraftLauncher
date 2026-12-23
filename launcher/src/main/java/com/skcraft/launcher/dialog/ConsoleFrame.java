@@ -118,15 +118,11 @@ public class ConsoleFrame extends JFrame {
 
         buttonsPanel = new LinedBoxPanel(true);
 
-        buttonsPanel.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+        buttonsPanel.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
         buttonsPanel.addElement(pastebinButton);
         buttonsPanel.addElement(clearLogButton);
 
-        TitledBorder consoleMessageLogTitle = BorderFactory.createTitledBorder(
-                BorderFactory.createLineBorder(Color.black), ""
-                //SharedLocale.tr("console.launcherConsoleTitle")
-        );
-        messageLog.setBorder(consoleMessageLogTitle);
+        messageLog.setBorder(BorderFactory.createEmptyBorder(0, 12, 12, 12));
 
         add(buttonsPanel, BorderLayout.NORTH);
         add(messageLog, BorderLayout.CENTER);

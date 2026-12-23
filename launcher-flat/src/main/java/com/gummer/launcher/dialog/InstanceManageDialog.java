@@ -58,9 +58,11 @@ public class InstanceManageDialog extends JDialog {
     /** 16.12.2026 (гаммер: «Загальне стало надто довгим. Давай придумаємо куди розкидати загальне по категоріях»): версія
      *  Minecraft, модлоадера і модпака, повернення попередніх. У «Загальному» лишились Помічник, назва, пам'ять і теки. */
     public static final int VERSIONS = 8;
-    private static final int LAST = VERSIONS;
+    /** 22.12.2026 (гаммер: «додай в "керування збіркою" між шейдерами і світами розділ "Схематика"»): {@link SchemPage}. */
+    public static final int SCHEMS = 9;
+    private static final int LAST = SCHEMS;
     /** Порядок розділів у меню зліва. */
-    private static final int[] NAV_ORDER = {GENERAL, VERSIONS, PERF, IMPEX, MODS, RESOURCEPACKS, SHADERS, WORLDS, SCREENSHOTS};
+    private static final int[] NAV_ORDER = {GENERAL, VERSIONS, PERF, IMPEX, MODS, RESOURCEPACKS, SHADERS, SCHEMS, WORLDS, SCREENSHOTS};
     /**
      * 14.12.2026 (гаммер: «вивести функціонал з "налаштування збірки" в окрему кнопку та вікно (але з налаштування
      * збірки не забирати - лише здублювати в тому ж стилі, що зараз ти зробив для раста)»): {@link #open} з цією
@@ -89,7 +91,7 @@ public class InstanceManageDialog extends JDialog {
     }
 
     /** Розділи окремого вікна «Моди», порядок як у вікні Horizon. */
-    private static final int[] MODS_ORDER = {MODS, SHADERS, RESOURCEPACKS};
+    private static final int[] MODS_ORDER = {MODS, SHADERS, RESOURCEPACKS, SCHEMS};
 
     /** Що вікно просить у головного вікна (воно в трьох варіантах). */
     public interface Host {
@@ -128,6 +130,11 @@ public class InstanceManageDialog extends JDialog {
         default boolean openModPage(com.gummer.launcher.manage.ModrinthBrowse.Hit hit, boolean curse) {
             return false;
         }
+
+        /** 23.12.2026: «Додати +», CurseForge, вкладка «Мапи»; ця збірка перша в меню «Встановити». */
+        default boolean openMaps(Instance instance) {
+            return false;
+        }
     }
 
     private final Launcher launcher;
@@ -162,6 +169,8 @@ public class InstanceManageDialog extends JDialog {
     private JPanel optionalCard;
     private final JPanel packsList = column();
     private final JPanel shadersList = column();
+    private final JPanel schemsList = column();
+    private SchemPage.ModCard schemMod;
     private final JPanel worldsList = column();
     private final JPanel shotsGrid = new JPanel(new MigLayout("insets 0, wrap 3, gap 10 10", "[grow,fill][grow,fill][grow,fill]", ""));
     private SwingWorker<?, ?> shotsLoader;
@@ -189,13 +198,14 @@ public class InstanceManageDialog extends JDialog {
         // мультиплеєра" були видні одразу та зникла кнопка скролу»): окреме вікно вище, 820 x 780 (на малому екрані менше;
         // 720 було мало для сторінки «Продуктивність (ФПС)» у Quilt, гаммер: «видно полоску скролу»; потім 820 x 780 вийшло
         // завеликим, гаммер: «зроби трохи меншим, тепер воно завелике і без контенту», за його знімком 800 x 700)
-        Dimension size = modsOnly ? LookTheme.fitToScreen(this, 800, 700, 600, 420)
-                : LookTheme.fitToScreen(this, 798, 580, 600, 420); // 24.11.2026: 780 -> 798, меню зліва ширше на 18
+        // 22.12.2026 (гаммер: «Вікно керування збіркою та налаштування лаунчера зроби по замовчуванню більшим, десь як вікно
+        // "моди"»): «Керування» тієї ж величини (було 798 x 580)
+        Dimension size = LookTheme.fitToScreen(this, 800, 700, 600, 420);
         setSize(size);
         setMinimumSize(new Dimension(Math.min(600, size.width), Math.min(420, size.height)));
         setResizable(true);
         LookUi.decorate(this, owner);
-        setLocationRelativeTo(owner);
+        LookUi.center(this, owner);
     }
 
     /** Відкрити на розділі page; після закриття, якщо щось змінилось, головне вікно перечитує список. */
@@ -327,10 +337,11 @@ public class InstanceManageDialog extends JDialog {
         // 17.11.2026: StalDayZ закритий: набір модів лише наш, сторонні ресурспаки заборонені, одиночної гри немає,
         // тож розділів «Моди», «Ресурспаки», «Світи» в ньому немає (сторінки зібрано, але в меню їх не видно)
         String[] all = {tr("manage.nav.general"), tr("manage.nav.mods"), tr("manage.nav.packs"),
-                tr("manage.nav.shaders"), tr("manage.nav.worlds"), tr("manage.nav.screenshots"), tr("manage.nav.impex"), tr("manage.nav.perf"), tr("manage.nav.versions")};
+                tr("manage.nav.shaders"), tr("manage.nav.worlds"), tr("manage.nav.screenshots"), tr("manage.nav.impex"), tr("manage.nav.perf"), tr("manage.nav.versions"), tr("manage.nav.schems")};
         navPages.clear();
         for (int i : modsOnly ? MODS_ORDER : NAV_ORDER) {
             if (closedPack() && (i == MODS || i == RESOURCEPACKS || i == WORLDS)) continue;
+            if (i == SCHEMS && !com.gummer.launcher.schem.SchemInstall.works(instance)) continue; // мода для схематик під цю гру немає
             if (i == VERSIONS && versionCards().isEmpty()) continue; // збірки серверів, ще не встановлена версія
             // 17.11.2026: Vanilla шейдерів не вміє взагалі, а ресурспаки в грі лише з 1.6 (rd-132211, альфа, бета їх не мають)
             if (instance.isVanillaLike() && (i == SHADERS || i == RESOURCEPACKS && !vanillaHasResourcePacks())) continue;
@@ -526,6 +537,9 @@ public class InstanceManageDialog extends JDialog {
                 p = filesPage(SHADERS, new File(content, "shaderpacks"), shadersList, tr("manage.shaders.title"),
                         instance.isVanillaLike() ? tr("manage.shaders.hintVanilla") : tr("manage.shaders.hint"), "zip");
                 break;
+            case SCHEMS:
+                p = schemsPage();
+                break;
             case WORLDS:
                 p = worldsPage();
                 break;
@@ -564,6 +578,7 @@ public class InstanceManageDialog extends JDialog {
         if (page == MODS) fillModsIfChanged();
         if (page == RESOURCEPACKS) fillFilesIfChanged(packsList, new File(instance.getContentDir(), "resourcepacks"), "zip");
         if (page == SHADERS) fillFilesIfChanged(shadersList, new File(instance.getContentDir(), "shaderpacks"), "zip");
+        if (page == SCHEMS) fillSchems();
         // пошук Modrinth вантажиться, лише коли відкрита підвкладка «Знайти»
         if (subTabs[page] != null) subTabs[page].shown();
         if (page == WORLDS) fillWorlds();
@@ -1707,6 +1722,7 @@ public class InstanceManageDialog extends JDialog {
                                     lost.isEmpty() && skipped.isEmpty() ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE);
                             dispose();
                         } catch (Exception ex) {
+                            if (MrpackUpdateFlow.cancelled(ex)) return;
                             Throwable t = ex.getCause() != null ? ex.getCause() : ex;
                             SwingHelper.showErrorDialog(InstanceManageDialog.this, tr("copyReset.failed", String.valueOf(t.getMessage())), tr("copyReset.title"));
                         }
@@ -1739,8 +1755,10 @@ public class InstanceManageDialog extends JDialog {
     private JPanel modpackCard() {
         final JPanel c = card();
         com.fasterxml.jackson.databind.JsonNode info = com.gummer.launcher.modrinth.MrpackPacks.info(instance);
+        // 21.12.2026: і збірки зі «Спільноти» (HubPack)
+        final boolean hub = com.gummer.launcher.modrinth.HubPack.is(info);
         final String site = info != null && "curseforge".equals(info.path("source").asText(null)) ? "CurseForge" : "Modrinth";
-        c.add(LookUi.title(tr("mrpack.card.title", site), 15f));
+        c.add(LookUi.title(hub ? tr("mrpack.hub.title") : tr("mrpack.card.title", site), 15f));
         String number = info == null ? "?" : info.path("versionNumber").asText(info.path("versionId").asText("?"));
         final JTextArea state = LookUi.body(tr("mrpack.card.version", number) + " " + tr("mrpack.card.checking"), true);
         c.add(state, "wmin 0");
@@ -1771,12 +1789,14 @@ public class InstanceManageDialog extends JDialog {
                 try {
                     ch = get();
                 } catch (Exception e) {
-                    state.setText(tr("mrpack.card.version", shown) + " " + tr("mrpack.card.checkFailed", site));
+                    state.setText(tr("mrpack.card.version", shown) + " " + (hub ? tr("mrpack.hub.checkFailed") : tr("mrpack.card.checkFailed", site)));
                     return;
                 }
                 if (ch == null) return;
                 String text = tr("mrpack.card.version", shown) + " ";
-                if (ch.newest != null) {
+                if (ch.gone) {
+                    text += tr("mrpack.hub.gone");
+                } else if (ch.newest != null) {
                     text += tr("mrpack.card.newer", ch.newest.number);
                     final com.gummer.launcher.manage.ModrinthBrowse.PackVersion target = ch.newest;
                     JButton go = LookUi.primary(new JButton(tr("mrpack.card.update", target.number)));
@@ -1786,10 +1806,10 @@ public class InstanceManageDialog extends JDialog {
                         if (host != null) host.buildUpdated(i);
                     }));
                     com.gummer.launcher.look.WrapRow.add(row, go, 0);
-                } else {
+                } else if (!hub || ch.otherGame == null) { // у «Спільноті» новіша може бути лише для іншої гри
                     text += tr("mrpack.card.latest");
                 }
-                if (ch.otherGame != null) text += " " + tr("mrpack.card.otherGame", ch.otherGame.number, ch.otherGame.game(), site);
+                if (ch.otherGame != null) text += " " + tr(hub ? "mrpack.hub.otherGame" : "mrpack.card.otherGame", ch.otherGame.number, ch.otherGame.game(), site);
                 if (ch.current != null) {
                     // 18.11.2026: повернути збірку до стану після встановлення модпака (з резервною копією)
                     final com.gummer.launcher.manage.ModrinthBrowse.PackVersion cur = ch.current;
@@ -1833,6 +1853,9 @@ public class InstanceManageDialog extends JDialog {
         return instance != null && !InstanceCopies.awaitsFirstLaunch(instance) && (!instance.isInstalled() || instance.isUpdatePending());
     }
 
+    /** 23.12.2026: про цю збірку щойно сказано («повернуто до версії 2», «оновлено до ...»): друге «Оновлено» зайве. */
+    static volatile String toldAlready;
+
     /**
      * 17.11.2026: встановити чи оновити збірку без запуску гри (вирішено: «дозволь просто встановити збірку/версію,
      * не заходячи одразу на сервер»). Той самий Updater, що перед запуском, але без входу в акаунт і без гри.
@@ -1854,6 +1877,8 @@ public class InstanceManageDialog extends JDialog {
             if (after instanceof NewBuildQuiz.Chosen) ((NewBuildQuiz.Chosen) after).play = false;
         }
         final com.gummer.launcher.ui.UiHooks.AfterInstall afterInstall = after;
+        final boolean said = instance.getName().equals(toldAlready);
+        toldAlready = null;
         com.skcraft.launcher.update.Updater updater = new com.skcraft.launcher.update.Updater(launcher, instance);
         updater.setOnline(true);
         ObservableFuture<Instance> future = new ObservableFuture<Instance>(launcher.getExecutor().submit(updater), updater);
@@ -1864,7 +1889,7 @@ public class InstanceManageDialog extends JDialog {
             try {
                 future.get();
                 Runnable finish = () -> {
-                    showNotification(LauncherFrameFlat.rootFrame, LauncherFrameFlat.class, Notification.Type.SUCCESS,
+                    if (!said) showNotification(LauncherFrameFlat.rootFrame, LauncherFrameFlat.class, Notification.Type.SUCCESS,
                             SharedLocale.tr(wasInstalled ? "manage.install.updated" : "manage.install.done", instance.getTitle()));
                     if (done != null) done.run();
                 };
@@ -2089,7 +2114,7 @@ public class InstanceManageDialog extends JDialog {
         return tabbed(MODS, p, modsBrowse, "manage.tab.mineMods", "manage.tab.findMods", packs, "manage.tab.modpacks", sets, "manage.tab.sets");
     }
 
-    private final JTextField modsSearch = new JTextField();
+    private final JTextField modsSearch = com.gummer.launcher.look.SearchFocus.of(new JTextField());
     private final JComboBox<String> modsSort = new JComboBox<String>();
     /** 25.11.2026: порядок «Моїх модів» ({@code launcher-ui.json}): name або date (нові спершу). */
     private static final String PREF_MODS_SORT = "modsSort";
@@ -3152,8 +3177,9 @@ public class InstanceManageDialog extends JDialog {
             meta = new JPanel(new MigLayout("insets 0, gap 10", "[]", "[]"));
             meta.setOpaque(false);
             // 25.11.2026: дата появи мода в теці (для «Спершу нові»)
-            String added = mod.added > 0 ? " · " + tr("manage.mods.added", java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(new java.util.Date(mod.added))) : "";
-            JLabel file = small(mod.name + " · " + InstanceManageDialog.size(mod.size) + added);
+            String added = mod.added > 0 ? tr("manage.mods.added", java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(new java.util.Date(mod.added))) + " · " : "";
+            JLabel file = small(InstanceManageDialog.size(mod.size) + " · " + added + mod.name); // довга назва файла обриває лише себе, а не дату
+            file.setToolTipText(mod.name);
             meta.add(file, "wmin 0");
             warn.setFont(warn.getFont().deriveFont(Font.BOLD, 12f));
             warn.setForeground(new Color(0xE5, 0x6B, 0x5D));
@@ -3751,17 +3777,17 @@ public class InstanceManageDialog extends JDialog {
     private final SubTabs[] subTabs = new SubTabs[LAST + 1];
 
     /** Сторінка з підвкладками: зверху перемикач, під ним або своє (mine), або пошук (find). find null: лише своє. */
-    private JPanel tabbed(int page, JPanel mine, Browse find, String mineKey, String findKey) {
+    private JPanel tabbed(int page, JPanel mine, JComponent find, String mineKey, String findKey) {
         return tabbed(page, mine, find, mineKey, findKey, null, null);
     }
 
     /** 17.11.2026: з третьою вкладкою («Модпаки» на сторінці модів), якщо {@code extra} не null. */
-    private JPanel tabbed(int page, JPanel mine, Browse find, String mineKey, String findKey, Browse extra, String extraKey) {
+    private JPanel tabbed(int page, JPanel mine, JComponent find, String mineKey, String findKey, Browse extra, String extraKey) {
         return tabbed(page, mine, find, mineKey, findKey, extra, extraKey, null, null);
     }
 
     /** 26.11.2026: ще «Набори модів» ({@code sets}) другою вкладкою, між своїм і пошуком, якщо не null. */
-    private JPanel tabbed(int page, JPanel mine, Browse find, String mineKey, String findKey, Browse extra, String extraKey,
+    private JPanel tabbed(int page, JPanel mine, JComponent find, String mineKey, String findKey, Browse extra, String extraKey,
                           JComponent sets, String setsKey) {
         JPanel p = page();
         if (find == null) {
@@ -3800,7 +3826,7 @@ public class InstanceManageDialog extends JDialog {
         final String[] labels;
         final JComponent[] panes;
         /** Пошук, що вантажиться заздалегідь (друга вкладка); третя вантажиться лише при відкритті. */
-        final Browse find;
+        final SchemPage.Lazy find;
         /** Місце пошуку серед вкладок. */
         final int findIndex;
         int selected, hover = -1;
@@ -3814,11 +3840,11 @@ public class InstanceManageDialog extends JDialog {
             this.labels = labels;
             this.panes = panes;
             // 26.11.2026: пошук не обов'язково другий («Набори модів» між «Мої» і «Знайти»)
-            Browse f = null;
+            SchemPage.Lazy f = null;
             int fi = 1;
             for (int k = 0; k < panes.length && f == null; k++) {
-                if (panes[k] instanceof Browse) {
-                    f = (Browse) panes[k];
+                if (panes[k] instanceof SchemPage.Lazy) {
+                    f = (SchemPage.Lazy) panes[k];
                     fi = k;
                 }
             }
@@ -3869,11 +3895,11 @@ public class InstanceManageDialog extends JDialog {
          * було готове). На «Моди» трохи пізніше, щоб не заважати читанню списку модів.
          */
         void shown() {
-            if (selected == findIndex || find.loaded) {
+            if (selected == findIndex || find.ready()) {
                 find.loadIfNeeded();
                 return;
             }
-            javax.swing.Timer t = new javax.swing.Timer(find.kind == com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD ? 700 : 150,
+            javax.swing.Timer t = new javax.swing.Timer(find.delay(),
                     e -> {
                         if (isDisplayable()) find.loadIfNeeded();
                     });
@@ -3947,7 +3973,7 @@ public class InstanceManageDialog extends JDialog {
      * ставить через curseforge.CurseBrowse (той самий фільтр гри і завантажувача, залежності модів, журнал
      * поставленого); фільтра «Клієнт / Сервер» там немає, бо CurseForge цього не знає.</p>
      */
-    private final class Browse extends JPanel {
+    private final class Browse extends JPanel implements SchemPage.Lazy {
         final com.gummer.launcher.manage.ModrinthBrowse.Kind kind;
         /** Шукати на CurseForge, а не на Modrinth. */
         boolean curse;
@@ -3956,7 +3982,7 @@ public class InstanceManageDialog extends JDialog {
         final Runnable refresh;
         final String game = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
         final String[] loaders;
-        final JTextField query = new JTextField();
+        final JTextField query = com.gummer.launcher.look.SearchFocus.of(new JTextField());
         final JPanel results = column();
         /** 06.12.2026: «Завантажую» з крапками, що біжать; висота і ширина однакові з крапками і без. */
         final com.gummer.launcher.look.Loading.Dots status = new com.gummer.launcher.look.Loading.Dots();
@@ -3995,7 +4021,7 @@ public class InstanceManageDialog extends JDialog {
                     loaded = true;
                     search(false);
                 });
-                c.add(source, "w 360!, h 32!, wmax 100%");
+                c.add(source, "w 0:360:100%, h 32!"); // у найменшому вікні тверді 360 розпирали картку за край
             }
             c.add(hintText, "wmin 0");
             if (legend != null) c.add(legend, "wmin 0, gaptop 4, hidemode 3");
@@ -4071,10 +4097,21 @@ public class InstanceManageDialog extends JDialog {
             return l == null || l.isEmpty();
         }
 
-        void loadIfNeeded() {
+        @Override
+        public void loadIfNeeded() {
             if (loaded) return;
             loaded = true;
             search(false);
+        }
+
+        @Override
+        public boolean ready() {
+            return loaded;
+        }
+
+        @Override
+        public int delay() {
+            return kind == com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD ? 700 : 150;
         }
 
         void search(final boolean append) {
@@ -4374,6 +4411,7 @@ public class InstanceManageDialog extends JDialog {
                     Throwable t = ex.getCause() != null ? ex.getCause() : ex;
                     install.setEnabled(true);
                     com.gummer.launcher.look.Loading.keepWidth(install, tr("manage.browse.install"));
+                    if (t instanceof java.util.concurrent.CancellationException || t instanceof InterruptedException) return; // 23.12.2026: «Скасувати»
                     boolean noVersion = com.gummer.launcher.manage.ModrinthBrowse.NO_VERSION.equals(t.getMessage());
                     toast(noVersion ? tr("manage.browse.noVersion", h.title, game != null ? game : "?")
                             : tr("manage.browse.installFailed", h.title));
@@ -4620,7 +4658,7 @@ public class InstanceManageDialog extends JDialog {
         return l.equals("neoforge") ? "NeoForge" : Character.toUpperCase(l.charAt(0)) + l.substring(1);
     }
 
-    private static String downloads(long n) {
+    static String downloads(long n) {
         if (n >= 1_000_000) return String.format(Locale.ROOT, "%.1f M", n / 1_000_000.0);
         if (n >= 1_000) return String.format(Locale.ROOT, "%.0f K", n / 1_000.0);
         return String.valueOf(n);
@@ -4719,6 +4757,62 @@ public class InstanceManageDialog extends JDialog {
         if (c instanceof Container) for (Component k : ((Container) c).getComponents()) invalidateTree(k);
     }
 
+    // ------------------------------------------------------------------ Схематики
+
+    /** 22.12.2026: «Мої схематики» (мод, файли) і «Знайти схематики» (MineMev та «Спільнота», {@link SchemPage}). */
+    private JPanel schemsPage() {
+        SchemPage.Changed done = mod -> {
+            if (mod) {
+                changed = true;
+                modsShown = null;
+                schemMod.refresh();
+            }
+            fillSchems();
+        };
+        schemMod = new SchemPage.ModCard(instance, done);
+        schemMod.refresh();
+        JPanel mine = sub();
+        mine.add(schemMod, "wmin 0");
+        File dir = com.gummer.launcher.schem.SchemInstall.dir(instance, null);
+        JPanel c = card();
+        JPanel head = new JPanel(new MigLayout("insets 0, gap 8, fillx", "[grow][][]", "[]"));
+        head.setOpaque(false);
+        head.add(LookUi.title(tr("manage.schem.title"), 15f));
+        head.add(addButton(SCHEMS, dir, com.gummer.launcher.schem.Schem.FORMATS.toArray(new String[0])));
+        head.add(folderButton(tr("manage.openFolder"), dir));
+        c.add(head, "wmin 0");
+        c.add(LookUi.body(tr("manage.schem.hint"), true), "wmin 0");
+        c.add(schemsList, "wmin 0, gaptop 6");
+        JTextArea empty = LookUi.body(tr("manage.files.emptyFind"), true);
+        empty.setFont(empty.getFont().deriveFont(12f));
+        empty.setVisible(false);
+        emptyTexts.put(schemsList, empty);
+        c.add(empty, "wmin 0, hidemode 3");
+        mine.add(c);
+        return tabbed(SCHEMS, mine, new SchemPage.Search(launcher, instance, done), "manage.tab.mineSchems", "manage.tab.findSchems");
+    }
+
+    private void fillSchems() {
+        List<File> files = com.gummer.launcher.schem.SchemFiles.mine(instance);
+        String sig = filesSignature(files.toArray(new File[0]));
+        if (sig.equals(filesShown.get(schemsList))) return;
+        filesShown.put(schemsList, sig);
+        schemsList.removeAll();
+        for (File f : files) {
+            JPanel row = rowPanel();
+            JLabel name = new JLabel(f.getName());
+            name.putClientProperty("html.disable", Boolean.TRUE);
+            name.setForeground(pal.text);
+            row.add(name, "wmin 0, growx");
+            row.add(small(size(f.length())), "gapleft 8");
+            schemsList.add(row, "wmin 0");
+        }
+        emptyTexts.get(schemsList).setVisible(files.isEmpty());
+        schemsList.revalidate();
+        schemsList.repaint();
+        relayoutLater(schemsList);
+    }
+
     // ------------------------------------------------------------------ Світи
 
     private JPanel worldsPage() {
@@ -4732,7 +4826,17 @@ public class InstanceManageDialog extends JDialog {
         final JButton backups = LookUi.secondary(new JButton(tr("manage.worlds.backups")));
         // 16.12.2026 (гаммер: «забекапив світ, а де він - хз»): вікно всіх бекапів (цієї збірки зверху) замість меню
         backups.addActionListener(e -> WorldImportDialog.showBackups(this, launcher, instance, null, this::fillWorlds));
-        head.setLayout(new MigLayout("insets 0, gap 8, fillx", "[grow][][][]", "[]"));
+        head.setLayout(new MigLayout("insets 0, gap 8, fillx", "[grow][][][][]", "[]"));
+        if (host != null && !InstanceMods.packModsLocked(instance)) {
+            final JButton find = LookUi.primary(new JButton(tr("manage.worlds.findMaps")));
+            find.putClientProperty("FlatLaf.styleClass", null);
+            find.setToolTipText(tr("manage.worlds.findMapsTip"));
+            find.addActionListener(e -> {
+                dispose();
+                SwingUtilities.invokeLater(() -> host.openMaps(instance));
+            });
+            head.add(find);
+        }
         // 15.12.2026 (гаммер: «перенести світ»): світ з іншого лаунчера, теки чи zip у цю збірку
         final JButton bring = LookUi.secondary(new JButton(tr("worldImport.button")));
         bring.setToolTipText(tr("worldImport.buttonTip"));
@@ -4868,9 +4972,9 @@ public class InstanceManageDialog extends JDialog {
             JOptionPane.showMessageDialog(d, KidUi.dialogText(tr("worldImport.open", w.getName()), 420), tr("manage.worlds.title"), JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        if (!SwingHelper.confirmDialog(d, WorldImportDialog.wrap(tr("manage.worlds.deleteAsk", w.getName())), tr("manage.worlds.delete"))) return;
+        if (!SwingHelper.confirmDialog(d, tr("manage.worlds.deleteAsk", w.getName()), tr("manage.worlds.delete"))) return;
         if (!com.gummer.launcher.manage.GamePrevious.toTrash(w) || w.exists()) {
-            SwingHelper.showErrorDialog(d, WorldImportDialog.wrap(tr("manage.worlds.deleteFailed", w.getName())), tr("manage.worlds.delete"));
+            SwingHelper.showErrorDialog(d, tr("manage.worlds.deleteFailed", w.getName()), tr("manage.worlds.delete"));
             return;
         }
         java.util.logging.Logger.getLogger(InstanceManageDialog.class.getName()).info("World to the recycle bin: " + w);
@@ -4980,7 +5084,7 @@ public class InstanceManageDialog extends JDialog {
                     warn = "";
                 }
                 if (warn != null && !warn.isEmpty() && !SwingHelper.confirmDialog(InstanceManageDialog.this,
-                        WorldImportDialog.wrap(warn + " " + tr("world.keep")), tr("manage.worlds.title"))) return;
+                        warn + " " + tr("world.keep"), tr("manage.worlds.title"))) return;
                 copyWorld(world, target, warn == null, true);
             }
         }.execute();
@@ -5059,7 +5163,7 @@ public class InstanceManageDialog extends JDialog {
                 @Override
                 public void mousePressed(MouseEvent e) {
                     // 16.12.2026 (гаммер): у лаунчері, зі стрілками; гортаються всі файли, а не лише ті, що в сітці
-                    if (e.getButton() == MouseEvent.BUTTON1) ScreenshotViewer.show(InstanceManageDialog.this, files, at, j -> thumbs[j]);
+                    if (e.getButton() == MouseEvent.BUTTON1) ScreenshotViewer.showOwn(InstanceManageDialog.this, files, at, j -> thumbs[j]);
                 }
             });
             cells.add(cell);
@@ -5305,8 +5409,12 @@ public class InstanceManageDialog extends JDialog {
     /** Скопіювати файли в теку розділу (наявні з тією ж назвою не перезаписуються). */
     private void importFiles(List<File> files, File dir, int page) {
         if (!dir.isDirectory() && !dir.mkdirs()) return;
-        int added = 0, skipped = 0;
+        int added = 0, skipped = 0, foreign = 0;
         for (File f : files) {
+            if (page == SCHEMS && f.isFile() && !com.gummer.launcher.schem.Schem.isFile(f.getName())) {
+                foreign++;
+                continue;
+            }
             if (!f.isFile()) {
                 skipped++;
                 continue;
@@ -5324,6 +5432,11 @@ public class InstanceManageDialog extends JDialog {
             }
         }
         if (added > 0) changed = true;
+        if (foreign > 0 && added + skipped == 0) {
+            SwingHelper.showErrorDialog(this, tr("manage.schem.wrong"), tr("manage.schem.title"));
+            return;
+        }
+        skipped += foreign;
         toast(skipped == 0 ? tr("manage.added", added) : tr("manage.addedSkipped", added, skipped));
         show(page);
     }
@@ -5333,7 +5446,7 @@ public class InstanceManageDialog extends JDialog {
         @Override
         public boolean canImport(TransferSupport s) {
             return s.isDataFlavorSupported(DataFlavor.javaFileListFlavor)
-                    && (current == MODS && !instance.isVanillaLike() && !closedPack() || current == RESOURCEPACKS && !packsLocked() || current == SHADERS);
+                    && (current == MODS && !instance.isVanillaLike() && !closedPack() || current == RESOURCEPACKS && !packsLocked() || current == SHADERS || current == SCHEMS);
         }
 
         @Override
@@ -5343,7 +5456,7 @@ public class InstanceManageDialog extends JDialog {
             try {
                 List<File> files = (List<File>) s.getTransferable().getTransferData(DataFlavor.javaFileListFlavor);
                 File content = instance.getContentDir();
-                File dir = current == MODS ? InstanceMods.modsDir(instance)
+                File dir = current == SCHEMS ? com.gummer.launcher.schem.SchemInstall.dir(instance, null) : current == MODS ? InstanceMods.modsDir(instance)
                         : new File(content, current == RESOURCEPACKS ? "resourcepacks" : "shaderpacks");
                 importFiles(files, dir, current);
                 return true;
@@ -5475,6 +5588,10 @@ public class InstanceManageDialog extends JDialog {
                 own.setToolTipText(tr("manage.share.zipTip"));
                 grid.add(own, "wmin 0");
             }
+            // 22.12.2026 (гаммер: «Імпорт/Експорт - "Опублікувати в спільноті"»): сторінка збірки в «Спільноті»
+            KidUi.Tile all = KidUi.Tile.low(FunIcon.Kind.ROCKET, tr("community.pub.toCommunity"), tr("manage.share.kid.communitySub"), 460)
+                    .onClick(() -> HubPublish.share(this, instance));
+            grid.add(all, "newline, spanx 2, wmin 0");
             c.add(grid, "wmin 0, gaptop 2");
             c.add(KidUi.toggleRow(FunIcon.Kind.PALETTE, tr("manage.share.kid.packs"), tr("manage.share.kid.packsSub"), null, packs), "wmin 0, gaptop 4");
         }
@@ -5519,7 +5636,10 @@ public class InstanceManageDialog extends JDialog {
     private void importPack() {
         final File file = new com.gummer.launcher.swing.NativeFileDialog(this).title(tr("mrpack.chooseTitle"))
                 .filter("Modrinth, CurseForge (.mrpack, .zip)", "mrpack", "zip").openFile();
-        if (file == null) return;
+        if (file != null) FriendInvite.trusted(this, launcher, file, f -> importPack(f));
+    }
+
+    private void importPack(final File file) {
         final com.gummer.launcher.modrinth.MrpackPacks importer = new com.gummer.launcher.modrinth.MrpackPacks();
         final com.google.common.util.concurrent.ListenableFuture<String> task = launcher.getExecutor().submit(() -> importer.importFile(launcher, file));
         com.skcraft.concurrency.ObservableFuture<String> future = new com.skcraft.concurrency.ObservableFuture<String>(task, importer);

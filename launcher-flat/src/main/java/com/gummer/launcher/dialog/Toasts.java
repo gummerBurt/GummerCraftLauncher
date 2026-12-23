@@ -3,6 +3,7 @@
  */
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.account.ServerAccount;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.prefs.LauncherPrefs;
 import lombok.extern.java.Log;
@@ -43,6 +44,204 @@ public final class Toasts {
     private Toasts() {
     }
 
+    /*
+     * 21.12.2026 (гаммер: «Стан не турбувати ок, але з тех підтримки ходити має все одно»; «Історію сповіщень додай,
+     * точно»): кожне сповіщення (крім помилок дій) потрапляє в історію (дзвіночок на смузі «Спільноти», 50 останніх, і
+     * після перезапуску лаунчера). З «Не турбувати» звичайні картки не спливають і без звуку, лише в історію. Відповідь
+     * підтримки і картки з кнопками (друг проситься в гру) приходять завжди.
+     */
+    public static final String DND = "notify.dnd";
+    private static final String HISTORY = "notify.history";
+    private static final int HISTORY_MAX = 50;
+
+    /** Запис історії сповіщень. {@code click}: що робити по кліку (після перезапуску лаунчера немає). */
+    static final class Note {
+        final FunIcon.Kind icon;
+        final String title, text;
+        final long at;
+        final Runnable click;
+        /** 22.12.2026: куди веде («dm:нік», «pub:номер», {@link NoteAct}); живе і після перезапуску лаунчера. */
+        final String act;
+
+        Note(FunIcon.Kind icon, String title, String text, long at, Runnable click, String act) {
+            this.icon = icon;
+            this.title = title == null ? "" : title;
+            this.text = text == null ? "" : text;
+            this.at = at;
+            this.click = click;
+            this.act = act == null ? "" : act;
+        }
+    }
+
+    private static final List<Note> history = new ArrayList<Note>();
+    /** Чию історію прочитано (null: ще нічию). */
+    private static String historyOf;
+    private static final List<Runnable> historyListeners = new java.util.concurrent.CopyOnWriteArrayList<Runnable>();
+
+    static boolean dnd() {
+        return LauncherPrefs.getBoolean(DND, false);
+    }
+
+    static void dnd(boolean on) {
+        LauncherPrefs.set(DND, on);
+        fire();
+    }
+
+    static void onHistory(Runnable r) {
+        historyListeners.add(r);
+    }
+
+    /** Нові вгорі. */
+    static synchronized List<Note> history() {
+        readHistory();
+        return new ArrayList<Note>(history);
+    }
+
+    /** Скільки сповіщень прийшло після останнього перегляду історії. */
+    static synchronized int unseen() {
+        readHistory();
+        long seen = seenAt();
+        int n = 0;
+        for (Note x : history) if (x.at > seen) n++;
+        return n;
+    }
+
+    /** Коли історію переглядали востаннє: новіше підсвічується. */
+    static synchronized long seenAt() {
+        return Long.parseLong(LauncherPrefs.getString(ServerAccount.own(HISTORY + ".seen"), "0"));
+    }
+
+    /** Прибрати одне сповіщення (на нього вже відповіли). */
+    static synchronized void forget(Note n) {
+        readHistory();
+        if (history.remove(n)) save();
+        fire();
+    }
+
+    static synchronized void historySeen() {
+        LauncherPrefs.set(ServerAccount.own(HISTORY + ".seen"), String.valueOf(System.currentTimeMillis()));
+        fire();
+    }
+
+    static synchronized void clearHistory() {
+        readHistory();
+        history.clear();
+        LauncherPrefs.set(ServerAccount.own(HISTORY), "[]");
+        fire();
+    }
+
+    private static void fire() {
+        for (Runnable r : historyListeners) SwingUtilities.invokeLater(r);
+    }
+
+    static void remember(FunIcon.Kind icon, String title, String text, Runnable click) {
+        remember(icon, title, text, click, null);
+    }
+
+    static synchronized void remember(FunIcon.Kind icon, String title, String text, Runnable click, String act) {
+        readHistory();
+        // те саме місце ще раз (три повідомлення від одного друга): один рядок з останнім текстом
+        if (act != null && NoteAct.single(act)) {
+            // 23.12.2026: в одного лоббі різні новини (хоче зайти, питає): запитання не має стирати прохання, збігатись має і заголовок
+            boolean sameTitle = act.startsWith("lobby:");
+            for (int i = history.size() - 1; i >= 0; i--) if (act.equals(history.get(i).act) && (!sameTitle || title.equals(history.get(i).title))) history.remove(i);
+        }
+        history.add(0, new Note(icon, title, text, System.currentTimeMillis(), click, act));
+        while (history.size() > HISTORY_MAX) history.remove(history.size() - 1);
+        save();
+        fire();
+    }
+
+    private static void save() {
+        try {
+            com.fasterxml.jackson.databind.ObjectMapper m = new com.fasterxml.jackson.databind.ObjectMapper();
+            com.fasterxml.jackson.databind.node.ArrayNode a = m.createArrayNode();
+            for (Note x : history) a.addObject().put("i", x.icon.name()).put("t", x.title).put("x", x.text).put("at", x.at).put("a", x.act);
+            LauncherPrefs.set(ServerAccount.own(HISTORY), m.writeValueAsString(a));
+        } catch (Exception e) {
+            log.log(Level.INFO, "notify history", e);
+        }
+    }
+
+    /*
+     * 22.12.2026: дзвіночок рахував і власні дії («Збережено в колекцію», «Скаргу надіслано»). Відповідь на щойно
+     * натиснуту кнопку: та сама картка, але коротша, без звуку, без історії і без лічильника.
+     */
+    /** Підтвердження власної дії гравця. */
+    public static JWindow done(FunIcon.Kind icon, String title, String text) {
+        return own(icon, title, text, 5000, null, null, null);
+    }
+
+    static JWindow done(FunIcon.Kind icon, String title, String text, Runnable onClick) {
+        return own(icon, title, text, 6000, onClick, null, null);
+    }
+
+    static JWindow done(FunIcon.Kind icon, String title, String text, int ms, String[] buttons, IntConsumer onButton) {
+        return own(icon, title, text, ms, null, buttons, onButton);
+    }
+
+    /** 23.12.2026: підказка лаунчера поверх гри: без звуку, без історії, видно і з «Не турбувати». */
+    static void hint(FunIcon.Kind icon, String title, String text, Runnable onClick) {
+        own(icon, title, text, 7000, onClick, null, null);
+    }
+
+    private static boolean mine;
+
+    private static JWindow own(FunIcon.Kind icon, String title, String text, int ms, Runnable onClick, String[] buttons, IntConsumer onButton) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> own(icon, title, text, ms, onClick, buttons, onButton));
+            return null;
+        }
+        mine = true;
+        try {
+            return show(icon, title, text, ms, onClick, buttons, onButton, false);
+        } finally {
+            mine = false;
+        }
+    }
+
+    private static String nextAct;
+
+    /** Сповіщення про чуже, з дією {@link NoteAct}, яка працює і з історії. */
+    static JWindow news(FunIcon.Kind icon, String title, String text, String act) {
+        return news(icon, title, text, 8000, act, null, null);
+    }
+
+    static JWindow news(FunIcon.Kind icon, String title, String text, int ms, String act, String[] buttons, IntConsumer onButton) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> news(icon, title, text, ms, act, buttons, onButton));
+            return null;
+        }
+        nextAct = act;
+        try {
+            return show(icon, title, text, ms, () -> NoteAct.open(act), buttons, onButton, true);
+        } finally {
+            nextAct = null;
+        }
+    }
+
+    private static void readHistory() {
+        // 23.12.2026: історія своя в кожного акаунта: на спільному ПК інший гравець бачив уривки чужих особистих повідомлень
+        String me = ServerAccount.savedNick();
+        if (me.equalsIgnoreCase(historyOf)) return;
+        historyOf = me;
+        history.clear();
+        try {
+            for (com.fasterxml.jackson.databind.JsonNode n : new com.fasterxml.jackson.databind.ObjectMapper().readTree(LauncherPrefs.getString(ServerAccount.own(HISTORY), "[]"))) {
+                FunIcon.Kind k;
+                try {
+                    k = FunIcon.Kind.valueOf(n.path("i").asText("CHAT"));
+                } catch (IllegalArgumentException e) {
+                    k = FunIcon.Kind.CHAT;
+                }
+                history.add(new Note(k, n.path("t").asText(""), n.path("x").asText(""), n.path("at").asLong(0), null, n.path("a").asText("")));
+            }
+        } catch (Exception e) {
+            log.log(Level.INFO, "notify history", e);
+        }
+    }
+
+
     /** Звичайне сповіщення: зникає саме за 8 с, клік відкриває {@code onClick} (може бути null). */
     public static JWindow show(FunIcon.Kind icon, String title, String text, Runnable onClick) {
         return show(icon, title, text, 8000, onClick, null, null);
@@ -80,6 +279,10 @@ public final class Toasts {
             }
             return out[0];
         }
+        // 21.12.2026: історія і «Не турбувати» (помилки дій не зберігаються, відповіді на щойно натиснуту кнопку тихі)
+        boolean support = title != null && title.equals(com.skcraft.launcher.util.SharedLocale.tr("notify.supportTitle"));
+        if (icon != FunIcon.Kind.CONFUSED && !mine) remember(icon, title, text, onClick, nextAct);
+        if (dnd() && !mine && !support && buttons == null && icon != FunIcon.Kind.CONFUSED) return new JWindow(); // не показується
         LookTheme.Palette p = LookTheme.palette();
         final JWindow w = new JWindow();
         w.setType(Window.Type.POPUP); // без кнопки на панелі задач
@@ -90,7 +293,7 @@ public final class Toasts {
             protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                com.gummer.launcher.look.Edge.pill(g2, 0, 0, getWidth(), getHeight(), 18, p.surface, p.accent);
+                com.gummer.launcher.look.Edge.pill(g2, 0, 0, getWidth(), getHeight(), 18, p.surface, p.accent, 1.6); // 23.12.2026: 1 піксель на кутах блід, і рамка здавалась обірваною
                 g2.dispose();
             }
         };
@@ -127,10 +330,24 @@ public final class Toasts {
             c.addMouseListener(click); // текст ловить мишу сам, тож слухач і на ньому
             c.setCursor(cur);
         }
-        w.setContentPane(card);
+        w.setContentPane(Emoji.host(card)); // 21.12.2026: кольорові емодзі в тексті сповіщення
         w.pack();
+        // 23.12.2026 (гаммер: «зелена обводка обривається»): форма вікна ріже кути сходинками прямо по рамці.
+        // Прозоре вікно лишає їх гладкими, форма лише там, де прозорих вікон немає
+        boolean clear = false;
         try {
-            w.setShape(new RoundRectangle2D.Double(0, 0, w.getWidth(), w.getHeight(), 18, 18));
+            if (w.getGraphicsConfiguration().getDevice().isWindowTranslucencySupported(GraphicsDevice.WindowTranslucency.PERPIXEL_TRANSLUCENT)) {
+                w.getRootPane().putClientProperty("Window.shadow", Boolean.FALSE); // Mac: без тіні навколо прозорого вікна
+                w.getRootPane().setOpaque(false);
+                ((JComponent) w.getContentPane()).setOpaque(false);
+                w.setBackground(new Color(0, 0, 0, 0));
+                clear = true;
+            }
+        } catch (RuntimeException ignored) {
+            // нижче: форма
+        }
+        try {
+            if (!clear) w.setShape(new RoundRectangle2D.Double(0, 0, w.getWidth(), w.getHeight(), 18, 18));
         } catch (RuntimeException ignored) {
             // без форми: прямі кути
         }
@@ -163,9 +380,10 @@ public final class Toasts {
         else SwingUtilities.invokeLater(r);
     }
 
-    /** Картки знизу вгору в правому нижньому куті робочої області основного екрана. */
+    /** Картки знизу вгору в правому нижньому куті робочої області: монітора з грою, а без гри основного. */
     private static void layout() {
-        GraphicsConfiguration gc = GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
+        GraphicsConfiguration gc = GameOverlay.playing();
+        if (gc == null) gc = GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
         Rectangle b = gc.getBounds();
         Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
         int right = b.x + b.width - in.right - 16;

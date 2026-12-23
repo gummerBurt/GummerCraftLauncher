@@ -38,7 +38,14 @@ public final class InstanceArt {
     private static final int BG_MAX_W = 2560, BG_MAX_H = 1440;
     private static final long MAX_SOURCE = 40L << 20;
 
-    private static final Map<String, Object[]> CACHE = new HashMap<String, Object[]>();
+    private static final Map<String, Object[]> CACHE = new java.util.LinkedHashMap<String, Object[]>(64, 0.75f, true);
+    /**
+     * 23.12.2026: фон 2560 x 1440 це 11 МБ, і фони всіх переглянутих збірок лишались у пам'яті до закриття лаунчера. Понад
+     * межу викидаються ті, яких найдовше не показували; дрібні картинки кнопок лишаються.
+     */
+    private static final long BIG = 1_000_000L, BIG_ALL = Math.min(70_000_000L, Runtime.getRuntime().maxMemory() / 6 / 3);
+    /** Файли, які саме читає інший потік. */
+    private static final Map<String, java.util.concurrent.FutureTask<BufferedImage>> LOADING = new HashMap<String, java.util.concurrent.FutureTask<BufferedImage>>();
 
     private InstanceArt() {
     }
@@ -75,36 +82,87 @@ public final class InstanceArt {
     /** Як часто перевіряти файл картинки на диску; свою картинку ставлять через setIcon/setBackground, вони скидають. */
     private static final long RECHECK_MS = 2000;
 
-    private static BufferedImage load(File f) {
-        String key = f.getAbsolutePath();
+    private static long big(Object[] c) {
+        BufferedImage i = (BufferedImage) c[2];
+        long n = i == null ? 0 : (long) i.getWidth() * i.getHeight();
+        return n >= BIG ? n : 0;
+    }
+
+    private static BufferedImage load(final File f) {
+        final String key = f.getAbsolutePath();
         long now = System.currentTimeMillis();
         Long seen = CHECKED.get(key);
         if (seen != null && now - seen < RECHECK_MS) {
+            java.util.concurrent.FutureTask<BufferedImage> busy;
             synchronized (CACHE) {
                 Object[] c = CACHE.get(key);
-                return c != null ? (BufferedImage) c[2] : null;
+                if (c != null) return (BufferedImage) c[2];
+                busy = LOADING.get(key);
             }
+            return busy == null ? null : await(busy); // 23.12.2026: досі це був «файлу немає», і на мить ставав чужий фон
         }
-        CHECKED.put(key, now);
         if (!f.isFile()) {
             synchronized (CACHE) {
                 CACHE.remove(key);
             }
+            CHECKED.put(key, now);
             return null;
         }
-        long len = f.length(), mod = f.lastModified();
+        final long len = f.length(), mod = f.lastModified();
         synchronized (CACHE) {
             Object[] c = CACHE.get(key);
-            if (c != null && (Long) c[0] == len && (Long) c[1] == mod) return (BufferedImage) c[2];
+            if (c != null && (Long) c[0] == len && (Long) c[1] == mod) {
+                CHECKED.put(key, now);
+                return (BufferedImage) c[2];
+            }
         }
+        java.util.concurrent.FutureTask<BufferedImage> task = new java.util.concurrent.FutureTask<BufferedImage>(() -> readNow(f, key, len, mod)), first;
+        synchronized (CACHE) {
+            first = LOADING.get(key);
+            if (first == null) LOADING.put(key, task);
+        }
+        CHECKED.put(key, now); // лише коли є кого чекати: інакше інший потік побачив би «файлу немає»
+        if (first != null) return await(first);
+        try {
+            task.run();
+        } finally {
+            synchronized (CACHE) {
+                LOADING.remove(key);
+            }
+        }
+        return await(task);
+    }
+
+    private static BufferedImage await(java.util.concurrent.FutureTask<BufferedImage> t) {
+        try {
+            return t.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (java.util.concurrent.ExecutionException e) {
+            return null;
+        }
+    }
+
+    private static BufferedImage readNow(File f, String key, long len, long mod) {
         BufferedImage img;
         try {
-            img = ImageIO.read(f);
+            img = f.getName().endsWith(".gif") ? com.gummer.launcher.swing.MovingImage.open(f) : null; // 22.12.2026: анімація з редактора
+            if (img == null) img = ImageIO.read(f);
         } catch (IOException | RuntimeException e) {
             img = null;
         }
         synchronized (CACHE) {
             CACHE.put(key, new Object[]{len, mod, img});
+            long all = 0;
+            for (Object[] c : CACHE.values()) all += big(c);
+            for (java.util.Iterator<Map.Entry<String, Object[]>> it = CACHE.entrySet().iterator(); all > BIG_ALL && it.hasNext(); ) {
+                Map.Entry<String, Object[]> e = it.next();
+                if (big(e.getValue()) == 0 || e.getKey().equals(key)) continue;
+                all -= big(e.getValue());
+                it.remove();
+                CHECKED.remove(e.getKey());
+            }
         }
         return img;
     }
@@ -185,6 +243,16 @@ public final class InstanceArt {
         if (dir != null) dir.mkdirs();
         File tmp = new File(target.getPath() + ".tmp");
         if (!ImageIO.write(out, "png", tmp)) throw new IOException("PNG");
+        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        CHECKED.remove(target.getAbsolutePath());
+    }
+
+    /** 22.12.2026: анімований GIF для редактора інтерфейсу як є (кадри зменшує програвач, swing.MovingImage). */
+    public static void writeMoving(byte[] gif, File target) throws IOException {
+        File dir = target.getParentFile();
+        if (dir != null) dir.mkdirs();
+        File tmp = new File(target.getPath() + ".tmp");
+        Files.write(tmp.toPath(), gif);
         Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
         CHECKED.remove(target.getAbsolutePath());
     }

@@ -90,6 +90,37 @@ public final class FriendPromo {
             addMouseListener(m);
         }
 
+        /*
+         * 21.12.2026 (гаммер: «На 26.4 треба зробити попередження що гри з другом немає і на "стікері"»): якщо під версію
+         * збірки мода для гри через інтернет ще немає, на наклейці червона стрічка «Поки немає для 26.4» і пояснення в
+         * підказці. Відповідь шукається у фоні ({@link FriendPlay#netModKnown}), до неї наклейка звичайна.
+         */
+        private Instance shown;
+        private boolean none;
+        private String version = "";
+        private boolean listening;
+
+        /** Наклейка для обраної збірки: видно лише там, де помічник працює; попередження, якщо мода під версію немає. */
+        public void showFor(Instance sel) {
+            setVisible(worth(sel));
+            shown = sel;
+            if (!listening) {
+                listening = true;
+                FriendPlay.addNetListener(() -> SwingUtilities.invokeLater(this::recheck));
+            }
+            recheck();
+        }
+
+        private void recheck() {
+            Instance sel = shown;
+            Boolean known = sel == null || !isVisible() ? null : FriendPlay.netModKnown(sel);
+            boolean was = none;
+            none = Boolean.FALSE.equals(known);
+            version = none ? FriendPlay.netVersionOf(sel) : "";
+            setToolTipText(none ? tr("friend.sticker.noneTip", version) : tr("friend.sticker.tip"));
+            if (was != none) repaint();
+        }
+
         private void setHover(boolean on) {
             angle = on ? HOVER : REST;
             scale = on ? 1.08 : 1;
@@ -150,7 +181,7 @@ public final class FriendPromo {
             g2.fill(flapA);
 
             // кругла іконка зі світінням
-            double d = 42, cx = 0, cy = y + 8 + d / 2;
+            double d = none ? 36 : 42, cx = 0, cy = y + (none ? 6 : 8) + d / 2; // 23.12.2026: стрічка не різала «З ДРУГОМ!»
             for (int i = 4; i >= 1; i--) {
                 double r = d / 2 + i * 1.6;
                 g2.setColor(new Color(255, 212, 0, 34));
@@ -163,10 +194,24 @@ public final class FriendPromo {
             // текст
             Font base = UIManager.getFont("Label.font");
             Font big = base.deriveFont(Font.BOLD, 13.5f), small = base.deriveFont(Font.BOLD, 11.5f);
-            double ty = cy + d / 2 + 16;
+            double ty = cy + d / 2 + (none ? 14 : 16);
             ty = line(g2, tr("friend.sticker.top").toUpperCase(), big, new Color(0x11, 0x11, 0x11), ty, w - 10);
             ty = line(g2, tr("friend.sticker.mid").toUpperCase(), big, new Color(0x11, 0x11, 0x11), ty + 1, w - 10);
             line(g2, tr("friend.sticker.link") + " →", small, BLUE, ty + 3, w - 8);
+            if (none) {
+                // червона стрічка навскіс через картку: під цю версію гри мода для гри через інтернет немає
+                java.awt.geom.AffineTransform at = g2.getTransform();
+                g2.rotate(Math.toRadians(-9), 0, y + h * 0.88);
+                double bh = 30, by = y + h * 0.88 - bh / 2;
+                g2.setColor(ink);
+                g2.fill(new java.awt.geom.Rectangle2D.Double(x - 12, by - 2, w + 24, bh + 4));
+                g2.setColor(new Color(0xD8, 0x2A, 0x2A));
+                g2.fill(new java.awt.geom.Rectangle2D.Double(x - 12, by, w + 24, bh));
+                Font tape = base.deriveFont(Font.BOLD, 11f);
+                double ly = line(g2, tr("friend.sticker.none").toUpperCase(), tape, Color.WHITE, by + 13, w + 4);
+                line(g2, tr("friend.sticker.noneVer", version), tape.deriveFont(Font.BOLD, 10.5f), Color.WHITE, ly, w + 4);
+                g2.setTransform(at);
+            }
         }
 
         /** Фігура разом з обведенням товщиною {@code b} назовні (для заливки, не штриха). */

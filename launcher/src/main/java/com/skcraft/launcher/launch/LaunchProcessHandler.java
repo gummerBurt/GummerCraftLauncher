@@ -137,6 +137,8 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         com.gummer.launcher.discord.DiscordPresence.gameStarted(instance, startedAt);
         // 29.11.2026: друзі бачать «Грає на Main (1.21)» чи «Грає в «Назва»»
         com.gummer.launcher.account.PlayingNow.started(instance);
+        // 21.12.2026: спільнота поверх гри (комбінація клавіш): чиє вікно зараз на передньому плані
+        com.gummer.launcher.util.RunningGame.started(process, instance);
 
         try {
             SwingUtilities.invokeAndWait(new Runnable() {
@@ -171,6 +173,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
             log.log(Level.WARNING, "Unexpected failure", e);
         }
 
+        com.gummer.launcher.util.RunningGame.ended(process);
         com.gummer.launcher.util.Uninstall.RUNNING_GAMES.decrementAndGet();
         com.gummer.launcher.util.Uninstall.RUNNING_BUILDS.remove(instance.getName());
         // 29.11.2026: час гри збірки (власник: «писати, скільки гравець на якій збірці зіграв», лише новий час)
@@ -256,7 +259,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         }
         final com.gummer.launcher.crash.CrashAnalyzer.Diagnosis crash = diagnosis;
         // 04.12.2026 (тікети #204, #205): зависла під час виходу, світ збережено: для «Помічника» і нових модів як чисте закриття
-        final boolean exitHang = crash != null && "exitHang".equals(crash.key);
+        final boolean exitHang = com.gummer.launcher.crash.CrashAnalyzer.onExit(crash); // 23.12.2026 (тікет #600): і виліт уже на виході
         if (exitHang) com.gummer.launcher.crash.RecentMods.markOk(instance, startedAt);
         // 01.12.2026: відмітка вильоту для «Помічника» («Проблем: N», рядок про останній виліт); чисте закриття прибирає
         if (instance != null) com.gummer.launcher.manage.BuildDoctor.gameEnded(instance, startedAt, exitHang ? 0 : modFail ? 1 : exitCode,

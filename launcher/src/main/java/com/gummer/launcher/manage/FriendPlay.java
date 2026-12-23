@@ -75,7 +75,7 @@ public final class FriendPlay {
         String section = com.skcraft.launcher.swing.InstanceTableModel.installedSectionOf(instance);
         if ("gummercraft".equals(section)) return Availability.LOCKED;
         if (instance.isHorizon()) return Availability.LOCKED; // 14.12.2026: «Vanilla (Rust)», агент Java йому не підходить
-        if (instance.isVanilla()) return Availability.VANILLA;
+        if (instance.isVanillaLike()) return Availability.VANILLA; // 23.12.2026: і ваніль, імпортована з .mrpack чи іншого лаунчера
         String[] l = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, instance);
         if (l == null || l.length == 0 || ModrinthBrowse.gameVersionOf(instance) == null) return Availability.LOCKED;
         return Availability.OK;
@@ -192,7 +192,8 @@ public final class FriendPlay {
         return r;
     }
 
-    private static String installOne(String slug, String game, String[] loaders, File dir, Result r) throws InterruptedException {
+    /** Поставити мод із залежностями; не вийшло повністю: прибрати поставлене і null (22.12.2026 ще й мод для схематик). */
+    public static String installOne(String slug, String game, String[] loaders, File dir, Result r) throws InterruptedException {
         List<String> conflicts = new ArrayList<String>(), missing = new ArrayList<String>(), got = new ArrayList<String>();
         // 26.11.2026: Modrinth, а якщо там немає під цю збірку, той самий мод з CurseForge (ModSources)
         ModSources.Found h;
@@ -494,6 +495,92 @@ public final class FriendPlay {
         return firstPresent(have, LAN_IDS) != null || firstPresent(have, NET_IDS) != null;
     }
 
+    // ------------------------------------------------------------------ чи є мод під версію, наперед (21.12.2026)
+
+    /*
+     * 21.12.2026 (гаммер: «На 26.4 треба зробити попередження що гри з другом немає і на "стікері" грати з другом, і в
+     * запросити. Вже кілька людей на це жалілись»). Для найновішої версії гри мода для гри через інтернет часто ще немає,
+     * а гравець дізнавався про це лише після встановлення чи відправки збірки. Тепер відповідь шукається у фоні наперед і
+     * запам'ятовується за версією гри та модлоадером: «є» на годину, «немає» на 10 хв (сайти могли бути недоступні).
+     */
+    private static final java.util.concurrent.ConcurrentHashMap<String, long[]> NET_BY_VERSION = new java.util.concurrent.ConcurrentHashMap<String, long[]>();
+    private static final java.util.concurrent.ConcurrentHashMap<String, String> NET_KEY_OF = new java.util.concurrent.ConcurrentHashMap<String, String>();
+    private static final Set<String> NET_ASKED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final List<Runnable> NET_LISTENERS = new java.util.concurrent.CopyOnWriteArrayList<Runnable>();
+
+    /** Відповідь {@link #netModKnown} змінилась (у фоновому потоці). */
+    public static void addNetListener(Runnable r) {
+        NET_LISTENERS.add(r);
+    }
+
+    /**
+     * FALSE лише тоді, коли пошук вже пройшов і мода для гри через інтернет під версію цієї збірки немає, а в самій збірці
+     * його теж немає. TRUE: є. null: ще невідомо (пошук запущено у фоні, відповідь прийде через {@link #addNetListener}),
+     * або збірка не для «Гри з другом». Будь-який потік, без мережі й диска.
+     */
+    public static Boolean netModKnown(final Instance instance) {
+        if (instance == null || !instance.isLocal() || !instance.isInstalled() || instance.peekDir() == null) return null;
+        if (FriendReady.of(instance)) return Boolean.TRUE; // мод вже стоїть
+        final String dir = instance.peekDir().getAbsolutePath();
+        String key = NET_KEY_OF.get(dir);
+        long[] v = key == null ? null : NET_BY_VERSION.get(key);
+        long now = System.currentTimeMillis();
+        if (v != null && now - v[1] < (v[0] == 1 ? 3600_000L : 600_000L)) return v[0] == 1;
+        if (NET_ASKED.add(dir)) {
+            Thread t = new Thread(() -> {
+                try {
+                    if (availability(instance) != Availability.OK) return;
+                    String game = ModrinthBrowse.gameVersionOf(instance);
+                    String[] loaders = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, instance);
+                    if (game == null || game.isEmpty() || loaders == null || loaders.length == 0) return;
+                    String k = game + "|" + loaders[0].toLowerCase(Locale.ROOT);
+                    NET_KEY_OF.put(dir, k);
+                    long[] had = NET_BY_VERSION.get(k);
+                    if (had == null || System.currentTimeMillis() - had[1] >= (had[0] == 1 ? 3600_000L : 600_000L)) {
+                        boolean ok = netModExists(instance);
+                        NET_BY_VERSION.put(k, new long[]{ok ? 1 : 0, System.currentTimeMillis()});
+                        log.info("Friend play mod for " + k + ": " + (ok ? "found" : "none on Modrinth or CurseForge"));
+                    }
+                    for (Runnable r : NET_LISTENERS) r.run();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (RuntimeException e) {
+                    log.log(java.util.logging.Level.FINE, "Friend play mod lookup failed", e);
+                } finally {
+                    NET_ASKED.remove(dir);
+                }
+            }, "GummerCraft friend mod lookup");
+            t.setDaemon(true);
+            t.start();
+        }
+        return v == null ? null : v[0] == 1; // застаріла відповідь, доки шукаємо нову
+    }
+
+    /** Версія гри збірки для тексту попередження («26.4»), без диска, якщо вже питали {@link #netModKnown}. */
+    public static String netVersionOf(Instance instance) {
+        String key = instance == null || instance.peekDir() == null ? null : NET_KEY_OF.get(instance.peekDir().getAbsolutePath());
+        return key == null ? "" : key.substring(0, key.indexOf('|'));
+    }
+
+    /**
+     * 21.12.2026: чи знайдеться мод для гри через інтернет під цю збірку, тим самим пошуком, що і в {@link #setup}
+     * (Modrinth, потім CurseForge), нічого не встановлюючи. Оверлей питає це до того, як закрити гру заради мода: для
+     * найновішої версії гри мода часто ще немає, і тоді закривати гру даремно. false і тоді, коли обидва сайти недоступні.
+     * Мережа, не з потоку інтерфейсу.
+     */
+    public static boolean netModExists(Instance instance) throws InterruptedException {
+        File dir = InstanceMods.modsDir(instance);
+        String[] quic = quicElsewhere(dir);
+        if (quic != null && quic[1] != null) return true; // Luna несе e4mc у собі
+        String game = ModrinthBrowse.gameVersionOf(instance);
+        String[] loaders = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, instance);
+        for (String slug : NET_MODS) {
+            if (disabledHere(dir, slug)) continue;
+            if (ModSources.find(slug, ModrinthBrowse.Kind.MOD, game, loaders) != null) return true;
+        }
+        return false;
+    }
+
     /**
      * 26.11.2026 (власник: кнопка «Видалити моди мультиплеєра», «про всяк»): моди для гри з другом у збірці, увімкнені
      * чи вимкнені: LAN (LAN World Plug-n-Play, OfflineLAN, LAN Server Properties, ...), через інтернет (e4all, e4mc,
@@ -609,7 +696,8 @@ public final class FriendPlay {
         return info.name != null ? info.name : jar.getName();
     }
 
-    private static Set<String> installedIds(Instance instance) {
+    /** Id увімкнених модів збірки разом з вкладеними. */
+    public static Set<String> installedIds(Instance instance) {
         Set<String> have = new HashSet<String>();
         for (InstanceMods.Mod m : InstanceMods.list(instance)) {
             if (m.file.getName().endsWith(InstanceMods.DISABLED)) continue;

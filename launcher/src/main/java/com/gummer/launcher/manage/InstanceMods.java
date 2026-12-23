@@ -176,7 +176,7 @@ public final class InstanceMods {
                     new java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
                         @Override
                         public java.nio.file.FileVisitResult visitFile(java.nio.file.Path p, java.nio.file.attribute.BasicFileAttributes a) {
-                            if (a.isRegularFile()) {
+                            if (com.gummer.launcher.util.CloudFiles.isFile(p, a)) { // 23.12.2026 (тікет #603): і файли OneDrive
                                 out.add(new Snap(dir, p.getFileName().toString(), a.size(), a.lastModifiedTime().toMillis(), a.creationTime().toMillis()));
                             }
                             return java.nio.file.FileVisitResult.CONTINUE;
@@ -191,6 +191,25 @@ public final class InstanceMods {
             return dir.listFiles(); // як раніше
         }
         return out.toArray(new File[0]);
+    }
+
+    /**
+     * 23.12.2026 (тікет #594): увімкнені jar з {@code mods/<версія гри>}. Forge до 1.12.2 вантажить їх нарівні з mods, а
+     * Thaumcraft, Treecapitator та інші (DepLoader) самі качають туди Baubles і bspkrsCore. У списку модів їх немає, бо
+     * гравець їх не ставив, але мод у збірці є: ні «зайвий конфіг», ні «бракує мода» про нього казати не можна.
+     */
+    static List<File> versionMods(Instance instance) {
+        return versionMods(modsDir(instance), PreLaunchCheck.loaderOf(instance), ModrinthBrowse.gameVersionOf(instance));
+    }
+
+    static List<File> versionMods(File mods, String loader, String game) {
+        List<File> out = new ArrayList<File>();
+        if (!"forge".equals(loader) || game == null || !game.matches("1[.]([1-9]|1[0-2])([.][0-9]+)?")) return out;
+        File[] files = listSnapped(new File(mods, game));
+        if (files != null) for (File f : files) {
+            if (isModFile(f) && !f.getName().toLowerCase(Locale.ROOT).endsWith(DISABLED)) out.add(f);
+        }
+        return out;
     }
 
     /** Моди в теці mods (без підтек: туди Forge кладе бібліотеки за версією гри), за назвою. */

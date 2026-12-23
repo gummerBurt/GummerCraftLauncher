@@ -45,6 +45,7 @@ public class FeatureSelectionDialog extends JDialog {
         setTitle(SharedLocale.tr("features.title"));
         initComponents();
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        com.gummer.launcher.ui.UiHooks.skin(this);
         setSize(new Dimension(1099, 590));
         setResizable(false);
         setLocationRelativeTo(owner);
@@ -54,10 +55,11 @@ public class FeatureSelectionDialog extends JDialog {
 
     private void initComponents() {
         // configure install button
-        installButton.setFont(installButton.getFont().deriveFont(Font.BOLD, 24));
+        installButton.setFont(installButton.getFont().deriveFont(Font.BOLD, 15f));
+        getRootPane().setDefaultButton(installButton);
         installButton.setHorizontalTextPosition(SwingConstants.LEFT);
         installButton.setVerticalTextPosition(SwingConstants.CENTER);
-        installButton.setMargin(new Insets(3, 12, 4, 12));
+        installButton.setMargin(new Insets(9, 18, 9, 18));
         installButton.setForeground(Color.WHITE);
 
         // configure scrollPanel model

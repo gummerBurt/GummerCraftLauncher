@@ -70,7 +70,6 @@ final class AccountChip extends JPanel {
         lines.add(text, "wmin 0");
         add(lines, "growx, wmin 0");
         setToolTipText(tr("tooltip.serverAccount"));
-        FriendBadge.follow(this); // 30.11.2026: число новин від друзів, як на «Підтримці»
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         addMouseListener(new MouseAdapter() {
             @Override
@@ -204,27 +203,5 @@ final class AccountChip extends JPanel {
         SkinChip.paintGlassChip(g2, this, hover); // дизайн 1.35: як у «Змінити скін»
         g2.dispose();
         super.paintComponent(g);
-    }
-
-    /** 30.11.2026: червоне число (заявки, запрошення, повідомлення від друзів) поверх тексту плашки. */
-    @Override
-    protected void paintChildren(Graphics g) {
-        super.paintChildren(g);
-        Graphics2D g2 = (Graphics2D) g.create();
-        try {
-            FriendBadge.paint(this, g2, new Color(0x1A, 0x1A, 0x1A));
-        } finally {
-            g2.dispose();
-        }
-    }
-
-    @Override
-    public String getToolTipText() {
-        return FriendBadge.tooltip(super.getToolTipText());
-    }
-
-    @Override
-    public Insets getInsets() {
-        return FriendBadge.insets(this, super.getInsets());
     }
 }

@@ -4,6 +4,9 @@
 
 package com.gummer.launcher.dialog;
 
+import com.formdev.flatlaf.util.UIScale;
+import com.gummer.launcher.look.LookTheme;
+import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.support.SupportMessage;
 import com.gummer.launcher.support.SupportService;
 import com.gummer.launcher.support.SupportState;
@@ -13,7 +16,6 @@ import lombok.extern.java.Log;
 import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
-import javax.swing.event.HyperlinkEvent;
 import java.awt.*;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -28,6 +30,9 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  * 1.32: вікно «Підтримка». Спершу форма звернення (нік, тема, текст, контакт, лог), після відправки - чат цієї
  * розмови: відповіді адмінів з Chatwoot, можна дописувати. Поки вікно відкрите, нові повідомлення перевіряються
  * кожні {@link #POLL_MS} мс.
+ * <p>22.12.2026 (гаммер, фото з Linux: «Ось який інтерфейс ... у Вемчика», кнопки зрізані знизу вікна): розмір вікна був
+ * сталий, 560 на 640, а з більшими шрифтами вміст вищий. Тепер вікно за вмістом, кнопки окремо від решти і видні завжди,
+ * а форма прокручується, лише якщо не влазить на екран. Розмова бульбашками, як в особистих повідомленнях.
  */
 @Log
 public class SupportDialog extends JDialog {
@@ -39,31 +44,45 @@ public class SupportDialog extends JDialog {
 
     private final SupportService service;
     private final Supplier<Instance> selectedInstance;
-    private final CardLayout cards = new CardLayout();
-    private final JPanel root = new JPanel(cards);
+    private final JPanel root = new JPanel(new BorderLayout());
+    private final JPanel form, chat;
 
     // форма
     private final JTextField nickField = new JTextField();
     private final JComboBox<String> topicBox = new JComboBox<String>();
-    private final JTextArea textArea = new JTextArea(7, 40);
+    private final JTextArea textArea = new JTextArea();
     private final JTextField contactField = new JTextField();
-    private final JCheckBox logsCheck = new JCheckBox(tr("support.attachLogs"), true);
-    private final JLabel formError = com.gummer.launcher.look.Loading.autoDots(new JLabel(" ")); // 14.12.2026 (гаммер: «три крапочки ... всюди, де це треба»): «...» у тексті стає крапками, що біжать
+    private final JCheckBox logsCheck = new JCheckBox("", true);
+    /** Що не так: переноситься на кілька рядків (в один рядок довга підказка обрізалась). */
+    private final JTextArea formError = KidUi.text("", 13f, false);
+    private final JLabel formStatus = com.gummer.launcher.look.Loading.autoDots(new JLabel(" ")); // 14.12.2026 (гаммер: «три крапочки ... всюди, де це треба»): «...» у тексті стає крапками, що біжать
     private final JButton sendButton = new JButton(tr("support.send"));
     private final JButton toChatButton = new JButton();
 
     // чат
-    private final JLabel chatTitle = new JLabel();
     /** 20.11.2026: «адміністрація вже відповіла» над чатом, коли звіт з вікна вильоту чекає, а відповідь не прочитана. */
-    private final JTextArea chatBanner = wrapText("", false);
+    private final JTextArea chatBanner = KidUi.text("", 13f, false);
     /** 20.11.2026: текст і тема звіту з вікна вильоту, поки гравець читає відповідь (форма їх не губить). */
     private String pendingText;
     /** 11.12.2026: збірка звернення з вікна вильоту (null: вибрана в списку). */
     private Instance pendingInstance;
     private String pendingTopic;
-    private final JEditorPane chatPane = new JEditorPane("text/html", "");
-    private final JTextArea replyArea = new JTextArea(3, 40);
+    private final CommunityDock.Rows talk = new CommunityDock.Rows();
+    private final JScrollPane talkScroll = DockView.scroll(talk);
+    private final JTextArea replyArea = new JTextArea() {
+        @Override
+        protected void paintComponent(Graphics g0) {
+            super.paintComponent(g0);
+            if (getDocument().getLength() > 0) return;
+            Graphics2D g = DockUi.smooth(g0);
+            g.setFont(getFont());
+            g.setColor(LookTheme.palette().text3);
+            g.drawString(tr("support.replyHint"), getInsets().left, getInsets().top + g.getFontMetrics().getAscent());
+            g.dispose();
+        }
+    };
     private final JButton replyButton = new JButton(tr("support.reply"));
+    private final JTextArea chatError = KidUi.text("", 13f, false);
     private final JLabel chatStatus = com.gummer.launcher.look.Loading.autoDots(new JLabel(" ")); // 14.12.2026 (гаммер: «три крапочки ... всюди, де це треба»): «...» у тексті стає крапками, що біжать
     private final Timer poll = new Timer(POLL_MS, e -> {
         if (com.gummer.launcher.account.Push.support() && System.currentTimeMillis() - refreshedAt() < PUSH_SAFETY_MS) return;
@@ -120,6 +139,7 @@ public class SupportDialog extends JDialog {
         if (open == null || !open.isDisplayable()) {
             open = new SupportDialog(owner, service, selectedInstance);
         }
+        open.usual();
         open.pendingInstance = instance;
         open.pendingTopic = topic;
         open.pendingText = text;
@@ -141,7 +161,9 @@ public class SupportDialog extends JDialog {
                         if (get() > 0 && d.isDisplayable()) {
                             d.showChat();
                             d.chatBanner.setText(tr("support.unreadBeforeNew"));
+                            DockUi.fixed(d.chatBanner, W);
                             d.chatBanner.setVisible(true);
+                            d.fit(d.chat, false);
                         }
                     } catch (Exception e) {
                         log.log(Level.INFO, "Support: could not check replies before a new report: " + e);
@@ -161,22 +183,62 @@ public class SupportDialog extends JDialog {
         }
     }
 
+    /** 23.12.2026: звернення це замовлення з «Крамнички»: що зробити, коли його надіслано. */
+    private Runnable ordered;
+
+    /**
+     * 23.12.2026: щойно відкрита форма ({@link #showPrefilled}) це замовлення: свій заголовок, без логів і без схожих тем.
+     * {@code sent}: у потоці інтерфейсу, коли сервер прийняв звернення. {@code back}: вікно, що стає активним після
+     * закриття звернення (Windows вмикав головне вікно, і Esc «Крамничку» вже не закривав).
+     */
+    static void order(Runnable sent, final Window back) {
+        if (open == null || !open.isDisplayable()) return;
+        open.ordered = sent;
+        open.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosed(java.awt.event.WindowEvent e) {
+                e.getWindow().removeWindowListener(this);
+                SwingUtilities.invokeLater(() -> {
+                    if (!back.isShowing()) return;
+                    back.toFront();
+                    back.requestFocus();
+                });
+            }
+        });
+        open.logsCheck.setSelected(false);
+        open.logs.setVisible(false);
+        open.head(tr("shop.order.title"), tr("shop.order.intro"), FunIcon.Kind.SHOP);
+        open.similarFor = open.textArea.getText().trim();
+        if (open.root.getComponentCount() > 0 && open.root.getComponent(0) == open.form) open.fit(open.form, true);
+    }
+
+    /** Звичайне звернення після замовлення. */
+    private void usual() {
+        if (ordered == null) return;
+        ordered = null;
+        logsCheck.setSelected(true);
+        logs.setVisible(true);
+        head(tr("support.formTitle"), tr("support.intro"), FunIcon.Kind.CHAT);
+    }
+
+    private final JPanel formHead = new JPanel(new BorderLayout());
+    private JPanel logs;
+
+    private void head(String title, String sub, FunIcon.Kind icon) {
+        formHead.setOpaque(false);
+        formHead.removeAll();
+        formHead.add(DockUi.head(icon, title, sub, W));
+    }
+
     private SupportDialog(Window owner, SupportService service, Supplier<Instance> selectedInstance) {
         super(owner, tr("support.title"), ModalityType.MODELESS);
         this.service = service;
         this.selectedInstance = selectedInstance;
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
-        root.add(buildForm(), "form");
-        root.add(buildChat(), "chat");
+        form = buildForm();
+        chat = buildChat();
         setContentPane(root);
-        // 16.11.2026: під розмір екрана і стиль вигляду лаунчера
-        Dimension size = com.gummer.launcher.look.LookTheme.fitToScreen(this, 560, 640, 440, 420);
-        setSize(size);
-        setMinimumSize(new Dimension(Math.min(440, size.width), Math.min(420, size.height)));
-        com.gummer.launcher.look.LookUi.primary(sendButton);
-        com.gummer.launcher.look.LookUi.primary(replyButton);
-        com.gummer.launcher.look.LookUi.decorate(this, owner);
-        setLocationRelativeTo(owner);
+        LookUi.decorate(this, owner);
         // 30.11.2026: відповіді, що прийшли, поки вікно було у фоні, прочитані, щойно гравець до нього повернувся
         addWindowListener(new java.awt.event.WindowAdapter() {
             @Override
@@ -191,6 +253,7 @@ public class SupportDialog extends JDialog {
         } else {
             showForm();
         }
+        LookUi.center(this, owner);
     }
 
     /** 19.12.2026, тест гаммера (158): ввійшли в інший акаунт з відкритим вікном: його розмова або форма, а не чужа. */
@@ -200,7 +263,7 @@ public class SupportDialog extends JDialog {
         if (!isDisplayable()) return;
         shownMaxId = -1;
         chatLoaded = false;
-        chatPane.setText("");
+        talk.removeAll();
         replyArea.setText("");
         if (service.hasConversation()) showChat();
         else showForm();
@@ -216,61 +279,147 @@ public class SupportDialog extends JDialog {
 
     // ------------------------------------------------------------------ форма
 
-    /** Текст, що переноситься по ширині вікна (JLabel з html-шириною в px ламався при масштабі Windows). */
-    private static JTextArea wrapText(String text, boolean small) {
-        JTextArea a = new JTextArea(text);
+    /** Ширина вмісту; з більшими шрифтами (Linux, масштаб) вікно ширше разом з ними. */
+    private static final int W = UIScale.scale(540);
+
+    /** Вміст форми: на всю висоту вікна, а не влазить, то прокручується. */
+    private static final class Page extends CommunityDock.Rows {
+        Page(LayoutManager l) {
+            setLayout(l);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return getParent() != null && getParent().getHeight() > getPreferredSize().height;
+        }
+    }
+
+    private static JLabel label(String key) {
+        return DockUi.plain(tr(key), 12.5f, true, LookTheme.palette().text2);
+    }
+
+    private static JTextArea wrapped(String text, float size, int w) {
+        return DockUi.fixed(KidUi.text(text, size, true), w);
+    }
+
+    private static void writable(JTextArea a, Font f) {
         a.setLineWrap(true);
         a.setWrapStyleWord(true);
-        a.setEditable(false);
-        a.setFocusable(false);
-        a.setOpaque(false);
-        a.setBorder(null);
-        a.setFont(UIManager.getFont(small ? "small.font" : "Label.font"));
-        a.setForeground(UIManager.getColor("Label.foreground"));
-        return a;
+        a.setFont(f);
+        a.setMargin(new Insets(8, 10, 8, 10));
+        // Tab веде до наступного поля, а не ставить відступ
+        a.setFocusTraversalKeys(KeyboardFocusManager.FORWARD_TRAVERSAL_KEYS, null);
+        a.setFocusTraversalKeys(KeyboardFocusManager.BACKWARD_TRAVERSAL_KEYS, null);
+    }
+
+    /** Сторінка вікна: {@code middle} забирає вільну висоту, {@code bottom} (кнопки) видно завжди. */
+    private static JPanel page(JComponent middle, JPanel bottom) {
+        JPanel p = new JPanel(new BorderLayout());
+        p.setOpaque(false);
+        p.add(middle);
+        bottom.setOpaque(false);
+        p.add(bottom, BorderLayout.SOUTH);
+        return p;
     }
 
     private JPanel buildForm() {
-        JPanel p = new JPanel(new MigLayout("insets 18 20 16 20, wrap 1, fill", "[0:0:,grow,fill]", "")); // 20.11.2026: fill, щоб поле питання забирало зайву висоту
-        JLabel title = new JLabel(tr("support.formTitle"));
-        title.putClientProperty("FlatLaf.styleClass", "h2");
-        p.add(title, "gapbottom 4");
-        p.add(wrapText(tr("support.intro"), false), "gapbottom 8");
+        LookTheme.Palette pal = LookTheme.palette();
+        Page p = new Page(new MigLayout("insets 18 20 6 20, wrap 1, fill, gap 0 0, hidemode 3", "[" + W + "::,grow,fill]", ""));
+        head(tr("support.formTitle"), tr("support.intro"), FunIcon.Kind.CHAT);
+        p.add(formHead, "gapbottom 14");
 
-        p.add(new JLabel(tr("support.nick")));
-        nickField.putClientProperty("JTextField.placeholderText", tr("support.nickHint"));
-        p.add(nickField, "gapbottom 6");
-
-        p.add(new JLabel(tr("support.topic")));
+        JPanel two = new JPanel(new MigLayout("insets 0, gap 14 6, fillx", "[0:0:,grow 50,fill][0:0:,grow 50,fill]", ""));
+        two.setOpaque(false);
+        two.add(label("support.nick"));
+        two.add(label("support.topic"), "wrap");
+        two.add(AccountUi.field(nickField, tr("support.nickHint")), "hmin 38");
         for (String t : SupportService.TOPICS) topicBox.addItem(t);
-        p.add(topicBox, "gapbottom 6");
+        topicBox.setFont(nickField.getFont());
+        two.add(topicBox, "hmin 38");
+        p.add(two, "gapbottom 12");
 
-        p.add(new JLabel(tr("support.text")));
-        textArea.setLineWrap(true);
-        textArea.setWrapStyleWord(true);
-        p.add(new JScrollPane(textArea), "h 120::, grow, pushy, gapbottom 6"); // 20.11.2026: без порожнечі під «Надіслати»
+        p.add(label("support.text"), "gapbottom 6");
+        writable(textArea, nickField.getFont());
+        p.add(new JScrollPane(textArea), "h " + UIScale.scale(104) + ":" + UIScale.scale(150) + ":, grow, pushy, gapbottom 12");
 
-        p.add(new JLabel(tr("support.contact")));
-        contactField.putClientProperty("JTextField.placeholderText", tr("support.contactHint"));
-        p.add(contactField, "gapbottom 6");
+        p.add(label("support.contact"), "gapbottom 6");
+        p.add(AccountUi.field(contactField, tr("support.contactHint")), "hmin 38, gapbottom 12");
 
-        logsCheck.setToolTipText(tr("support.attachLogsTooltip"));
-        p.add(logsCheck);
-        JTextArea privacy = wrapText(tr("support.privacy"), true);
-        p.add(privacy, "gapbottom 6");
+        logs = LookUi.card("insets 10 14 10 12, gap 12 2, fillx", "[grow,fill][]", "[]0[]");
+        logs.add(LookUi.title(tr("support.attachLogs"), 13.5f));
+        logsCheck.setOpaque(false);
+        logsCheck.getAccessibleContext().setAccessibleName(tr("support.attachLogs"));
+        logs.add(logsCheck, "spany 2, wrap");
+        logs.add(wrapped(tr("support.attachLogsTooltip"), 12f, W - 26 - 12 - logsCheck.getPreferredSize().width), "wmin 0");
+        logs.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        logs.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                logsCheck.doClick();
+            }
+        });
+        p.add(logs, "gapbottom 10");
+        p.add(wrapped(tr("support.privacy"), 12f, W), "wmin 0");
 
-        formError.setForeground(new Color(0xE0, 0x6C, 0x6C));
-        p.add(formError);
-
-        JPanel buttons = new JPanel(new MigLayout("insets 0, fillx", "[]push[]", ""));
-        buttons.setOpaque(false);
+        JPanel bottom = new JPanel(new MigLayout("insets 6 20 16 20, wrap 1, gap 0 6, hidemode 3", "[0:0:,grow,fill]", ""));
+        formError.setForeground(pal.danger);
+        formError.setVisible(false);
+        formStatus.setForeground(pal.text2);
+        formStatus.setVisible(false);
+        bottom.add(formError, "wmin 0");
+        bottom.add(formStatus, "wmin 0");
         toChatButton.addActionListener(e -> showChat());
-        buttons.add(toChatButton, "hidemode 3");
-        sendButton.putClientProperty("FlatLaf.styleClass", "large");
         sendButton.addActionListener(e -> submit());
-        buttons.add(sendButton, "cell 1 0");
-        p.add(buttons, "gaptop 6");
-        return p;
+        bottom.add(buttons(toChatButton, sendButton));
+        return page(DockView.scroll(p), bottom);
+    }
+
+    /** Побічна кнопка ліворуч, головна праворуч. Висота росте разом зі шрифтом. */
+    private static JPanel buttons(JButton side, JButton main) {
+        JPanel b = new JPanel(new MigLayout("insets 0, fillx, hidemode 3", "[]push[]", ""));
+        b.setOpaque(false);
+        b.add(LookUi.secondary(side), "cell 0 0, hmin 36");
+        b.add(LookUi.primary(main), "cell 1 0, hmin 36, wmin " + UIScale.scale(130));
+        return b;
+    }
+
+    /** Під кнопками форми: помилка чи що зараз робиться (null: нічого). Вікно підростає, щоб текст було видно. */
+    private void say(String error, String status) {
+        formError.setText(error == null ? "" : error);
+        if (error != null) DockUi.fixed(formError, Math.max(W, form.getWidth() - 40));
+        formError.setVisible(error != null);
+        formStatus.setText(status == null ? " " : status);
+        formStatus.setVisible(status != null);
+        if (isShowing() && form.isShowing()) fit(form, false);
+    }
+
+    /**
+     * Показати сторінку. Вікно за її вмістом, але не вище екрана: зайве прокручується, кнопки лишаються.
+     * {@code open}: сторінка щойно відкрита; інакше вікно лише росте (його розмір міг вибрати гравець).
+     */
+    private void fit(JPanel page, boolean open) {
+        if (root.getComponentCount() == 0 || root.getComponent(0) != page) {
+            root.removeAll();
+            root.add(page);
+        }
+        GraphicsConfiguration gc = getGraphicsConfiguration();
+        Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
+        int most = (int) ((gc.getBounds().height - in.top - in.bottom) * 0.92) - UIScale.scale(32);
+        setMinimumSize(null);
+        page.setPreferredSize(null);
+        Dimension want = page.getPreferredSize();
+        int w = want.width, h = Math.min(want.height, most);
+        if (h < want.height) w += UIScale.scale(14); // місце смуги прокрутки
+        if (!open) {
+            w = Math.max(w, page.getWidth());
+            h = Math.max(h, page.getHeight());
+        }
+        page.setPreferredSize(new Dimension(w, h));
+        if (isShowing()) DockUi.refit(this);
+        else pack();
+        setMinimumSize(new Dimension(Math.min(getWidth(), want.width), Math.min(getHeight(), UIScale.scale(420))));
+        root.revalidate();
+        root.repaint();
     }
 
     private void showForm() {
@@ -283,11 +432,37 @@ public class SupportDialog extends JDialog {
         if (pendingTopic != null && SupportService.TOPICS.contains(pendingTopic)) topicBox.setSelectedItem(pendingTopic);
         textArea.setText(pendingText != null ? pendingText : "");
         textArea.setCaretPosition(0);
-        formError.setText(" ");
+        say(null, null);
         toChatButton.setVisible(service.hasConversation());
         toChatButton.setText(tr("support.backToChatAll"));
-        cards.show(root, "form");
+        fit(form, true);
         SwingUtilities.invokeLater(textArea::requestFocusInWindow);
+    }
+
+    /** Текст звернення, для якого схожі теми форуму вже показано (вдруге не питати). */
+    private String similarFor;
+
+    /** Схожі вирішені теми «Допомоги». true: однаково писати в підтримку; false: гравець відкрив тему чи скасував. */
+    private boolean askSimilar(java.util.List<com.gummer.launcher.account.Forum.Topic> l) {
+        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 6", "[" + UIScale.scale(420) + "!,fill]", ""));
+        p.setOpaque(false);
+        p.add(KidUi.dialogText(tr("support.similarText"), 420), "wmin 0, gapbottom 4");
+        for (final com.gummer.launcher.account.Forum.Topic t : l) {
+            final JButton b = LookUi.secondary(new JButton(t.title, new FunIcon(FunIcon.Kind.CHECK, 18)));
+            b.putClientProperty("html.disable", Boolean.TRUE); // назву пише гравець
+            b.setHorizontalAlignment(SwingConstants.LEFT);
+            b.setToolTipText(tr("support.similarOpen"));
+            b.addActionListener(e -> {
+                Window w = SwingUtilities.getWindowAncestor(b);
+                if (w != null) w.dispose();
+                CommunityDock.openTopic(t.tid);
+            });
+            p.add(b, "wmin 0, hmin 34");
+        }
+        LookUi.freeze(p); // 23.12.2026: без розміру наперед NPE «xTotal is null»: вікна немає, і звернення не йшло взагалі
+        Object[] opts = {tr("support.similarAnyway"), tr("button.cancel")};
+        int r = JOptionPane.showOptionDialog(this, p, tr("support.similarTitle"), JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, opts, opts[1]);
+        return r == 0;
     }
 
     /** 06.12.2026: відповіді перевірки «Забув пароль?» замість номера розмови (номери Chatwoot додатні). */
@@ -301,15 +476,51 @@ public class SupportDialog extends JDialog {
         String err = SupportService.validate(nick, topic, text);
         if (err == null) err = service.rateLimitError();
         if (err != null) {
-            formError.setText(tr(err));
+            say(tr(err), null);
             return;
         }
         final boolean logs = logsCheck.isSelected();
         final Instance selected = pendingInstance != null ? pendingInstance : selectedInstance.get();
         final boolean password = SupportService.isPasswordText(text);
+        // 21.12.2026 (гаммер: «Перед тікетом лаунчер показує схожі вирішені теми»): раз на текст звернення спершу «Допомога»
+        // форуму; знайшлось вирішене: гравець може відкрити тему або все одно написати. Форум не відповів: пишемо як раніше
+        if (!password && !text.trim().equals(similarFor)) {
+            final String q = text.trim();
+            sendButton.setEnabled(false);
+            say(null, tr("support.similarLooking"));
+            new SwingWorker<java.util.List<com.gummer.launcher.account.Forum.Topic>, Void>() {
+                @Override
+                protected java.util.List<com.gummer.launcher.account.Forum.Topic> doInBackground() {
+                    java.util.List<com.gummer.launcher.account.Forum.Topic> out = new java.util.ArrayList<com.gummer.launcher.account.Forum.Topic>();
+                    try {
+                        for (com.gummer.launcher.account.Forum.Topic t : com.gummer.launcher.account.Forum.similar(q, com.gummer.launcher.account.Forum.HELP)) {
+                            if (t.solved > 0 && out.size() < 3) out.add(t);
+                        }
+                    } catch (java.io.IOException e) {
+                        log.log(Level.INFO, "Support: forum similar failed: " + e);
+                    }
+                    return out;
+                }
+
+                @Override
+                protected void done() {
+                    sendButton.setEnabled(true);
+                    say(null, null);
+                    similarFor = q;
+                    java.util.List<com.gummer.launcher.account.Forum.Topic> l;
+                    try {
+                        l = get();
+                    } catch (Exception e) {
+                        l = java.util.Collections.emptyList();
+                    }
+                    if (l.isEmpty() || askSimilar(l)) submit();
+                }
+            }.execute();
+            return;
+        }
         // нік акаунта, від якого забуто пароль, з тексту звернення (поле «Нік» може бути іншим акаунтом лаунчера)
         final String forgotNick = password ? SupportService.passwordNick(text) : null;
-        formError.setText(tr(password ? "support.passwordChecking" : "support.sending"));
+        say(null, tr(password ? "support.passwordChecking" : "support.sending"));
         sendButton.setEnabled(false);
         new SwingWorker<Integer, Void>() {
             @Override
@@ -338,12 +549,12 @@ public class SupportDialog extends JDialog {
                 try {
                     int conv = get();
                     if (conv == NO_ACCOUNT) {
-                        formError.setText(" ");
+                        say(null, null);
                         if (ServerAccountDialog.askCreateAccount(SupportDialog.this, forgotNick)) dispose();
                         return;
                     }
                     if (conv == NEED_INFO) {
-                        formError.setText(tr("support.passwordNeedInfo"));
+                        say(tr("support.passwordNeedInfo"), null);
                         textArea.requestFocusInWindow();
                         textArea.setCaretPosition(textArea.getDocument().getLength());
                         return;
@@ -351,11 +562,14 @@ public class SupportDialog extends JDialog {
                     pendingText = null;
                     pendingTopic = null;
                     pendingInstance = null;
+                    Runnable sent = ordered;
+                    usual();
+                    if (sent != null) sent.run();
                     shownMaxId = -1;
                     showChat();
                 } catch (InterruptedException | ExecutionException e) {
                     log.log(Level.WARNING, "Support: submit failed", e);
-                    formError.setText(failText(e));
+                    say(failText(e), null);
                 }
             }
         }.execute();
@@ -379,56 +593,54 @@ public class SupportDialog extends JDialog {
     // ------------------------------------------------------------------ чат
 
     private JPanel buildChat() {
-        JPanel p = new JPanel(new MigLayout("insets 16 18 14 18, wrap 1, fill", "[0:0:,grow,fill]", "[][][grow,fill][][][]"));
-        chatTitle.putClientProperty("FlatLaf.styleClass", "h3");
-        p.add(chatTitle);
+        LookTheme.Palette pal = LookTheme.palette();
+        JPanel p = new JPanel(new MigLayout("insets 18 20 0 20, wrap 1, fill, gap 0 0, hidemode 3", "[" + W + "::,grow,fill]", "[][][grow,fill]"));
+        p.setOpaque(false);
+        p.add(DockUi.head(FunIcon.Kind.CHAT, tr("support.chatTitleAll"), tr("support.chatNote"), W), "gapbottom 10");
         chatBanner.setOpaque(true);
         // 18.12.2026: суцільний колір: під напівпрозорим тлом непрозорого поля Swing лишає сміття попереднього малювання
-        chatBanner.setBackground(CommunityDock.mix(com.gummer.launcher.look.LookTheme.palette().surface, new Color(0xFFC107), 60 / 255f));
-        chatBanner.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
+        chatBanner.setBackground(CommunityDock.mix(pal.surface, new Color(0xFFC107), 60 / 255f));
+        chatBanner.setForeground(pal.text);
+        chatBanner.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
         chatBanner.setVisible(false);
-        p.add(chatBanner, "hidemode 3, gapbottom 4");
-        JTextArea note = wrapText(tr("support.chatNote"), true);
-        p.add(note, "gapbottom 4");
+        p.add(chatBanner, "wmin 0, gapbottom 8");
+        p.add(talkScroll, "grow, push, h " + UIScale.scale(120) + ":" + UIScale.scale(340) + ":");
 
-        chatPane.setEditable(false);
-        com.gummer.launcher.look.MacHtml.prepare(chatPane);
-        chatPane.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
-        chatPane.addHyperlinkListener(e -> {
-            if (e.getEventType() == HyperlinkEvent.EventType.ACTIVATED && e.getURL() != null) {
-                SwingHelper.openURL(e.getURL().toString(), this);
-            }
-        });
-        p.add(new JScrollPane(chatPane), "grow, push");
-
-        replyArea.setLineWrap(true);
-        replyArea.setWrapStyleWord(true);
-        replyArea.putClientProperty("JTextField.placeholderText", tr("support.replyHint"));
-        p.add(new JScrollPane(replyArea), "h 60::, gaptop 6");
-        p.add(chatStatus);
-
-        JPanel buttons = new JPanel(new MigLayout("insets 0, fillx", "[]push[]", ""));
-        buttons.setOpaque(false);
+        JPanel bottom = new JPanel(new MigLayout("insets 8 20 16 20, wrap 1, gap 0 6, hidemode 3", "[0:0:,grow,fill]", ""));
+        writable(replyArea, UIManager.getFont("Label.font").deriveFont(14f));
+        replyArea.getAccessibleContext().setAccessibleName(tr("support.replyHint"));
+        bottom.add(new JScrollPane(replyArea), "h " + UIScale.scale(68) + "!");
+        chatError.setForeground(pal.danger);
+        chatError.setVisible(false);
+        bottom.add(chatError, "wmin 0");
+        chatStatus.setForeground(pal.text2);
+        bottom.add(chatStatus, "wmin 0");
         JButton newButton = new JButton(tr("support.newRequest"));
         newButton.addActionListener(e -> showForm());
-        buttons.add(newButton);
         replyButton.addActionListener(e -> reply());
-        buttons.add(replyButton, "cell 1 0");
-        p.add(buttons);
-        return p;
+        bottom.add(buttons(newButton, replyButton));
+        return page(p, bottom);
     }
 
     private void showChat() {
-        SupportState s = service.getState();
-        chatTitle.setText(tr("support.chatTitleAll"));
-        chatStatus.setText(" ");
+        chatSay(null);
         chatBanner.setVisible(false);
-        cards.show(root, "chat");
+        fit(chat, true);
         refreshChat();
         poll.start();
         com.gummer.launcher.account.Push.removeSupportListener(pushListener); // чат могли відкрити вдруге
         com.gummer.launcher.account.Push.addSupportListener(pushListener);
         SwingUtilities.invokeLater(replyArea::requestFocusInWindow);
+    }
+
+    /** Не вдалось (null: прибрати попередження і стан). */
+    private void chatSay(String error) {
+        chatStatus.setText(" ");
+        chatStatus.setVisible(error == null);
+        chatError.setText(error == null ? "" : error);
+        if (error != null) DockUi.fixed(chatError, Math.max(W, chat.getWidth() - 40));
+        chatError.setVisible(error != null);
+        chat.revalidate();
     }
 
     private long refreshedAt() {
@@ -463,13 +675,13 @@ public class SupportDialog extends JDialog {
                 }
                 try {
                     List<SupportMessage> got = get();
-                    if (!chatLoaded) chatStatus.setText(" ");
+                    if (!chatLoaded) chatSay(null);
                     chatLoaded = true;
                     render(got);
                 } catch (InterruptedException | ExecutionException e) {
                     refreshedAt = 0; // наступний тік спробує знову, і з живим push теж
                     log.log(Level.INFO, "Support: could not load messages", e);
-                    chatStatus.setText(tr("support.loadFailed"));
+                    chatSay(tr("support.loadFailed"));
                 }
                 if (pushedWhilePolling) {
                     pushedWhilePolling = false;
@@ -511,48 +723,73 @@ public class SupportDialog extends JDialog {
                 SupportUnread.readNow();
             }));
         }
-        chatStatus.setText(" ");
+        chatSay(null);
 
         SimpleDateFormat time = new SimpleDateFormat("dd.MM HH:mm");
-        StringBuilder html = new StringBuilder("<html><body style=\"font-family:sans-serif; margin:6px\">");
-        if (messages.isEmpty()) {
-            html.append("<p style=\"color:#8a8f98\">").append(SwingHelper.htmlEscape(tr("support.noMessages"))).append("</p>");
-        }
+        talk.removeAll();
+        if (messages.isEmpty()) talk.add(DockUi.empty(FunIcon.Kind.CHAT, tr("support.noMessages")));
         int conv = -1;
         for (SupportMessage m : messages) {
             // 20.11.2026: спільний чат усіх звернень: перед кожним зверненням рядок з його номером і датою
             if (m.conversationId > 0 && m.conversationId != conv) {
                 conv = m.conversationId;
-                html.append("<div style=\"color:#8a8f98; margin:6px 0 8px 0; border-top:1px solid #4a4f58; padding-top:4px\">")
-                        .append(SwingHelper.htmlEscape(tr("support.convSeparator", conv, time.format(new Date(m.createdAt)))))
-                        .append("</div>");
+                JLabel l = DockUi.plain(tr("support.convSeparator", conv, time.format(new Date(m.createdAt))), 12f, true, LookTheme.palette().text3);
+                l.setHorizontalAlignment(SwingConstants.CENTER);
+                l.setBorder(BorderFactory.createEmptyBorder(10, 0, 6, 0));
+                l.setMaximumSize(new Dimension(Integer.MAX_VALUE, l.getPreferredSize().height));
+                talk.add(l);
             }
-            boolean mine = m.isFromPlayer();
-            String who = mine ? tr("support.you") : (m.senderName != null && !m.senderName.isEmpty() ? m.senderName : tr("support.admin"));
-            String color = mine ? "#7fb2ff" : "#7fd99a";
-            html.append("<div style=\"margin-bottom:10px\">")
-                    .append("<span style=\"color:").append(color).append("; font-weight:bold\">").append(SwingHelper.htmlEscape(who)).append("</span>")
-                    .append(" <span style=\"color:#8a8f98\">").append(time.format(new Date(m.createdAt))).append("</span><br>");
-            if (m.content != null && !m.content.isEmpty()) {
-                html.append(SwingHelper.htmlEscape(m.content).replace("\n", "<br>"));
-            }
-            int n = 1;
-            for (String url : m.attachments) {
-                if (m.content != null && !m.content.isEmpty() || n > 1) html.append("<br>");
-                html.append("<a href=\"").append(SwingHelper.htmlEscape(url)).append("\">")
-                        .append(SwingHelper.htmlEscape(tr("support.attachment", n++))).append("</a>");
-            }
-            html.append("</div>");
+            talk.add(message(m, time.format(new Date(m.createdAt))));
         }
-        html.append("</body></html>");
-        chatPane.setText(html.toString());
-        SwingUtilities.invokeLater(() -> chatPane.setCaretPosition(chatPane.getDocument().getLength()));
+        talk.revalidate();
+        talk.repaint();
+        SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> talkScroll.getVerticalScrollBar().setValue(Integer.MAX_VALUE)));
+    }
+
+    /** Повідомлення: моє кольорове праворуч, підтримки сіре ліворуч з іменем; файли кнопками. */
+    private JPanel message(SupportMessage m, String at) {
+        LookTheme.Palette pal = LookTheme.palette();
+        boolean mine = m.isFromPlayer();
+        final Color bg = mine ? pal.accent : pal.surface2;
+        Color fg = mine ? Color.WHITE : pal.text;
+        JPanel b = new JPanel(new MigLayout("insets 8 12 6 12, wrap 1, gap 0 3", "[]", "")) {
+            @Override
+            protected void paintComponent(Graphics g0) {
+                Graphics2D g = DockUi.smooth(g0);
+                g.setColor(bg);
+                g.fillRoundRect(0, 0, getWidth(), getHeight(), 16, 16);
+                g.dispose();
+            }
+        };
+        b.setOpaque(false);
+        if (!mine) {
+            String who = m.senderName != null && !m.senderName.isEmpty() ? m.senderName : tr("support.admin");
+            b.add(DockUi.plain(who, 12.5f, true, pal.accentText));
+        }
+        if (m.content != null && !m.content.trim().isEmpty()) {
+            JComponent t = DockUi.text(m.content.trim(), UIManager.getFont("Label.font").deriveFont(13.5f), fg, W - UIScale.scale(110));
+            if (!mine) ChatLinks.trust(t);
+            b.add(t);
+        }
+        int n = 1;
+        for (final String url : m.attachments) {
+            JButton f = LookUi.secondary(new JButton(tr("support.attachment", n++), new FunIcon(FunIcon.Kind.FOLDER, 16)));
+            f.addActionListener(e -> SwingHelper.openURL(url, this));
+            b.add(f, "hmin 30");
+        }
+        b.add(DockUi.plain(at, 11f, false, mine ? new Color(255, 255, 255, 190) : pal.text3), mine ? "alignx right" : "");
+        JPanel row = new JPanel(new MigLayout("insets 3 0 3 6, fillx", mine ? "push[]" : "[]push", ""));
+        row.setOpaque(false);
+        row.add(b);
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
+        return row;
     }
 
     private void reply() {
         final String text = replyArea.getText().trim();
         if (text.isEmpty()) return;
         replyButton.setEnabled(false);
+        chatSay(null);
         chatStatus.setText(tr("support.sending"));
         new SwingWorker<Void, Void>() {
             @Override
@@ -567,11 +804,11 @@ public class SupportDialog extends JDialog {
                 try {
                     get();
                     replyArea.setText("");
-                    chatStatus.setText(" ");
+                    chatSay(null);
                     refreshChat();
                 } catch (InterruptedException | ExecutionException e) {
                     log.log(Level.WARNING, "Support: reply failed", e);
-                    chatStatus.setText(failText(e));
+                    chatSay(failText(e));
                 }
             }
         }.execute();

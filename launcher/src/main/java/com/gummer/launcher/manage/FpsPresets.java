@@ -351,6 +351,14 @@ public final class FpsPresets {
         return String.join(", ", t);
     }
 
+    /** Назва для людей: мод, якого не знайшлось, дає лише slug («ferrite-core»). */
+    private static String titleOf(String slug) {
+        if ("ferrite-core".equals(slug)) return "FerriteCore";
+        if ("entityculling".equals(slug)) return "Entity Culling";
+        if ("immediatelyfast".equals(slug)) return "ImmediatelyFast";
+        return slug.isEmpty() ? slug : Character.toUpperCase(slug.charAt(0)) + slug.substring(1); // Sodium, Embeddium, Indium
+    }
+
     /** Поставити моди для ФПС. Не з потоку інтерфейсу. */
     public static Result installMods(Instance instance) throws InterruptedException {
         return installMods(instance, null);
@@ -405,6 +413,7 @@ public final class FpsPresets {
         else slugs.add("immediatelyfast");
         List<String> added = readAdded(instance);
         java.util.Set<String> problems = SetCheck.problems(instance);
+        List<String> noVersion = new ArrayList<String>(); // одна причина на всі такі моди одним рядком
         for (String slug : slugs) {
             // id мода в jar не завжди як slug на Modrinth (ferrite-core -> ferritecore)
             if (have.contains(slug.replace("-", "")) || have.contains(slug) || ModrinthBrowse.looksInstalled(dir, null, slug)) continue;
@@ -424,7 +433,7 @@ public final class FpsPresets {
                     for (String f : names(dir)) if (!before.contains(f)) got.add(f);
                 }
             } catch (IOException e) {
-                r.skipped.add(slug + ": " + com.skcraft.launcher.util.SharedLocale.tr("fps.mods.noVersion"));
+                noVersion.add(titleOf(slug));
                 continue;
             }
             if (!conflicts.isEmpty() || !missing.isEmpty()) {
@@ -464,6 +473,7 @@ public final class FpsPresets {
             if (!got.isEmpty()) r.titles.add(h.title());
             added.addAll(got);
         }
+        if (!noVersion.isEmpty()) r.skipped.add(String.join(", ", noVersion) + ": " + com.skcraft.launcher.util.SharedLocale.tr("fps.mods.noVersion"));
         writeAdded(instance, added);
         log.info("FPS mods for " + instance.getName() + ": " + r.installed + ", skipped " + r.skipped);
         return r;

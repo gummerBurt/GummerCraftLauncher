@@ -64,7 +64,7 @@ public final class HorizonModsDialog {
     private static String noDots(String s) {
         return s.replaceAll("[.\u2026]+$", "");
     }
-    private final JTextField search = new JTextField();
+    private final JTextField search = com.gummer.launcher.look.SearchFocus.of(new JTextField());
     private final JButton updateAll = new JButton();
     private final List<JToggleButton> tabs = new ArrayList<JToggleButton>();
     private HorizonMods.Kind kind = HorizonMods.Kind.MOD;
@@ -178,7 +178,7 @@ public final class HorizonModsDialog {
         d.getRootPane().registerKeyboardAction(e -> d.dispose(), KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW);
         Dimension size = LookTheme.fitToScreen(d, 780, 680, 560, 420);
         d.setSize(size);
-        d.setLocationRelativeTo(owner);
+        LookUi.center(d, owner);
     }
 
     /** Відкрити вікно «Моди» для збірки «Vanilla (Rust)». */

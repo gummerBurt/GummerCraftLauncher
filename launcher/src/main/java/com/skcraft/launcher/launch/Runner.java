@@ -108,8 +108,19 @@ public class Runner implements Callable<Process>, ProgressObservable {
         return jarPath;
     }
 
+    /** 22.12.2026 (тікет #590: «запускається все довше», а в лозі не видно, на чому): тривалість кроків одним рядком. */
+    private final StringBuilder steps = new StringBuilder();
+    private long stepAt = System.nanoTime(), stepsFrom = stepAt;
+
+    private void step(String name) {
+        long now = System.nanoTime();
+        steps.append(steps.length() == 0 ? "" : ", ").append(name).append(' ').append((now - stepAt) / 1000000);
+        stepAt = now;
+    }
+
     @Override
     public Process call() throws Exception {
+        stepsFrom = stepAt = System.nanoTime();
         if (!instance.isInstalled()) {
             throw new LauncherException("Update required", SharedLocale.tr("runner.updateRequired"));
         }
@@ -118,10 +129,12 @@ public class Runner implements Callable<Process>, ProgressObservable {
         // спитати до запуску, з вікном «Звільнити місце»; далі порожні конфіги модів (так їх лишає повний диск чи вимкнення
         // ПК): файли модпака докачати заново, чужі прибрати в .gummer/broken-config, мод створить нові
         if (!trial) com.gummer.launcher.crash.DiskCheck.beforeLaunch(launcher, instance);
+        step("disk");
         // 14.12.2026, «Vanilla (Rust)»: не Java, а клієнт Horizon (com.gummer.launcher.horizon.Horizon); моди Java, аргументи
         // JVM, квиток входу і «Гра з другом» йому не потрібні
         if (instance.isHorizon()) return callHorizon();
         com.gummer.launcher.crash.ConfigRepair.beforeLaunch(instance);
+        step("configs");
 
         // 1.32.1: Vanilla одразу українською і з сервером GummerCraft у списку (лише перший раз, див. VanillaDefaults)
         com.gummer.launcher.vanilla.VanillaDefaults.apply(instance);
@@ -129,8 +142,11 @@ public class Runner implements Callable<Process>, ProgressObservable {
         if (!trial) com.gummer.launcher.vanilla.GamePrefs.snapshot(instance);
         // 17.11.2026: моди модпаку, які гравець вимкнув у вікні «Збірка», оновлення паку качає знову: вимкнути ще раз
         com.gummer.launcher.manage.InstanceMods.reapplyDisabled(instance);
+        // 23.12.2026: щоб мод Dynamic FPS не малював гру раз на секунду, поки над нею відкрито оверлей
+        if (!trial) com.gummer.launcher.manage.OverlayFps.beforeLaunch(instance);
         // 06.12.2026: бібліотеки модів з LibLoader (TickProfiler у RLCraft), яких уже немає ні на jcenter, ні на Maven Central
         com.gummer.launcher.manage.LibLoaderLibs.beforeLaunch(instance);
+        step("prefs and mods");
         if (!trial) {
             // 17.11.2026: мод вимагає новішу версію іншого мода, ніж стоїть (The Pixelmon Modpack 9.1.13 кладе byg 1.1.6, а
             // Pixelmon вимагає 1.3.4+): поставити потрібну з Modrinth до запуску, інакше гра стає на «only supports ... or above»
@@ -142,6 +158,7 @@ public class Runner implements Callable<Process>, ProgressObservable {
 
             // 17.11.2026 ~23:30: дублікати модів, мод не під завантажувач, бракує обов'язкового мода: спитати до запуску
             com.gummer.launcher.manage.PreLaunchDialog.ask(instance);
+            step("mod checks");
         }
 
         config = launcher.getConfig();
@@ -179,6 +196,7 @@ public class Runner implements Callable<Process>, ProgressObservable {
             throw e;
         }
 
+        step("assets");
         progress = new DefaultProgress(0.9, SharedLocale.tr("runner.collectingArgs"));
         builder.setMainClass(versionManifest.getMainClass());
 
@@ -194,9 +212,11 @@ public class Runner implements Callable<Process>, ProgressObservable {
 
         callLaunchModifier();
         addOfflineAuthArgs();
+        step("arguments");
         // 29.11.2026: java-агент «Гри з другом» (автовідкриття світу для мережі, LAN з локальним акаунтом), див. LanAgent
         String lanAgent = trial ? null : com.gummer.launcher.lan.LanAgent.flagFor(launcher.getBaseDir(), instance, session, launcher.getProperties());
         if (lanAgent != null) builder.getFlags().add(lanAgent);
+        step("friends and skins");
 
         verifyJavaRuntime();
 
@@ -208,8 +228,11 @@ public class Runner implements Callable<Process>, ProgressObservable {
         // процесу). Що саме і чому: опис класу Gpu
         com.gummer.launcher.util.Gpu.beforeLaunch(launcher.getBaseDir(), instance, command.isEmpty() ? null : command.get(0),
                 processBuilder.environment());
+        step("graphics card");
         // 30.11.2026: вхід у гру без /login для гравця, що ввійшов у лаунчер (StalDayZ і GummerCraft), див. LoginTicket
-        if (!trial) com.gummer.launcher.account.LoginTicket.beforeLaunch(launcher.getProperties(), instance, session, processBuilder.environment());
+        boolean gcTicket = !trial && com.gummer.launcher.account.LoginTicket.beforeLaunch(launcher.getProperties(), instance, session, processBuilder.environment());
+        step("server sign-in");
+        log.info("Launch steps, ms: " + steps + "; total " + (System.nanoTime() - stepsFrom) / 1000000);
         processBuilder.directory(instance.getContentDir());
         // 1.32: токен входу не в лог (лог йде у «Завантажити лог» і у звернення в підтримку)
         String launching = builder.toString();
@@ -221,7 +244,10 @@ public class Runner implements Callable<Process>, ProgressObservable {
         progress = new DefaultProgress(1, SharedLocale.tr("runner.startingJava"));
 
         try {
-            return processBuilder.start();
+            Process started = processBuilder.start();
+            // 20.12.2026 (тікет #549): поки гра жива, тримати свіжий дозвіл на вхід без пароля, див. LoginTicket.keepFresh
+            if (gcTicket) com.gummer.launcher.account.LoginTicket.keepFresh(launcher.getProperties(), started);
+            return started;
         } catch (IOException e) {
             // 1.32.2: Java для Intel на Mac з Apple Silicon без Rosetta 2: macOS не запускає її («Bad CPU type», error=86)
             String m = String.valueOf(e.getMessage());
@@ -506,7 +532,8 @@ public class Runner implements Callable<Process>, ProgressObservable {
                             .orElse(null);
                     });
                 enforcedReject = com.gummer.launcher.util.EnforcedJava.reject(enforced,
-                        versionManifest.getJavaVersion() != null ? versionManifest.getJavaVersion().getMajorVersion() : 0);
+                        versionManifest.getJavaVersion() != null ? versionManifest.getJavaVersion().getMajorVersion() : 0,
+                        versionManifest.getMainClass());
                 if (enforcedReject != null) {
                     log.warning("Chosen Java ignored for this launch (" + enforcedReject + "): " + enforced);
                 }

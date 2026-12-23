@@ -114,7 +114,7 @@ public final class PackList {
         IntFunction<Row> rows;
         int[] hover;
         private Row row;
-        private boolean selected, hovered, focused;
+        private boolean selected, hovered, focused, clear;
 
         @Override
         public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int r, int column) {
@@ -123,6 +123,7 @@ public final class PackList {
             selected = isSelected;
             hovered = r == hover[0];
             focused = table.isFocusOwner() && isSelected;
+            clear = !table.isOpaque(); // 22.12.2026: меню свого кольору (редактор інтерфейсу), список його не закриває
             return this;
         }
 
@@ -131,13 +132,15 @@ public final class PackList {
             Graphics2D g2 = Ui.smooth(g);
             try {
                 int w = getWidth(), h = getHeight();
-                g2.setColor(Ui.SURFACE);
-                g2.fillRect(0, 0, w, h);
+                if (!clear) {
+                    g2.setColor(Ui.SURFACE);
+                    g2.fillRect(0, 0, w, h);
+                }
                 if (row == null) return;
                 int top = 0;
                 if (row.header != null) {
                     g2.setFont(Ui.font(Font.BOLD, 11f));
-                    g2.setColor(Ui.TEXT_3);
+                    g2.setColor(clear ? Ui.TEXT_2 : Ui.TEXT_3);
                     FontMetrics fm = g2.getFontMetrics();
                     String head = row.header.toUpperCase(java.util.Locale.ROOT);
                     // розрідження букв для підпису розділу
@@ -162,7 +165,7 @@ public final class PackList {
                 if (row.stub) return; // 21.11.2026: згорнутий розділ, лише підпис
                 int rx = Ui.S3, rw = w - Ui.S3 * 2, rh = ROW_H - Ui.S1, ry = top + Ui.S1 / 2;
                 if (selected || hovered) {
-                    g2.setColor(selected ? Ui.SURFACE_3 : Ui.SURFACE_2);
+                    g2.setColor(clear ? Ui.alpha(Color.BLACK, selected ? 130 : 70) : selected ? Ui.SURFACE_3 : Ui.SURFACE_2);
                     g2.fillRoundRect(rx, ry, rw, rh, Ui.RADIUS, Ui.RADIUS);
                 }
                 if (selected) {
@@ -202,11 +205,11 @@ public final class PackList {
                 // 20.12.2026 (тест гаммера: «кліки по модпаках трішки звужують або роблять ширшими назви збірок»): колір з
                 // прозорістю Java малює без ClearType (сірим згладжуванням, літери тонші), тож невибрана назва була вужчою
                 // за вибрану. Той самий відтінок, але непрозорий: змішаний з фоном рядка
-                g2.setColor(selected ? Ui.TEXT : opaque(Ui.TEXT, 235, hovered ? Ui.SURFACE_2 : Ui.SURFACE));
+                g2.setColor(selected || clear ? Ui.TEXT : opaque(Ui.TEXT, 235, hovered ? Ui.SURFACE_2 : Ui.SURFACE));
                 g2.drawString(Ui.fit(row.title, ft, right - tx), tx, ty);
                 if (sub) {
                     g2.setFont(subFont);
-                    g2.setColor(row.subColor);
+                    g2.setColor(clear && Ui.TEXT_3.equals(row.subColor) ? Ui.TEXT_2 : row.subColor);
                     g2.drawString(Ui.fit(row.sub, fs, right - tx), tx, ty + 2 + fs.getAscent());
                 }
             } finally {

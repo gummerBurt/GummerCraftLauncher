@@ -54,16 +54,43 @@ final class MessagesPanel extends JPanel {
     private final JPanel friendList = new JPanel(new MigLayout("insets 0, wrap 1, fillx, gap 0 4", "[grow,fill]", ""));
     private final CardLayout right = new CardLayout();
     private final JPanel rightCards = new JPanel(right);
-    private final JPanel pickCard = new JPanel(new BorderLayout());
-    private final JPanel thread = new JPanel(new MigLayout("insets 4 4 4 8, wrap 1, gap 0 6", "[grow]", ""));
+    private final JPanel pickCard = new JPanel(new GridBagLayout());
+    private final JPanel thread = new JPanel(new MigLayout("insets 4 4 4 8, wrap 1, gap 0 6", "[grow]", "")) {
+        @Override
+        public void scrollRectToVisible(Rectangle r) {
+            // курсор тексту нової бульбашки не тягне розмову до себе (як у CommunityDock.ChatRows)
+        }
+    };
     private final JScrollPane threadScroll;
+    /** 20.12.2026: прокрутка, кнопка вниз і дати ті самі, що в загальному чаті. */
+    private final ChatScroll smart;
+    /*
+     * 23.12.2026 (гаммер: «коли я відкриваю діалог наприклад з гаммером, прострибує історія чату»): розмова малювалась
+     * згори, а вниз прокручувалась кількома кроками пізніше. Тепер розкладка і прокрутка робляться до першого кадру, а доки
+     * повідомлень чи картинок ще немає, замість них три крапки.
+     */
+    private final DotsGate gate;
+    /** Розмову ще жодного разу не прочитано: відповіді чекають крапки. */
+    private boolean unread;
+    /** Скільки прийшло, поки розмову прокручено вгору. */
+    private int below;
+    private long lastAt;
+    /** 21.12.2026: на сервері є старші повідомлення, ніж показано (догортання до початку розмови). */
+    private boolean more;
+    private boolean loadingOlder;
     private final JLabel chatAvatar = new JLabel();
     private final JLabel chatNick = LookUi.title(" ", 16f);
     private final JLabel chatStatus = AccountUi.status(" ", false);
-    private final JTextField input = AccountUi.field(new JTextField(), tr("friends.msg.hint"));
-    private final JButton send = KidUi.iconButton(LookUi.primary(new JButton(tr("friends.msg.send"))), FunIcon.Kind.SEND);
+    /**
+     * 20.12.2026 (гаммер: «повідомлення писалось не в один довгий рядок, а як в телеграмі»): те саме поле, що в загальному
+     * чаті, росте до п'яти рядків; Enter надсилає, Shift+Enter новий рядок. Емодзі і «Поділитись збіркою» в самому полі.
+     */
+    private final ChatInput box = new ChatInput(tr("friends.msg.hint"), MAX_LEN, this::doSend, Stickers.button(this::sendText), BuildShare.button(this::sendText)).images();
+    private final JTextArea input = box.area;
+    private final JButton send = new DockUi.Round(new FunIcon(FunIcon.Kind.SEND, 18), 38, LookTheme.palette().accent, tr("friends.msg.send"), null, this::doSend); // як у чаті та «Обговоренні»
     private final JLabel counter = new JLabel(" ");
-    private final JLabel error = new JLabel(" ");
+    /** 23.12.2026: з переносом, бо довша помилка обривалась трьома крапками на середині поради. */
+    private final JTextArea error = KidUi.text(" ", 12f, false);
     private final Timer poll;
     private final Runnable listener = () -> SwingUtilities.invokeLater(this::rebuildFriends);
     /** 19.12.2026: підказка Push «щось нове в мене»: відкриту розмову перечитати одразу. */
@@ -79,6 +106,24 @@ final class MessagesPanel extends JPanel {
     private String friendsKey;
 
     private String current;
+    /** 22.12.2026 (гаммер вибрав: «Дрібниці месенджера»): по яке повідомлення друг уже прочитав; -1: він це приховав. */
+    private long readTo;
+    /** Галочки під моїми бульбашками за номером повідомлення. */
+    private final java.util.Map<Long, Tick> ticks = new java.util.HashMap<Long, Tick>();
+    /** Повідомлення за номером: сюди веде пошук у розмові. */
+    private final java.util.Map<Long, JComponent> bubbles = new java.util.HashMap<Long, JComponent>();
+    private final JPanel formerBox = new JPanel(new BorderLayout());
+    private final JTextField talks = com.gummer.launcher.look.SearchFocus.of(AccountUi.field(new JTextField(), tr("friends.msg.findTalk")));
+    private final JPanel left = new JPanel(new BorderLayout(0, 6));
+    private final JTextField finder = com.gummer.launcher.look.SearchFocus.of(AccountUi.field(new JTextField(), tr("friends.msg.find")));
+    private final JPanel foundList = new CommunityDock.Rows();
+    private JScrollPane foundScroll;
+    private final JPanel findBox = new JPanel(new BorderLayout(0, 6));
+    private int findSeq;
+    private final Timer findWait = new Timer(350, e -> find());
+    private final Runnable typingListener = () -> SwingUtilities.invokeLater(this::rebuildFriends);
+    /** «пише…» зникає без події: стан звіряється, доки хтось друкує. */
+    private final Timer typingTick = new Timer(1000, e -> rebuildFriends());
     private long lastId;
     private boolean loading;
     /** Номер відкритої розмови: відповідь на запит до старої розмови не потрапляє в нову. */
@@ -89,71 +134,150 @@ final class MessagesPanel extends JPanel {
     private static final String COLS_NONE = "[0!]0[0:0:,grow,fill]";
     private JScrollPane friendScroll;
 
-    MessagesPanel() {
-        super(new MigLayout("insets 4 20 10 20, fill, gap 12 8", COLS, "[grow,fill][]"));
+    /** Рівне темне тло, як в інших розділах панелі. */
+    @Override
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+        if (!dock) return;
+        DockView.paintSheet(this, g);
+        // 23.12.2026 (гаммер: «потрібен роздільник - бо виглядає наче щось не прогрузилось»): список і розмова різні частини
+        if (!left.isVisible() || !rightCards.isVisible()) return;
+        g.setColor(DockUi.alpha(Color.WHITE, 22));
+        g.fillRect((left.getX() + left.getWidth() + rightCards.getX()) / 2, 8, 1, getHeight() - 16);
+    }
+
+    /*
+     * 21.12.2026 (гаммер схвалив: «Список розмов і сам чат поруч, як у Telegram Desktop, коли панель широка. Зараз розмова
+     * перекриває список»): у панелі спільноти від SPLIT список ліворуч і розмова праворуч, вужче щось одне: список, а після
+     * кліку розмова з «Назад» до списку. У вікні акаунта, як і раніше, завжди поруч.
+     */
+    /** У панелі спільноти ({@link CommunityDock}), а не у вікні акаунта. */
+    private final boolean dock;
+    private static final int SPLIT = 560;
+    private static final String COLS_DOCK = "[190:33%:300,fill]", COLS_LIST = "[0:0:,grow,fill]0[0!]";
+    /** Ширина, яку дадуть, поки розкладки ще не було. */
+    private int expected;
+    private String cols;
+    /** Під яку ширину зібрано бульбашки. */
+    private int builtBubble;
+
+    MessagesPanel(boolean dock) {
+        super(new MigLayout(dock ? "insets 8 8 8 8, fill, gap 10 8" : "insets 4 20 10 20, fill, gap 12 8", COLS, "[grow,fill][]"));
+        this.dock = dock;
+        cols = COLS;
         setOpaque(false);
+        if (dock) setBorder(DockView.sheet());
+        addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                arrange();
+            }
+        });
 
         friendList.setOpaque(false);
         friendScroll = scroll(friendList);
-        add(friendScroll, "grow, hidemode 2");
+        left.setOpaque(false);
+        talks.putClientProperty("FlatLaf.style", "arc: 999; margin: 4,8,4,8");
+        talks.putClientProperty("JTextField.leadingIcon", new com.formdev.flatlaf.icons.FlatSearchIcon());
+        talks.putClientProperty("JTextField.showClearButton", Boolean.TRUE);
+        onText(talks, this::rebuildFriends);
+        left.add(talks, BorderLayout.NORTH);
+        left.add(friendScroll, BorderLayout.CENTER);
+        add(left, "grow, hidemode 2");
 
         // права частина: «вибери друга» або розмова
         rightCards.setOpaque(false);
         pickCard.setOpaque(false);
         rightCards.add(pickCard, "pick");
 
-        JPanel chat = LookUi.card("insets 10 12 10 12, fill, gap 8 6", "[0:0:,grow,fill]", "[][grow,fill][][]");
-        JPanel head = new JPanel(new MigLayout("insets 0, gap 10 0, fillx", "[][0:0:,grow,fill][]", "[]0[]"));
+        JPanel chat = LookUi.card("insets 10 12 10 12, fill, gap 8 6", "[0:0:,grow,fill]", "[][grow,fill][][][]");
+        JPanel head = new JPanel(new MigLayout("insets 0, gap 10 0, fillx", "[][0:0:,grow,fill][]4[]", "[]0[]"));
         head.setOpaque(false);
         head.add(chatAvatar, "spany 2, aligny center");
         head.add(chatNick, "wmin 0");
-        JButton report = LookUi.danger(new JButton(tr("friends.msg.report")));
-        report.addActionListener(e -> doReport());
-        head.add(report, "spany 2, aligny center, h 30!, wrap");
+        // 22.12.2026: пошук і меню «…» замість великої червоної «Поскаржитись»: вона потрібна раз на рік, а місця брала найбільше
+        head.add(new DockUi.Round(new com.formdev.flatlaf.icons.FlatSearchIcon(), 32, null, tr("friends.msg.find"), null, () -> finding(!findBox.isVisible())), "spany 2, aligny center");
+        final DockUi.Round[] etc = new DockUi.Round[1];
+        etc[0] = new DockUi.Round(dots(), 32, null, tr("friends.msg.more"), null, () -> talkMenu(etc[0]));
+        head.add(etc[0], "spany 2, aligny center, wrap");
         head.add(chatStatus, "wmin 0");
-        chat.add(head, "wrap");
+        java.awt.event.MouseAdapter card = new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseReleased(java.awt.event.MouseEvent e) {
+                if (current != null) PlayerCard.open(SwingUtilities.getWindowAncestor(MessagesPanel.this), current);
+            }
+        };
+        for (JLabel l : new JLabel[]{chatAvatar, chatNick}) {
+            l.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            l.addMouseListener(card);
+        }
+        findBox.setOpaque(false);
+        findBox.setVisible(false);
+        finder.putClientProperty("FlatLaf.style", "arc: 999; margin: 4,8,4,8");
+        finder.putClientProperty("JTextField.showClearButton", Boolean.TRUE);
+        findBox.add(finder, BorderLayout.NORTH);
+        foundScroll = DockView.scroll(foundList);
+        findBox.add(foundScroll, BorderLayout.CENTER);
+        findWait.setRepeats(false);
+        onText(finder, findWait::restart);
+        finder.registerKeyboardAction(e -> finding(false), KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_FOCUSED);
+        JPanel north = new JPanel(new BorderLayout(0, 6));
+        north.setOpaque(false);
+        north.add(head, BorderLayout.NORTH);
+        north.add(findBox, BorderLayout.CENTER);
+        // 23.12.2026: місце кожного рядка назване прямо. Схований рядок (hidemode 3) забирав з собою і перенос, і під полем
+        // вводу з'являлась друга колонка: вся розмова стискалась у пів картки
+        chat.add(north, "cell 0 0");
 
         thread.setOpaque(false);
         threadScroll = scroll(thread);
-        chat.add(threadScroll, "grow, wrap");
-
-        ((AbstractDocument) input.getDocument()).setDocumentFilter(new DocumentFilter() {
+        threadScroll.getViewport().addComponentListener(new java.awt.event.ComponentAdapter() {
             @Override
-            public void insertString(FilterBypass fb, int offset, String text, AttributeSet attr) throws BadLocationException {
-                replace(fb, offset, 0, text, attr);
-            }
-
-            @Override
-            public void replace(FilterBypass fb, int offset, int length, String text, AttributeSet attrs) throws BadLocationException {
-                if (text == null) text = "";
-                int room = MAX_LEN - (fb.getDocument().getLength() - length);
-                if (room <= 0) return;
-                if (text.length() > room) text = text.substring(0, room);
-                super.replace(fb, offset, length, text, attrs);
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                if (!shown.isEmpty() && builtBubble != bubbleW()) SwingUtilities.invokeLater(MessagesPanel.this::rebubble);
             }
         });
+        smart = new ChatScroll(threadScroll, () -> below);
+        smart.keys(input);
+        threadScroll.getVerticalScrollBar().addAdjustmentListener(e -> {
+            if (below > 0 && smart.atBottom()) below = 0;
+            // 21.12.2026 (гаммер: «"доскролити" до початку можливо?»): біля верху довантажити старші
+            if (e.getValue() < UIScale.scale(60) && !e.getValueIsAdjusting() && more && !loadingOlder && !shown.isEmpty()) SwingUtilities.invokeLater(this::loadOlder);
+        });
+        gate = new DotsGate(smart);
+        gate.opened = () -> layoutNow(true);
+        chat.add(gate, "cell 0 1, grow");
+
+        // межа MAX_LEN у самому ChatInput
         input.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
-            public void insertUpdate(javax.swing.event.DocumentEvent e) { count(); }
-            public void removeUpdate(javax.swing.event.DocumentEvent e) { count(); }
+            public void insertUpdate(javax.swing.event.DocumentEvent e) {
+                count();
+                keepDraft(); // 23.12.2026: після кожної літери, як у чаті та лоббі: вимкнули ПК чи лаунчер закрився, а текст на місці
+                if (current != null && input.isFocusOwner()) com.gummer.launcher.account.Plus.iType(current, null);
+            }
+            public void removeUpdate(javax.swing.event.DocumentEvent e) {
+                count();
+                keepDraft();
+            }
             public void changedUpdate(javax.swing.event.DocumentEvent e) { count(); }
         });
-        input.addActionListener(e -> doSend());
-        send.addActionListener(e -> doSend());
-        // 18.12.2026: емодзі і «Поділитись збіркою» (гаммер: «ділитись збіркою в чаті та в пп»)
-        chat.add(input, "split 4, h 38!, growx, wmin 0");
-        chat.add(Emoji.picker(input), "h 38!, growx 0");
-        chat.add(BuildShare.button(this::sendText), "h 38!, growx 0");
-        chat.add(send, "h 38!, growx 0, wrap");
+        // 18.12.2026: емодзі і «Поділитись збіркою» (гаммер: «ділитись збіркою в чаті та в пп»), з 20.12 усередині поля
+        chat.add(box.picLine, "cell 0 2, wmin 0, hidemode 3");
+        chat.add(box, "cell 0 3, growx, wmin 0, aligny bottom, hidemode 3");
+        chat.add(send, "cell 0 3, h 38!, growx 0, aligny bottom, hidemode 3");
+        formerBox.setOpaque(false);
+        formerBox.setVisible(false);
+        chat.add(formerBox, "cell 0 3, growx, wmin 0, hidemode 3"); // 23.12.2026: уже не друзі, лише читання
         counter.setFont(counter.getFont().deriveFont(11.5f));
         counter.setForeground(LookTheme.palette().text3);
         error.setFont(error.getFont().deriveFont(Font.BOLD, 12f));
         error.setForeground(LookTheme.palette().danger);
-        chat.add(error, "split 2, growx, wmin 0");
-        chat.add(counter, "growx 0");
+        chat.add(error, "cell 0 4, growx, wmin 0");
+        chat.add(counter, "cell 0 4, growx 0");
         rightCards.add(chat, "chat");
-        add(rightCards, "grow, wrap");
+        add(rightCards, "grow, hidemode 2, wrap");
 
-        add(AccountUi.tip(FunIcon.Kind.SHIELD, tr("friends.msg.privacy")), "span 2, growx, wmin 0");
+        if (!dock) add(AccountUi.tip(FunIcon.Kind.SHIELD, tr("friends.msg.privacy")), "span 2, growx, wmin 0");
 
         // 19.12.2026: з живим з'єднанням Push нове повідомлення приходить підказкою «me» (pushListener), а таймер лише
         // страховка раз на хвилину; без з'єднання як раніше, раз на 4 с
@@ -171,6 +295,7 @@ final class MessagesPanel extends JPanel {
         Friends.addListener(listener);
         AccountCache.addListener(cacheListener);
         com.gummer.launcher.account.Push.addMeListener(pushListener);
+        com.gummer.launcher.account.Plus.addTypingListener(typingListener);
         poll.start();
     }
 
@@ -179,8 +304,88 @@ final class MessagesPanel extends JPanel {
         Friends.removeListener(listener);
         AccountCache.removeListener(cacheListener);
         com.gummer.launcher.account.Push.removeMeListener(pushListener);
+        com.gummer.launcher.account.Plus.removeTypingListener(typingListener);
+        typingTick.stop();
         poll.stop();
+        keepDraft();
         super.removeNotify();
+    }
+
+    /** Панель каже, яку ширину дасть (до першої розкладки міряти нічого). */
+    void expect(int w) {
+        expected = w;
+        arrange();
+    }
+
+    /** Список, розмова чи обидва. */
+    private void arrange() {
+        State s = Friends.state();
+        boolean none = all(s).isEmpty();
+        boolean one = dock && (expected > 0 ? expected : getWidth()) < SPLIT;
+        boolean list = !none && (!one || current == null), talk = none || !one || current != null;
+        String want = !list ? COLS_NONE : !talk ? COLS_LIST : dock ? COLS_DOCK + "[0:0:,grow,fill]" : COLS;
+        if (list == left.isVisible() && talk == rightCards.isVisible() && want.equals(cols)) return;
+        cols = want;
+        left.setVisible(list);
+        rightCards.setVisible(talk);
+        ((MigLayout) getLayout()).setColumnConstraints(want);
+        revalidate();
+        repaint();
+    }
+
+    /** Вузька панель, відкрита розмова: назад до списку. false: назад уже нікуди. */
+    boolean back() {
+        if (!dock || current == null || left.isVisible()) return false;
+        keepDraft();
+        current = null;
+        session++;
+        rebuildFriends();
+        return true;
+    }
+
+    /** Панель знову відкрили: дочитати те, що прийшло, поки її не було. */
+    void fresh() {
+        Friends.refreshNow();
+        if (current != null && !loading) load(false);
+    }
+
+    /** Найширший текст бульбашки: у вузькій панелі менше за {@link #BUBBLE_W}, інакше її край за рамкою. */
+    private int bubbleW() {
+        // місце під смугу прокрутки враховано завжди: інакше її поява перебудовувала всі бульбашки вже на екрані
+        int w = threadScroll.getWidth() <= 0 ? 0 : threadScroll.getWidth() - threadScroll.getVerticalScrollBar().getPreferredSize().width;
+        // поля списку 4 + 8, поля бульбашки 11 + 11, відступ від чужого краю
+        return w <= 0 ? UIScale.scale(BUBBLE_W) : Math.max(UIScale.scale(120), Math.min(UIScale.scale(BUBBLE_W), w - UIScale.scale(58)));
+    }
+
+    /** Ширина розмови інша: бульбашки заново під неї, на тому ж місці. */
+    private void rebubble() {
+        if (shown.isEmpty() || builtBubble == bubbleW()) return;
+        final boolean low = smart.atBottom();
+        final JScrollBar v = threadScroll.getVerticalScrollBar();
+        final int fromEnd = v.getMaximum() - v.getValue();
+        List<JsonNode> all = new ArrayList<JsonNode>(shown);
+        clearThread();
+        shown.clear();
+        lastId = lastAt = 0;
+        append(all);
+        relayout(low);
+        if (!low) v.setValue(Math.max(0, v.getMaximum() - fromEnd));
+    }
+
+    private void keepDraft() {
+        if (current != null && mine()) ChatPics.draft("dm." + current, input.getText());
+    }
+
+    /** 23.12.2026: чия розмова відкрита: після зміни акаунта на цьому ПК вона закривається, а чернетка лишається власнику. */
+    private String owner = "";
+
+    private boolean mine() {
+        return owner.equalsIgnoreCase(com.gummer.launcher.account.ServerAccount.savedNick());
+    }
+
+    /** Відкрита розмова саме з {@code nick}. */
+    boolean with(String nick) {
+        return current != null && current.equalsIgnoreCase(nick);
     }
 
     /** Відкрити розмову з другом (кнопка «Написати» у списку друзів). */
@@ -190,24 +395,37 @@ final class MessagesPanel extends JPanel {
             input.requestFocusInWindow();
             return;
         }
+        keepDraft();
+        finding(false);
         current = nick;
+        owner = com.gummer.launcher.account.ServerAccount.savedNick();
         session++;
-        lastId = 0;
+        lastId = lastAt = 0;
+        below = 0;
+        readTo = 0;
         shown.clear();
-        thread.removeAll();
+        clearThread();
         error.setText(" ");
-        input.setText("");
+        input.setText(ChatPics.draft("dm." + nick)); // 21.12.2026: чернетка живе і після закриття лаунчера
+        box.clearPics();
+        loadingOlder = false;
         // 29.11.2026: розмова з пам'яті одразу (прочитана наперед), сервер лише дописує новіше і позначає прочитаним
         List<JsonNode> cached = AccountCache.thread(nick);
+        more = cached != null && cached.size() >= 100; // справжнє значення дасть сервер на першому запиті
+        right.show(rightCards, "chat");
+        rebuildFriends();
+        validate(); // ширина розмови відома ще до бульбашок
+        unread = cached == null;
+        gate.hold(() -> !unread);
         if (cached != null) {
-            if (cached.isEmpty()) thread.add(AccountUi.empty(FunIcon.Kind.CHAT, tr("friends.msg.empty", nick)), "growx, alignx center");
+            if (cached.isEmpty()) thread.add(nothingYet(nick), "growx, wmin 0");
             append(cached);
         }
         relayout(true);
-        right.show(rightCards, "chat");
-        rebuildFriends();
+        gate.settle();
         load(cached == null);
         input.requestFocusInWindow();
+        if (dock) SwingUtilities.invokeLater(input::requestFocusInWindow); // розмова щойно стала видимою замість списку
     }
 
     /** Нове з кешу (фон прочитав розмову наперед) у відкриту розмову. */
@@ -215,13 +433,16 @@ final class MessagesPanel extends JPanel {
         if (current == null || loading) return;
         List<JsonNode> cached = AccountCache.thread(current);
         if (cached == null || cached.isEmpty() || cached.get(cached.size() - 1).path("id").asLong() <= lastId) return;
+        boolean low = smart.atBottom();
+        if (!low) for (JsonNode m : cached) if (m.path("id").asLong() > lastId && !m.path("mine").asBoolean()) below++;
         append(cached);
-        relayout(true);
+        relayout(low);
     }
 
     /** Дописати повідомлення, новіші за показані; true, якщо було вхідне. */
     private boolean append(List<JsonNode> list) {
         boolean incoming = false;
+        builtBubble = bubbleW();
         for (JsonNode m : list) {
             long id = m.path("id").asLong();
             if (id <= lastId) continue;
@@ -230,49 +451,109 @@ final class MessagesPanel extends JPanel {
             shown.add(m);
             boolean mine = m.path("mine").asBoolean();
             if (!mine) incoming = true;
-            thread.add(bubble(m.path("text").asText(""), mine, m.path("at").asLong()), mine ? "alignx right" : "alignx left");
+            long at = m.path("at").asLong();
+            if (lastAt == 0 || !ChatScroll.sameDay(lastAt, at)) thread.add(ChatScroll.line(ChatScroll.dayName(at), false), "growx");
+            lastAt = at;
+            JPanel b = bubble(m.path("text").asText(""), mine, m.path("at").asLong(), m.path("img").asText(""), id);
+            bubbles.put(id, b);
+            thread.add(b, mine ? "alignx right" : "alignx left");
         }
         return incoming;
     }
 
+    /**
+     * 23.12.2026: старіші над показаними. Раніше вся розмова знищувалась і будувалась заново (70 мс у потоці інтерфейсу
+     * посеред прокрутки вгору), тепер готові бульбашки залишаються на місці.
+     */
+    private void prepend(List<JsonNode> older) {
+        long first = shown.get(0).path("at").asLong(), last = older.get(older.size() - 1).path("at").asLong();
+        // найстаріше з показаних починало день; якщо він почався ще раніше, назва дня піде вище
+        if (ChatScroll.sameDay(first, last) && thread.getComponentCount() > 0) thread.remove(0);
+        int i = 0;
+        long prev = 0;
+        for (JsonNode m : older) {
+            long at = m.path("at").asLong(), id = m.path("id").asLong();
+            boolean mine = m.path("mine").asBoolean();
+            if (prev == 0 || !ChatScroll.sameDay(prev, at)) thread.add(ChatScroll.line(ChatScroll.dayName(at), false), "growx", i++);
+            prev = at;
+            JPanel b = bubble(m.path("text").asText(""), mine, at, m.path("img").asText(""), id);
+            bubbles.put(id, b);
+            thread.add(b, mine ? "alignx right" : "alignx left", i++);
+        }
+        shown.addAll(0, older);
+    }
+
     // ------------------------------------------------------------------ список друзів
+
+    /*
+     * 21.12.2026 (гаммер: «В "Повідомлення" я хочу щоб вище були ті хто останні написали повідомлення»): як у
+     * месенджерах, вгорі той, з ким листувались останнім. Час дає сервер (поле last); поки його немає, береться останнє
+     * повідомлення з уже завантаженого листування, а ті, від кого є непрочитане, стоять вище за решту. Хто не листувався,
+     * залишаються як були: спершу онлайн, далі за ніком.
+     */
+    static List<Friend> byLast(List<Friend> friends) {
+        final java.util.Map<Friend, Long> at = new java.util.HashMap<Friend, Long>();
+        for (Friend f : friends) {
+            long t = f.last;
+            List<com.fasterxml.jackson.databind.JsonNode> th = AccountCache.thread(f.nick);
+            if (th != null && !th.isEmpty()) t = Math.max(t, th.get(th.size() - 1).path("at").asLong(0));
+            at.put(f, t);
+        }
+        List<Friend> out = new java.util.ArrayList<Friend>(friends);
+        java.util.Collections.sort(out, (a, b) -> {
+            if ((a.unread > 0) != (b.unread > 0) && (a.last == 0 || b.last == 0)) return a.unread > 0 ? -1 : 1;
+            return Long.compare(at.get(b), at.get(a)); // стабільне сортування: однаковий час залишає порядок сервера
+        });
+        return out;
+    }
+
+    /** Друзі та колишні друзі, з якими залишилась переписка (сервер її не видаляє). */
+    private static List<Friend> all(State s) {
+        if (s == null) return new java.util.ArrayList<Friend>();
+        List<Friend> out = new java.util.ArrayList<Friend>(s.friends);
+        out.addAll(s.former);
+        return out;
+    }
 
     private void rebuildFriends() {
         State s = Friends.state();
         // однаковий стан (нікого нового, ті самі кружечки і лічильники): нічого не чіпати, інакше список блимає
         StringBuilder k = new StringBuilder(String.valueOf(current)).append('|');
-        if (s != null) for (Friend f : s.friends) k.append(f.nick).append(f.online).append(f.world != null).append(f.unread).append(',');
+        List<Friend> order = byLast(all(s));
+        boolean typing = false;
+        for (Friend f : order) {
+            boolean t = com.gummer.launcher.account.Plus.isTyping(f.nick);
+            typing |= t;
+            k.append(f.nick).append(f.former).append(f.online).append(f.world != null).append(f.unread).append(f.last).append(f.lastText).append(f.lastSeen).append(t)
+                    .append(f.playing == null ? "" : f.playing.title).append(',');
+        }
+        if (typing && !typingTick.isRunning() && isShowing()) typingTick.start();
+        else if (!typing) typingTick.stop();
+        final String q = talks.getText().trim().toLowerCase(java.util.Locale.ROOT);
+        k.append('/').append(q);
+        k.append('/').append(com.gummer.launcher.account.ServerAccount.savedNick());
         if (k.toString().equals(friendsKey)) return;
         friendsKey = k.toString();
+        if (current != null && !mine()) {
+            current = null;
+            session++;
+        }
         friendList.removeAll();
         Friend currentFriend = null;
         if (s != null) {
-            for (Friend f : s.friends) {
+            for (Friend f : order) {
                 if (f.nick.equalsIgnoreCase(current)) currentFriend = f;
-                friendList.add(friendRow(f, f.nick.equalsIgnoreCase(current)), "h 46!");
+                if (q.isEmpty() || f.nick.toLowerCase(java.util.Locale.ROOT).contains(q)) friendList.add(friendRow(f, f.nick.equalsIgnoreCase(current)), "h 54!");
             }
         }
+        if (!order.isEmpty() && friendList.getComponentCount() == 0) friendList.add(KidUi.text(tr("friends.msg.noTalk", talks.getText().trim()), 12.5f, true), "wmin 0");
         pickCard.removeAll();
-        boolean none = s == null || s.friends.isEmpty();
-        if (friendScroll.isVisible() == none) {
-            friendScroll.setVisible(!none);
-            ((MigLayout) getLayout()).setColumnConstraints(none ? COLS_NONE : COLS);
-            revalidate();
-        }
-        // 30.11.2026 (власник: «Підказку в повідомленнях зроби на тому ж рівні, що і підказку в запрошеннях в гру»): над
-        // нею невидима копія синьої картки «Запрошень» (та сама висота при тій самій ширині) і той самий зазор 10
-        JPanel top = new JPanel(new MigLayout("insets 0, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", ""));
-        top.setOpaque(false);
-        JPanel ghost = new JPanel(new MigLayout("insets 0, fillx", "[0:0:,grow,fill]", "")) {
-            @Override
-            protected void paintChildren(Graphics g) {
-            }
-        };
-        ghost.setOpaque(false);
-        ghost.add(FriendsPanel.note(FunIcon.Kind.GLOBE, tr("friends.relayNote")), "wmin 0");
-        top.add(ghost, "wmin 0");
-        top.add(AccountUi.empty(none ? FunIcon.Kind.FRIENDS : FunIcon.Kind.CHAT, tr(none ? "friends.msg.noFriends" : "friends.msg.pick")), "wmin 0");
-        pickCard.add(top, BorderLayout.NORTH);
+        boolean none = order.isEmpty();
+        // 22.12.2026 (гаммер: «обери друга ліворуч спавниться посередині і летить наверх на очах»): над підказкою стояла
+        // невидима картка, висота якої ставала відома лише після другої розкладки. Тепер розмір підказки сталий, місце по центру
+        JPanel tip = DockUi.empty(none ? FunIcon.Kind.FRIENDS : FunIcon.Kind.CHAT, tr(none ? "friends.msg.noFriends" : "friends.msg.pick"));
+        if (none && s != null) tip.add(DockView.primary(FunIcon.Kind.LINK, tr("community.people.invite"), () -> PeopleView.codeDialog(SwingUtilities.getWindowAncestor(this))), "h 36!");
+        pickCard.add(tip);
         if (current != null && s != null && currentFriend == null) {
             // друга прибрали зі списку: розмова закрита
             current = null;
@@ -284,33 +565,342 @@ final class MessagesPanel extends JPanel {
             chatAvatar.setIcon(new AccountUi.Avatar(currentFriend, 38, currentFriend.online, false));
             chatNick.setText(currentFriend.nick);
             boolean live = currentFriend.online || currentFriend.world != null;
-            chatStatus.setText(live ? tr("friends.online") : currentFriend.seen > 0
-                    ? tr("friends.offlineAgo", FriendsPanel.ago(s.now - currentFriend.seen)) : tr("friends.offline"));
-            chatStatus.setForeground(live ? AccountUi.ONLINE : LookTheme.palette().text3);
+            boolean writes = com.gummer.launcher.account.Plus.isTyping(currentFriend.nick);
+            boolean past = currentFriend.former;
+            box.setVisible(!past);
+            box.picLine.setVisible(!past && !box.pics.isEmpty());
+            send.setVisible(!past);
+            formerBox.removeAll();
+            if (past) formerBox.add(KidUi.text(tr("friends.msg.formerNote", currentFriend.nick), 12.5f, true));
+            formerBox.setVisible(past);
+            chatStatus.setText(writes ? tr("friends.msg.typing") : past ? tr("friends.msg.former") : PeopleView.status(s, currentFriend));
+            chatStatus.setForeground(writes ? LookTheme.palette().accentText : live ? AccountUi.ONLINE : LookTheme.palette().text3);
         }
+        arrange();
         friendList.revalidate();
         friendList.repaint();
         pickCard.revalidate();
     }
 
     private JComponent friendRow(Friend f, boolean selected) {
-        AccountUi.Pill b = new AccountUi.Pill(f.nick);
-        b.setIcon(new AccountUi.Avatar(f, 30, f.online, false));
-        b.setIconTextGap(UIScale.scale(10));
-        b.setHorizontalAlignment(SwingConstants.LEADING);
-        b.setSelected(selected);
         // відкрита розмова: лічильник уже не потрібен (повідомлення прочитано, поки вона на екрані)
-        b.badge = selected ? 0 : f.unread;
-        LookTheme.Palette pal = LookTheme.palette();
-        b.putClientProperty("FlatLaf.style", "arc: 16; font: bold; margin: 4,8,4,10; selectedBackground: " + LookUi.hex(pal.accent)
-                + "; selectedForeground: #FFFFFF; background: " + LookUi.hex(pal.surface) + "; hoverBackground: "
-                + LookUi.hex(pal.surface3) + "; borderWidth: 0; focusWidth: 0");
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        b.addActionListener(e -> {
-            b.setSelected(true);
-            open(f.nick);
+        return new Talk(f, selected, selected ? 0 : f.unread);
+    }
+
+    /** 22.12.2026 (гаммер вибрав: «Повідомлення як у Telegram»): аватар з онлайном, нік, уривок останнього, час і лічильник. */
+    private final class Talk extends JButton {
+        private final Friend f;
+        private final boolean on, writes;
+        private final int badge;
+        private final Icon face;
+        private final String line;
+
+        Talk(final Friend f, boolean on, int badge) {
+            this.f = f;
+            this.on = on;
+            this.badge = badge;
+            writes = com.gummer.launcher.account.Plus.isTyping(f.nick);
+            face = new AccountUi.Avatar(f, 38, f.online, false);
+            String text = ShareCards.plain(f.lastText).replace((char) 10, ' ').trim();
+            if (text.isEmpty() && f.lastPic) text = tr("friends.msg.pic");
+            line = writes ? tr("friends.msg.typing") : text.isEmpty() ? tr("friends.msg.start") : f.lastMine ? tr("friends.msg.you", text) : text;
+            setBorder(null);
+            setContentAreaFilled(false);
+            setRolloverEnabled(true);
+            setFocusable(true);
+            setOpaque(false);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            getAccessibleContext().setAccessibleName(f.nick);
+            setPreferredSize(new Dimension(180, 54));
+            java.awt.event.MouseAdapter ma = new java.awt.event.MouseAdapter() {
+                @Override
+                public void mouseEntered(java.awt.event.MouseEvent e) {
+                    getModel().setRollover(true);
+                    repaint();
+                }
+
+                @Override
+                public void mouseExited(java.awt.event.MouseEvent e) {
+                    getModel().setRollover(false);
+                    repaint();
+                }
+
+                @Override
+                public void mouseReleased(java.awt.event.MouseEvent e) {
+                    if (SwingUtilities.isLeftMouseButton(e) && contains(e.getPoint())) open(f.nick);
+                }
+            };
+            addMouseListener(ma);
+            registerKeyboardAction(e -> open(f.nick), KeyStroke.getKeyStroke("ENTER"), JComponent.WHEN_FOCUSED);
+            registerKeyboardAction(e -> open(f.nick), KeyStroke.getKeyStroke("SPACE"), JComponent.WHEN_FOCUSED);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g0) {
+            Graphics2D g = DockUi.smooth(g0);
+            LookTheme.Palette p = LookTheme.palette();
+            int w = getWidth(), h = getHeight();
+            if (on || getModel().isRollover() || isFocusOwner()) {
+                g.setColor(on ? p.accent : DockUi.alpha(Color.WHITE, 18));
+                g.fillRoundRect(0, 0, w, h, 16, 16);
+            }
+            face.paintIcon(this, g, 8, (h - 38) / 2);
+            int x = 8 + 38 + 10, right = w - 10;
+            Color dim = on ? new Color(255, 255, 255, 200) : p.text3;
+            Font small = UIManager.getFont("Label.font").deriveFont(11f);
+            if (f.last > 0 && !f.lastText.isEmpty() || f.lastPic) {
+                String t = when(f.last);
+                g.setFont(small);
+                int tw = g.getFontMetrics().stringWidth(t);
+                g.setColor(dim);
+                g.drawString(t, right - tw, 22);
+                int tx = right - tw - 6;
+                if (f.lastMine && !on) {
+                    new Tick(f.lastSeen).paintIcon(this, g, tx - 14, 13);
+                    tx -= 18;
+                }
+                nick(g, x, tx, on ? Color.WHITE : p.text);
+            } else nick(g, x, right, on ? Color.WHITE : p.text);
+            int end = right;
+            if (badge > 0) {
+                DockUi.badge(g, badge, right, 30, getFont());
+                end -= 26;
+            }
+            g.setFont(UIManager.getFont("Label.font").deriveFont(12f));
+            g.setColor(writes ? on ? Color.WHITE : p.accentText : dim);
+            g.drawString(cut(g, line, end - x), x, 41);
+            g.dispose();
+        }
+
+        private void nick(Graphics2D g, int x, int right, Color c) {
+            g.setFont(UIManager.getFont("Label.font").deriveFont(Font.BOLD, 13.5f));
+            g.setColor(c);
+            g.drawString(cut(g, f.nick, right - x), x, 23);
+        }
+
+        private String cut(Graphics2D g, String s, int w) {
+            FontMetrics fm = g.getFontMetrics();
+            if (fm.stringWidth(s) <= w) return s;
+            int n = s.length();
+            while (n > 0 && fm.stringWidth(s.substring(0, n) + "…") > w) n--;
+            if (n > 0 && Character.isHighSurrogate(s.charAt(n - 1))) n--;
+            return s.substring(0, n) + "…";
+        }
+    }
+
+    /** Сьогодні час, інакше день: у списку розмов. */
+    private static String when(long at) {
+        String t = time(at);
+        int sp = t.indexOf(' ');
+        return sp < 0 ? t : t.substring(0, sp);
+    }
+
+    /** ✓ надіслано, ✓✓ прочитано. */
+    private static final class Tick implements Icon {
+        boolean seen;
+
+        Tick(boolean seen) {
+            this.seen = seen;
+        }
+
+        @Override
+        public void paintIcon(Component c, Graphics g0, int x, int y) {
+            Graphics2D g = DockUi.smooth(g0);
+            g.setColor(c instanceof JLabel ? c.getForeground() : LookTheme.palette().accentText);
+            g.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            for (int i = 0; i < (seen ? 2 : 1); i++) {
+                java.awt.geom.Path2D p = new java.awt.geom.Path2D.Double();
+                double dx = x + i * 4.5;
+                if (i == 0) {
+                    p.moveTo(dx + 1, y + 5.5);
+                    p.lineTo(dx + 3.6, y + 8);
+                } else p.moveTo(dx + 3.4, y + 8);
+                p.lineTo(dx + 8.6, y + 2);
+                g.draw(p);
+            }
+            g.dispose();
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 15;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 10;
+        }
+    }
+
+    /**
+     * Порожній діалог: запрошення написати і порада про приватність. 23.12.2026: ширина за панеллю (на вузькій рядок на 420 px
+     * зрізався), а порада раніше була лише в окремому вікні, якого вже немає, тож її ніхто не бачив.
+     */
+    private static JPanel nothingYet(String nick) {
+        JPanel p = new JPanel(new MigLayout("insets 26 12 20 12, wrap 1, fillx, gap 0 10", "[0:0:,grow,center]", ""));
+        p.setOpaque(false);
+        p.add(FunIcon.label(FunIcon.Kind.CHAT, 72));
+        p.add(KidUi.text(tr("friends.msg.empty", nick), 14f, true), "growx, wmin 0, wmax 420");
+        p.add(AccountUi.tip(FunIcon.Kind.SHIELD, tr("friends.msg.privacy")), "growx, wmin 0, wmax 420, gaptop 8");
+        return p;
+    }
+
+    private void clearThread() {
+        thread.removeAll();
+        ticks.clear();
+        bubbles.clear();
+    }
+
+    private void readTo(long id) {
+        if (id == readTo) return;
+        readTo = id;
+        for (java.util.Map.Entry<Long, Tick> e : ticks.entrySet()) e.getValue().seen = e.getKey() <= readTo;
+        thread.repaint();
+    }
+
+    private static void onText(JTextField f, final Runnable run) {
+        f.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e) {
+                SwingUtilities.invokeLater(run);
+            }
+
+            public void removeUpdate(javax.swing.event.DocumentEvent e) {
+                SwingUtilities.invokeLater(run);
+            }
+
+            public void changedUpdate(javax.swing.event.DocumentEvent e) {
+            }
         });
-        return b;
+    }
+
+    /** Три крапки кольором тексту. */
+    private static Icon dots() {
+        return new Icon() {
+            @Override
+            public void paintIcon(Component c, Graphics g0, int x, int y) {
+                Graphics2D g = DockUi.smooth(g0);
+                g.setColor(LookTheme.palette().text2);
+                for (int i = 0; i < 3; i++) g.fill(new java.awt.geom.Ellipse2D.Double(x + 1 + i * 6, y + 7, 3.6, 3.6));
+                g.dispose();
+            }
+
+            @Override
+            public int getIconWidth() {
+                return 18;
+            }
+
+            @Override
+            public int getIconHeight() {
+                return 18;
+            }
+        };
+    }
+
+    private void talkMenu(Component at) {
+        final String nick = current;
+        final State s = Friends.state();
+        if (nick == null || s == null) return;
+        JPopupMenu m = DockUi.menu();
+        DockUi.item(m, FunIcon.Kind.VIEWS, tr("community.menu.card"), () -> PlayerCard.open(SwingUtilities.getWindowAncestor(this), nick));
+        final boolean hide = s.hideRead;
+        DockUi.item(m, hide ? FunIcon.Kind.VIEWS : FunIcon.Kind.CHECK, tr(hide ? "friends.msg.readOn" : "friends.msg.readOff"), () -> background(() -> {
+            com.gummer.launcher.account.Plus.showRead(hide);
+            return null;
+        }, r -> {
+            s.hideRead = !hide;
+            Toasts.done(FunIcon.Kind.CHECK, tr("friends.msg.readTitle"), tr(hide ? "friends.msg.readIsOn" : "friends.msg.readIsOff"));
+            if (!loading) load(false);
+        }, CommunityDock::toastError));
+        DockUi.separator(m);
+        DockUi.item(m, FunIcon.Kind.FLAG, tr("friends.msg.report"), this::doReport);
+        DockUi.showInside(m, at, at.getWidth() - m.getPreferredSize().width, at.getHeight() + 2);
+    }
+
+    // ------------------------------------------------------------------ пошук у розмові
+
+    private void finding(boolean on) {
+        if (findBox.isVisible() == on) return;
+        findBox.setVisible(on);
+        findSeq++;
+        if (on) {
+            finder.setText("");
+            hint(tr("friends.msg.findHint"));
+            finder.requestFocusInWindow();
+        } else input.requestFocusInWindow();
+        revalidate();
+        repaint();
+    }
+
+    /** 23.12.2026: місце під результатами рівно за вмістом (не більше 210): під «нічого не знайдено» лишалась порожнеча. */
+    private void fitFound(int h) {
+        foundScroll.setPreferredSize(new Dimension(100, Math.min(210, h)));
+        findBox.revalidate();
+        findBox.repaint();
+    }
+
+    private void hint(String s) {
+        foundList.removeAll();
+        foundList.add(KidUi.text(s, 12.5f, true));
+        fitFound(UIScale.scale(48));
+    }
+
+    private void find() {
+        final String q = finder.getText().trim(), nick = current;
+        final int my = ++findSeq;
+        if (!findBox.isVisible() || nick == null) return;
+        if (q.length() < 2) {
+            hint(tr("friends.msg.findHint"));
+            return;
+        }
+        background(() -> com.gummer.launcher.account.Plus.find(nick, q), got -> {
+            if (my != findSeq) return;
+            if (got.isEmpty()) {
+                hint(tr("friends.msg.findNone", q));
+                return;
+            }
+            foundList.removeAll();
+            LookTheme.Palette p = LookTheme.palette();
+            for (final JsonNode m : got) {
+                String text = ShareCards.plain(m.path("text").asText("")).replace((char) 10, ' ').trim();
+                int hit = text.toLowerCase(java.util.Locale.ROOT).indexOf(q.toLowerCase(java.util.Locale.ROOT));
+                if (hit > 24) text = "…" + text.substring(hit - 16);
+                DockUi.Row r = new DockUi.Row(new MigLayout("insets 5 10 5 10, gap 8 0, fillx", "[0:0:,grow,fill][]", "[]0[]"), () -> jump(m.path("id").asLong()));
+                r.add(DockUi.plain(m.path("mine").asBoolean() ? tr("friends.msg.me") : nick, 12f, true, p.accentText), "wmin 0");
+                r.add(DockUi.plain(time(m.path("at").asLong()), 11f, false, p.text3), "wrap");
+                r.add(DockUi.plain(text, 13f, false, p.text), "spanx 2, wmin 0");
+                r.setMaximumSize(new Dimension(Integer.MAX_VALUE, r.getPreferredSize().height));
+                foundList.add(r);
+            }
+            fitFound(foundList.getPreferredSize().height + 4);
+        }, ex -> {
+            if (my == findSeq) hint(FriendsPanel.errorText(ex));
+        });
+    }
+
+    /** Показати знайдене повідомлення: старіше за завантажене довантажується сторінками. */
+    private void jump(final long id) {
+        final JComponent b = bubbles.get(id);
+        if (b != null) {
+            finding(false);
+            SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> {
+                threadScroll.validate();
+                smart.glideTo(b.getY() - Math.max(24, (threadScroll.getViewport().getHeight() - b.getHeight()) / 2));
+                b.putClientProperty("gc.flash", Boolean.TRUE);
+                b.repaint();
+                Timer t = new Timer(1400, e -> {
+                    b.putClientProperty("gc.flash", null);
+                    b.repaint();
+                });
+                t.setRepeats(false);
+                t.start();
+            }));
+            return;
+        }
+        if (!more || loadingOlder || shown.isEmpty() || shown.get(0).path("id").asLong() <= id) return;
+        foundList.removeAll();
+        foundList.add(new DockUi.Dots(tr("community.loading")));
+        fitFound(UIScale.scale(48));
+        loadOlder(() -> jump(id));
     }
 
     // ------------------------------------------------------------------ розмова
@@ -334,49 +924,163 @@ final class MessagesPanel extends JPanel {
         final long after = lastId;
         loading = true;
         lastLoadAt = System.currentTimeMillis();
-        background(() -> Friends.ask("msg_list", "nick", nick, "after", String.valueOf(after)), resp -> {
+        background(() -> Friends.ask("msg_list", "nick", nick, "after", String.valueOf(after), "rich", "1"), resp -> {
             loaded();
             if (my != session) return;
+            unread = false;
+            readTo(resp.path("read_to").asLong(0));
+            if (after == 0) more = resp.path("more").asBoolean(false);
             JsonNode list = resp.path("messages");
             if (first && list.size() == 0 && lastId == 0) {
-                thread.removeAll();
-                thread.add(AccountUi.empty(FunIcon.Kind.CHAT, tr("friends.msg.empty", nick)), "growx, alignx center");
+                clearThread();
+                thread.add(nothingYet(nick), "growx, wmin 0");
                 AccountCache.putThread(nick, shown);
                 relayout(false);
+                gate.settle();
                 return;
             }
             List<JsonNode> got = new ArrayList<JsonNode>();
             for (JsonNode m : list) got.add(m);
+            boolean low = first || smart.atBottom(), own = false;
+            for (JsonNode m : got) own |= m.path("mine").asBoolean();
             boolean hadUnread = append(got);
+            if (!low && !own) below += got.size();
             AccountCache.putThread(nick, shown);
             if (got.isEmpty()) return;
-            relayout(true);
+            relayout(low || own); // читає старе: нове не збиває з місця, лише число на кнопці вниз
+            gate.settle();
             // сервер позначив прочитаним: лічильник на «таблетці» оновлюється одразу
             if (hadUnread) Friends.refreshNow();
         }, ex -> {
             loaded();
             if (my != session) return;
+            unread = false;
             if (first) error.setText(FriendsPanel.errorText(ex));
         });
     }
 
+    /** 21.12.2026: старші 50 повідомлень над показаними; прокрутка залишається на тому ж повідомленні. */
+    private void loadOlder() {
+        loadOlder(null);
+    }
+
+    private void loadOlder(final Runnable then) {
+        if (current == null || shown.isEmpty() || loadingOlder || !more) return;
+        loadingOlder = true;
+        final String nick = current;
+        final int my = session;
+        final long before = shown.get(0).path("id").asLong();
+        background(() -> Friends.ask("msg_list", "nick", nick, "before", String.valueOf(before), "peek", "1", "rich", "1"), resp -> {
+            loadingOlder = false;
+            if (my != session) return;
+            more = resp.path("more").asBoolean(false);
+            List<JsonNode> all = new ArrayList<JsonNode>();
+            for (JsonNode m : resp.path("messages")) if (m.path("id").asLong() < before) all.add(m);
+            if (all.isEmpty()) return;
+            final JScrollBar v = threadScroll.getVerticalScrollBar();
+            final int fromEnd = v.getMaximum() - v.getValue();
+            prepend(all);
+            AccountCache.putThread(nick, shown);
+            relayout(false);
+            if (then != null) {
+                then.run();
+                return;
+            }
+            v.setValue(Math.max(0, v.getMaximum() - fromEnd)); // те саме повідомлення на тому самому місці
+        }, ex -> loadingOlder = false);
+    }
+
     private void relayout(boolean toBottom) {
+        layoutNow(toBottom);
+        // вікно ще не розкладене (його саме відкривають): довести, коли розміри вже є
+        if (toBottom && threadScroll.getWidth() <= 0) SwingUtilities.invokeLater(() -> layoutNow(true));
+    }
+
+    /** Розкладка розмови до кінця (текст з переносом знає висоту лише після першого проходу) і прокрутка, до наступного кадру. */
+    private void layoutNow(boolean toBottom) {
         thread.revalidate();
         thread.repaint();
-        // текст з переносом знає свою висоту лише після першої розкладки: ще один прохід і прокрутка вниз
-        SwingUtilities.invokeLater(() -> {
-            KidUi.invalidateAll(thread);
-            thread.revalidate();
-            if (toBottom) SwingUtilities.invokeLater(() -> {
-                JScrollBar v = threadScroll.getVerticalScrollBar();
-                v.setValue(v.getMaximum());
-            });
-        });
+        if (threadScroll.getWidth() <= 0) return;
+        threadScroll.validate();
+        KidUi.invalidateAll(thread);
+        threadScroll.invalidate();
+        CommunityDock.settleLayout(threadScroll);
+        if (!toBottom) return;
+        JScrollBar v = threadScroll.getVerticalScrollBar();
+        v.setValue(v.getMaximum());
     }
 
     /** Бульбашка повідомлення: свої зелені праворуч, друга сірі ліворуч; лише текст, посилання не відкриваються. */
-    private static JPanel bubble(String text, boolean mine, long at) {
-        final Color bg = mine ? LookTheme.palette().accent : LookTheme.palette().surface2;
+    private JPanel bubble(String text, boolean mine, long at, String img, long id) {
+        if (!img.isEmpty()) { // 21.12.2026: картинка над текстом
+            JPanel b = bubble(text.isEmpty() ? "" : text, mine, at, true, id);
+            b.add(ChatPics.pic(img), "cell 0 0, growx 0" + (mine ? ", alignx right" : ""));
+            return text.trim().isEmpty() ? b : withMenu(b, text);
+        }
+        return withMenu(bubble(text, mine, at, false, id), text);
+    }
+
+    /** Час під бульбашкою, у своїх ще ✓ чи ✓✓. */
+    private JLabel stamp(long at, boolean mine, boolean bare, long id) {
+        JLabel time = new JLabel(time(at));
+        time.setFont(time.getFont().deriveFont(10.5f));
+        time.setForeground((mine || tint(false, null) != null) && !bare ? new Color(255, 255, 255, 170) : LookTheme.palette().text3);
+        // дробовий шрифт (10,5) малюється на піксель ширше, ніж міряється: запас праворуч, інакше остання цифра обрізана
+        time.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, UIScale.scale(3)));
+        if (mine) {
+            Tick t = new Tick(id <= readTo);
+            ticks.put(id, t);
+            time.setIcon(t);
+            time.setHorizontalTextPosition(SwingConstants.LEFT);
+            time.setIconTextGap(4);
+        }
+        return time;
+    }
+
+    /** 23.12.2026: права кнопка по особистому: скопіювати чи переслати (адресу сервера з розмови не було як узяти). */
+    private JPanel withMenu(JPanel b, final String text) {
+        final java.awt.event.MouseAdapter a = new java.awt.event.MouseAdapter() {
+            @Override
+            public void mousePressed(java.awt.event.MouseEvent e) {
+                show(e);
+            }
+
+            @Override
+            public void mouseReleased(java.awt.event.MouseEvent e) {
+                show(e);
+            }
+
+            private void show(java.awt.event.MouseEvent e) {
+                if (!e.isPopupTrigger()) return;
+                javax.swing.text.JTextComponent t = e.getComponent() instanceof javax.swing.text.JTextComponent ? (javax.swing.text.JTextComponent) e.getComponent() : null;
+                final String part = t == null ? null : t.getSelectedText(); // виділене важливіше за все повідомлення
+                JPopupMenu m = DockUi.menu();
+                DockUi.item(m, FunIcon.Kind.COPY, tr("community.menu.copy"), () -> Toolkit.getDefaultToolkit().getSystemClipboard()
+                        .setContents(new java.awt.datatransfer.StringSelection(part != null && !part.isEmpty() ? part : BuildShare.plain(text)), null));
+                DockUi.item(m, FunIcon.Kind.SEND, tr("community.share.forward"), () -> ShareCards.send(SwingUtilities.getWindowAncestor(MessagesPanel.this), text));
+                m.show(e.getComponent(), e.getX(), e.getY());
+            }
+        };
+        listen(b, a);
+        return b;
+    }
+
+    private static void listen(Component c, java.awt.event.MouseListener a) {
+        if (c instanceof AbstractButton) return;
+        c.addMouseListener(a);
+        if (c instanceof Container) for (Component x : ((Container) c).getComponents()) listen(x, a);
+    }
+
+    /** Колір моїх повідомлень чи співрозмовника (Cosmetics), або {@code usual}. */
+    private Color tint(boolean mine, Color usual) {
+        com.gummer.launcher.account.ServerAccount.Login me = com.gummer.launcher.account.ServerAccount.saved();
+        return Trinkets.bubble(com.gummer.launcher.account.Cosmetics.of(mine ? me == null ? null : me.nick : current, com.gummer.launcher.account.Cosmetics.BUBBLE), usual);
+    }
+
+    private JPanel bubble(String text, boolean mine, long at, boolean pic, long id) {
+        final boolean bare = !pic && ShareCards.onlySticker(text); // наліпка без бульбашки, як у месенджерах
+        final Color bg = bare ? new Color(0, true) : tint(mine, mine ? LookTheme.palette().accent : LookTheme.palette().surface2);
+        final boolean white = mine || !bare && tint(false, null) != null; // текст на кольоровому тлі білий
         JPanel b = new JPanel(new MigLayout("insets 7 11 5 11, wrap 1, gap 0 2", "[grow,fill]", "")) {
             @Override
             protected void paintComponent(Graphics g0) {
@@ -385,43 +1089,51 @@ final class MessagesPanel extends JPanel {
                 g.setColor(bg);
                 int r = UIScale.scale(16);
                 g.fillRoundRect(0, 0, getWidth(), getHeight(), r, r);
+                if (getClientProperty("gc.flash") != null) {
+                    g.setColor(new Color(255, 214, 0, 90));
+                    g.fillRoundRect(0, 0, getWidth(), getHeight(), r, r);
+                }
                 g.dispose();
             }
         };
         b.setOpaque(false);
-        if (com.gummer.launcher.account.Community.SHARE.matcher(text).find() || Emoji.has(text)) {
-            // 18.12.2026: кольорові емодзі і картка збірки
-            Font f = UIManager.getFont("Label.font").deriveFont(13.5f);
-            boolean card = com.gummer.launcher.account.Community.SHARE.matcher(text).find();
-            FontMetrics fm = b.getFontMetrics(f);
-            int w = 0;
-            for (String line : BuildShare.plain(text).split("\n", -1)) w = Math.max(w, fm.stringWidth(line) + fm.getHeight() / 2);
-            w = card ? UIScale.scale(BUBBLE_W) : Math.max(UIScale.scale(40), Math.min(UIScale.scale(BUBBLE_W), w + 8));
-            b.add(BuildShare.sized(BuildShare.body(text, f, mine ? Color.WHITE : LookTheme.palette().text), w));
-            JLabel time = new JLabel(time(at));
-            time.setFont(time.getFont().deriveFont(10.5f));
-            time.setForeground(mine ? new Color(255, 255, 255, 170) : LookTheme.palette().text3);
-            time.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, UIScale.scale(3)));
-            b.add(time, mine ? "alignx right, growx 0" : "alignx left, growx 0");
+        if (pic) { // місце для картинки першим рядком, далі текст (якщо є) і час
+            if (!text.isEmpty()) {
+                Font f = UIManager.getFont("Label.font").deriveFont(13.5f);
+                b.add(BuildShare.sized(BuildShare.body(text, f, white ? Color.WHITE : LookTheme.palette().text), UIScale.scale(220)), "cell 0 1");
+            }
+            b.add(stamp(at, mine, false, id), "cell 0 2, " + (mine ? "alignx right, growx 0" : "alignx left, growx 0"));
             return b;
         }
-        JTextArea t = LookUi.body(text, false);
+        if (bare) {
+            for (JComponent c : ShareCards.cards(text)) b.add(c, mine ? "alignx right, growx 0" : "alignx left, growx 0");
+            b.add(stamp(at, mine, true, id), mine ? "alignx right, growx 0" : "alignx left, growx 0");
+            return b;
+        }
+        if (ShareCards.has(text) || Emoji.has(text) || ChatLinks.has(text)) { // 23.12.2026: і просте посилання клікабельне
+            // 18.12.2026: кольорові емодзі і картка збірки
+            Font f = UIManager.getFont("Label.font").deriveFont(13.5f);
+            boolean card = ShareCards.has(text);
+            FontMetrics fm = b.getFontMetrics(f);
+            int w = 0;
+            for (String line : BuildShare.plain(text).split("\n", -1)) w = Math.max(w, DockTabs.wide(fm, line) + fm.getHeight() / 2);
+            w = card ? bubbleW() : Math.max(UIScale.scale(40), Math.min(bubbleW(), w + 8));
+            b.add(BuildShare.sized(BuildShare.body(text, f, white ? Color.WHITE : LookTheme.palette().text), w));
+            b.add(stamp(at, mine, false, id), mine ? "alignx right, growx 0" : "alignx left, growx 0");
+            return b;
+        }
+        JTextArea t = KidUi.said(text, 13.5f, false); // слова гравця як є: LookUi.body вирізав «<...>»
         t.setFont(UIManager.getFont("Label.font").deriveFont(13.5f));
-        t.setForeground(mine ? Color.WHITE : LookTheme.palette().text);
+        t.setForeground(white ? Color.WHITE : LookTheme.palette().text);
         // ширина за найдовшим рядком, але не ширше BUBBLE_W; висота під перенос на цю ширину одразу
         FontMetrics fm = t.getFontMetrics(t.getFont());
         int w = 0;
-        for (String line : t.getText().split("\n", -1)) w = Math.max(w, fm.stringWidth(line));
-        w = Math.max(UIScale.scale(40), Math.min(UIScale.scale(BUBBLE_W), w + 4));
+        for (String line : t.getText().split("\n", -1)) w = Math.max(w, DockTabs.wide(fm, line)); // із запасом: при масштабі 125% літери ширші
+        w = Math.max(UIScale.scale(40), Math.min(bubbleW(), w + 4));
         t.setSize(w, Short.MAX_VALUE);
         t.setPreferredSize(new Dimension(w, t.getPreferredSize().height));
         b.add(t);
-        JLabel time = new JLabel(time(at));
-        time.setFont(time.getFont().deriveFont(10.5f));
-        time.setForeground(mine ? new Color(255, 255, 255, 170) : LookTheme.palette().text3);
-        // дробовий шрифт (10,5) малюється на піксель ширше, ніж міряється: запас праворуч, інакше остання цифра обрізана
-        time.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, UIScale.scale(3)));
-        b.add(time, mine ? "alignx right, growx 0" : "alignx left, growx 0");
+        b.add(stamp(at, mine, false, id), mine ? "alignx right, growx 0" : "alignx left, growx 0");
         return b;
     }
 
@@ -439,7 +1151,37 @@ final class MessagesPanel extends JPanel {
     }
 
     private void doSend() {
+        if (!box.pics.isEmpty()) {
+            sendPics(input.getText().trim());
+            return;
+        }
         sendText(input.getText().trim());
+    }
+
+    /** 21.12.2026: картинки з поля (кожна окремим повідомленням), текст іде разом з першою. */
+    private void sendPics(final String text) {
+        final String nick = current;
+        if (nick == null) return;
+        final List<java.io.File> files = new ArrayList<java.io.File>(box.pics);
+        send.setEnabled(false);
+        error.setText(" ");
+        final int my = session;
+        background(() -> {
+            List<String> aids = ChatPics.upload(files);
+            for (int i = 0; i < aids.size(); i++) Friends.ask("msg_send", "nick", nick, "text", i == 0 ? text : "", "img", aids.get(i));
+            return aids.size();
+        }, n -> {
+            send.setEnabled(true);
+            if (my != session) return;
+            box.clearPics();
+            if (text.equals(input.getText().trim())) input.setText("");
+            keepDraft();
+            input.requestFocusInWindow();
+            if (!loading) load(false);
+        }, ex -> {
+            send.setEnabled(true);
+            error.setText(tr("friends.msg.sendFailed", FriendsPanel.errorText(ex)));
+        });
     }
 
     /** Текст з поля або позначка збірки ({@link BuildShare}): поле очищається лише коли надіслано саме його. */
@@ -451,8 +1193,20 @@ final class MessagesPanel extends JPanel {
         final int my = session;
         background(() -> Friends.ask("msg_send", "nick", nick, "text", text), resp -> {
             send.setEnabled(true);
+            if (text.equals(ChatPics.draft("dm." + nick).trim())) ChatPics.draft("dm." + nick, ""); // вже надіслано
+            // розмова одразу піднімається вгору списку, не чекаючи наступного оновлення друзів
+            State st = Friends.state();
+            if (st != null) for (Friend f : st.friends) if (f.nick.equalsIgnoreCase(nick)) {
+                f.last = Math.max(f.last, resp.path("at").asLong(System.currentTimeMillis() / 1000L));
+                f.lastText = text; // 23.12.2026: час у списку був уже новий, а текст ще попереднього повідомлення
+                f.lastPic = false;
+                f.lastMine = true;
+                f.lastSeen = false;
+            }
+            rebuildFriends();
             if (my != session) return;
             if (text.equals(input.getText().trim())) input.setText("");
+            keepDraft(); // 23.12.2026: дописав стару чернетку і надіслав, а її початок повертався після перезапуску
             input.requestFocusInWindow();
             if (!loading) load(false);
         }, ex -> {

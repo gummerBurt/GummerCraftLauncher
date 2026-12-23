@@ -68,6 +68,10 @@ public class FlatLauncherFrame extends LauncherFrameFlat {
             updatePackBackground();
         });
         updatePackBackground();
+        com.gummer.launcher.look.PackAhead.hook(getInstancesTable(), launcher.getAssets().getDir(), () -> launcher.getConfig().isInstalledOnly(), (i, art) -> {
+            com.gummer.launcher.look.UiPlace p = com.gummer.launcher.look.UiPlace.current();
+            if (backgroundPanel != null) backgroundPanel.ahead(art, p == null ? null : p.sceneAhead(i.getName()));
+        });
     }
 
     private boolean firstSelection = true;

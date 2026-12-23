@@ -97,6 +97,8 @@ public final class CurseForge {
         public final FileInfo file;
         public final File target;
         private volatile boolean done;
+        /** 23.12.2026: мапа з каталогу, а не мод збірки: у вікна свій текст, і продовжити без файлу не можна. */
+        public boolean map;
 
         public Blocked(FileInfo file, File target) {
             this.file = file;

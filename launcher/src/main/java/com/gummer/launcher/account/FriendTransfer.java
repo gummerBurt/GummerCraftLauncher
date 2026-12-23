@@ -61,12 +61,17 @@ public final class FriendTransfer {
 
     /** Надіслати збірку до запрошення. {@code progress} отримує, скільки байт уже на сервері. */
     public static void upload(String inviteId, File pack, LongConsumer progress) throws IOException, InterruptedException {
+        upload("upload", inviteId, pack, MAX_SIZE, "pack_too_big", progress);
+    }
+
+    /** 20.12.2026: той самий шлях і для публікацій спільноти ({@link Hub}): своя дія сервера і своя межа розміру. */
+    static void upload(String action, String inviteId, File pack, long max, String tooBig, LongConsumer progress) throws IOException, InterruptedException {
         Login l = ServerAccount.saved();
         if (l == null) throw new AccountException("token_invalid", 0, null);
         long total = pack.length();
-        if (total > MAX_SIZE) throw new AccountException("pack_too_big", 0, null);
+        if (total > max) throw new AccountException(tooBig, 0, null);
         String sha = sha256(pack);
-        String url = Friends.api().socialUrl("upload");
+        String url = Friends.api().socialUrl(action);
         byte[] buf = new byte[CHUNK];
         long off = 0;
         int retries = 0;
@@ -93,6 +98,53 @@ public final class FriendTransfer {
                 off = n.path("have").asLong(off + len);
                 progress.accept(off);
             }
+        }
+    }
+
+    /** Один запит із сирими байтами (картинка публікації); {@code n} іде в заголовку зсуву. */
+    static JsonNode post(String action, String id, int n, byte[] data) throws IOException {
+        Login l = ServerAccount.saved();
+        if (l == null) throw new AccountException("token_invalid", 0, null);
+        return send(Friends.api().socialUrl(action), l, id, n, data.length, "", data, data.length);
+    }
+
+    /** Відповідь-файл без входу (картинка) у пам'ять, не більше {@code max} байт. */
+    static byte[] bytes(String action, int max, String... kv) throws IOException {
+        TrustedTls.install();
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(Friends.api().socialUrl(action)).openConnection();
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(TIMEOUT_MS);
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setRequestProperty("User-Agent", LauncherUa.USER_AGENT);
+            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i + 1 < kv.length; i += 2) sb.append(i > 0 ? "&" : "").append(kv[i]).append('=').append(URLEncoder.encode(kv[i + 1], "UTF-8"));
+            try (OutputStream os = c.getOutputStream()) {
+                os.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            int code = c.getResponseCode();
+            String type = c.getContentType();
+            if (code != 200 || type == null || type.startsWith("application/json")) {
+                InputStream err = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                check(err == null ? new byte[0] : readSmall(err), code);
+                throw new AccountException("pub_gone", 0, null);
+            }
+            try (InputStream in = c.getInputStream()) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int r;
+                while ((r = in.read(buf)) != -1) {
+                    out.write(buf, 0, r);
+                    if (out.size() > max) throw new AccountException("server_error", 0, null);
+                }
+                return out.toByteArray();
+            }
+        } catch (AccountException e) {
+            throw e;
+        } catch (IOException e) {
+            throw new AccountException("network", 0, e);
         }
     }
 
@@ -130,12 +182,16 @@ public final class FriendTransfer {
 
     /** Скачати збірку запрошення у файл і перевірити розмір і SHA-256. */
     public static void download(String inviteId, long size, String sha, File target, LongConsumer progress) throws IOException, InterruptedException {
+        download("download", inviteId, size, sha, target, progress);
+    }
+
+    static void download(String action, String inviteId, long size, String sha, File target, LongConsumer progress) throws IOException, InterruptedException {
         Login l = ServerAccount.saved();
         if (l == null) throw new AccountException("token_invalid", 0, null);
         TrustedTls.install();
         HttpURLConnection c;
         try {
-            c = (HttpURLConnection) new URL(Friends.api().socialUrl("download")).openConnection();
+            c = (HttpURLConnection) new URL(Friends.api().socialUrl(action)).openConnection();
             c.setConnectTimeout(20000);
             c.setReadTimeout(TIMEOUT_MS);
             c.setRequestMethod("POST");

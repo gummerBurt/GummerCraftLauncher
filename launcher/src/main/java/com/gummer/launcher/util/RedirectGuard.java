@@ -69,7 +69,8 @@ public final class RedirectGuard {
         File app = LauncherJreUpdate.appDir(true);
         Boolean on = state();
         // 17.12.2026 (тікет #472): стан захисту в лозі на кожному старті, щоб наступний вильот «os error 448» було з чим звірити
-        log.info("Redirection guard: " + (on == null ? "unknown" : on ? "on" : "off") + ", install " + (app != null ? app : "not found"));
+        note = "Redirection guard: " + (on == null ? "unknown" : on ? "on" : "off") + ", install " + (app != null ? app : "not found");
+        log.info(note);
         if (app == null) return false;
         File mark = new File(app, "reopened.txt");
         if (!Boolean.TRUE.equals(on)) {
@@ -77,6 +78,29 @@ public final class RedirectGuard {
             return false;
         }
         return reopen(new File(app, "GummerCraft.exe"), mark, System.currentTimeMillis());
+    }
+
+    private static volatile String note;
+
+    /**
+     * 22.12.2026 (тікет #577): рядок зі станом захисту писався до того, як відкривався logs/launcher.log, і в жодному тікеті
+     * його не було. Тепер він повторюється, щойно журнал готовий, і ще раз перед запуском Horizon.
+     */
+    public static void logState() {
+        if (note != null) log.info(note);
+    }
+
+    /**
+     * 23.12.2026 (тікет #615): гравець натиснув «Відкрити лаунчер ще раз», лаунчер відкрився вже без захисту, а Помічник
+     * далі показував той виліт, і гравець замість «Грати» надіслав звіт. true: виліт був до старту цього лаунчера
+     * ({@code endedAt}), і тепер захисту точно немає.
+     */
+    public static boolean goneSince(long endedAt) {
+        return goneSince(endedAt, java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime(), state());
+    }
+
+    static boolean goneSince(long endedAt, long started, Boolean on) {
+        return Boolean.FALSE.equals(on) && endedAt > 0 && endedAt < started;
     }
 
     /** Чи може лаунчер відкрити себе заново через Провідник (встановлений exe, Windows). */
@@ -100,6 +124,7 @@ public final class RedirectGuard {
     static boolean reopen(File exe, File mark, long now) {
         try {
             if (!due(mark, now)) {
+                note = note + ", already reopened recently, leaving as is";
                 log.info("Started under the installer's redirection guard, already reopened recently, leaving as is");
                 return false;
             }

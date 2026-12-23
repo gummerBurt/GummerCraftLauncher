@@ -11,14 +11,12 @@ import com.google.common.util.concurrent.FutureCallback;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
 import com.gummer.launcher.dialog.OfflineLoginDialog;
-import com.gummer.launcher.swing.SwingExtras;
 import com.skcraft.concurrency.ObservableFuture;
 import com.skcraft.concurrency.ProgressObservable;
 import com.skcraft.concurrency.SettableProgress;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.auth.*;
 import com.skcraft.launcher.persistence.Persistence;
-import com.skcraft.launcher.swing.LinedBoxPanel;
 import com.skcraft.launcher.swing.SwingHelper;
 import com.skcraft.launcher.util.SharedLocale;
 import com.skcraft.launcher.util.SwingExecutor;
@@ -31,14 +29,9 @@ import java.util.concurrent.Callable;
 
 public class AccountSelectDialog extends JDialog {
 	private final JList<SavedSession> accountList;
-	private final JButton loginButton = new JButton(SharedLocale.tr("accounts.play"), SwingHelper.createIcon(Launcher.class, "ui/icon/light/start.png", 21, 21));
-	private final JButton cancelButton = new JButton(SharedLocale.tr("button.cancelsm"));
-	private final JButton addMojangButton = new JButton(SharedLocale.tr("accounts.addMojang"));
-	private final JButton addMicrosoftButton = new JButton(SharedLocale.tr("accounts.addMicrosoft"));
-	private final JButton addOfflineButton = new JButton(SharedLocale.tr("accounts.addOffline"));
-	private final JButton removeSelected = new JButton(SharedLocale.tr("accounts.removeSelected"));
-	private final JButton offlineButton = new JButton(SharedLocale.tr("login.playOffline"));
-    //private final LinedBoxPanel buttonsPanel = new LinedBoxPanel(true);
+	private final JButton loginButton = new JButton(SharedLocale.tr("accounts.play"));
+	private final JButton addMicrosoftButton = new JButton();
+	private final JButton addOfflineButton = new JButton();
 
 	private final Launcher launcher;
 	private Session selected;
@@ -49,10 +42,8 @@ public class AccountSelectDialog extends JDialog {
 	private final com.skcraft.launcher.Instance instance;
 	private final JCheckBox friendBox = new JCheckBox();
 	private boolean friendWanted;
-
-    // Define a uniform minimum button width
-    int minButtonWidth = 230;
-    int minButtonHeight = 35;
+	/** Голова скіна з сервера прийшла: перемалювати список. */
+	private final Runnable faces = () -> SwingUtilities.invokeLater(this::repaint);
 
 	public AccountSelectDialog(Window owner, Launcher launcher) {
 		this(owner, launcher, null);
@@ -65,10 +56,11 @@ public class AccountSelectDialog extends JDialog {
 		this.instance = instance;
 		this.accountList = new JList<>(launcher.getAccounts());
 
+		com.gummer.launcher.account.FriendHeads.addListener(faces);
 		setTitle(SharedLocale.tr("accounts.title"));
 		initComponents();
 		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
-		setMinimumSize(new Dimension(350, 260));
+		com.gummer.launcher.ui.UiHooks.skin(this);
 		setResizable(false);
 		pack();
 		setLocationRelativeTo(owner);
@@ -76,191 +68,233 @@ public class AccountSelectDialog extends JDialog {
 		loginButton.requestFocusInWindow();
 	}
 
-    private void initComponents() {
-        setLayout(new BorderLayout());
+	private static final int W = 440;
 
-        addMicrosoftButton.putClientProperty("FlatLaf.styleClass", "large");
-        addOfflineButton.putClientProperty("FlatLaf.styleClass", "large");
-        removeSelected.putClientProperty("FlatLaf.styleClass", "large");
-        loginButton.setFont(loginButton.getFont().deriveFont(Font.BOLD, 24));
-        loginButton.setHorizontalTextPosition(SwingConstants.LEFT);
-        loginButton.setVerticalTextPosition(SwingConstants.CENTER);
-        loginButton.setMargin(new Insets(0, 11, 1, 7));
-        loginButton.setForeground(Color.WHITE);
-        loginButton.setIconTextGap(5);
+	private static Color ui(String key, int back) {
+		Color c = UIManager.getColor(key);
+		return c != null ? c : new Color(back);
+	}
 
-        // --- Account List Setup ---
-        accountList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        accountList.setLayoutOrientation(JList.VERTICAL);
-        accountList.setVisibleRowCount(0);
-        accountList.setCellRenderer(new AccountRenderer());
-        accountList.setFocusable(false);
+	/**
+	 * 22.12.2026 (гаммер: «Вікно запуск бачуть всі, а воно піздєц))»): одна колонка замість двох. Зверху назва і збірка,
+	 * далі акаунти картками (клік обирає, подвійний одразу грає, кошик видаляє), під ними два способи додати, внизу «Грати».
+	 */
+	private void initComponents() {
+		setLayout(new BorderLayout());
+		JPanel p = new JPanel(new MigLayout("insets 20 22 20 22, wrap 1, gap 0 0, hidemode 3", "[" + W + "!,fill]", ""));
 
-        // --- Tune Buttons ---
-        setButtonSize(addOfflineButton);
-        setButtonSize(addMojangButton);
-        setButtonSize(addMicrosoftButton);
-        setButtonSize(removeSelected);
-        // 29.11.2026 (власник: «кілька людей мене питало, нашо там майкрософт»): під назвою дрібно, для кого ця кнопка
-        java.awt.Color subColor = UIManager.getColor("Label.disabledForeground");
-        String sub = subColor != null ? String.format("#%06X", subColor.getRGB() & 0xFFFFFF) : "#9A9A9A";
-        addMicrosoftButton.setText("<html><div style='text-align:center'>" + SharedLocale.tr("accounts.addMicrosoft")
-                + "<br><span style='font-size:85%;color:" + sub + "'>" + SharedLocale.tr("accounts.addMicrosoftSub") + "</span></div></html>");
-        setButtonSize(addMicrosoftButton, minButtonHeight + 16);
+		JLabel head = new JLabel(SharedLocale.tr("accounts.title"));
+		head.setFont(head.getFont().deriveFont(Font.BOLD, 19f));
+		p.add(head, "wmin 0");
+		if (instance != null) {
+			JLabel build = new JLabel(instance.getTitle());
+			build.setFont(build.getFont().deriveFont(13f));
+			build.setForeground(ui("Label.disabledForeground", 0xA6ADB7));
+			p.add(build, "wmin 0, gaptop 2");
+		}
 
-        // --- Account List Panel ---
-        JScrollPane accountPane = new JScrollPane(accountList);
-        accountPane.setPreferredSize(new Dimension(230, 225));
-        accountPane.setAlignmentX(CENTER_ALIGNMENT);
+		accountList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+		accountList.setLayoutOrientation(JList.VERTICAL);
+		accountList.setOpaque(false);
+		accountList.setFocusable(false);
+		accountList.setFixedCellHeight(AccountRow.H);
+		final AccountRow row = new AccountRow();
+		accountList.setCellRenderer(row);
+		accountList.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		int n = accountList.getModel().getSize();
+		accountList.setVisibleRowCount(Math.max(1, Math.min(5, n)));
+		final JScrollPane pane = new JScrollPane(accountList, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+		pane.setBorder(BorderFactory.createEmptyBorder());
+		pane.setOpaque(false);
+		pane.getViewport().setOpaque(false);
+		pane.getVerticalScrollBar().setUnitIncrement(AccountRow.H / 2);
+		pane.setVisible(n > 0);
+		p.add(pane, "gaptop 14, h " + AccountRow.H * Math.max(1, Math.min(5, n)) + "!");
+		listPane = pane;
 
-        // Panel for removeSelected button (placed under the account list)
-        JPanel removePanel = new JPanel(new BorderLayout());
-        removeSelected.setAlignmentX(CENTER_ALIGNMENT);
-        removePanel.add(removeSelected, BorderLayout.CENTER);
-        removePanel.setBorder(BorderFactory.createEmptyBorder(13, 0, 0, 0));
+		final JLabel empty = new JLabel("<html><div style='width:" + (W * 3 / 4 - 20) + "px'>" + SharedLocale.tr("accounts.empty") + "</div></html>");
+		empty.setFont(empty.getFont().deriveFont(13.5f));
+		empty.setForeground(ui("Label.disabledForeground", 0xA6ADB7));
+		empty.setVisible(n == 0);
+		p.add(empty, "gaptop 14");
 
-        // Combine account list and remove button
-        JPanel accountPanel = new JPanel(new BorderLayout());
-        accountPanel.add(accountPane, BorderLayout.CENTER);
-        accountPanel.add(removePanel, BorderLayout.SOUTH);
+		p.add(skinHint(), "gaptop 8");
 
-        // Create the label for the right column
-        //JPanel headerPanel = new JPanel(new MigLayout("fill,debug, insets 0", "push[align center]push[align center]push[align center]push", ""));
-        JPanel headerPanel = new JPanel(new MigLayout("fill, insets 0", "push[align center]push[align center]push[align center]push", ""));
-        JLabel headerPanelLabel1 = new JLabel(SharedLocale.tr("accounts.header.select"));
-        JLabel headerPanelLabel2 = new JLabel(SharedLocale.tr("accounts.header.or"));
-        JLabel headerPanelLabel3 = new JLabel(SharedLocale.tr("accounts.header.create"));
-        headerPanelLabel1.putClientProperty("FlatLaf.styleClass", "semibold");
-        headerPanelLabel2.putClientProperty("FlatLaf.styleClass", "semibold");
-        headerPanelLabel3.putClientProperty("FlatLaf.styleClass", "semibold");
-        headerPanelLabel1.setFont(headerPanelLabel1.getFont().deriveFont(Font.PLAIN, 19));
-        headerPanelLabel2.setFont(headerPanelLabel2.getFont().deriveFont(Font.PLAIN, 19));
-        headerPanelLabel3.setFont(headerPanelLabel3.getFont().deriveFont(Font.PLAIN, 19));
-        headerPanelLabel1.setBorder(BorderFactory.createEmptyBorder(0, 22, 0, 0));
-        headerPanelLabel2.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 7));
-        headerPanelLabel3.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 32));
-        headerPanel.setBorder(BorderFactory.createEmptyBorder(10, 0, 0, 0));
-        headerPanel.add(headerPanelLabel1);
-        headerPanel.add(headerPanelLabel2);
-        headerPanel.add(headerPanelLabel3);
+		addOfflineButton.setText(SharedLocale.tr("accounts.newLocal"));
+		addOfflineButton.setFont(addOfflineButton.getFont().deriveFont(Font.BOLD, 13f));
+		// 29.11.2026 (власник: «кілька людей мене питало, нашо там майкрософт»): під назвою дрібно, для кого ця кнопка
+		Color dim = ui("Label.disabledForeground", 0x9A9A9A);
+		addMicrosoftButton.setText("<html><div style='text-align:center'><b>" + SharedLocale.tr("accounts.newMs") + "</b><br><span style='font-size:85%;color:"
+				+ String.format("#%06X", dim.getRGB() & 0xFFFFFF) + "'>" + SharedLocale.tr("accounts.addMicrosoftSub") + "</span></div></html>");
+		addMicrosoftButton.setFont(addMicrosoftButton.getFont().deriveFont(13f));
+		JPanel add = new JPanel(new MigLayout("insets 0, gap 10 0, fill", "[grow,fill,sg][grow,fill,sg]", "[46!,fill]"));
+		add.setOpaque(false);
+		add.add(addOfflineButton);
+		add.add(addMicrosoftButton);
+		p.add(add, "gaptop 12");
 
-        // Create a top panel for the label and the add buttons
-        JPanel topRightPanel = new JPanel();
-        topRightPanel.setLayout(new BoxLayout(topRightPanel, BoxLayout.Y_AXIS));
-        topRightPanel.setAlignmentX(Component.CENTER_ALIGNMENT);
-        topRightPanel.add(addOfflineButton);
-        topRightPanel.add(Box.createVerticalStrut(13));
-        topRightPanel.add(addMicrosoftButton);
-        // Uncomment if needed:
-        // topRightPanel.add(Box.createVerticalStrut(10));
-        // topRightPanel.add(addMojangButton);
+		// 26.11.2026: галочка «Грати з другом» над кнопкою запуску (лише для збірок, де помічник працює)
+		friendBox.setText("<html><b>" + SharedLocale.tr("accounts.friend") + "</b><br><span style='font-size:90%;color:"
+				+ String.format("#%06X", dim.getRGB() & 0xFFFFFF) + "'>" + SharedLocale.tr("accounts.friendSub") + "</span></html>");
+		friendBox.setFont(friendBox.getFont().deriveFont(13f));
+		friendBox.setIconTextGap(10);
+		friendBox.setToolTipText(SharedLocale.tr("accounts.friendTip"));
+		friendBox.setFocusable(false);
+		friendBox.setVisible(friendOffered());
+		p.add(friendBox, "gaptop 14");
 
-        // Create the login button panel for the bottom part
-        JPanel loginButtonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)) {
-            @Override
-            public Dimension getMaximumSize() {
-                // Restrict vertical expansion to the preferred height.
-                Dimension pref = getPreferredSize();
-                return new Dimension(Integer.MAX_VALUE, pref.height);
-            }
-        };
-        loginButtonPanel.setOpaque(false);
-        loginButtonPanel.setBorder(BorderFactory.createEmptyBorder(5, 0, 0, 0));
-        loginButtonPanel.add(loginButton);
+		loginButton.setFont(loginButton.getFont().deriveFont(Font.BOLD, 17f));
+		p.add(loginButton, "gaptop 14, h 48!");
+		loginButton.setEnabled(n > 0);
 
-        // Create the overall right column using BorderLayout.
-        JPanel rightColumn = new JPanel(new BorderLayout());
-        rightColumn.add(topRightPanel, BorderLayout.NORTH);
-        // 26.11.2026: галочка «Грати з другом» над кнопкою запуску (лише для збірок, де помічник працює)
-        JPanel playColumn = new JPanel(new BorderLayout(0, 6));
-        playColumn.setOpaque(false);
-        friendBox.setText("<html>" + SharedLocale.tr("accounts.friend") + " <span style='background:#FFD500;color:#3A2A00'>&nbsp;"
-                + SharedLocale.tr("accounts.friendNew") + "&nbsp;</span></html>");
-        friendBox.setToolTipText(SharedLocale.tr("accounts.friendTip"));
-        friendBox.setFocusable(false);
-        friendBox.setVisible(friendOffered());
-        playColumn.add(friendBox, BorderLayout.NORTH);
-        playColumn.add(loginButtonPanel, BorderLayout.SOUTH);
-        rightColumn.add(playColumn, BorderLayout.SOUTH);
-
-        // --- Main Container ---
-        // Create a container that holds the left and right columns side by side.
-        JPanel listAndLoginContainer = new JPanel();
-        listAndLoginContainer.setLayout(new BoxLayout(listAndLoginContainer, BoxLayout.X_AXIS));
-        listAndLoginContainer.setBorder(BorderFactory.createEmptyBorder(15, 15, 15, 15));
-        listAndLoginContainer.add(accountPanel); // Left column: accountPanel (already built)
-        listAndLoginContainer.add(Box.createHorizontalStrut(14)); // Optionally, add a small horizontal gap
-        listAndLoginContainer.add(rightColumn); // Right column: login buttons (with add buttons on top and login button at bottom)
-        //add(listAndLoginContainer, BorderLayout.CENTER); // Add the main container to the dialog.
-        add(headerPanel, BorderLayout.NORTH); // Add the main container to the dialog.
-        add(listAndLoginContainer, BorderLayout.SOUTH); // Add the main container to the dialog.
-
-        // set selection to login button
-        getRootPane().setDefaultButton(loginButton);
+		add(p, BorderLayout.CENTER);
+		getRootPane().setDefaultButton(loginButton);
 
 		loginButton.addActionListener(ev -> attemptExistingLogin(accountList.getSelectedValue()));
-		cancelButton.addActionListener(ev -> dispose());
-
-		addOfflineButton.addActionListener(ev -> {
-			Session newSession = OfflineLoginDialog.show(this, launcher);
-
- 			if (newSession != null) {
-				boolean accountExists = false;
-
-				// Iterate through existing accounts using getSize() and getElementAt()
-				AccountList accountList = launcher.getAccounts();
-				for (int i = 0; i < accountList.getSize(); i++) {
-					SavedSession savedSession = accountList.getElementAt(i);
-					if (savedSession.getUsername().equals(newSession.getName())
-							&& savedSession.getType().equals(UserType.LEGACY)) {
-						// If the account already exists, update it
-						launcher.getAccounts().update(newSession.toSavedSession());
-						accountExists = true;
-						System.out.println("Account already exists, updating.");
-						break;
-					}
-				}
-
-				// If the account does not exist, add it as a new session
-				if (!accountExists) {
-					launcher.getAccounts().add(newSession.toSavedSession());
-					System.out.println("Adding a new account.");
-				}
-
- 				setResult(newSession);
- 			}
- 		});
-
-		addMojangButton.addActionListener(ev -> {
-			Session newSession = LoginDialog.showLoginRequest(this, launcher);
-
-			if (newSession != null) {
-				launcher.getAccounts().update(newSession.toSavedSession());
-				setResult(newSession);
-			}
-		});
-
 		addMicrosoftButton.addActionListener(ev -> attemptMicrosoftLogin(SharedLocale.tr("login.microsoft.seeBrowser")));
+		addOfflineButton.addActionListener(ev -> addLocal());
+		java.awt.event.MouseAdapter mouse = new java.awt.event.MouseAdapter() {
+			@Override
+			public void mouseMoved(java.awt.event.MouseEvent e) {
+				int i = rowAt(e.getPoint());
+				boolean bin = i >= 0 && AccountRow.bin(accountList, e.getX());
+				if (i == row.hot && bin == row.hotBin) return;
+				row.hot = i;
+				row.hotBin = bin;
+				accountList.setToolTipText(bin ? SharedLocale.tr("accounts.forgetTip") : null);
+				accountList.repaint();
+			}
 
-		offlineButton.addActionListener(ev ->
-				setResult(new OfflineSession(launcher.getProperties().getProperty("offlinePlayerName"))));
+			@Override
+			public void mouseExited(java.awt.event.MouseEvent e) {
+				row.hot = -1;
+				row.hotBin = false;
+				accountList.repaint();
+			}
 
-		removeSelected.addActionListener(ev -> {
-			if (accountList.getSelectedValue() != null) {
-				boolean confirmed = SwingHelper.confirmDialog(this, SharedLocale.tr("accounts.confirmForget"),
-						SharedLocale.tr("accounts.confirmForgetTitle"));
-
-				if (confirmed) {
-					launcher.getAccounts().remove(accountList.getSelectedValue());
+			@Override
+			public void mouseClicked(java.awt.event.MouseEvent e) {
+				int i = rowAt(e.getPoint());
+				if (i < 0 || !SwingUtilities.isLeftMouseButton(e)) return;
+				if (AccountRow.bin(accountList, e.getX())) {
+					if (e.getClickCount() == 1) forget(i, pane, empty);
+				} else if (e.getClickCount() == 2) {
+					attemptExistingLogin(accountList.getModel().getElementAt(i));
 				}
 			}
-		});
-
+		};
+		accountList.addMouseListener(mouse);
+		accountList.addMouseMotionListener(mouse);
 		accountList.setSelectedIndex(0);
+	}
+
+	private int rowAt(Point at) {
+		int i = accountList.locationToIndex(at);
+		Rectangle r = i < 0 ? null : accountList.getCellBounds(i, i);
+		return r != null && r.contains(at) ? i : -1;
+	}
+
+	private JScrollPane listPane;
+
+	/** 23.12.2026: висота списку за кількістю акаунтів (додали чи прибрали тут же: раніше лишалась висота при відкритті). */
+	private void fitList() {
+		int n = accountList.getModel().getSize();
+		LayoutManager m = listPane == null || listPane.getParent() == null ? null : listPane.getParent().getLayout();
+		if (!(m instanceof MigLayout)) return;
+		accountList.setVisibleRowCount(Math.max(1, Math.min(5, n)));
+		((MigLayout) m).setComponentConstraints(listPane, "gaptop 14, h " + AccountRow.H * Math.max(1, Math.min(5, n)) + "!");
+		listPane.getParent().revalidate();
+	}
+
+	private void forget(int i, JScrollPane pane, JLabel empty) {
+		SavedSession v = accountList.getModel().getElementAt(i);
+		SavedSession was = accountList.getSelectedValue();
+		if (!SwingHelper.confirmDialog(this, SharedLocale.tr("accounts.forgetAsk", v.getUsername()), SharedLocale.tr("accounts.confirmForgetTitle"))) return;
+		launcher.getAccounts().remove(v);
+		int n = accountList.getModel().getSize();
+		if (n > 0 && (was == v || accountList.getSelectedIndex() < 0)) accountList.setSelectedIndex(0);
+		pane.setVisible(n > 0);
+		empty.setVisible(n == 0);
+		loginButton.setEnabled(n > 0);
+		fitList();
+		pack();
+	}
+
+	private void addLocal() {
+		Session made = OfflineLoginDialog.show(this, launcher);
+		if (made == null) return;
+		AccountList all = launcher.getAccounts();
+		boolean have = false;
+		for (int i = 0; i < all.getSize() && !have; i++) {
+			SavedSession v = all.getElementAt(i);
+			have = v.getUsername().equals(made.getName()) && v.getType() == UserType.LEGACY;
+		}
+		if (have) all.update(made.toSavedSession());
+		else all.add(made.toSavedSession());
+		setResult(made);
+	}
+
+	/**
+	 * 22.12.2026 (гаммер у 26.2: «Не те шо плаща нема, ше й скін не мій»): він увійшов у GummerCraft як gummer, а першим у
+	 * списку стояв test. Скін і плащ інші гравці шукають за ніком, і лаунчер про це мовчав. Тепер, коли обрано інший
+	 * локальний нік, тут видно, під яким грати, і кнопка обирає його (немає в списку: додає).
+	 */
+	private JComponent skinHint() {
+		final String nick = com.gummer.launcher.account.ServerAccount.savedNick();
+		final JPanel p = new JPanel(new MigLayout("insets 10 14 10 12, gap 12 0, fillx", "[0:0:,grow,fill][]", "")) {
+			@Override
+			protected void paintComponent(Graphics g0) {
+				Graphics2D g = (Graphics2D) g0.create();
+				g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+				g.setColor(new Color(255, 190, 60, 34));
+				g.fillRoundRect(0, 0, getWidth(), getHeight(), 18, 18);
+				g.dispose();
+			}
+		};
+		p.setOpaque(false);
+		p.setVisible(false);
+		if (!nick.matches("[A-Za-z0-9_]{3,16}") || instance != null && com.gummer.launcher.account.LoginTicket.isStalDayZ(instance)) return p;
+		JLabel text = new JLabel("<html><div style='width:" + (W * 3 / 4 - 120) + "px'>" + SharedLocale.tr("accounts.skinHint", nick) + "</div></html>");
+		text.setFont(text.getFont().deriveFont(12.5f));
+		p.add(text);
+		JButton pick = new JButton(SharedLocale.tr("accounts.skinPick", nick));
+		pick.setFont(pick.getFont().deriveFont(Font.BOLD, 13f));
+		pick.addActionListener(e -> {
+			AccountList all = launcher.getAccounts();
+			int at = localAt(all, nick);
+			if (at < 0) {
+				all.add(new OfflineSession(nick).toSavedSession());
+				at = localAt(all, nick);
+				fitList();
+			}
+			if (at >= 0) {
+				accountList.setSelectedIndex(at);
+				accountList.ensureIndexIsVisible(at);
+			}
+		});
+		p.add(pick, "h 32!");
+		accountList.addListSelectionListener(e -> {
+			SavedSession v = accountList.getSelectedValue();
+			boolean on = v != null && v.getType() == UserType.LEGACY && !nick.equalsIgnoreCase(v.getUsername());
+			if (on == p.isVisible()) return;
+			p.setVisible(on);
+			if (isShowing()) pack();
+		});
+		return p;
+	}
+
+	/** Місце локального акаунта з цим ніком у списку або -1. */
+	private static int localAt(AccountList all, String nick) {
+		for (int i = 0; i < all.getSize(); i++) {
+			SavedSession v = all.getElementAt(i);
+			if (v.getType() == UserType.LEGACY && nick.equalsIgnoreCase(v.getUsername())) return i;
+		}
+		return -1;
 	}
 
 	@Override
 	public void dispose() {
+		com.gummer.launcher.account.FriendHeads.removeListener(faces);
 		accountList.setModel(new DefaultListModel<>());
 		super.dispose();
 	}
@@ -331,6 +365,9 @@ public class AccountSelectDialog extends JDialog {
 			if (newSession != null) {
 				launcher.getAccounts().update(newSession.toSavedSession());
 				setResult(newSession);
+				// 21.12.2026 (#550): цією ж ліцензією ще й в Акаунт ГК (пропонує головне вікно, гра запускається далі)
+				java.util.function.Consumer<Session> after = com.gummer.launcher.ui.UiHooks.afterMicrosoft;
+				if (after != null) SwingUtilities.invokeLater(() -> after.accept(newSession));
 			}
 
 			return null;
@@ -432,86 +469,97 @@ public class AccountSelectDialog extends JDialog {
 		}
 	}
 
-    private static class AccountRenderer extends JPanel implements ListCellRenderer<SavedSession> {
-        private final JLabel nameLabel;   // label for username (with avatar)
-        private final JLabel typeIconLabel; // label for the account type icon
+	/** Картка акаунта: голова скіна, нік, вид акаунта, кошик під мишею. */
+	private static final class AccountRow extends JComponent implements ListCellRenderer<SavedSession> {
+		static final int H = 58;
+		private static final int FACE = 36, GAP = 6, BIN = 40;
+		private static final Icon MS = SwingHelper.createIcon(Launcher.class, "ui/icon/color/ms.png");
+		private static final Image STEVE = new ImageIcon(SwingHelper.createImage(Launcher.class, "default_skin.png")).getImage(); // одразу завантажена
+		private final String mine = com.gummer.launcher.account.ServerAccount.savedNick();
+		int hot = -1;
+		boolean hotBin;
+		private SavedSession v;
+		private boolean on, over;
 
-        // define type icons
-        private final static Icon microsoftType = SwingHelper.createIcon(Launcher.class, "ui/icon/color/ms.png");
-        private final static Icon mojangType = SwingHelper.createIcon(Launcher.class, "ui/icon/color/mj.png");
-        private final static Icon localType = SwingHelper.createIcon(Launcher.class, "ui/icon/light/user.png");
+		static boolean bin(JList<?> l, int x) {
+			return x >= l.getWidth() - BIN;
+		}
 
-        public AccountRenderer() {
-            setLayout(new BorderLayout(5, 5)); // add spacing between components
+		@Override
+		public Component getListCellRendererComponent(JList<? extends SavedSession> list, SavedSession value, int index, boolean selected, boolean focus) {
+			v = value;
+			on = selected;
+			over = index == hot;
+			setFont(list.getFont());
+			return this;
+		}
 
-            nameLabel = new JLabel();
-            typeIconLabel = new JLabel();
+		private static final java.util.Map<byte[], Image> MADE = new java.util.IdentityHashMap<byte[], Image>();
 
-            nameLabel.setHorizontalAlignment(SwingConstants.LEFT);
-            typeIconLabel.setHorizontalAlignment(SwingConstants.RIGHT);
+		private static Image face(SavedSession v) {
+			if (v.getAvatarImage() != null) return MADE.computeIfAbsent(v.getAvatarImage(), b -> new ImageIcon(b).getImage());
+			// 22.12.2026: у локальних ніків голова їхнього скіна GummerCraft; раніше всі були однаковим Стівом
+			Image f = v.getUsername() == null ? null : com.gummer.launcher.account.FriendHeads.face(v.getUsername(),
+					java.util.UUID.nameUUIDFromBytes(("OfflinePlayer:" + v.getUsername()).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString(), "");
+			return f != null ? f : STEVE;
+		}
 
-            typeIconLabel.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 8)); // add padding on the right
+		@Override
+		protected void paintComponent(Graphics g0) {
+			Graphics2D g = (Graphics2D) g0.create();
+			g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+			Object text = Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints");
+			if (text instanceof java.util.Map) g.addRenderingHints((java.util.Map<?, ?>) text);
+			g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+			int w = getWidth(), h = getHeight() - GAP;
+			Color accent = ui("Button.default.background", 0x4E9E2C);
+			g.setColor(on ? new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 60) : new Color(255, 255, 255, over ? 30 : 14));
+			g.fillRoundRect(0, 0, w, h, 18, 18);
+			com.gummer.launcher.ui.UiHooks.Ring ring = com.gummer.launcher.ui.UiHooks.ring;
+			if (on && ring != null) ring.draw(g, w, h, 18, accent, 1.6);
+			int y = (h - FACE) / 2;
+			Shape was = g.getClip();
+			g.clip(new java.awt.geom.RoundRectangle2D.Double(12, y, FACE, FACE, 10, 10));
+			Image f = face(v);
+			g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, f != null && f.getWidth(null) >= 24 && f.getWidth(null) != 32
+					? RenderingHints.VALUE_INTERPOLATION_BICUBIC : RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+			g.drawImage(f, 12, y, FACE, FACE, null);
+			g.setClip(was);
+			boolean ms = v.getType() == UserType.MICROSOFT;
+			int x = 12 + FACE + 12, right = w - (ms ? 40 : 14) - (over ? BIN - 8 : 0);
+			g.setFont(getFont().deriveFont(Font.BOLD, 15f));
+			g.setColor(ui("Label.foreground", 0xF4F5F7));
+			g.drawString(fit(g, String.valueOf(v.getUsername()), right - x), x, h / 2 - 2);
+			g.setFont(getFont().deriveFont(Font.PLAIN, 12f));
+			g.setColor(ui("Label.disabledForeground", 0xA6ADB7));
+			String kind = ms ? "accounts.kind.ms" : mine.equalsIgnoreCase(v.getUsername()) ? "accounts.kind.gc" : "accounts.kind.local";
+			g.drawString(fit(g, SharedLocale.tr(kind), right - x), x, h / 2 + 15);
+			if (ms) MS.paintIcon(this, g, w - 14 - MS.getIconWidth() - (over ? BIN - 8 : 0), (h - MS.getIconHeight()) / 2);
+			if (over) bin(g, w - BIN / 2 - 4, h / 2);
+			g.dispose();
+		}
 
-            add(nameLabel, BorderLayout.CENTER); // username with avatar
-            add(typeIconLabel, BorderLayout.EAST); // account type icon at the end
-        }
+		private void bin(Graphics2D g, int cx, int cy) {
+			g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+			g.setColor(hotBin ? new Color(0xE5534B) : ui("Label.disabledForeground", 0xA6ADB7));
+			g.setStroke(new BasicStroke(1.7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+			g.draw(new java.awt.geom.Line2D.Double(cx - 7, cy - 5, cx + 7, cy - 5));
+			g.draw(new java.awt.geom.Line2D.Double(cx - 2.5, cy - 8, cx + 2.5, cy - 8));
+			java.awt.geom.Path2D can = new java.awt.geom.Path2D.Double();
+			can.moveTo(cx - 5.2, cy - 5);
+			can.lineTo(cx - 4.4, cy + 8);
+			can.lineTo(cx + 4.4, cy + 8);
+			can.lineTo(cx + 5.2, cy - 5);
+			g.draw(can);
+			g.draw(new java.awt.geom.Line2D.Double(cx - 1.7, cy - 1.5, cx - 1.7, cy + 4.5));
+			g.draw(new java.awt.geom.Line2D.Double(cx + 1.7, cy - 1.5, cx + 1.7, cy + 4.5));
+		}
 
-        @Override
-        public Component getListCellRendererComponent(JList<? extends SavedSession> list, SavedSession value, int index, boolean isSelected, boolean cellHasFocus) {
-            // set username text
-            nameLabel.setText(value.getUsername());
-
-            // set avatar image
-            if (value.getAvatarImage() != null) {
-                nameLabel.setIcon(new ImageIcon(value.getAvatarImage())); // avatar (existing)
-            } else {
-                nameLabel.setIcon(SwingHelper.createIcon(Launcher.class, "default_skin.png", 32, 32));
-            }
-
-            // set icon based on value.getType()
-            Icon typeIcon = null;
-            if (value.getType() == UserType.MICROSOFT) {
-                typeIcon = microsoftType;
-            } else if (value.getType() == UserType.MOJANG) {
-                typeIcon = mojangType;
-            } else {
-                typeIcon = localType;
-            }
-            typeIconLabel.setIcon(typeIcon);
-
-            // apply selection background and foreground
-            if (isSelected) {
-                setBackground(list.getSelectionBackground());
-                setForeground(list.getSelectionForeground());
-                nameLabel.setForeground(list.getSelectionForeground());
-                typeIconLabel.setForeground(list.getSelectionForeground());
-            } else {
-                setBackground(list.getBackground());
-                setForeground(list.getForeground());
-                nameLabel.setForeground(list.getForeground());
-                typeIconLabel.setForeground(list.getForeground());
-            }
-
-            setOpaque(true);
-            return this;
-        }
-    }
-
-    // helper method to set uniform size
-    private void setButtonSize(JButton button) {
-        setButtonSize(button, minButtonHeight);
-    }
-
-    /**
-     * 16.12.2026 (тестер на Linux: «Додати локальний а...»): розмір не менший за сам текст. Було рівно 230x35, а шрифт
-     * Linux ширший і вищий за Segoe UI, тож підписи обрізались. Запас 24 px: до показу вікна текст міряється трохи вужчим.
-     */
-    private void setButtonSize(JButton button, int minHeight) {
-        button.setPreferredSize(null);
-        Dimension own = button.getPreferredSize();
-        Dimension size = new Dimension(Math.max(minButtonWidth, own.width + 24), Math.max(minHeight, own.height));
-        button.setPreferredSize(size);
-        button.setMinimumSize(size);
-        button.setMaximumSize(new Dimension(Integer.MAX_VALUE, size.height)); // Allows expansion only horizontally
-    }
+		private static String fit(Graphics2D g, String s, int w) {
+			FontMetrics fm = g.getFontMetrics();
+			if (fm.stringWidth(s) <= w) return s;
+			while (s.length() > 1 && fm.stringWidth(s + "...") > w) s = s.substring(0, s.length() - 1);
+			return s + "...";
+		}
+	}
 }

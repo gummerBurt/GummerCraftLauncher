@@ -5,7 +5,11 @@ package com.gummer.launcher.dialog;
 
 import com.gummer.launcher.account.Friends;
 import com.gummer.launcher.account.Friends.Friend;
+import com.gummer.launcher.account.Lobby;
+import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
+import com.gummer.launcher.manage.FriendPlay;
+import com.gummer.launcher.util.RunningGame;
 import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
@@ -39,7 +43,7 @@ final class WorldWho {
      * @param changed після кожної зміни
      */
     private static JPanel panel(boolean stacked, Runnable changed) {
-        JPanel p = new JPanel(new MigLayout("insets 0, gap 12 2, fillx" + (stacked ? ", wrap 1" : ""), stacked ? "[]" : "[][][grow]", ""));
+        JPanel p = new JPanel(new MigLayout("insets 0, gap 12 2, fillx" + (stacked ? ", wrap 2" : ""), stacked ? "[][grow]" : "[][][grow]", ""));
         p.setOpaque(false);
         JLabel title = new JLabel(tr("worldWho.title"));
         title.setFont(title.getFont().deriveFont(Font.BOLD));
@@ -72,9 +76,9 @@ final class WorldWho {
             pick(p, () -> pick.setText(pickText()));
             run(changed);
         });
-        p.add(all);
+        p.add(all, stacked ? "spanx 2" : "");
         p.add(chosen);
-        p.add(pick, stacked ? "h 30!, gapleft 24, gaptop 4" : "h 30!, wrap");
+        p.add(pick, stacked ? "h 28!, alignx right" : "h 30!, wrap");
         return p;
     }
 
@@ -96,34 +100,241 @@ final class WorldWho {
         return n;
     }
 
-    /**
-     * 14.12.2026 (тестер Vemchik: «вкладку "хто з друзів бачить світ" винести»): рідкі налаштування вкладки «Друзі»
-     * у своєму вікні. Діють одразу, як і раніше.
-     */
+    /** «Створити лоббі» або, коли світ уже відкрито, хто в нього зайде. */
     static void privacyDialog(Component parent) {
-        JPanel body = privacyBody();
-        LookUi.freeze(body);
-        Object[] options = {tr("serverAccount.close")};
-        JOptionPane.showOptionDialog(parent, body, tr("friends.privacy.title"), JOptionPane.DEFAULT_OPTION,
-                JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
+        privacyDialog(parent, null);
     }
 
-    static JPanel privacyBody() {
-        JPanel body = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 10", "[380!,fill]", ""));
-        JCheckBox playing = new JCheckBox(tr("friends.showPlaying"));
-        playing.setOpaque(false);
-        playing.setSelected(Friends.showPlaying());
-        playing.addActionListener(e -> {
-            com.gummer.launcher.prefs.LauncherPrefs.set(Friends.SHOW_PLAYING, playing.isSelected());
-            Friends.refreshNow();
+    /**
+     * 14.12.2026 (тестер Vemchik: «вкладку "хто з друзів бачить світ" винести»): своє вікно, вибір друзів діє одразу.
+     * 22.12.2026 (гаммер: «Відкрити світ -- Створити лоббі»): збірка, для кого лоббі, його сторінка і запуск гри.
+     *
+     * @param first збірка, з якої відкрили вікно (меню збірки, сторінка лоббі), або null
+     */
+    static void privacyDialog(Component parent, com.skcraft.launcher.Instance first) {
+        if (DockUi.raise(tr("myWorld.title"))) return;
+        final Window owner = parent instanceof Window ? (Window) parent : SwingUtilities.getWindowAncestor(parent);
+        final int w = 420;
+        final JDialog d = DockUi.dialog(owner, tr("myWorld.title"), false);
+        JPanel c = DockUi.column(w);
+        Friends.World mine = Friends.myWorld();
+        c.add(DockUi.head(FunIcon.Kind.GLOBE, tr(mine == null ? "myWorld.title" : "myWorld.buttonOpen"),
+                mine == null ? tr("myWorld.sub") : tr("myWorld.open", mine.pack.isEmpty() ? "Minecraft" : mine.pack), w));
+        final RunningGame game = GameOverlay.game();
+        if (mine != null) {
+            Friends.State s = Friends.state();
+            final String id = s == null ? "" : s.lobby.open;
+            if (!id.isEmpty()) {
+                JButton page = DockView.primary(FunIcon.Kind.DOOR, tr("myWorld.page"), () -> {
+                    d.dispose();
+                    LobbyView.openPage(id);
+                });
+                JButton call = DockView.secondary(FunIcon.Kind.SEND, tr("community.lobby.call"), () -> ShareCards.share(owner, LobbyPage.tag(id)));
+                c.add(new AdaptRow(null, 36, page, call).even(), "growx");
+            }
+            c.add(friendsOnly(d), "gaptop 4");
+        } else if (game != null) { // гра вже йде: світ відкривається лише в грі, яку запустив лаунчер з цього вікна
+            c.add(DockUi.fixed(KidUi.text(tr("myWorld.inGame"), 13f, true), w));
+            c.add(DockView.primary(FunIcon.Kind.GLOBE, tr("myWorld.inGameGo"), () -> {
+                d.dispose();
+                GameOverlay.leave(game, () -> privacyDialog(CommunityDock.mainWindow(), game.instance));
+            }), "h 38!");
+        } else create(d, c, w, first);
+        JButton close = LookUi.secondary(new JButton(tr("serverAccount.close")));
+        close.addActionListener(e -> d.dispose());
+        c.add(DockUi.buttons(close));
+        DockUi.show(d, c, owner);
+    }
+
+    /** Збірка, для кого лоббі, сторінка і «Створити лоббі». */
+    private static void create(final JDialog d, JPanel c, final int w, com.skcraft.launcher.Instance first) {
+        final com.skcraft.launcher.Launcher launcher = BuildShare.launcher;
+        final List<com.skcraft.launcher.Instance> packs = new ArrayList<com.skcraft.launcher.Instance>();
+        com.skcraft.launcher.InstanceList all = launcher.getInstances();
+        for (int k = 0; k < all.size(); k++) {
+            com.skcraft.launcher.Instance i = all.get(k);
+            if (i.isInstalled() && FriendPlay.availability(i) != FriendPlay.Availability.LOCKED) packs.add(i);
+        }
+        if (packs.isEmpty()) {
+            c.add(DockUi.fixed(KidUi.text(tr("friends.inviteNoPacks"), 13f, true), w));
+            return;
+        }
+        final JComboBox<com.skcraft.launcher.Instance> pick = FriendsPanel.packBox(packs);
+        final com.skcraft.launcher.Instance now = first != null ? first : LaunchBar.selected();
+        final boolean[] own = {first != null && packs.contains(first), false}; // гравець обрав сам; зараз обираємо ми
+        final Runnable fit = () -> { // обрана в списку, а коли для неї мода немає, перша, що підходить
+            com.skcraft.launcher.Instance at = (com.skcraft.launcher.Instance) pick.getSelectedItem();
+            if (own[0] || !Boolean.FALSE.equals(FriendPlay.netModKnown(at))) return;
+            for (com.skcraft.launcher.Instance i : packs) if (!Boolean.FALSE.equals(FriendPlay.netModKnown(i))) {
+                own[1] = true;
+                pick.setSelectedItem(i);
+                own[1] = false;
+                return;
+            }
+        };
+        if (now != null && packs.contains(now)) pick.setSelectedItem(now);
+        pick.addActionListener(e -> own[0] |= !own[1]);
+        fit.run();
+        // чи є мод під версію, лаунчер дізнається у фоні: перші секунди вибір ще може уточнитись
+        final int[] left = {25};
+        Timer wait = new Timer(200, null);
+        wait.addActionListener(e -> {
+            fit.run();
+            pick.repaint();
+            if (--left[0] <= 0 || own[0] || !d.isDisplayable()) wait.stop();
         });
-        // місце під попередження є завжди: вікно після показу вже не змінює розмір
+        wait.start();
+        c.add(DockUi.plain(tr("myWorld.build"), 12.5f, true, LookTheme.palette().text2));
+        c.add(pick, "h 34!, wmin 0");
+        // 22.12.2026 (гаммер: «гравець обере: або тільки для друзів ... або "для всіх"»)
+        final JRadioButton some = who(tr("myWorld.forFriends")), everyone = who(tr("myWorld.forAll"));
+        ButtonGroup g = new ButtonGroup();
+        g.add(some);
+        g.add(everyone);
+        some.setSelected(true);
+        JPanel two = new JPanel(new NameFlow());
+        two.setOpaque(false);
+        two.add(some);
+        two.add(Box.createHorizontalStrut(18));
+        two.add(everyone);
+        c.add(two);
+        final JTextArea text = DockUi.fixed(KidUi.text(tr("myWorld.forFriendsText"), 12.5f, true), w);
+        c.add(text);
+        final JPanel friends = friendsOnly(d);
+        c.add(friends, "hidemode 3");
+        // сторінка: у лоббі для всіх одразу перед очима, у лоббі для друзів за кнопкою (два кліки мають залишитись двома)
+        final Runnable pack = () -> DockUi.refit(d);
+        final JTextArea note = LobbyForm.note(w);
+        final LobbyForm form = new LobbyForm(w, () -> d, CommunityDock.mainWindow(), () -> (com.skcraft.launcher.Instance) pick.getSelectedItem(), s -> LobbyForm.say(note, s, w, pack));
+        form.setVisible(false);
+        final JButton more = LookUi.secondary(new JButton(tr("community.lobby.edit")));
+        KidUi.iconButton(more, FunIcon.Kind.PENCIL);
+        c.add(more, "h 32!, hidemode 3");
+        c.add(form, "hidemode 3");
+        final boolean[] opened = {false};
+        final String[] cant = {null};
+        final Runnable say = () -> {
+            boolean pub = everyone.isSelected();
+            text.setPreferredSize(null);
+            text.setText(pub ? tr("myWorld.forAllText") : cant[0] == null ? tr("myWorld.forFriendsText") : cant[0]);
+            DockUi.fixed(text, w);
+            friends.setVisible(!pub);
+            form.setVisible(pub || opened[0]);
+            more.setVisible(!pub && !opened[0] && more.isEnabled());
+            pack.run();
+        };
+        some.addActionListener(e -> say.run());
+        everyone.addActionListener(e -> say.run());
+        more.addActionListener(e -> {
+            opened[0] = true;
+            say.run();
+        });
+        final List<Lobby.World> pages = new ArrayList<Lobby.World>();
+        final Runnable page = () -> { // та сама збірка вже мала лоббі: його назва, опис і картинки
+            com.skcraft.launcher.Instance i = (com.skcraft.launcher.Instance) pick.getSelectedItem();
+            Lobby.World had = null;
+            for (Lobby.World x : pages) if (Lobby.isOf(x, i)) had = x;
+            form.hint(i == null ? "" : i.getTitle());
+            form.fill(had);
+        };
+        pick.addActionListener(e -> page.run());
+        page.run();
+        if (com.gummer.launcher.account.ServerAccount.saved() == null) {
+            everyone.setEnabled(false);
+            more.setEnabled(false);
+            more.setVisible(false);
+        } else CommunityDock.background(Lobby::list, l -> {
+            pages.addAll(l.mine);
+            page.run();
+            if (l.can.isEmpty()) return;
+            cant[0] = CommunityDock.errorCode(l.can);
+            everyone.setEnabled(false);
+            some.setSelected(true);
+            say.run();
+        }, ex -> {
+        });
+        c.add(DockUi.fixed(KidUi.text(tr("myWorld.then"), 12.5f, true), w));
+        c.add(note, "hidemode 3");
+        final JButton[] go = new JButton[1];
+        go[0] = DockView.primary(FunIcon.Kind.PLAY, tr("myWorld.go"), () -> {
+            final com.skcraft.launcher.Instance i = (com.skcraft.launcher.Instance) pick.getSelectedItem();
+            if (i == null) return;
+            final boolean pub = everyone.isSelected();
+            final Runnable start = () -> {
+                if (!d.isDisplayable()) return; // вікно закрили, поки записувалась сторінка
+                Window owner = d.getOwner();
+                d.dispose();
+                start(owner, launcher, i, pub);
+            };
+            // у звичайну версію без модлоадера мод не встановиться: «Гра з другом» зробить нову збірку, лоббі буде в неї
+            if (!form.touched() || FriendPlay.availability(i) == FriendPlay.Availability.VANILLA) {
+                start.run();
+                return;
+            }
+            final LobbyForm.Work work = form.work();
+            go[0].setEnabled(false);
+            CommunityDock.background(() -> {
+                work.to(Lobby.create(i).id);
+                return null;
+            }, r -> start.run(), ex -> {
+                go[0].setEnabled(true);
+                LobbyForm.say(note, CommunityDock.errorText(ex), w, pack);
+            });
+        });
+        c.add(go[0], "h 38!");
+    }
+
+    private static void start(Window owner, com.skcraft.launcher.Launcher l, com.skcraft.launcher.Instance i, boolean pub) {
+        if (FriendPlay.availability(i) == FriendPlay.Availability.VANILLA) {
+            if (com.gummer.launcher.ui.UiHooks.friendPlay != null) com.gummer.launcher.ui.UiHooks.friendPlay.run(owner, i);
+            return;
+        }
+        if (pub) {
+            forAll(owner, l, i);
+            return;
+        }
+        Lobby.next(i, null);
+        PartyView.host(owner, l, i);
+    }
+
+    private static JRadioButton who(String text) {
+        JRadioButton b = new JRadioButton(text);
+        b.setOpaque(false);
+        b.setFont(b.getFont().deriveFont(Font.BOLD, 13f));
+        return b;
+    }
+
+    /** Світ для всіх: збірка файлом на сервер (гість встановить її однією кнопкою), далі гра з відкриттям світу. */
+    private static void forAll(final Window owner, final com.skcraft.launcher.Launcher l, final com.skcraft.launcher.Instance in) {
+        if (!com.gummer.launcher.modrinth.MrpackExport.canExport(in)) {
+            JOptionPane.showMessageDialog(owner, KidUi.dialogText(tr("myWorld.forAllCant", in.getTitle()), 380), tr("myWorld.title"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        FriendInvite.shareForParty(owner, l, in, tag -> {
+            java.util.regex.Matcher m = com.gummer.launcher.account.Community.SHARE.matcher(tag);
+            if (!m.find()) return;
+            com.gummer.launcher.account.FriendJoin.rememberInvite(m.group(1), in.getName());
+            Lobby.next(in, m.group(1));
+            Lobby.onFail(code -> SwingUtilities.invokeLater(() ->
+                    Toasts.show(FunIcon.Kind.CONFUSED, tr("myWorld.forAllFail"), CommunityDock.errorCode(code), null)));
+            PartyView.host(owner, l, in);
+        });
+    }
+
+    /** Усі друзі чи лише обрані. */
+    private static JPanel friendsOnly(final JDialog d) {
+        JPanel body = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 8, hidemode 3", "[380!,fill]", ""));
+        body.setOpaque(false);
         JTextArea warn = KidUi.dialogText(tr("friends.privacy.noneText"), 380);
-        Color text = warn.getForeground(), none = new Color(0, 0, 0, 0);
-        Runnable paint = () -> warn.setForeground(Friends.worldOnlyChosen() && chosenCount() == 0 ? text : none);
+        DockUi.fixed(warn, 380);
+        Runnable paint = () -> {
+            boolean on = Friends.worldOnlyChosen() && chosenCount() == 0;
+            if (warn.isVisible() == on) return;
+            warn.setVisible(on);
+            DockUi.refit(d); // 22.12.2026: порожнє місце під попередження більше не тримаємо
+        };
         body.add(panel(true, paint));
         body.add(warn);
-        body.add(playing);
         paint.run();
         return body;
     }

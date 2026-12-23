@@ -161,6 +161,28 @@ public final class MemoryAdvice {
         return half > 0 && maxMb > half;
     }
 
+    /**
+     * 22.12.2026 (тікет #579, ПК 15,9 ГБ, 362 моди): на 8 ГБ помічник писав «забагато», на 7 ГБ «краще 8 ГБ». Найбільше, що
+     * лаунчер ще не назве завеликим: половина пам'яті ПК, донизу до кроку 512 МБ. 0, якщо пам'ять ПК невідома.
+     */
+    public static int most() {
+        return most(halfOfPc());
+    }
+
+    static int most(int half) {
+        return half <= 0 ? 0 : Math.max(1024, half / 512 * 512);
+    }
+
+    /** Грі вже дано стільки, скільки цей ПК може дати: радити більше марно, іншим програмам забракне. */
+    public static boolean nearMost(int maxMb) {
+        return nearMost(maxMb, halfOfPc());
+    }
+
+    static boolean nearMost(int maxMb, int half) {
+        int most = most(half);
+        return most > 0 && maxMb >= most - 512;
+    }
+
     /** ГБ для тексту: 4096 -> «4», 3584 -> «3,5». */
     public static String gb(long mb) {
         double g = mb / 1024.0;

@@ -210,25 +210,38 @@ public final class McRange {
         return r;
     }
 
+    /**
+     * 21.12.2026 (тікет #567): межа «3.2.2+1.20.1» (Marium's Soulslike Weaponry вимагає projectile_damage рівно
+     * [3.2.2+1.20.1]) раніше давала «не знаю», і Помічник мовчав. Числа до «+» порівнюються першими, тож коли вони різні,
+     * відповідь точна; коли однакові, вирішує хвіст, і це далі «не знаю».
+     */
+    private static int[] bound(String s) {
+        int plus = s.indexOf('+');
+        return parse(plus >= 0 ? s.substring(0, plus) : s);
+    }
+
     private static Boolean restriction(String inner, boolean lowInc, boolean upInc, int[] v) {
         int comma = inner.indexOf(',');
         if (comma < 0) {
-            int[] exact = parse(inner);
+            int[] exact = bound(inner);
             if (exact == null || !lowInc || !upInc) return null;
-            return cmp(v, exact) == 0;
+            int c = cmp(v, exact);
+            return c == 0 && inner.indexOf('+') >= 0 ? null : Boolean.valueOf(c == 0);
         }
         String lo = inner.substring(0, comma).trim(), hi = inner.substring(comma + 1).trim();
         if (hi.indexOf(',') >= 0) return null;
         if (!lo.isEmpty()) {
-            int[] l = parse(lo);
+            int[] l = bound(lo);
             if (l == null) return null;
             int c = cmp(v, l);
+            if (c == 0 && lo.indexOf('+') >= 0) return null;
             if (c < 0 || (c == 0 && !lowInc)) return Boolean.FALSE;
         }
         if (!hi.isEmpty()) {
-            int[] h = parse(hi);
+            int[] h = bound(hi);
             if (h == null) return null;
             int c = cmp(v, h);
+            if (c == 0 && hi.indexOf('+') >= 0) return null;
             if (c > 0 || (c == 0 && !upInc)) return Boolean.FALSE;
         }
         return Boolean.TRUE;

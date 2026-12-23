@@ -245,7 +245,7 @@ public final class ConfigRepair {
                 @Override
                 public java.nio.file.FileVisitResult visitFile(java.nio.file.Path p, java.nio.file.attribute.BasicFileAttributes a) {
                     if (++seen[0] > MAX_FILES) return java.nio.file.FileVisitResult.TERMINATE;
-                    if (!a.isRegularFile() || !EXT.contains(ext(p.getFileName().toString()))) return java.nio.file.FileVisitResult.CONTINUE;
+                    if (!com.gummer.launcher.util.CloudFiles.isFile(p, a) || !EXT.contains(ext(p.getFileName().toString()))) return java.nio.file.FileVisitResult.CONTINUE;
                     File f = p.toFile();
                     String path = relative(root, f);
                     if (known != null && known.good(path, a.size(), a.lastModifiedTime().toMillis())) return java.nio.file.FileVisitResult.CONTINUE;

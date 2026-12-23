@@ -26,6 +26,7 @@ public final class MemoryTrim {
     public static void forGame() {
         Runnable clear = () -> {
             DevicePixels.clear();
+            com.gummer.launcher.swing.MovingImage.trim();
             com.gummer.launcher.FlatBackgroundPanel.clearGlassCache();
         };
         if (SwingUtilities.isEventDispatchThread()) clear.run();

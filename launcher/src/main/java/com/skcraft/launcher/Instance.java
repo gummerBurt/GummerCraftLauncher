@@ -103,7 +103,25 @@ public class Instance implements Comparable<Instance> {
      */
     @JsonIgnore
     public String getJavaRuntime() {
+        // 20.12.2026 (тікет #537, GTNH 2.9.3): «Новіша Java» з вікна вильоту підняла Forge 1.7.10 до Java 17, і гра
+        // падала одразу (ClassCastException у launchwrapper). Forge до 1.12.2 запускається лише на Java 8, тож тут
+        // підвищення не діє, навіть якщо його колись поставили
+        if (javaAtLeast != null && javaAtLeast > 8 && "8".equals(javaRuntime) && isLaunchwrapperForge()) return javaRuntime;
         return raiseJava(javaRuntime, javaAtLeast);
+    }
+
+    /** Forge на Minecraft 1.12.2 і старших (launchwrapper): працює лише на Java 8. */
+    @JsonIgnore
+    public boolean isLaunchwrapperForge() {
+        try {
+            String section = com.gummer.launcher.manage.InstanceCopies.sectionOf(this);
+            if (!com.gummer.launcher.forge.ForgeVersions.Kind.FORGE.group.equals(section)) return false;
+            String mc = com.gummer.launcher.manage.InstanceCopies.minecraftVersionOf(this);
+            java.util.regex.Matcher m = mc == null ? null : java.util.regex.Pattern.compile("^1\\.(\\d+)").matcher(mc);
+            return m != null && m.find() && Integer.parseInt(m.group(1)) <= 12;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     static String raiseJava(String runtime, Integer atLeast) {

@@ -59,7 +59,7 @@ public final class CrashDialog {
                     b.setText(tr("crash.action.fetchDep", d.depId));
                     b.setEnabled(true);
                 }
-                JOptionPane.showMessageDialog(got.isEmpty() ? dialog : owner, msg, tr("crash.windowTitle"),
+                JOptionPane.showMessageDialog(got.isEmpty() ? dialog : owner, msg, tr(got.isEmpty() ? "crash.windowTitle" : "crash.fixedTitle"),
                         got.isEmpty() ? JOptionPane.WARNING_MESSAGE : JOptionPane.INFORMATION_MESSAGE);
             }
         }.execute();
@@ -99,7 +99,7 @@ public final class CrashDialog {
                     case FIXED:
                         dialog.dispose();
                         JOptionPane.showMessageDialog(owner, d.depFile != null ? tr("crash.classFix.done", d.depId, r.what)
-                                : tr("crash.classFix.fetched", r.what), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                                : tr("crash.classFix.fetched", r.what), tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
                         return;
                     case NO_UPDATE:
                         msg = tr("crash.classFix.noUpdate", d.depId, culprit);
@@ -165,7 +165,9 @@ public final class CrashDialog {
                 // 04.12.2026 (тікет #210): {11} встановлена, {12} потрібна версія драйвера відеокарти
                 d.driverHave != null ? d.driverHave : "?", d.driverNeed != null ? d.driverNeed : "?",
                 // 06.12.2026: {13} шейдерпак у дужках з пробілом попереду (або порожньо), {14} найбільше «Рівнів MIP-текстур»
-                d.shaderPack != null ? " (" + d.shaderPack + ")" : "", d.mipMax >= 0 ? String.valueOf(d.mipMax) : "?"};
+                d.shaderPack != null ? " (" + d.shaderPack + ")" : "", d.mipMax >= 0 ? String.valueOf(d.mipMax) : "?",
+                // 21.12.2026: {15} версія залежності, яка підходить моду (depTooNew)
+                d.depNeed != null ? d.depNeed : "?"};
     }
 
     /** 13.12.2026: «Sodium 0.9.2 (Iris 1.12.3 → sodium >=0.9.3)» по рядку: що з набору не повернуто і чому. */
@@ -219,7 +221,7 @@ public final class CrashDialog {
                     msg.append(tr("crash.blankConfig.moved", String.join(", ", moved)));
                 }
                 msg.append("\n").append(tr("crash.blankConfig.again"));
-                JOptionPane.showMessageDialog(owner, msg.toString(), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                JOptionPane.showMessageDialog(owner, msg.toString(), tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
             }
         }.execute();
     }
@@ -267,7 +269,7 @@ public final class CrashDialog {
                     }
                     dialog.dispose();
                     JOptionPane.showMessageDialog(owner, version == null ? tr("crash.modEnabled", title) : tr("crash.modEnabledFit", title, version),
-                            tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                            tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
                 }
             }.execute();
         });
@@ -302,7 +304,7 @@ public final class CrashDialog {
             }
             dialog.dispose();
             JOptionPane.showMessageDialog(owner, names.size() > 1 ? tr("crash.modsDisabled", list) : tr("crash.modDisabled", first),
-                    tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                    tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
         });
         return b;
     }
@@ -335,7 +337,7 @@ public final class CrashDialog {
                     return;
                 }
                 dialog.dispose();
-                JOptionPane.showMessageDialog(dialog.getOwner(), tr("crash.swapMod.done", d.depName, v), tr("crash.windowTitle"),
+                JOptionPane.showMessageDialog(dialog.getOwner(), tr("crash.swapMod.done", d.depName, v), tr("crash.fixedTitle"),
                         JOptionPane.INFORMATION_MESSAGE);
             }
         }.execute();
@@ -383,7 +385,7 @@ public final class CrashDialog {
                     return;
                 }
                 dialog.dispose();
-                JOptionPane.showMessageDialog(dialog.getOwner(), tr("crash.updateMod.done", v), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                JOptionPane.showMessageDialog(dialog.getOwner(), tr("crash.updateMod.done", v), tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
             }
         }.execute();
     }
@@ -447,10 +449,10 @@ public final class CrashDialog {
 
     /** Причини в модах: для них кнопка «Моди збірки». */
     private static final java.util.Set<String> MOD_KEYS = new java.util.HashSet<String>(java.util.Arrays.asList(
-            "duplicateMod", "modConflict", "mixin", "missingDep", "depTooOld", "modCrash", "modClassMissing", "depDisabled",
+            "duplicateMod", "modConflict", "mixin", "missingDep", "depTooOld", "depTooNew", "modCrash", "modClassMissing", "depDisabled",
             "modBreaksMod", "modSuspect", "modStack", "modLoaderApi", "packageClash", "optionClash", "friendModClash", "friendModVersion",
-            "modWrongGame", "appControl", "modConflictSet", "modConflictInside", "packetTwice", "modBadFile", "modPinsLoader", "modInvalidFile",
-            "keysScreen"));
+            "modWrongGame", "appControl", "modConflictSet", "modConflictInside", "packetTwice", "modBadFile", "modPinsLoader", "modInvalidFile", "libTwice",
+            "keysScreen", "worldMods"));
     /** Причини, де стара порада радить перевстановити пак: для збірок зі своїми модами є інша (adviceOwn). */
     private static final java.util.Set<String> OWN_ADVICE = new java.util.HashSet<String>(java.util.Arrays.asList(
             "duplicateMod", "modConflict", "mixin"));
@@ -506,7 +508,7 @@ public final class CrashDialog {
     /** Показати з EDT. openConsole: що робить «Відкрити консоль» (може бути null). */
     public static void show(final Window owner, final Instance instance, final CrashAnalyzer.Diagnosis d, final Runnable openConsole) {
         // 04.12.2026 (тікети #204, #205): гра зависла під час виходу, світ збережено: не «закрилась з помилкою»
-        final boolean hang = "exitHang".equals(d.key);
+        final boolean hang = CrashAnalyzer.onExit(d);
         // 05.12.2026 (тікет #256): зависання під час завантаження чи гри теж не «закрилась з помилкою»
         final boolean frozen = "loadHang".equals(d.key) || "playHang".equals(d.key);
         final String hangKey = hang || frozen ? "crash." + d.key : null;
@@ -532,6 +534,7 @@ public final class CrashDialog {
                 ? com.gummer.launcher.manage.AutoFixLog.pending(instance) : java.util.Collections.<com.gummer.launcher.manage.AutoFixLog.Fix>emptyList();
         final String adviceKey = "loaderTooOld".equals(d.key) && !loaderButton ? "crash.loaderTooOld.adviceManual"
                 : ownMods && OWN_ADVICE.contains(d.key) ? "crash." + d.key + ".adviceOwn"
+                : "worldMods".equals(d.key) && d.detail != null ? "crash.worldMods.adviceNamed"
                 // 07.12.2026 (тікет #294): «Контрольований доступ до папок» вимкнено: не радити вимикати його
                 : "accessDenied".equals(d.key) && d.cfaOff ? (d.oneDrive ? "crash.accessDenied.adviceNoCfaOneDrive" : "crash.accessDenied.adviceNoCfa")
                 // 29.11.2026: на повному диску мод лишив порожній конфіг: сказати, що лаунчер відновить його сам
@@ -547,7 +550,13 @@ public final class CrashDialog {
                 // 05.12.2026 (тікети #234, #241): стара Intel HD на останньому драйвері: оновлювати нема куди
                 : (frozen || "noStart".equals(d.key)) && d.oneDrive ? "crash." + d.key + ".adviceOneDrive"
                 // 07.12.2026 (тікет #300): гравець сам закрив вікно, поки гра вантажилась
-                : "loadHang".equals(d.key) && d.closed ? "crash.loadHang.adviceClosed"
+                : "loadHang".equals(d.key) && d.closed ? (d.memoryFull ? "crash.loadHang.adviceClosedFull" : "crash.loadHang.adviceClosed")
+                // 22.12.2026 (тікет #579): більше пам'яті цей ПК грі не дасть
+                : frozen && d.memoryFull ? "crash." + d.key + ".adviceFull"
+                // 23.12.2026 (тікет #594): бракує форка Baubles Expanded, а не «іншої версії» мода
+                : "modClassMissing".equals(d.key) && CrashAnalyzer.BAUBLES_EXPANDED.equals(d.depId) ? "crash.modClassMissing.adviceBaubles"
+                // 23.12.2026 (тікет #600): вікно закривав мод Ixeris
+                : "exitCrash".equals(d.key) && d.detail != null ? "crash.exitCrash.adviceIxeris"
                 // 06.12.2026 (тікети #260, #262, #263): драйвер упав, коли шейдерпак збирав свої програми; #270 ресурс-пак сервера
                 : "driver".equals(d.key) && d.shaderCrash && d.action == CrashAnalyzer.Action.DISABLE_SHADERS ? (d.oldIntel ? "crash.driver.adviceShadersOldIntel" : "crash.driver.adviceShaders")
                 : "mipLevels".equals(d.key) && d.serverPack ? "crash.mipLevels.adviceServer"
@@ -565,6 +574,8 @@ public final class CrashDialog {
                 : "driver".equals(d.key) && d.lastDriver ? "crash.driver.adviceLast"
                 : "driver".equals(d.key) && d.glCrash ? "crash.driver.adviceGl"
                 // 14.12.2026 (тікет #409): драйвер не дав OpenGL зовсім
+                // 22.12.2026 (тікет #592): вбудована Intel без номера моделі: нового драйвера може і не бути
+                : "driver".equals(d.key) && d.noGl && d.bareIntel && CrashAnalyzer.preGl32(d.gameVersion) ? "crash.driver.adviceBareIntel"
                 : "driver".equals(d.key) && d.noGl ? "crash.driver.adviceNoGl"
                 // 18.12.2026 (тікет #478): OpenGL старіший за 3.2, а гра 1.17+ без нього не піде
                 : "driver".equals(d.key) && d.noGl32 ? "crash.driver.adviceNoGl32"
@@ -585,6 +596,8 @@ public final class CrashDialog {
                 + (("vulkan".equals(d.key) || "driver".equals(d.key))
                         && com.skcraft.launcher.util.Environment.detectPlatform() == com.skcraft.launcher.util.Platform.LINUX
                         ? "<br><br>" + SwingHelper.htmlEscape(tr("crash.gpu.linuxReboot")) : "")
+                // 23.12.2026 (тікет #618): OpenGL не відповідає, а збірку перемкнуто саме на нього: підказати шлях назад
+                + (d.noGl && d.glForced ? "<br><br>" + SwingHelper.htmlEscape(tr("crash.driver.glForced")) : "")
                 + autoFixHtml(autoFixes)
                 + recentHtml(d)
                 + ("modClassMissing".equals(d.key) && d.depLocked
@@ -616,6 +629,9 @@ public final class CrashDialog {
                 }
                 break;
             case NEWER_JAVA:
+                // 20.12.2026 (тікет #537): Forge до 1.12.2 працює лише на Java 8, новіша Java тут не допоможе. Головною
+                // стає кнопка «Моди збірки» нижче (мод, зібраний під новішу Java, потрібно повернути чи вимкнути)
+                if (instance.isLaunchwrapperForge()) break;
                 // 04.12.2026 (тікет #230): збірка запускатиметься на потрібній Java (Instance#javaAtLeast); лаунчер
                 // докачає її при запуску, і перевстановлення збірки цього не скине
                 primary = new JButton(tr("crash.action.newerJava", d.detail));
@@ -644,7 +660,7 @@ public final class CrashDialog {
                         boolean trash = com.gummer.launcher.horizon.HorizonMods.remove(instance.getContentDir(), d.detail);
                         dialog.dispose();
                         JOptionPane.showMessageDialog(owner, tr(trash ? "hmods.removedTrash" : "hmods.removedFolder", what),
-                                tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                                tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
                     } catch (java.io.IOException ex) {
                         SwingHelper.showErrorDialog(dialog, tr("hmods.removeFailed", what, ex.getLocalizedMessage()), tr("errorTitle"), ex);
                     }
@@ -708,7 +724,7 @@ public final class CrashDialog {
                             dir.mkdirs();
                             java.nio.file.Files.move(d.configFile.toPath(), new java.io.File(dir, System.currentTimeMillis() + "-" + cfgName).toPath());
                             dialog.dispose();
-                            JOptionPane.showMessageDialog(owner, tr("crash.configReset", cfgName), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                            JOptionPane.showMessageDialog(owner, tr("crash.configReset", cfgName), tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
                         } catch (java.io.IOException ex) {
                             SwingHelper.showErrorDialog(dialog, tr("crash.configResetFailed", cfgName), tr("errorTitle"), ex);
                         }
@@ -723,7 +739,7 @@ public final class CrashDialog {
                     primary.addActionListener(e -> {
                         arg.remove();
                         dialog.dispose();
-                        JOptionPane.showMessageDialog(owner, tr("crash.argRemoved", arg.token), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                        JOptionPane.showMessageDialog(owner, tr("crash.argRemoved", arg.token), tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
                     });
                 }
                 break;
@@ -765,7 +781,7 @@ public final class CrashDialog {
                         try {
                             CrashAnalyzer.disableEarlyWindow(d.configFile);
                             dialog.dispose();
-                            JOptionPane.showMessageDialog(owner, tr("crash.earlyWindowDone"), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                            JOptionPane.showMessageDialog(owner, tr("crash.earlyWindowDone"), tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
                         } catch (java.io.IOException ex) {
                             SwingHelper.showErrorDialog(dialog, tr("crash.earlyWindowFailed"), tr("errorTitle"), ex);
                         }
@@ -789,7 +805,7 @@ public final class CrashDialog {
                             CrashAnalyzer.disableShaders(cfg);
                             java.util.logging.Logger.getLogger(CrashDialog.class.getName()).info("Shaders disabled in " + cfg);
                             dialog.dispose();
-                            JOptionPane.showMessageDialog(owner, tr("crash.shadersDisabled"), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                            JOptionPane.showMessageDialog(owner, tr("crash.shadersDisabled"), tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
                         } catch (java.io.IOException ex) {
                             SwingHelper.showErrorDialog(dialog, tr("crash.shadersDisableFailed"), tr("errorTitle"), ex);
                         }
@@ -806,7 +822,7 @@ public final class CrashDialog {
                             CrashAnalyzer.lowerMipmap(options, d.mipMax);
                             java.util.logging.Logger.getLogger(CrashDialog.class.getName()).info("mipmapLevels set to " + d.mipMax + " in " + options);
                             dialog.dispose();
-                            JOptionPane.showMessageDialog(owner, tr("crash.mipmapLowered", d.mipMax), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                            JOptionPane.showMessageDialog(owner, tr("crash.mipmapLowered", d.mipMax), tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
                         } catch (java.io.IOException ex) {
                             SwingHelper.showErrorDialog(dialog, tr("crash.mipmapLowerFailed"), tr("errorTitle"), ex);
                         }
@@ -826,7 +842,7 @@ public final class CrashDialog {
                         }
                         dialog.dispose();
                         JOptionPane.showMessageDialog(owner, tr(where.isEmpty() ? "crash.fabricCacheTrash" : "crash.fabricCacheMoved", where),
-                                tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                                tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
                     });
                 }
                 break;
@@ -840,7 +856,7 @@ public final class CrashDialog {
                         java.io.File backup = CrashAnalyzer.useVbo(options);
                         java.util.logging.Logger.getLogger(CrashDialog.class.getName()).info("useVbo set to true in " + options + ", backup " + backup);
                         dialog.dispose();
-                        JOptionPane.showMessageDialog(owner, tr("crash.vboSet"), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                        JOptionPane.showMessageDialog(owner, tr("crash.vboSet"), tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
                     } catch (java.io.IOException ex) {
                         SwingHelper.showErrorDialog(dialog, tr("crash.mipmapLowerFailed"), tr("errorTitle"), ex);
                     }
@@ -871,7 +887,7 @@ public final class CrashDialog {
                         CrashAnalyzer.useOpenGl(options);
                         java.util.logging.Logger.getLogger(CrashDialog.class.getName()).info("preferredGraphicsBackend set to opengl in " + options);
                         dialog.dispose();
-                        JOptionPane.showMessageDialog(owner, tr("crash.openGlSet"), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                        JOptionPane.showMessageDialog(owner, tr("crash.openGlSet"), tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
                     } catch (java.io.IOException ex) {
                         SwingHelper.showErrorDialog(dialog, tr("crash.mipmapLowerFailed"), tr("errorTitle"), ex);
                     }
@@ -897,7 +913,7 @@ public final class CrashDialog {
                     Runnable r = UiHooks.quickJoinChanged;
                     if (r != null) r.run();
                     dialog.dispose();
-                    JOptionPane.showMessageDialog(owner, tr("crash.noQuickJoinSet"), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                    JOptionPane.showMessageDialog(owner, tr("crash.noQuickJoinSet"), tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
                 });
                 break;
             }
@@ -945,7 +961,7 @@ public final class CrashDialog {
                         try {
                             com.gummer.launcher.manage.LoaderVersion.raise(instance, to);
                             dialog.dispose();
-                            JOptionPane.showMessageDialog(owner, tr("crash.loaderUpdated", lv.title(), to), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                            JOptionPane.showMessageDialog(owner, tr("crash.loaderUpdated", lv.title(), to), tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
                         } catch (java.io.IOException ex) {
                             SwingHelper.showErrorDialog(dialog, tr("crash.loaderUpdateFailed", lv.title()), tr("errorTitle"), ex);
                         }
@@ -968,11 +984,20 @@ public final class CrashDialog {
                     com.skcraft.launcher.persistence.Persistence.commitAndForget(instance);
                     java.util.logging.Logger.getLogger(CrashDialog.class.getName()).info("Graphics card for " + instance.getName() + " set to discrete: " + gpu);
                     dialog.dispose();
-                    JOptionPane.showMessageDialog(owner, tr("crash.discreteGpuSet", gpu), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                    JOptionPane.showMessageDialog(owner, tr("crash.discreteGpuSet", gpu), tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
                 });
                 if (primary == null) primary = b;
                 else buttons.add(b);
             }
+        }
+        if (d.noGl && d.glForced && UiHooks.openPerf != null) {
+            JButton gfx = new JButton(tr("crash.action.graphicsSettings"));
+            gfx.addActionListener(e -> {
+                dialog.dispose();
+                UiHooks.openPerf.run(owner, instance);
+            });
+            if (primary == null) primary = gfx;
+            else buttons.add(gfx);
         }
         // 14.12.2026 (тікет #409, RTX 3050 і Radeon 740M): окрема відеокарта не дає OpenGL, а в ПК є ще вбудована: грати
         // на ній, поки драйвер не полагоджено
@@ -987,7 +1012,7 @@ public final class CrashDialog {
                     com.skcraft.launcher.persistence.Persistence.commitAndForget(instance);
                     java.util.logging.Logger.getLogger(CrashDialog.class.getName()).info("Graphics card for " + instance.getName() + " set to integrated: " + gpu);
                     dialog.dispose();
-                    JOptionPane.showMessageDialog(owner, tr("crash.discreteGpuSet", gpu), tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                    JOptionPane.showMessageDialog(owner, tr("crash.discreteGpuSet", gpu), tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
                 });
                 if (primary == null) primary = b;
                 else buttons.add(b);
@@ -1014,7 +1039,7 @@ public final class CrashDialog {
                 try {
                     java.util.List<String> back = com.gummer.launcher.manage.AutoFixLog.rollbackAll(instance);
                     dialog.dispose();
-                    JOptionPane.showMessageDialog(owner, tr("crash.autoFixUndone", String.join(", ", back)), tr("crash.windowTitle"),
+                    JOptionPane.showMessageDialog(owner, tr("crash.autoFixUndone", String.join(", ", back)), tr("crash.fixedTitle"),
                             JOptionPane.INFORMATION_MESSAGE);
                 } catch (java.io.IOException ex) {
                     SwingHelper.showErrorDialog(dialog, tr("crash.autoFixUndoFailed"), tr("errorTitle"), ex);
@@ -1034,7 +1059,7 @@ public final class CrashDialog {
         final java.io.File updatable = "depTooOld".equals(d.key) ? d.depFile
                 : "modCrash".equals(d.key) || "mixin".equals(d.key) || "modClassMissing".equals(d.key)
                         || "modSuspect".equals(d.key) || "modStack".equals(d.key) || "modLoaderApi".equals(d.key)
-                        || "modBadFile".equals(d.key) || "modPinsLoader".equals(d.key) || "modInvalidFile".equals(d.key) ? d.modFile : null;
+                        || "modBadFile".equals(d.key) || "modPinsLoader".equals(d.key) || "modInvalidFile".equals(d.key) || "exitCrash".equals(d.key) ? d.modFile : null;
         if (ownMods && updatable != null) {
             String name = "depTooOld".equals(d.key) ? d.depId : d.modName;
             final JButton upd = new JButton(tr("crash.action.updateMod", name != null ? name : updatable.getName()));
@@ -1084,7 +1109,7 @@ public final class CrashDialog {
                     java.util.List<String> done = com.gummer.launcher.manage.ModRollback.rollback(backPlan);
                     dialog.dispose();
                     JOptionPane.showMessageDialog(owner, many ? tr("crash.modBackDoneMany", String.join("\n", done)) : tr("crash.modBackDone", name, ver),
-                            tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                            tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
                 } catch (java.io.IOException ex) {
                     SwingHelper.showErrorDialog(dialog, tr("crash.modBackFailed", name), tr("errorTitle"), ex);
                 }
@@ -1120,7 +1145,7 @@ public final class CrashDialog {
                     }
                 }
                 dialog.dispose();
-                JOptionPane.showMessageDialog(owner, tr("crash.recentDisabled", String.join(", ", done)), tr("crash.windowTitle"),
+                JOptionPane.showMessageDialog(owner, tr("crash.recentDisabled", String.join(", ", done)), tr("crash.fixedTitle"),
                         JOptionPane.INFORMATION_MESSAGE);
             });
             if (primary == null || "unknown".equals(d.key) || "corrupt".equals(d.key) || "crashReportBroken".equals(d.key)) {
@@ -1146,7 +1171,7 @@ public final class CrashDialog {
                     dialog.dispose();
                     JOptionPane.showMessageDialog(owner, tr("crash.batchBackDone", day, String.join("\n", done))
                                     + (batchPlan.blocked.isEmpty() ? "" : "\n\n" + tr("crash.batchBackSkipped", skippedText(batchPlan))),
-                            tr("crash.windowTitle"), JOptionPane.INFORMATION_MESSAGE);
+                            tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
                 } catch (java.io.IOException ex) {
                     SwingHelper.showErrorDialog(dialog, tr("crash.batchBackFailed", day), tr("errorTitle"), ex);
                 }
@@ -1217,6 +1242,19 @@ public final class CrashDialog {
                 support.open(owner, com.gummer.launcher.support.SupportService.defaultTopic(instance), text, instance);
             });
             help.add(Math.min(1, help.size()), write); // одразу під «Помічником», консоль остання
+        }
+        // 21.12.2026 (гаммер: «Лог вильоту, скрін чи збірку можна прикріпити одним клацанням, наприклад кнопкою "Спитати
+        // спільноту" у вікні вильоту»): тема в «Допомозі» форуму з назвою вильоту і логом (лог чиститься від імені Windows)
+        final UiHooks.AskCommunity ask = UiHooks.askCommunity;
+        if (ask != null && !hang) {
+            JButton b = new JButton(tr("crash.action.askCommunity"));
+            b.setToolTipText(tr("crash.action.askCommunityTip"));
+            b.addActionListener(e -> {
+                dialog.dispose();
+                java.io.File log = d.source != null && d.source.isFile() ? d.source : new java.io.File(instance.getContentDir(), "logs/latest.log");
+                ask.ask(owner, tr("crash.askTitle", instance.getTitle()), tr("crash.askText", instance.getTitle(), title(d, detail)), log.isFile() ? log : null);
+            });
+            help.add(b);
         }
         if (primary != null) {
             primary.putClientProperty("JButton.buttonType", "default");

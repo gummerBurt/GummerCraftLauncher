@@ -151,6 +151,33 @@ public final class Horizon {
         return new File(launcher.getBaseDir(), "horizon");
     }
 
+    /** Файл-позначка в {@link #root}: наступний запуск готує ресурси з нуля, навіть якщо {@code --check} каже «повні». */
+    static final String REPREPARE = "reprepare";
+
+    /*
+     * 21.12.2026 (тікет #564, REYVIN, тека даних в OneDrive): Horizon падав на кожному запуску з «The system cannot find
+     * the file specified. (os error 2) / Prepare resources with the launcher», а horizon-prepare --check вважав ресурси
+     * повними, тож лаунчер їх не готував, і повторний запуск нічого не міняв. Тепер такий виліт ставить позначку, і
+     * наступний запуск готує ресурси заново.
+     */
+    /**
+     * Позначити ресурси Horizon як биті: наступний запуск підготує їх з нуля. Тека даних береться з теки збірки
+     * ({@code <дані>/instances/<назва>}). true, якщо позначку поставлено.
+     */
+    public static boolean requestReprepare(Instance instance) {
+        File dir = instance == null ? null : instance.getDir();
+        File base = dir == null || dir.getParentFile() == null ? null : dir.getParentFile().getParentFile();
+        File root = base == null ? null : new File(base, "horizon");
+        if (root == null || !new File(root, "prepared").isDirectory()) return false;
+        try {
+            File f = new File(root, REPREPARE);
+            return f.isFile() || f.createNewFile();
+        } catch (IOException e) {
+            log.log(java.util.logging.Level.WARNING, "Could not mark the Horizon resources for preparing again", e);
+            return false;
+        }
+    }
+
     /** Версія Minecraft, яку вимагає встановлена збірка Horizon (або {@link #DEFAULT_MINECRAFT}). */
     public static String minecraft(Launcher launcher) {
         try {
@@ -441,6 +468,24 @@ public final class Horizon {
         }
 
         File prepared = new File(root(launcher), "prepared/" + mc);
+        File again = new File(root(launcher), REPREPARE);
+        boolean force = again.isFile() && prepared.isDirectory();
+        if (force) {
+            // 21.12.2026 (тікет #564): минулий запуск упав з «Prepare resources with the launcher», хоча --check казав
+            // «повні»: старі ресурси вбік, підготувати з нуля (~2 хв)
+            File old = new File(prepared.getParentFile(), prepared.getName() + ".broken-" + System.currentTimeMillis());
+            if (prepared.renameTo(old)) {
+                log.info("Horizon resources marked broken by the last crash; preparing them again");
+                try {
+                    deleteTree(old);
+                } catch (IOException e) {
+                    log.log(java.util.logging.Level.WARNING, "Could not remove the old Horizon resources " + old, e);
+                }
+            } else {
+                log.warning("Could not move the broken Horizon resources away: " + prepared);
+            }
+        }
+        if (again.isFile() && !again.delete()) log.warning("Could not remove " + again);
         if (!check(build, prepared)) {
             File versionJson = new File(instance.getDir(), "mojang-version.json");
             if (!versionJson.isFile()) throw new LauncherException("No " + versionJson, tr("runner.updateRequired"));
@@ -471,6 +516,7 @@ public final class Horizon {
         add(cmd, "--home", game.getAbsolutePath());
         add(cmd, "--session-stdin");
         progress.accept(new DefaultProgress(1, tr("horizon.starting")));
+        com.gummer.launcher.util.RedirectGuard.logState();
         log.info("Launching Horizon " + build.version + ": " + cmd);
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.directory(game);

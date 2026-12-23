@@ -312,7 +312,7 @@ public final class DesktopPage extends JPanel {
         JPopupMenu m = new JPopupMenu();
         Emoji.watch(at, m);
         fillStyle(m);
-        m.show(at, 0, at.getHeight() + 4);
+        DockUi.place(m, at, 0, at.getHeight() + 4);
     }
 
     /**

@@ -46,6 +46,10 @@ public final class PackShelf extends JComponent implements Scrollable {
         void launch(int index);
 
         void menu(int index, Component c, int x, int y);
+
+        /** Миша над плиткою (-1: ні над якою). */
+        default void hover(int index) {
+        }
     }
 
     public static final int TILE_MIN_W = 136, TILE_MAX_W = 196;
@@ -67,6 +71,7 @@ public final class PackShelf extends JComponent implements Scrollable {
                 if (i != hover) {
                     hover = i;
                     setToolTipText(i >= 0 ? tiles.get(i).tooltip : null);
+                    if (listener != null) listener.hover(i);
                     repaint();
                 }
             }
@@ -74,6 +79,7 @@ public final class PackShelf extends JComponent implements Scrollable {
             @Override
             public void mouseExited(MouseEvent e) {
                 hover = -1;
+                if (listener != null) listener.hover(-1);
                 repaint();
             }
 

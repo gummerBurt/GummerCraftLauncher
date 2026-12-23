@@ -195,12 +195,20 @@ public final class DepFetch {
     /**
      * 16.12.2026 (тікет #452): чи є в теці ввімкненим усе, що вимагає сам jar {@code mod} (за описом під завантажувач
      * збірки). Мод без опису чи без жодної залежності: false, тобто «не знаємо».
+     * 22.12.2026 (тікет #578): до 1.13 залежності записано лише в анотації {@code @Mod}, і {@code dependsFor} їх не бачить.
+     * CurseForge назвав Controlling 3.0.12.3 для 1.12.2 потрібним Searchables, якого для 1.12.2 не існує, гравець прочитав
+     * «без нього гра не запуститься», а мод його не вимагає і гра працювала. Тут порожньо означає «нічого не вимагає».
      */
     public static boolean satisfied(File mod, File dir, String[] loaders, String game) {
         if (mod == null || !mod.isFile() || loaders == null || loaders.length == 0) return false;
         ModInfo own = ModInfo.of(mod);
         Set<String> need = new HashSet<String>();
-        for (String id : own.dependsFor(loaders[0], game)) if (slugOf(id) != null) need.add(id.toLowerCase(Locale.ROOT));
+        int[] g = McRange.parse(game);
+        if ("forge".equals(loaders[0]) && g != null && McRange.cmp(g, new int[]{1, 13}) < 0) {
+            Set<String> legacy = ModInfo.legacyRequired(mod);
+            if (legacy.isEmpty()) return ModInfo.legacyMod(mod);
+            need.addAll(legacy);
+        } else for (String id : own.dependsFor(loaders[0], game)) if (slugOf(id) != null) need.add(id.toLowerCase(Locale.ROOT));
         if (need.isEmpty()) return false;
         need.removeAll(own.provides);
         File[] files = dir.listFiles();

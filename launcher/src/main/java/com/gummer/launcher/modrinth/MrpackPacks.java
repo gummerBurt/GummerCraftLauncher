@@ -92,6 +92,13 @@ public final class MrpackPacks implements ProgressObservable {
 
     private volatile String preferredVersionId;
     private volatile String preferredVersionNumber;
+    private volatile com.gummer.launcher.account.Hub.Item hub;
+
+    /** 21.12.2026: файл з публікації «Спільноти»: збірка запам'ятає її версію, і лаунчер шукатиме новішу ({@link HubPack}). */
+    public void fromHub(com.gummer.launcher.account.Hub.Item pub) {
+        this.hub = pub;
+        if (pub.title != null && !pub.title.trim().isEmpty()) this.preferredTitle = pub.title.trim(); // автор міг змінити назву на сторінці, а у файлі стара
+    }
 
     /** 17.11.2026: версія Modrinth, з якої ставиться модпак (id і номер), для перевірки оновлень. */
     public void preferVersion(String versionId, String versionNumber) {
@@ -504,6 +511,7 @@ public final class MrpackPacks implements ProgressObservable {
                 info.put("versionId", index.path("versionId").asText(""));
                 if (preferredVersionId != null) info.put("mrVersionId", preferredVersionId);
                 if (preferredVersionNumber != null) info.put("versionNumber", preferredVersionNumber);
+                if (hub != null) HubPack.write(info, hub.id, hub.ver, hub.by.nick);
                 info.put("file", mrpack.getName());
                 if (projectId != null) info.put("projectId", projectId);
                 if (cfMissing.size() > 0) info.set("missing", cfMissing);
@@ -1025,6 +1033,17 @@ public final class MrpackPacks implements ProgressObservable {
         } catch (java.security.NoSuchAlgorithmException e) {
             throw new IOException(e);
         }
+    }
+
+    /**
+     * 23.12.2026: «Скасувати» натиснуто, коли збірка щойно склалась (далі йшли іконка і фон): гравець скасував, тож
+     * нової збірки в списку бути не повинно.
+     */
+    public static void dropIfCancelled(Launcher launcher, String name) throws InterruptedException {
+        if (!Thread.currentThread().isInterrupted()) return;
+        deleteTree(new File(launcher.getInstancesDir(), name));
+        log.info("Import cancelled at the very end, " + name + " removed");
+        throw new InterruptedException();
     }
 
     private static void deleteTree(File f) {

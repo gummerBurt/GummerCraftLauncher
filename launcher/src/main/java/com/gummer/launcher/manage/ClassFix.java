@@ -145,11 +145,32 @@ public final class ClassFix {
         List<String> got = DepFetch.fetch(instance, culprit,
                 depId == null ? Collections.<String>emptyList() : Collections.singletonList(depId), missing);
         if (got.isEmpty()) return new Result(Outcome.NOT_FOUND, depId);
+        if (classEntry != null && classEntry.startsWith(com.gummer.launcher.crash.CrashAnalyzer.BAUBLES_EXPANDED_API)) dropOldBaubles(instance);
         if (classEntry != null && find(instance, classEntry) == null) {
             log.info("Class fix: fetched " + got + " but " + classEntry + " is still missing");
             return new Result(Outcome.NO_CLASS, String.join(", ", got));
         }
         return new Result(Outcome.FIXED, String.join(", ", got));
+    }
+
+    /**
+     * 23.12.2026 (тікет #594): Baubles Expanded це форк з тим самим id «Baubles», і разом зі звичайним Forge 1.7.10 не
+     * стартує (два моди з одним id). Старий вимикається (не видаляється) у mods і mods/1.7.10, куди його кладе Thaumcraft;
+     * вдруге Thaumcraft його не скачає, це спиняє сам Baubles Expanded.
+     */
+    static void dropOldBaubles(Instance instance) {
+        File mods = InstanceMods.modsDir(instance);
+        for (File dir : new File[]{mods, new File(mods, "1.7.10")}) {
+            File[] files = dir.listFiles();
+            if (files == null) continue;
+            for (File f : files) {
+                String n = f.getName().toLowerCase(java.util.Locale.ROOT);
+                if (!n.startsWith("baubles-") || !n.endsWith(".jar") || !has(f, "baubles/common/Baubles.class")
+                        || has(f, "baubles/api/expanded/BaubleExpandedSlots.class")) continue;
+                File off = new File(dir, f.getName() + InstanceMods.DISABLED);
+                log.info("Class fix: old Baubles " + f + (off.exists() || !f.renameTo(off) ? " is still there" : " disabled"));
+            }
+        }
     }
 
     /** Увімкнений мод збірки, у якому є цей клас, або null. */

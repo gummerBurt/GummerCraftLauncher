@@ -163,7 +163,7 @@ public class HttpRequest implements Closeable, ProgressObservable {
                 throw new IllegalArgumentException("Connection already executed");
             }
 
-            conn = this.runRequest(url);
+            conn = this.connect();
 
             inputStream = isSuccessCode() ? conn.getInputStream() : conn.getErrorStream();
 
@@ -175,6 +175,35 @@ public class HttpRequest implements Closeable, ProgressObservable {
         }
 
         return this;
+    }
+
+    /** 21.12.2026 (тікет #559): файл нашого CDN, до якого не під'єднатись, береться з другої його адреси ({@link com.gummer.launcher.util.CdnTwin}). */
+    private HttpURLConnection connect() throws IOException {
+        URL twin = "GET".equals(method) && body == null ? com.gummer.launcher.util.CdnTwin.of(url) : null;
+        if (twin == null) return runRequest(url);
+        boolean twinFirst = com.gummer.launcher.util.CdnTwin.isBad(url);
+        URL one = twinFirst ? twin : url, two = twinFirst ? url : twin;
+        try {
+            return runRequest(one);
+        } catch (IOException e) {
+            if (Thread.currentThread().isInterrupted()) throw e;
+            redirectCount = 0;
+            HttpURLConnection c;
+            try {
+                c = runRequest(two);
+                if (c.getResponseCode() / 100 != 2) {
+                    c.disconnect();
+                    throw e;
+                }
+            } catch (IOException second) {
+                if (second != e) e.addSuppressed(second);
+                throw e;
+            }
+            if (com.gummer.launcher.util.CdnTwin.markBad(one)) {
+                log.info("No connection to " + one.getHost() + " (" + e + "), using " + two.getHost() + " instead");
+            }
+            return c;
+        }
     }
 
     private HttpURLConnection runRequest(URL url) throws IOException {

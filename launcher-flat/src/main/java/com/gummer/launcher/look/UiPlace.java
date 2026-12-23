@@ -14,6 +14,7 @@ import java.awt.geom.AffineTransform;
 import java.awt.geom.NoninvertibleTransformException;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
+import com.gummer.launcher.swing.MovingImage;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -76,6 +77,11 @@ public final class UiPlace {
     public interface Host {
         /** Сцена (куди можна ставити блоки) у координатах in. */
         Rectangle area(Component in);
+
+        /** 22.12.2026: скільки згори сцени зайнято панеллю вікна: палітра стає під нею (у Бібліотеці вона накривала Telegram). */
+        default int cornerTop() {
+            return 0;
+        }
 
         /** Множник масштабу вікна (відстані блоків від країв ростуть разом з ним). */
         double zoom();
@@ -419,6 +425,7 @@ public final class UiPlace {
                 g2.transform(turn(s, b, st));
                 int pad = s.pill ? 4 : 2;
                 Color fill = st.color >= 0 ? new Color((st.color & 0xFFFFFF) | (215 << 24), true) : new Color(0, 0, 0, 150);
+                fill = new Color(fill.getRed(), fill.getGreen(), fill.getBlue(), Math.round(fill.getAlpha() * st.backAlpha())); // 20.12.2026
                 Edge.pill(g2, base.x - pad, base.y - pad, base.width + 2 * pad, base.height + 2 * pad, 10,
                         st.noBack ? null : fill, st.noFrame ? null : new Color(255, 255, 255, 30));
             } finally {
@@ -628,7 +635,7 @@ public final class UiPlace {
 
     /** Кнопка з поворотом чи розміром не виходить за сцену: зсунути так, щоб уся була в ній. */
     private Rectangle keepIn(Slot s, Rectangle r, Rectangle area) {
-        Rectangle f = used(s, r);
+        Rectangle f = seen(s, r);
         if (f == null || area == null) return r;
         int nx = Math.max(area.x, Math.min(f.x, area.x + area.width - f.width));
         int ny = Math.max(area.y, Math.min(f.y, area.y + area.height - f.height));
@@ -678,10 +685,19 @@ public final class UiPlace {
             com.gummer.launcher.swing.UiFace f = faceOf(s);
             if (f == null) continue;
             UiLayout.Style st = styleOf(s);
+            if (st != null && st.img != null && faceImage(st.img) instanceof MovingImage) play();
+            UiLayout.Base b = now().baseFor(s.id, lookId);
+            boolean glass = b != null && com.gummer.launcher.FancyLauncher.LOOK_GLASS.equals(b.look);
+            // «ЗАПУСК» у Liquid Glass сам картинка: своя картинка гравця там замість усієї кнопки, без нашого підпису
+            boolean whole = glass && "launch".equals(s.id) && st != null && st.img != null;
             f.setFace(st == null ? com.gummer.launcher.swing.UiFace.Face.PLAIN : new com.gummer.launcher.swing.UiFace.Face(
-                    faceImage(st.img), !st.noText, !st.noFrame, !st.noBack, st.tx, st.ty, st.ts, st.tc, st.tf));
+                    faceImage(st.img), !whole && !st.noText, !whole && !st.noFrame, !whole && !st.noBack, st.tx, st.ty, st.ts, st.tc, st.tf, st.backAlpha()));
             if (f instanceof JComponent) {
-                ((JComponent) f).putClientProperty(com.gummer.launcher.swing.UiFace.SIZED, st != null && !st.plainBox() ? Boolean.TRUE : null);
+                ((JComponent) f).putClientProperty(com.gummer.launcher.swing.UiFace.KIND, b == null || "launch".equals(s.id) ? null
+                        : glass ? com.gummer.launcher.swing.UiFace.SLOT : com.gummer.launcher.swing.UiFace.FLAT);
+                double z = b == null ? 1.0 : host.zoomOf(s.id);
+                ((JComponent) f).putClientProperty(com.gummer.launcher.swing.UiFace.ZOOM, z == 1.0 ? null : Double.valueOf(z));
+                ((JComponent) f).putClientProperty(com.gummer.launcher.swing.UiFace.SIZED, b != null || st != null && !st.plainBox() ? Boolean.TRUE : null);
             }
         }
     }
@@ -702,11 +718,36 @@ public final class UiPlace {
 
     /** Розмір кнопки на своєму місці: як у її панелі, з шириною і висотою з редактора. */
     private Dimension natural(Slot s) {
-        Dimension d = host.size(s.block);
-        if (d == null) d = s.block.getPreferredSize();
+        Dimension d = plainSize(now(), s);
         UiLayout.Style st = styleOf(s);
         if (d == null || st == null || st.plainBox() || faceOf(s) == null) return d;
         return new Dimension(Math.max(8, (int) Math.round(d.width * st.w)), Math.max(8, (int) Math.round(d.height * st.h)));
+    }
+
+    /**
+     * Розмір кнопки без ширини і висоти зі стилю. 22.12.2026: кнопка зі своєю картинкою чи розміром, зроблена в іншому
+     * вигляді лаунчера, лишається такою, як там: «Вікі» в Liquid Glass 100 x 88, а в Класиці 76 x 36.
+     */
+    private Dimension plainSize(UiLayout.Look l, Slot s) {
+        UiLayout.Base b = faceOf(s) == null ? null : l.baseFor(s.id, lookId);
+        if (b != null) {
+            double z = host.zoomOf(s.id);
+            return new Dimension((int) Math.round(b.w * z), (int) Math.round(b.h * z));
+        }
+        Dimension d = host.size(s.block);
+        return d != null ? d : s.block.getPreferredSize();
+    }
+
+    /** Записати у вигляд l розміри кнопок цього вікна (чужі, вже записані, лишаються). */
+    private UiLayout.Look stamp(UiLayout.Look l) {
+        if (l.from == null) l.from = lookId;
+        for (Slot s : slots) {
+            if (faceOf(s) == null || !l.boxed(s.id) || l.baseFor(s.id, lookId) != null) continue;
+            Dimension d = plainSize(l, s);
+            double z = host.zoomOf(s.id);
+            if (d != null && d.width > 0 && d.height > 0 && z > 0) l.bases.put(s.id, new UiLayout.Base(lookId, d.width / z, d.height / z));
+        }
+        return l;
     }
 
     /** Свій пульсуючий текст збірки, яку видно (null: звичайні написи). Його малює фон вікна. */
@@ -715,6 +756,11 @@ public final class UiPlace {
     }
 
     // ------------------------------------------------------------------ 16.12.2026: свої картинки гравця
+
+    /** 23.12.2026: логотип і фон збірки, яку ще не вибрали (для {@link PackAhead}): нічого не пишеться і не переноситься. */
+    public double[] sceneAhead(String build) {
+        return UiLayout.load(UiLayout.modeLook(lookId, lookWin), build).scene(build);
+    }
 
     /** Картинки, які видно на цій сцені (свої цієї збірки і ті, що на всіх збірках). */
     private List<UiLayout.Decor> decorShown() {
@@ -739,6 +785,21 @@ public final class UiPlace {
         return UiLayout.place(d.at, new Dimension(w, h), area, z);
     }
 
+    /**
+     * 22.12.2026 (автоперевірка: порожній рядок «[4]» у «Терміналі»): табличка під кнопкою, якої в цієї збірки немає («Моди» у
+     * ванільній). Своєю вважається картинка, що стоїть у тій самій частці сцени, що і кнопка. У редакторі видно всі.
+     */
+    private boolean orphan(UiLayout.Decor d) {
+        if (edit.isVisible() || d.at == null || d.at.ax != 0.5 && d.at.ay != 0.5 || d.at.fx == 0 && d.at.fy == 0) return false;
+        for (Slot s : slots) {
+            if (s.block.isVisible() || s.hiddenByUs || now().removed.contains(s.id)) continue;
+            UiLayout.Spot b = now().blocks.get(s.id);
+            if (b != null && b.ax == d.at.ax && b.ay == d.at.ay && Math.abs(b.fx - d.at.fx) < 1e-4 && Math.abs(b.fy - d.at.fy) < 1e-4
+                    && Math.abs(b.x - d.at.x) <= 140 && Math.abs(b.y - d.at.y) <= 140) return true;
+        }
+        return false;
+    }
+
     /** Фон вікна малює свої картинки гравця тут: над фоном і логотипом, під усіма кнопками. */
     public void paintDecor(Graphics2D g, Component in) {
         if (!active || now().decor.isEmpty()) return;
@@ -752,12 +813,16 @@ public final class UiPlace {
             for (UiLayout.Decor d : decorShown()) {
                 BufferedImage img = decorImage(d);
                 Rectangle r = decorRect(d, area);
-                if (img == null || r == null) continue;
-                BufferedImage sc = DevicePixels.cached(img, DevicePixels.px(r.width, ds), DevicePixels.px(r.height, ds), true);
+                if (img == null || r == null || orphan(d)) continue;
+                boolean moves = img instanceof MovingImage;
+                if (moves) play();
+                int pw = DevicePixels.px(r.width, ds), ph = DevicePixels.px(r.height, ds);
+                BufferedImage sc = moves ? MovingImage.frameFor(img, pw, ph) : DevicePixels.cached(img, pw, ph, true);
                 Graphics2D d2 = (Graphics2D) g2.create();
                 try {
                     if (Math.abs(d.a) >= 0.05) d2.rotate(Math.toRadians(d.a), r.getCenterX(), r.getCenterY());
-                    DevicePixels.draw(d2, sc, r.x, r.y, r.width, r.height);
+                    if (moves) d2.drawImage(sc, r.x, r.y, r.width, r.height, null);
+                    else DevicePixels.draw(d2, sc, r.x, r.y, r.width, r.height);
                 } finally {
                     d2.dispose();
                 }
@@ -765,6 +830,81 @@ public final class UiPlace {
         } finally {
             g2.dispose();
         }
+    }
+
+    // ------------------------------------------------------------------ 22.12.2026: анімовані картинки і кнопки
+
+    /** Який кадр картинки чи кнопки вже на екрані. */
+    private final Map<Object, Integer> playing = new java.util.HashMap<Object, Integer>();
+    private final Timer player = new Timer(60, e -> playNext());
+
+    private void play() {
+        if (player.isRunning()) return;
+        player.setRepeats(false);
+        player.setInitialDelay(30);
+        player.start();
+    }
+
+    /**
+     * Наступні кадри: перемальовується лише місце картинки чи кнопки, і лише коли її кадр змінився. У згорнутому і схованому
+     * (йде гра) вікні та на інших сторінках стоїть. Немає що програвати: таймер зупиняється до наступного малювання.
+     */
+    private void playNext() {
+        if (!stack.isDisplayable()) return;
+        int wait = 400;
+        Stills s0 = content == null ? null : Stills.of(content);
+        if (s0 != null && (s0.coming() || s0.on() && !s0.holding())) { // 23.12.2026: новий кадр посеред переходу змушував знімати вікно ще раз
+            player.setInitialDelay(50);
+            player.restart();
+            return;
+        }
+        if (active && stack.isShowing() && !DevicePixels.iconified(stack)) {
+            boolean any = false;
+            Rectangle area = host.area(stack);
+            for (UiLayout.Decor d : decorShown()) {
+                BufferedImage img = decorImage(d);
+                if (!(img instanceof MovingImage) || orphan(d)) continue;
+                any = true;
+                wait = Math.min(wait, ((MovingImage) img).left());
+                Rectangle r = newFrame(d, ((MovingImage) img).frame()) ? decorRect(d, area) : null;
+                if (r == null) continue;
+                repaintPart(turned(r, d.a, r.getCenterX(), r.getCenterY()));
+            }
+            for (Slot s : slots) {
+                UiLayout.Style st = s.block.isShowing() ? styleOf(s) : null;
+                BufferedImage img = st == null || st.img == null || faceOf(s) == null ? null : faceImage(st.img);
+                if (!(img instanceof MovingImage)) continue;
+                any = true;
+                wait = Math.min(wait, ((MovingImage) img).left());
+                if (newFrame(s, ((MovingImage) img).frame())) repaintPart(used(s));
+            }
+            if (!any) {
+                playing.clear();
+                return;
+            }
+        }
+        player.setInitialDelay(Math.max(15, wait));
+        player.restart();
+    }
+
+    private boolean newFrame(Object what, int frame) {
+        Integer was = playing.put(what, frame);
+        return was == null || was != frame;
+    }
+
+    /** Ділянка сцени разом з фоном; те, що накрила панель праворуч, не перемальовується. */
+    private void repaintPart(Rectangle r) {
+        JRootPane root = SwingUtilities.getRootPane(stack);
+        if (r == null || root == null) return;
+        r = new Rectangle(r.x - 4, r.y - 4, r.width + 8, r.height + 8);
+        JLayeredPane lp = root.getLayeredPane();
+        Rectangle q = SwingUtilities.convertRectangle(stack, r, lp);
+        for (Component c : lp.getComponents()) {
+            if (c == root.getContentPane() || !c.isVisible() || c.getWidth() >= lp.getWidth() || c.getY() > q.y || c.getY() + c.getHeight() < q.y + q.height) continue;
+            if (c.getX() <= q.x + q.width && c.getX() + c.getWidth() >= q.x + q.width) q.width = c.getX() - q.x;
+            if (q.width <= 0) return;
+        }
+        lp.repaint(q);
     }
 
     /** Перемалювати сцену з фоном (свої картинки малює фон вікна). */
@@ -806,7 +946,7 @@ public final class UiPlace {
             if (corner != null) {
                 Rectangle a = host.area(this);
                 int z = (int) Math.round(CORNER * Math.max(1.0, host.zoom()));
-                corner.setBounds(a.x + EDGE, a.y + EDGE, z, z);
+                corner.setBounds(a.x + EDGE, a.y + host.cornerTop() + EDGE, z, z);
             }
             if (content != null) content.validate();
             layoutBlocks();
@@ -1058,10 +1198,76 @@ public final class UiPlace {
 
     private static java.lang.ref.WeakReference<UiPlace> last;
 
-    /** Редактор головного вікна, яке зараз відкрите (null: Бібліотека чи вікна ще немає). */
+    /** Редактор головного вікна, яке зараз відкрите (null: вікна ще немає). */
     public static UiPlace current() {
         UiPlace p = last != null ? last.get() : null;
         return p != null && p.stack.isDisplayable() ? p : null;
+    }
+
+    /** 20.12.2026, «Інтерфейси спільноти»: вигляд лаунчера цього вікна (Liquid Glass чи Класика). */
+    public String lookId() {
+        return lookId;
+    }
+
+    /** 22.12.2026: вигляд лаунчера, у якому зроблено цей інтерфейс (не конче той, що відкрито). */
+    public String madeIn() {
+        return now().from != null ? now().from : lookId;
+    }
+
+    /** 20.12.2026: назва збірки, відкритої у вікні, або null. */
+    public String buildName() {
+        return host.build();
+    }
+
+    /** 22.12.2026: у вікні сцена збірки, і її не редагують: її можна зняти для мініатюр. */
+    public boolean settled() {
+        return active && !editing && !onAddPage() && host.build() != null;
+    }
+
+    /** 20.12.2026: відкрити у вікні збірку з цією назвою (скрін її інтерфейсу для «Інтерфейсів спільноти»). */
+    public boolean showBuild(String name) {
+        return name != null && (name.equals(host.build()) || host.selectBuild(name));
+    }
+
+    /** Вибрана збірка, якщо її інтерфейс можна змінювати (не збірка GummerCraft чи StalDayZ), або null. */
+    public com.skcraft.launcher.Instance ownBuild() {
+        return host.build() == null || host.locked() ? null : host.artInstance();
+    }
+
+    /** Вікно не на весь екран і яку частку екрана воно займає ({@link UiLayout#transfer}). */
+    public boolean windowed() {
+        return isWin();
+    }
+
+    public double screenShare() {
+        return fullShare();
+    }
+
+    /** Кнопки, яких не було у вікні автора, стають поруч зі своїми сусідами, а не поверх інших (як у пресетах). */
+    public void fit(UiLayout.Look l) {
+        if (host.build() != null) edit.fillGaps(l);
+    }
+
+    /** Вигляд і картинки збірки змінено на диску (встановлено інтерфейс зі спільноти): показати. */
+    public void reload() {
+        if (editing) return;
+        syncBuild();
+        String build = host.build();
+        saved = lookBuild == null || host.locked() ? UiLayout.load(UiLayout.modeLook(lookId, lookWin), null)
+                : UiLayout.loadMode(lookId, lookBuild, lookWin, fullShare());
+        if (scenery != null && build != null && active) scenery.setValues(saved.scene(build));
+        host.artChanged();
+        apply();
+        repaintScene();
+    }
+
+    /**
+     * 22.12.2026: інтерфейс збірки зроблено в іншому вигляді лаунчера і кнопка запуску стоїть на сцені: вся сцена його,
+     * тож вікно прибирає свої смуги під кнопками (у Класиці панель запуску ховала панель задач «Windows XP»).
+     */
+    public boolean wholeScene() {
+        UiLayout.Look l = now();
+        return active && l.from != null && !l.from.equals(lookId) && l.blocks.containsKey("launch");
     }
 
     private UiLayout.Look now() {
@@ -1301,11 +1507,17 @@ public final class UiPlace {
     }
 
     /** Розставити блоки з власним місцем (після того, як розкладено саме вікно). */
+    private double facesZoom = 1.0;
+
     private void layoutBlocks() {
         if (!overlay.isVisible()) return;
         Rectangle area = host.area(stack);
         if (area == null || area.width <= 0 || area.height <= 0) return;
         double z = host.zoom();
+        if (z != facesZoom) { // вікно змінило розмір: чужі кнопки ростуть і меншають разом зі сценою
+            facesZoom = z;
+            syncFaces();
+        }
         List<Rectangle> taken = new ArrayList<Rectangle>();
         for (Slot s : slots) {
             if (s.block.getParent() != overlay) {
@@ -1320,7 +1532,7 @@ public final class UiPlace {
             if (s.drag != null) {
                 r = s.drag;
             } else if (sp != null) {
-                Rectangle at = UiLayout.place(sp, natural(s), area, host.zoomOf(s.id));
+                Rectangle at = styleOf(s) != null ? UiLayout.placeFree(sp, natural(s), area, host.zoomOf(s.id)) : UiLayout.place(sp, natural(s), area, host.zoomOf(s.id));
                 if (!s.block.getSize().equals(at.getSize())) {
                     // 16.12.2026 ~19:00: новий розмір (ширина чи висота з редактора) спершу самій обгортці, щоб видиму
                     // частину (baseUsed) міряти за вже перекладеним вмістом: інакше «Запуск» після «Нижче» міряли
@@ -1398,6 +1610,41 @@ public final class UiPlace {
         return turn(s, b, st).createTransformedShape(u).getBounds();
     }
 
+    /**
+     * 22.12.2026 (гаммер, «Windows XP»: «кнопку неможливо запхати чітко в кут»): чим кнопка справді торкається краю сцени.
+     * Кнопка з самої картинки (без рамки, фону і підпису) міряється за видимими пікселями картинки: прозорі поля картинки,
+     * самої кнопки і сяйва довкола «ЗАПУСК» можуть лишитись за краєм. Решта як {@link #used(Slot, Rectangle)}.
+     */
+    private Rectangle seen(Slot s, Rectangle b) {
+        UiLayout.Style st = styleOf(s);
+        Rectangle p = st == null ? null : picture(s, st);
+        if (p == null) return used(s, b);
+        p.translate(b.x, b.y);
+        return turn(s, b, st).createTransformedShape(p).getBounds();
+    }
+
+    /** Видимі пікселі картинки відносно блоку, або null, коли кнопка не з самої картинки. */
+    private Rectangle picture(Slot s, UiLayout.Style st) {
+        com.gummer.launcher.swing.UiFace f = faceOf(s);
+        BufferedImage img = f instanceof JComponent ? faceImage(st.img) : null;
+        if (img == null || img.getWidth() <= 0 || !(st.noText || wholeLaunch(s, st)) || !(st.noFrame && st.noBack || wholeLaunch(s, st))) return null;
+        JComponent c = (JComponent) f;
+        if (c.getWidth() <= 0 || c.getHeight() <= 0) return null;
+        Rectangle in = c == s.block ? new Rectangle(c.getSize()) : SwingUtilities.convertRectangle(c.getParent(), c.getBounds(), s.block);
+        double k = Math.min(in.width / (double) img.getWidth(), in.height / (double) img.getHeight());
+        double x = in.x + (in.width - img.getWidth() * k) / 2, y = in.y + (in.height - img.getHeight() * k) / 2;
+        Rectangle v = InkBounds.of(img);
+        int x0 = (int) Math.round(x + v.x * k), y0 = (int) Math.round(y + v.y * k);
+        return new Rectangle(x0, y0, Math.max(1, (int) Math.round(x + (v.x + v.width) * k) - x0), Math.max(1, (int) Math.round(y + (v.y + v.height) * k) - y0));
+    }
+
+    /** «ЗАПУСК» зі своєю картинкою у вигляді з Liquid Glass: картинка замість усієї кнопки ({@link #syncFaces}). */
+    private boolean wholeLaunch(Slot s, UiLayout.Style st) {
+        if (!"launch".equals(s.id) || st.img == null) return false;
+        UiLayout.Base b = now().baseFor(s.id, lookId);
+        return b != null && com.gummer.launcher.FancyLauncher.LOOK_GLASS.equals(b.look) || faceOf(s) instanceof com.gummer.launcher.swing.CustomImageButton;
+    }
+
     /** Що видно від блоку в bounds b без повороту і розміру (прозорі поля не рахуються). */
     private Rectangle baseUsed(Slot s, Rectangle b) {
         if (!s.block.isVisible() || b.isEmpty()) return null;
@@ -1460,6 +1707,9 @@ public final class UiPlace {
         startEdit();
     }
 
+    /** Праву панель «Спільнота» згорнув редактор: після нього вона відкриється знову. */
+    private boolean dockAside;
+
     public void startEdit() {
         if (editing || !canEdit()) return;
         syncBuild();
@@ -1467,6 +1717,7 @@ public final class UiPlace {
         saved = lookBuild == null ? UiLayout.load(UiLayout.modeLook(lookId, lookWin), null) : UiLayout.loadMode(lookId, lookBuild, lookWin, fullShare());
         draft = saved.copy();
         editing = true;
+        dockAside = com.gummer.launcher.dialog.CommunityDock.aside(true); // 22.12.2026: «Спільнота» закривала пів сцени
         edit.start();
         apply();
     }
@@ -1479,6 +1730,8 @@ public final class UiPlace {
     private void finish(boolean keep, boolean left) {
         if (!editing) return;
         if (keep) {
+            stamp(draft);
+            for (UiLayout.Look[] o : others.values()) if (!UiLayout.same(o[0], o[1])) stamp(o[1]);
             // 16.12.2026 ~22:15: і вигляди інших збірок, які гравець змінив, перемикаючись під час редагування
             // 18.12.2026: і вигляд іншого режиму, якщо гравець розгортав чи повертав вікно під час редагування
             for (Map.Entry<String, UiLayout.Look[]> e : others.entrySet()) {
@@ -1501,6 +1754,8 @@ public final class UiPlace {
         others.clear();
         String build = host.build();
         editing = false;
+        if (dockAside) com.gummer.launcher.dialog.CommunityDock.aside(false);
+        dockAside = false;
         edit.stop();
         for (Slot s : slots) s.drag = null;
         if (!keep) {
@@ -1647,20 +1902,39 @@ public final class UiPlace {
         artBackup.clear();
     }
 
-    private static File newImageFile() {
+    public static File newImageFile() {
+        return newImageFile(".png");
+    }
+
+    /** {@code ext}: «.png» або «.gif» для анімації. */
+    public static File newImageFile(String ext) {
         File dir = UiLayout.imageDir();
         long t = System.currentTimeMillis();
         File f;
         do {
-            f = new File(dir, "d-" + (t++) + ".png");
+            f = new File(dir, "d-" + (t++) + ext);
         } while (f.exists());
         return f;
+    }
+
+    /** Куди піде вибрана гравцем картинка: анімований GIF лишається собою, решта стає PNG. */
+    private static File targetFor(File source) {
+        return newImageFile(MovingImage.animated(source) ? ".gif" : ".png");
+    }
+
+    private static void takePicture(File source, File target, int max) throws IOException {
+        if (!target.getName().endsWith(".gif")) {
+            com.gummer.launcher.manage.InstanceArt.writePicture(source, target, max);
+            return;
+        }
+        if (source.length() > MovingImage.FILE_MAX) throw new IOException(tr("uiedit.gif.tooBig", MovingImage.FILE_MAX >> 20));
+        com.gummer.launcher.manage.InstanceArt.writeMoving(java.nio.file.Files.readAllBytes(source.toPath()), target);
     }
 
     /** Свої картинки, на які вже не посилається жодна збережена розкладка (скасовані, видалені, замінені). */
     private static void cleanImages() {
         File dir = UiLayout.imageDir();
-        File[] files = dir.listFiles((d, n) -> n.matches("d-[0-9]+[.]png"));
+        File[] files = dir.listFiles((d, n) -> n.matches("d-[0-9]+[.](png|gif)"));
         if (files == null) return;
         java.util.Set<String> used = UiLayout.usedImages();
         for (File f : files) {
@@ -1954,14 +2228,20 @@ public final class UiPlace {
             if (tourBox.isVisible() && tourBox.getBounds().contains(x, y)) return true;
             Rectangle side = host.side(this);
             // бокове меню працює: можна вибрати іншу збірку (крім краю, за який міняється ширина)
-            return side == null || x >= side.x + side.width - EDGE;
+            if (side == null) { // Бібліотека: збірку вибирають на полиці під сценою
+                Rectangle area = host.area(this);
+                return area == null || y < area.y + area.height;
+            }
+            return x >= side.x + side.width - EDGE;
         }
 
         @Override
         public void doLayout() {
             Rectangle area = host.area(this);
             if (area == null) area = new Rectangle(0, 0, getWidth(), getHeight());
-            int avail = Math.max(200, area.width - 40);
+            // 22.12.2026: смуга у своєму вікні, тож може бути ширша за сцену (у вікні 1280 px сцена ~900): інакше кнопки
+            // лишались без підписів, хоч місця у вікні досить
+            int avail = Math.max(200, getWidth() - 40);
             // 18.12.2026: підказка не розпирає смугу: спершу вузька, потім на всю ширину, яку дали кнопки
             boolean changed = hintLine.setWrap(Math.min(520, avail - HINT_PAD));
             changed |= fitBar(avail);
@@ -1972,7 +2252,7 @@ public final class UiPlace {
             wrapped |= keysLine.setWrap(w - com.formdev.flatlaf.util.UIScale.scale(40)); // повний перелік клавіш у кілька рядків
             if (wrapped) EditorKit.invalidateTree(bar);
             int h = bar.getPreferredSize().height;
-            int x = area.x + (area.width - w) / 2;
+            int x = Math.max(8, Math.min(getWidth() - w - 8, area.x + (area.width - w) / 2));
             Window owner = isShowing() ? SwingUtilities.getWindowAncestor(this) : null;
             if (owner == null) return; // смуга у своєму вікні, а його нема куди ставити
             if (barAt != null) { // 16.12.2026 ~20:00: гравець пересунув смугу; 18.12.2026: хоч і за межі лаунчера
@@ -2068,6 +2348,7 @@ public final class UiPlace {
                 barWin = new JWindow(owner);
                 barWin.setFocusableWindowState(false);
                 barWin.setType(Window.Type.UTILITY);
+                barWin.getRootPane().putClientProperty("Window.shadow", Boolean.FALSE); // Mac рахує тінь прозорого вікна заново на кожен кадр
                 boolean clear = owner.getGraphicsConfiguration().getDevice()
                         .isWindowTranslucencySupported(GraphicsDevice.WindowTranslucency.PERPIXEL_TRANSLUCENT);
                 JPanel root = new JPanel(null);
@@ -2091,6 +2372,13 @@ public final class UiPlace {
             Rectangle scr = screenOf(bw.getOwner());
             sx = Math.max(scr.x, Math.min(scr.x + scr.width - w, sx));
             sy = Math.max(scr.y, Math.min(scr.y + scr.height - h, sy));
+            // 22.12.2026 (гаммер: на Mac смуга «мерехтить доки ним водиш по екрану»): прозоре вікно перемальовувалось на кожен
+            // рух миші (розкладка, repaint), і між очищенням і малюванням його було видно порожнім. Пересунути вікно
+            // малювання не треба, тож лише нове місце; вміст малюється, коли змінився сам
+            if (bw.getWidth() == w && bw.getHeight() == h && bar.getWidth() == w && bar.getHeight() == h && bar.isValid() && bw.isVisible()) {
+                if (bw.getX() != sx || bw.getY() != sy) bw.setLocation(sx, sy);
+                return;
+            }
             Rectangle want = new Rectangle(sx, sy, w, h);
             if (!want.equals(bw.getBounds())) bw.setBounds(want);
             bar.setBounds(0, 0, w, h);
@@ -2216,11 +2504,12 @@ public final class UiPlace {
                     // 18.12.2026: на екрані, а не в межах сцени: смугу можна винести за лаунчер
                     Point p = e.getLocationOnScreen(), o = owner.getLocationOnScreen();
                     barAt = new Point(p.x - barGrab.x - o.x, p.y - barGrab.y - o.y);
-                    doLayout();
+                    placeBarWin(p.x - barGrab.x, p.y - barGrab.y, bar.getWidth(), bar.getHeight()); // розкладка всього шару не потрібна
                 }
 
                 @Override
                 public void mouseReleased(MouseEvent e) {
+                    if (barGrab != null && barAt != null) doLayout();
                     barGrab = null;
                 }
             };
@@ -2451,11 +2740,6 @@ public final class UiPlace {
             m.show(at, x, y);
         }
 
-        /** Чиє меню закрилось останнім і коли: клік по тій самій кнопці закриває меню, а не відкриває знову. */
-        private JComponent dropClosedBy;
-        private long dropClosedAt;
-        private static final String PRESS_AT = "gc.dropPressAt";
-
         private void drop(final JComponent anchor, java.util.function.Consumer<JPopupMenu> fill) {
             // 16.12.2026 (гаммер: «Другий клік на будь-яку з цих кнопок має відміняти клік, а він "клікає" знову»):
             // натиск миші спершу закриває відкрите меню, а потім кнопка відкривала його ще раз
@@ -2463,39 +2747,17 @@ public final class UiPlace {
             // меню, «Прапори раз через раз»): 350 мс рахувались до дії кнопки, а вона приходить на відпусканні, тож
             // неквапливий клік (миша натиснута ~0,4 с) відкривав меню наново. Тепер важить, чи меню закрилось саме цим
             // натисканням (час натискання кнопки поруч з часом закриття), скільки б кнопку не тримали.
-            Object pressed = anchor.getClientProperty(PRESS_AT);
-            if (pressed == null) {
-                anchor.putClientProperty(PRESS_AT, 0L);
-                anchor.addMouseListener(new MouseAdapter() {
-                    @Override
-                    public void mousePressed(MouseEvent e) {
-                        anchor.putClientProperty(PRESS_AT, System.currentTimeMillis());
-                    }
-                });
-            }
-            long at = pressed instanceof Long ? (Long) pressed : 0L;
-            if (dropClosedBy == anchor && Math.abs(at - dropClosedAt) < 250) {
-                dropClosedBy = null;
-                return;
+            // 20.12.2026 (гаммер після 1.46.1: «лкм досі робить цю помилку»): без часу, як у JComboBox (dialog.Emoji):
+            // натискання на кнопку не закриває її відкрите меню, а дія кнопки закриває його сама
+            final AbstractButton ab = anchor instanceof AbstractButton ? (AbstractButton) anchor : null;
+            if (ab != null) {
+                com.gummer.launcher.dialog.Emoji.toggleable(ab);
+                if (com.gummer.launcher.dialog.Emoji.skipToggle(ab)) return;
             }
             JPopupMenu m = new JPopupMenu();
             fill.accept(m);
             if (m.getComponentCount() == 0) return;
-            m.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
-                @Override
-                public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
-                }
-
-                @Override
-                public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) {
-                    dropClosedBy = anchor;
-                    dropClosedAt = System.currentTimeMillis();
-                }
-
-                @Override
-                public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) {
-                }
-            });
+            if (ab != null) com.gummer.launcher.dialog.Emoji.watch(ab, m);
             showMenu(m, anchor, 0, anchor.getHeight());
         }
 
@@ -2529,6 +2791,37 @@ public final class UiPlace {
             save.setEnabled(build != null);
             save.addActionListener(e -> savePreset());
             m.add(save);
+            // 22.12.2026 (гаммер: «потрібна кнопка "застосувати цей інтерфейс до всіх збірок"»)
+            final com.skcraft.launcher.Instance mine = ownBuild();
+            JMenuItem every = new JMenuItem(tr("uiedit.all.menu"));
+            every.setEnabled(com.gummer.launcher.dialog.LookSpread.possible(mine));
+            every.addActionListener(e -> {
+                Boolean back = com.gummer.launcher.dialog.LookSpread.ask(stack, mine);
+                if (back == null) return;
+                finish(true); // застосовується те, що видно зараз
+                com.gummer.launcher.dialog.LookSpread.run(mine, back, null);
+            });
+            m.add(every);
+            if (UiLayout.canUnspread()) {
+                JMenuItem was = new JMenuItem(tr("uiedit.all.undo"));
+                was.addActionListener(e -> {
+                    if (JOptionPane.showConfirmDialog(stack, tr("uiedit.all.undoAsk"), tr("uiedit.all.title"),
+                            JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE) != JOptionPane.YES_OPTION) return;
+                    finish(false);
+                    com.gummer.launcher.dialog.LookSpread.undo();
+                });
+                m.add(was);
+            }
+            // 22.12.2026 (гаммер: «Редактор інтерфейсу - Пресети - постав лінк на каталог пресетів в Спільноті»)
+            if (com.gummer.launcher.dialog.CommunityDock.present()) {
+                JMenuItem hub = new JMenuItem(tr("uiedit.preset.hub"));
+                hub.setIcon(EditorKit.fun(com.gummer.launcher.dialog.FunIcon.Kind.GLOBE, 18));
+                hub.addActionListener(e -> {
+                    askClose(); // чужий інтерфейс встановлюється лише з закритим редактором
+                    if (!editing) com.gummer.launcher.dialog.CommunityDock.openLooks();
+                });
+                m.add(hub);
+            }
             List<String> names = UiLayout.presets(lookId);
             m.addSeparator();
             if (names.isEmpty()) {
@@ -2560,7 +2853,7 @@ public final class UiPlace {
             if (name == null) return;
             if (UiLayout.presets(lookId).contains(name) && JOptionPane.showConfirmDialog(stack, tr("uiedit.preset.replace", name),
                     tr("uiedit.bar.presets"), JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE) != JOptionPane.YES_OPTION) return;
-            if (!UiLayout.savePreset(lookId, name, draft, build)) {
+            if (!UiLayout.savePreset(lookId, name, stamp(draft.copy()), build)) {
                 JOptionPane.showMessageDialog(stack, tr("uiedit.preset.tooMany", UiLayout.PRESETS_MAX), tr("uiedit.bar.presets"), JOptionPane.WARNING_MESSAGE);
                 return;
             }
@@ -2727,11 +3020,21 @@ public final class UiPlace {
             m.addSeparator();
             item(m, tr("uiedit.share.save"), this::saveLookFile);
             item(m, tr("uiedit.share.open"), this::openLookFile);
+            m.addSeparator();
+            item(m, tr("community.pub.toCommunity"), this::toCommunity);
+        }
+
+        /** 22.12.2026: публікується збережений вигляд, тож редактор спершу зберігає і закривається. */
+        private void toCommunity() {
+            if (dirty() && JOptionPane.showConfirmDialog(stack, tr("uiedit.share.saveFirst"), tr("community.pub.toCommunity"),
+                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) != JOptionPane.OK_OPTION) return;
+            finish(true);
+            SwingUtilities.invokeLater(com.gummer.launcher.dialog.CommunityDock::shareLook);
         }
 
         private void copyCode() {
             keepScene();
-            String code = UiLayout.shareCode(draft, host.build());
+            String code = UiLayout.shareCode(stamp(draft.copy()), host.build());
             Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(code), null);
             boolean pics = !draft.decor.isEmpty();
             for (UiLayout.Style st : draft.styles.values()) pics |= st.img != null;
@@ -2771,6 +3074,9 @@ public final class UiPlace {
             for (Slot s : slots) {
                 Container home = homeOf(s);
                 if (l.blocks.containsKey(s.id) || home == null || !s.block.isVisible()) continue;
+                // 22.12.2026: у Класиці й Бібліотеці акаунт, скіни та мова в одному ряду з «Налаштуваннями», і чужий
+                // інтерфейс зі «Спільноти» виносив їх на середину сцени; їхнє місце вгорі
+                if (l.from != null && !l.from.equals(lookId) && !UiLayout.isTile(s.id)) continue;
                 List<Slot> row = new ArrayList<Slot>();
                 for (Slot o : slots) if (homeOf(o) == home && o.block.isVisible()) row.add(o);
                 row.sort((a, b) -> Integer.compare(orderOf(a), orderOf(b)));
@@ -2835,8 +3141,7 @@ public final class UiPlace {
 
         /** Розмір кнопки зі стилем вигляду l (як natural, але для чужого вигляду). */
         private Dimension sizeIn(UiLayout.Look l, Slot s) {
-            Dimension d = host.size(s.block);
-            if (d == null) d = s.block.getPreferredSize();
+            Dimension d = plainSize(l, s);
             if (d == null) return null;
             UiLayout.Style st = l.style(s.id);
             if (st.plainBox() || faceOf(s) == null) return d;
@@ -2872,7 +3177,7 @@ public final class UiPlace {
                     .fileName(tr("uiedit.share.fileName") + "." + LOOK_EXT).filter(tr("uiedit.share.fileType"), LOOK_EXT).saveFile();
             if (out == null) return;
             if (!out.getName().toLowerCase(java.util.Locale.ROOT).endsWith("." + LOOK_EXT)) out = new File(out.getParentFile(), out.getName() + "." + LOOK_EXT);
-            com.fasterxml.jackson.databind.node.ObjectNode json = UiLayout.shareJson(draft, host.build(), true);
+            com.fasterxml.jackson.databind.node.ObjectNode json = UiLayout.shareJson(stamp(draft.copy()), host.build(), true);
             java.util.Set<String> pics = new java.util.LinkedHashSet<String>();
             for (UiLayout.Style st : draft.styles.values()) if (st.img != null) pics.add(st.img);
             for (UiLayout.Decor d : draft.decor) if (d.build == null || d.build.equals(host.build())) pics.add(d.file);
@@ -2913,7 +3218,13 @@ public final class UiPlace {
                     if ("look.json".equals(n)) {
                         json = new String(data, java.nio.charset.StandardCharsets.UTF_8);
                     } else if (n.startsWith("img/") && UiLayout.imageName(n.substring(4))) {
-                        // лише справжня картинка, переписана заново в PNG під новою назвою в теці картинок
+                        // лише справжня картинка, переписана заново в PNG під новою назвою в теці картинок; анімація як є
+                        if (data.length <= MovingImage.FILE_MAX && MovingImage.animated(data)) {
+                            File f = newImageFile(".gif");
+                            com.gummer.launcher.manage.InstanceArt.writeMoving(data, f);
+                            names.put(n.substring(4), f.getName());
+                            continue;
+                        }
                         BufferedImage img = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(data));
                         if (img == null) continue;
                         File f = newImageFile();
@@ -3013,7 +3324,7 @@ public final class UiPlace {
             if (JOptionPane.showConfirmDialog(stack, tr(lookWin ? "uiedit.mode.sendAskFull" : "uiedit.mode.sendAskWin"), tr("uiedit.title"),
                     JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE) != JOptionPane.YES_OPTION) return;
             keepScene();
-            UiLayout.Look l = UiLayout.transfer(draft, !lookWin, fullShare());
+            UiLayout.Look l = stamp(UiLayout.transfer(draft, !lookWin, fullShare()));
             UiLayout.Look[] o = others.get(okey(build, !lookWin));
             l.side = o != null ? o[1].side : UiLayout.load(UiLayout.modeLook(lookId, !lookWin), build).side;
             others.remove(okey(build, !lookWin));
@@ -3227,6 +3538,7 @@ public final class UiPlace {
                 if (f != null && (f.faceFrame() || f.faceBack())) chipMenu(tr("uiedit.sel.back"), m -> {
                     UiLayout.Style st = draft.style(s.id);
                     if (f.faceBack()) check(m, tr("uiedit.face.back"), !st.noBack, on -> setStyleOf(s, draft.style(s.id).withNoBack(!on)));
+                    if (f.faceBack() && !st.noBack) m.add(backAlphaMenu(s));
                     if (f.faceFrame()) check(m, tr("uiedit.face.frame"), !st.noFrame, on -> setStyleOf(s, draft.style(s.id).withNoFrame(!on)));
                 });
                 chipMenu(tr("uiedit.sel.size"), m -> sizeItems(m, s, f != null));
@@ -3311,7 +3623,7 @@ public final class UiPlace {
             item(m, tr("uiedit.face.narrower"), () -> setBox(s, 1 / 1.1, 1));
             item(m, tr("uiedit.face.taller"), () -> setBox(s, 1, 1.1));
             item(m, tr("uiedit.face.lower"), () -> setBox(s, 1, 1 / 1.1));
-            if (!draft.style(s.id).plainBox()) item(m, tr("uiedit.face.sizeReset"), () -> setStyleOf(s, draft.style(s.id).withBox(1, 1)));
+            if (!draft.style(s.id).plainBox()) item(m, tr("uiedit.face.sizeReset"), () -> plainBox(s));
         }
 
         // ---- перший показ
@@ -3680,7 +3992,7 @@ public final class UiPlace {
                 // інакше розкладка сама зсувала ширшу кнопку (своя іконка поруч з підписом) з ряду вгору від сусіда
                 UiLayout.Spot sp = draft.blocks.get(s.id);
                 Dimension d = natural(s);
-                if (sp != null && d != null) s.block.setBounds(keepIn(s, UiLayout.place(sp, d, area, host.zoomOf(s.id)), area));
+                if (sp != null && d != null) s.block.setBounds(keepIn(s, UiLayout.placeFree(sp, d, area, host.zoomOf(s.id)), area));
                 makeRoom(s, null, area); // ширша чи вища кнопка відсуває сусідів
                 validateNow();
                 stack.revalidate();
@@ -3697,11 +4009,11 @@ public final class UiPlace {
         private void pickFaceIcon(final Slot s) {
             final File source = pickPicture();
             if (source == null) return;
-            final File target = newImageFile();
+            final File target = targetFor(source);
             new SwingWorker<Void, Void>() {
                 @Override
                 protected Void doInBackground() throws Exception {
-                    com.gummer.launcher.manage.InstanceArt.writePicture(source, target, ICON_MAX);
+                    takePicture(source, target, ICON_MAX);
                     return null;
                 }
 
@@ -3890,6 +4202,7 @@ public final class UiPlace {
                 JCheckBoxMenuItem back = new JCheckBoxMenuItem(tr("uiedit.face.back"), !st.noBack);
                 back.addActionListener(e -> setStyleOf(s, draft.style(s.id).withNoBack(!back.isSelected())));
                 m.add(back);
+                if (!st.noBack) m.add(backAlphaMenu(s));
             }
             JMenu size = new JMenu(tr("uiedit.face.size"));
             item(size, tr("uiedit.face.wider"), () -> setBox(s, 1.1, 1));
@@ -3898,9 +4211,14 @@ public final class UiPlace {
             item(size, tr("uiedit.face.lower"), () -> setBox(s, 1, 1 / 1.1));
             if (!st.plainBox()) {
                 size.addSeparator();
-                item(size, tr("uiedit.face.sizeReset"), () -> setStyleOf(s, draft.style(s.id).withBox(1, 1)));
+                item(size, tr("uiedit.face.sizeReset"), () -> plainBox(s));
             }
             m.add(size);
+        }
+
+        private void plainBox(Slot s) {
+            draft.bases.remove(s.id);
+            setStyleOf(s, draft.style(s.id).withBox(1, 1));
         }
 
         private void setBox(Slot s, double fw, double fh) {
@@ -3924,6 +4242,26 @@ public final class UiPlace {
                     super.processMouseEvent(e);
                 }
             };
+        }
+
+        /**
+         * 20.12.2026 (гаммер: «робити фон кожної прозорим чи напівпрозорим ... як з прозорістю бокової панелі»):
+         * непрозорість фону однієї кнопки, ті самі 0-100 %, що й у «Непрозорість бокового меню». Меню лишається відкритим,
+         * галочка лише на вибраному, кнопка міняється одразу.
+         */
+        private JMenu backAlphaMenu(final Slot s) {
+            JMenu a = new JMenu(tr("uiedit.face.backAlpha"));
+            int now = Math.round(draft.style(s.id).backAlpha() * 100);
+            for (int v : new int[]{0, 25, 50, 75, 100}) {
+                JCheckBoxMenuItem it = stayCheck(v + " %", now == v);
+                it.addActionListener(e -> {
+                    setStyleOf(s, draft.style(s.id).withBackAlpha(v));
+                    for (Component k : a.getMenuComponents())
+                        if (k instanceof JCheckBoxMenuItem) ((JCheckBoxMenuItem) k).setSelected(k == it);
+                });
+                a.add(it);
+            }
+            return a;
         }
 
         private JCheckBoxMenuItem stayCheck(String text, boolean on) {
@@ -4030,11 +4368,11 @@ public final class UiPlace {
             final File source = pickPicture();
             if (source == null) return;
             final String build = host.build();
-            final File target = newImageFile();
+            final File target = targetFor(source);
             new SwingWorker<Void, Void>() {
                 @Override
                 protected Void doInBackground() throws Exception {
-                    com.gummer.launcher.manage.InstanceArt.writePicture(source, target, PICTURE_MAX);
+                    takePicture(source, target, PICTURE_MAX);
                     return null;
                 }
 
@@ -4060,11 +4398,11 @@ public final class UiPlace {
         private void replacePicture(final UiLayout.Decor d) {
             final File source = pickPicture();
             if (source == null) return;
-            final File target = newImageFile();
+            final File target = targetFor(source);
             new SwingWorker<Void, Void>() {
                 @Override
                 protected Void doInBackground() throws Exception {
-                    com.gummer.launcher.manage.InstanceArt.writePicture(source, target, PICTURE_MAX);
+                    takePicture(source, target, PICTURE_MAX);
                     return null;
                 }
 
@@ -4352,13 +4690,15 @@ public final class UiPlace {
 
         /** Темна підкладка винесеної кнопки хотбара (по 4 px з боків): кнопки рівняються самі, а відступ рахує й її. */
         private int pad(Slot s, boolean out) {
+            UiLayout.Style st = styleOf(s);
+            if (st != null && st.noBack && st.noFrame) return 0; // без фону і рамки підкладки немає (paintPlates)
             return s.pill && out ? 4 : 0;
         }
 
         /**
          * 16.12.2026 (гаммер: «примагнічення по сітці, шоб кнопки можна було одна під другу гарно поставити або поряд»):
          * блок, що його тягнуть, ближче ніж SNAP px до лінії іншого блоку (лівий, правий край, центр, «впритул» з
-         * відступом GAP з будь-якого боку) чи сцени (краї з відступом EDGE, центр) стає рівно на неї, окремо по
+         * відступом GAP з будь-якого боку) чи сцени (краї з відступом EDGE чи впритул, центр) стає рівно на неї, окремо по
          * горизонталі й вертикалі. Alt вимикає. Лінію, до якої прилип, видно пунктиром.
          */
         private Rectangle snap(Rectangle r) {
@@ -4390,12 +4730,17 @@ public final class UiPlace {
             Rectangle a = host.area(stack);
             if (a != null) {
                 int ar = a.x + a.width, ab = a.y + a.height;
-                final int EDGE = UiPlace.EDGE + mine;
-                xs.add(new int[]{a.x + EDGE, a.x + EDGE, a.y, ab});
-                xs.add(new int[]{ar - EDGE - v.width, ar - EDGE, a.y, ab});
+                // 22.12.2026: край сцени тримає дві лінії, з відступом EDGE і впритул (хто тягне в самий кут, той туди і хоче);
+                // впритул стають видимі пікселі картинки, а не її прозорі поля
+                Rectangle e = seen(dragSlot, r);
+                int l0 = v.x - e.x, t0 = v.y - e.y, r0 = v.x + v.width - e.x - e.width, b0 = v.y + v.height - e.y - e.height;
+                for (int EDGE : new int[]{mine, UiPlace.EDGE + mine}) {
+                    xs.add(new int[]{a.x + EDGE + l0, a.x + EDGE, a.y, ab});
+                    xs.add(new int[]{ar - EDGE - v.width + r0, ar - EDGE, a.y, ab});
+                    ys.add(new int[]{a.y + EDGE + t0, a.y + EDGE, a.x, ar});
+                    ys.add(new int[]{ab - EDGE - v.height + b0, ab - EDGE, a.x, ar});
+                }
                 xs.add(new int[]{a.x + (a.width - v.width) / 2, a.x + a.width / 2, a.y, ab});
-                ys.add(new int[]{a.y + EDGE, a.y + EDGE, a.x, ar});
-                ys.add(new int[]{ab - EDGE - v.height, ab - EDGE, a.x, ar});
                 ys.add(new int[]{a.y + (a.height - v.height) / 2, a.y + a.height / 2, a.x, ar});
             }
             // найближчі лінії по x і по y, але лише ті, де кнопка не налазить на сусіда (інакше після відпускання її

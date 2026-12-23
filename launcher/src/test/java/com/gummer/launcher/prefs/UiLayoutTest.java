@@ -357,6 +357,23 @@ public class UiLayoutTest {
     }
 
     @Test
+    public void backAlphaRoundTrip() {
+        // 20.12.2026: непрозорість фону однієї кнопки; 100 % це звичайний стиль
+        UiLayout.Look l = new UiLayout.Look();
+        l.setStyle("mods", UiLayout.PLAIN_STYLE.withBackAlpha(25));
+        l.setStyle("wiki", UiLayout.PLAIN_STYLE.withBackAlpha(100));
+        assertFalse(l.styles.containsKey("wiki"));
+        UiLayout.Look r = UiLayout.parse("{\"glass\":" + UiLayout.toJson(l) + "}", "glass");
+        assertTrue(UiLayout.same(l, r));
+        UiLayout.Style s = r.style("mods");
+        assertEquals(25, s.ba);
+        assertEquals(0.25f, s.backAlpha(), 1e-6);
+        assertTrue(s.hasFace());
+        assertEquals(25, s.withScale(1.2).withNoFrame(true).ba); // інші правки прозорість не скидають
+        assertTrue(s.withBackAlpha(100).isPlain());
+    }
+
+    @Test
     public void textColorFontChromeRoundTrip() {
         // 16.12.2026 ~20:00: колір і шрифт підпису, колір і непрозорість меню та смуги
         UiLayout.Look l = new UiLayout.Look();
@@ -420,5 +437,131 @@ public class UiLayoutTest {
         assertEquals(UiLayout.TEXT_SIZE_MAX, r.style("wiki").ts, 1e-9);
         assertTrue(r.style("mods").hasFace() && !r.style("mods").plainText());
         assertTrue(r.style("mods").withTextSize(1).isPlain());
+    }
+
+    /** 22.12.2026 (гаммер: «Зроби всі пресети універсальними між виглядами інтерфейсів»). */
+    @Test
+    public void onePresetForAllLooks() {
+        LauncherPrefs.set(UiLayout.PREF, "");
+        UiLayout.Look a = new UiLayout.Look();
+        a.blocks.put("wiki", new UiLayout.Spot(0, 0, 40, 100));
+        a.setStyle("wiki", UiLayout.PLAIN_STYLE.withImage("wiki.png"));
+        assertTrue(UiLayout.savePreset("glass", "Windows XP", a, "A"));
+        for (String look : UiLayout.LOOKS) {
+            assertEquals(look, java.util.Collections.singletonList("Windows XP"), UiLayout.presets(look));
+            UiLayout.Look p = UiLayout.loadPreset(look, "Windows XP", "B");
+            assertEquals(look, "glass", p.from);
+            // кнопка лишається такою, як у вигляді, де її зробили
+            UiLayout.Base base = p.baseFor("wiki", look);
+            if ("glass".equals(look)) assertNull(base);
+            else {
+                assertEquals(100, base.w, 0);
+                assertEquals(88, base.h, 0);
+            }
+        }
+        // кнопка лише іншого кольору, але винесена, теж береться такою, як там, а невинесена звичайною
+        UiLayout.Look c = new UiLayout.Look();
+        c.blocks.put("options", new UiLayout.Spot(0, 1, 16, 10));
+        c.blocks.put("account", new UiLayout.Spot(1, 0, 16, 10));
+        c.setStyle("options", UiLayout.PLAIN_STYLE.withColor(0x00ACC1));
+        c.setStyle("mods", UiLayout.PLAIN_STYLE.withColor(0x00ACC1));
+        assertTrue(UiLayout.savePreset("glass", "Океан", c, "A"));
+        UiLayout.Look ocean = UiLayout.loadPreset("classic", "Океан", "B");
+        assertEquals(100, ocean.baseFor("options", "classic").w, 0);
+        assertNull(ocean.baseFor("mods", "classic"));
+        assertNull(ocean.baseFor("account", "classic"));
+        assertNull(ocean.baseFor("options", "glass"));
+        UiLayout.deletePreset("classic", "Океан");
+        // та сама назва з іншого вигляду замінює, а не плодить два
+        assertTrue(UiLayout.savePreset("classic", "Windows XP", a, "A"));
+        assertEquals(1, UiLayout.presets("library").size());
+        assertEquals("classic", UiLayout.loadPreset("glass", "Windows XP", "B").from);
+        UiLayout.deletePreset("library", "Windows XP");
+        for (String look : UiLayout.LOOKS) assertTrue(look, UiLayout.presets(look).isEmpty());
+    }
+
+    /** Інтерфейс збірки видно в кожному вигляді, доки там не зберегли свій. */
+    @Test
+    public void lookBorrowedUntilSavedHere() {
+        LauncherPrefs.set(UiLayout.PREF, "");
+        UiLayout.Look a = new UiLayout.Look();
+        a.blocks.put("launch", new UiLayout.Spot(0, 1, 0, 0));
+        a.setStyle("launch", UiLayout.PLAIN_STYLE.withImage("start.png"));
+        a.side = 1.3;
+        UiLayout.save("glass#win", "A", a);
+        String before = LauncherPrefs.getString(UiLayout.PREF, "");
+        for (String look : new String[]{"classic", "library"}) {
+            UiLayout.Look l = UiLayout.loadMode(look, "A", true, 0.7);
+            assertEquals(look, "glass", l.from);
+            assertEquals(look, new UiLayout.Spot(0, 1, 0, 0), l.blocks.get("launch"));
+            assertEquals(look, 320, l.baseFor("launch", look).w, 0);
+            assertEquals(look, 1.0, l.side, 1e-9); // ширина бокового меню у кожного вигляду своя
+            assertTrue(look, UiLayout.loadMode(look, "B", true, 0.7).isDefault());
+        }
+        assertEquals("саме читання нічого не пише", before, LauncherPrefs.getString(UiLayout.PREF, ""));
+
+        // у Класиці повернули звичайний вигляд: він порожній там, а в інших лишається
+        UiLayout.save("classic#win", "A", new UiLayout.Look());
+        assertTrue(UiLayout.loadMode("classic", "A", true, 0.7).isDefault());
+        assertFalse(UiLayout.loadMode("library", "A", true, 0.7).isDefault());
+        // «Повернути як було» після встановлення: запису не було, і його знову немає
+        UiLayout.forget("classic#win", "A");
+        assertFalse(UiLayout.loadMode("classic", "A", true, 0.7).isDefault());
+
+        // змінили в Бібліотеці: далі там свій, з тими самими розмірами кнопок
+        UiLayout.Look own = UiLayout.loadMode("library", "A", true, 0.7);
+        own.blocks.put("launch", new UiLayout.Spot(1, 1, 10, 10));
+        UiLayout.save("library#win", "A", own);
+        UiLayout.Look back = UiLayout.loadMode("library", "A", true, 0.7);
+        assertEquals(new UiLayout.Spot(1, 1, 10, 10), back.blocks.get("launch"));
+        assertEquals("glass", back.from);
+        assertEquals(320, back.baseFor("launch", "library").w, 0);
+        assertEquals(new UiLayout.Spot(0, 1, 0, 0), UiLayout.loadMode("glass", "A", true, 0.7).blocks.get("launch"));
+    }
+
+    /** 22.12.2026: «Застосувати до всіх збірок»: усі отримали інтерфейс джерела, повернення відновлює кожному його власний. */
+    @Test
+    public void spreadToAllAndBack() {
+        String was = LauncherPrefs.getString(UiLayout.PREF, "");
+        try {
+            String k = UiLayout.modeLook("glass", false);
+            String a = UiLayout.buildKey(k, "a"), b = UiLayout.buildKey(k, "b"), c = UiLayout.buildKey(k, "c");
+            LauncherPrefs.set(UiLayout.PREF, "{'A':{'side':1.4},'B':{'side':0.8},'v':2}".replace("'A'", "'" + a + "'").replace("'B'", "'" + b + "'").replace((char) 39, (char) 34));
+            assertTrue(UiLayout.touched("a"));
+            assertFalse(UiLayout.touched("c"));
+            assertFalse(UiLayout.canUnspread());
+            String start = UiLayout.root(LauncherPrefs.getString(UiLayout.PREF, "")).toString();
+            UiLayout.spread("a", java.util.Arrays.asList("a", "b", "c"));
+            com.fasterxml.jackson.databind.JsonNode all = UiLayout.root(LauncherPrefs.getString(UiLayout.PREF, ""));
+            for (String x : new String[]{a, b, c}) assertEquals(1.4, all.path(x).path("side").asDouble(), 1e-6);
+            assertTrue(UiLayout.canUnspread());
+            assertTrue(UiLayout.unspread());
+            assertEquals(start, UiLayout.root(LauncherPrefs.getString(UiLayout.PREF, "")).toString());
+            assertFalse(UiLayout.canUnspread());
+            assertFalse(UiLayout.unspread());
+        } finally {
+            LauncherPrefs.set(UiLayout.PREF, was);
+            LauncherPrefs.set(UiLayout.BEFORE, "");
+        }
+    }
+
+    /** 23.12.2026: встановлений у Класиці інтерфейс діставав у Liquid Glass кнопки попереднього поверх нового фону. */
+    @Test
+    public void installedLookReplacesOtherLooks() {
+        String build = "take-other-test";
+        UiLayout.Look old = new UiLayout.Look(), fresh = new UiLayout.Look();
+        old.setStyle("launch", new UiLayout.Style(1.5, 0, -1));
+        fresh.setStyle("launch", new UiLayout.Style(2.5, 0, -1));
+        UiLayout.save("glass", build, old);
+        UiLayout.save("glass#win", build, old);
+        UiLayout.save("classic", build, fresh);
+        java.util.Map<String, UiLayout.Look> taken = UiLayout.takeOther("classic", build);
+        assertEquals(new java.util.HashSet<String>(java.util.Arrays.asList("glass", "glass#win")), taken.keySet());
+        assertEquals(2.5, UiLayout.loadMode("glass", build, false, 0.7).styles.get("launch").scale, 1e-6);
+        for (java.util.Map.Entry<String, UiLayout.Look> e : taken.entrySet()) UiLayout.save(e.getKey(), build, e.getValue());
+        assertEquals(1.5, UiLayout.loadMode("glass", build, false, 0.7).styles.get("launch").scale, 1e-6);
+        assertTrue(UiLayout.isMode("glass#win", true));
+        assertEquals("glass", UiLayout.plainLook("glass#win"));
+        for (String k : new String[]{"glass", "glass#win", "classic"}) UiLayout.forget(k, build);
     }
 }

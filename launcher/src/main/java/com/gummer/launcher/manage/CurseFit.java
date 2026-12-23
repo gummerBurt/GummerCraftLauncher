@@ -145,8 +145,8 @@ final class CurseFit {
             ModInfo info = ModInfo.of(part);
             DepRanges.Cond no = DepRanges.rejecting(conds, DepRanges.modrinthVersion(info.version, game));
             if (no == null) no = ModrinthBrowse.installedDepClash(part, dir, loader, game);
-            if (no != null || have != null && !have.fits(info)) {
-                log.info("CurseForge " + p.fileName + " does not fit the build: " + (no != null ? no.toString() : "loader " + have.needOf(info)));
+            if (no != null || have != null && !have.fits(info, dir)) {
+                log.info("CurseForge " + p.fileName + " does not fit the build: " + (no != null ? no.toString() : "loader " + have.needOf(info, dir)));
                 return null;
             }
             String existing = ModrinthBrowse.alreadyProvided(dir, part);

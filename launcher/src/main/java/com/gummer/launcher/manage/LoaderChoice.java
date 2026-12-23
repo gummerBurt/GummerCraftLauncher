@@ -210,7 +210,7 @@ public final class LoaderChoice {
         for (InstanceMods.Mod m : InstanceMods.list(instance)) {
             if (!m.enabled) continue;
             ModInfo mi = ModInfo.of(m.file);
-            String need = target.needOf(mi);
+            String need = target.needOf(mi, m.file.getParentFile());
             if (need == null || target.satisfies(need)) continue;
             out.add(new Clash(m, mi.name != null ? mi.name : m.name, need));
         }
@@ -361,7 +361,7 @@ public final class LoaderChoice {
             tries++;
             File part = ModUpdates.fetch(primary, dir);
             ModInfo info = ModInfo.of(part);
-            if (!target.fits(info)) {
+            if (!target.fits(info, dir)) {
                 part.delete();
                 continue;
             }
@@ -446,7 +446,7 @@ public final class LoaderChoice {
             }
             tries++;
             ModInfo info = ModInfo.of(part);
-            if (!target.fits(info)) {
+            if (!target.fits(info, dir)) {
                 part.delete();
                 failedId = Math.min(failedId, p.id);
                 continue;
@@ -490,7 +490,7 @@ public final class LoaderChoice {
     public static File applySite(Instance instance, Clash k, File part, LoaderVersion target) throws IOException {
         com.gummer.launcher.curseforge.CurseBrowse.Pick p = k.siteOnly;
         try {
-            if (p == null || !target.fits(ModInfo.of(part))) {
+            if (p == null || !target.fits(ModInfo.of(part), k.mod.file.getParentFile())) {
                 log.info("Loader fit: site file " + (p != null ? p.fileName : part.getName()) + " needs a newer " + target.title());
                 return null;
             }
@@ -532,7 +532,7 @@ public final class LoaderChoice {
             com.skcraft.launcher.install.FileMover.move(part, dest);
         } else {
             com.skcraft.launcher.install.FileMover.move(part, dest);
-            if (!ModRollback.keep(jar, fileName, fromVersion, project)) Files.deleteIfExists(jar.toPath());
+            ModRollback.replace(jar, dest, fromVersion, project);
         }
         ModrinthBrowse.record(dir, project, fileName);
         return dest;

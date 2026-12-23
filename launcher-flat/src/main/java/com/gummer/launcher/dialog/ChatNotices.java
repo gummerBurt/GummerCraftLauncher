@@ -46,7 +46,7 @@ public final class ChatNotices {
         String text = BuildShare.plain(m.text);
         if (text.length() > 140) text = text.substring(0, 140) + "…";
         String title = m.replyId > 0 && !Community.mentions(m.text, nickOrEmpty()) ? tr("notify.replyTitle", m.nick) : tr("notify.mentionTitle", m.nick);
-        show(FunIcon.Kind.CHAT, title, text, CommunityDock::openChat);
+        show(FunIcon.Kind.CHAT, title, text, "chat");
     }
 
     private static String nickOrEmpty() {
@@ -55,9 +55,12 @@ public final class ChatNotices {
     }
 
     /** Картка в лаунчері або, коли його не видно чи йде гра, сповіщення Windows. Потік Swing. */
-    static void show(FunIcon.Kind icon, String title, String text, Runnable onClick) {
-        if (NotifyPrefs.on(NotifyPrefs.WINDOWS) && away() && windows(title, text, onClick)) return;
-        Toasts.show(icon, title, text, onClick);
+    static void show(FunIcon.Kind icon, String title, String text, final String act) {
+        if (NotifyPrefs.on(NotifyPrefs.WINDOWS) && away() && windows(title, text, () -> NoteAct.open(act))) {
+            Toasts.remember(icon, title, text, () -> NoteAct.open(act), act); // 21.12.2026: Windows ховає сповіщення за кілька секунд, у «дзвіночку» воно залишається
+            return;
+        }
+        Toasts.news(icon, title, text, act);
     }
 
     /** Лаунчер згорнутий чи схований (немає жодного видимого незгорнутого вікна) або йде гра. */

@@ -165,6 +165,11 @@ public class InstanceTableModel extends AbstractTableModel {
      */
     public static final BrowserRow CURSEFORGE = new BrowserRow("gc-browse-curseforge", "CurseForge");
 
+    /** Підпис рядка каталогу: мапи є лише на CurseForge. */
+    public static String browserSub(Instance i) {
+        return i == CURSEFORGE ? "launcher.curseforgeRowSub" : "launcher.modrinthRowSub";
+    }
+
     /** Рядок сторінки CurseForge. */
     public static boolean isCurseRow(Instance instance) {
         return instance == CURSEFORGE;
@@ -671,7 +676,7 @@ public class InstanceTableModel extends AbstractTableModel {
         // 19.12.2026: і в режимі «Додати +», щоб «Відкрити встановлену» розгорнула розділ ще до перемикання на «Встановлені»
         if (collapsedSections == null || instance == null || isBrowser(instance)) return false;
         String s = sectionInInstalled(instance); // розділ саме «Встановлених» (папки, «Сховані»), хоч би який режим зараз
-        if (!collapsedKey(s)) return false;
+        if (!storedCollapsed(s)) return false;
         if (!collapsedSections.remove(s)) collapsedSections.add(s); // «Сховані»: запис означає «розгорнуто»
         if (collapsedSave != null) collapsedSave.run();
         update();
@@ -830,6 +835,7 @@ public class InstanceTableModel extends AbstractTableModel {
     public void toggleSectionAt(int row) {
         if (!isToggleCaptionAt(row)) return;
         String key = listSectionOf(getInstanceAt(row));
+        if (filter != null && !HIDDEN.equals(key)) return; // під час пошуку розділи розгорнуті, клік нічого не показав би
         if (!collapsedSections.remove(key)) collapsedSections.add(key);
         if (collapsedSave != null) collapsedSave.run();
         update();
@@ -854,7 +860,13 @@ public class InstanceTableModel extends AbstractTableModel {
 
     /** Розділ згорнуто. «Сховані» навпаки: згорнуті, доки в наборі немає їхнього запису (гравець розгорнув). */
     private boolean collapsedKey(String section) {
-        return HIDDEN.equals(section) ? !collapsedSections.contains(HIDDEN) : collapsedSections.contains(section);
+        // 23.12.2026: пошук показує знайдене і зі згорнутих розділів (раніше лишався самий заголовок); «Сховані» лишаються згорнутими
+        return (filter == null || HIDDEN.equals(section)) && storedCollapsed(section);
+    }
+
+    /** Те саме за налаштуваннями, без огляду на пошук. */
+    private boolean storedCollapsed(String section) {
+        return HIDDEN.equals(section) != collapsedSections.contains(section);
     }
 
     /** Згорнуті розділи: від кожного лишається перший рядок-заглушка з підписом. */
@@ -1339,13 +1351,18 @@ public class InstanceTableModel extends AbstractTableModel {
     }
 
     /** Іконка, збільшена малюванням (CrispIcon і далі бере пікселі екрана, тож не розмивається). */
-    private static final class ZoomIcon implements Icon {
+    private static final class ZoomIcon implements SizedIcon {
         private final Icon inner;
         private final double zoom;
 
         ZoomIcon(Icon inner, double zoom) {
             this.inner = inner;
             this.zoom = zoom;
+        }
+
+        @Override
+        public Icon resized(int w, int h) {
+            return CrispIcon.sized(inner, w, h);
         }
 
         @Override
@@ -1411,11 +1428,16 @@ public class InstanceTableModel extends AbstractTableModel {
     }
 
     /** Іконка збірки зі значком «готово до гри з другом» у лівому нижньому куті. */
-    public static final class FriendBadgeIcon implements Icon {
+    public static final class FriendBadgeIcon implements SizedIcon {
         private final Icon base;
 
         public FriendBadgeIcon(Icon base) {
             this.base = base;
+        }
+
+        @Override
+        public Icon resized(int w, int h) {
+            return new FriendBadgeIcon(CrispIcon.sized(base, w, h));
         }
 
         @Override
@@ -1436,11 +1458,16 @@ public class InstanceTableModel extends AbstractTableModel {
     }
 
     /** Іконка збірки з зеленим кружечком і стрілкою вгору в правому нижньому куті (є оновлення). */
-    public static final class UpdateBadgeIcon implements Icon {
+    public static final class UpdateBadgeIcon implements SizedIcon {
         private final Icon base;
 
         public UpdateBadgeIcon(Icon base) {
             this.base = base;
+        }
+
+        @Override
+        public Icon resized(int w, int h) {
+            return new UpdateBadgeIcon(CrispIcon.sized(base, w, h));
         }
 
         @Override
@@ -1456,7 +1483,7 @@ public class InstanceTableModel extends AbstractTableModel {
                 g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
                 g2.setRenderingHint(java.awt.RenderingHints.KEY_STROKE_CONTROL, java.awt.RenderingHints.VALUE_STROKE_PURE);
                 double d = com.gummer.launcher.manage.FriendReady.badgeSize(w, h);
-                double bx = x + w - d, by = y + h - d, ring = Math.max(1, d * 0.12);
+                double ring = Math.max(1, d * 0.12), bx = x + w - d - ring, by = y + h - d - ring; // 22.12.2026: разом з кільцем у межах іконки
                 g2.setColor(new java.awt.Color(16, 18, 22));
                 g2.fill(new java.awt.geom.Ellipse2D.Double(bx - ring, by - ring, d + ring * 2, d + ring * 2));
                 g2.setColor(new java.awt.Color(92, 196, 84));
@@ -1588,6 +1615,14 @@ public class InstanceTableModel extends AbstractTableModel {
         return instanceIcon;
     }
 
+    /** 22.12.2026: іконка чужої збірки за її видом (main, staldayz, own) і модлоадером: «Недавні збірки» гравця. */
+    public Icon kindIcon(String kind, String loader) {
+        if ("main".equals(kind)) return gummercraftIcon;
+        if ("staldayz".equals(kind)) return staldayzIcon;
+        Icon i = loaderIconOf(loader);
+        return i == null ? instanceIcon : i;
+    }
+
     /** Іконка розділу завантажувача за групою (vanilla, fabric, quilt, forge, neoforge), або null. */
     /** Значок модлоадера за назвою з mrpack.json (vanilla, fabric, quilt, forge, neoforge), або null. */
     private Icon loaderIconOf(String loader) {
@@ -1642,7 +1677,7 @@ public class InstanceTableModel extends AbstractTableModel {
             return line(part(GREY, SharedLocale.tr("launcher.desktopRowSub", localBuilds().size())));
         }
         if (isBrowser(instance)) {
-            return line(part(GREY, SharedLocale.tr("launcher.modrinthRowSub")));
+            return line(part(GREY, SharedLocale.tr(browserSub(instance))));
         }
         // «Встановлені»: у копії і модпака під назвою розділ і версія гри («Forge 1.16.5»)
         String where = null;

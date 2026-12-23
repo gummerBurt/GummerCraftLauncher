@@ -63,30 +63,84 @@ final class ScreenshotViewer {
 
     /** @param thumbs мініатюра за номером файла, або null: показується, поки читається сам файл */
     static void show(Window owner, File[] files, int index, IntFunction<BufferedImage> thumbs) {
-        ScreenshotViewer v = new ScreenshotViewer(owner, files, index, thumbs);
+        ScreenshotViewer v = new ScreenshotViewer(owner, files, index, thumbs, false);
+        v.d.setVisible(true);
+    }
+
+    /** Скріни збірки гравця: ще й кнопка «Показувати в профілі». */
+    static void showOwn(Window owner, File[] files, int index, IntFunction<BufferedImage> thumbs) {
+        ScreenshotViewer v = new ScreenshotViewer(owner, files, index, thumbs, true);
+        v.d.setVisible(true);
+    }
+
+    /**
+     * 20.12.2026 (гаммер: «в скріншотах окремо має бути на кожному скріні кнопка "показувати в профілі"»): лише у своїх скрінах
+     * збірки. null у {@link #shared}: ще не відомо (рахується ключ файлу чи питаємо сервер).
+     */
+    private final boolean own;
+    private final JButton profile = KidUi.iconButton(LookUi.secondary(new JButton(tr("profile.shot.show"))), FunIcon.Kind.FRIENDS);
+    private final Map<Integer, String> shared = new HashMap<Integer, String>();
+    private boolean profileBusy;
+
+    /**
+     * 21.12.2026 (гаммер: «Коли я в гравця на сторінці відкриваю скріншоти - я не можу там поставити лайк і лишити комент. Це
+     * перше шо там шукатиме гравець»): скріни гравців, праворуч від картинки автор, лайк і коментарі ({@link ShotPage}). null:
+     * звичайні файли.
+     */
+    private final java.util.List<String> sids;
+    private final JPanel side = new JPanel(new BorderLayout());
+    private final Map<String, ShotPage> talks = new HashMap<String, ShotPage>();
+    private Runnable gone;
+
+    /** {@code gone}: скрін прибрали (своя дія), вікно вже закрите. */
+    static void shared(Window owner, java.util.List<String> sids, int index, Runnable gone) {
+        com.skcraft.launcher.Launcher l = BuildShare.launcher;
+        if (l == null || sids.isEmpty()) return;
+        File dir = new File(l.getTemporaryDir(), "profile-shots");
+        File[] fs = new File[sids.size()];
+        for (int n = 0; n < fs.length; n++) fs[n] = new File(dir, sids.get(n) + ".jpg");
+        ScreenshotViewer v = new ScreenshotViewer(owner, fs, index, null, false, new java.util.ArrayList<String>(sids));
+        v.gone = gone;
         v.d.setVisible(true);
     }
 
     ScreenshotViewer(Window owner, File[] files, int index, IntFunction<BufferedImage> thumbs) {
+        this(owner, files, index, thumbs, false, null);
+    }
+
+    ScreenshotViewer(Window owner, File[] files, int index, IntFunction<BufferedImage> thumbs, boolean own) {
+        this(owner, files, index, thumbs, own, null);
+    }
+
+    private ScreenshotViewer(Window owner, File[] files, int index, IntFunction<BufferedImage> thumbs, boolean own, java.util.List<String> sids) {
         this.files = files;
-        this.thumbs = thumbs;
-        this.d = new JDialog(owner, tr("manage.shots.title"), Dialog.ModalityType.DOCUMENT_MODAL);
+        this.sids = sids;
+        this.thumbs = sids == null ? thumbs : i -> ShotPage.Pics.get(sids.get(i), true, view);
+        this.own = own;
+        // з коментарями не модальне: звідси відкриваються вхід в акаунт, скарга і сторінка гравця
+        this.d = new JDialog(owner, tr(sids == null ? "manage.shots.title" : "community.hub.shots"),
+                sids == null ? Dialog.ModalityType.DOCUMENT_MODAL : Dialog.ModalityType.MODELESS);
         GraphicsConfiguration gc = owner != null ? owner.getGraphicsConfiguration()
                 : GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
         Rectangle screen = gc.getBounds();
         double scale = gc.getDefaultTransform().getScaleX();
         this.screenPx = new Dimension((int) Math.round(screen.width * scale), (int) Math.round(screen.height * scale));
 
-        JPanel root = new JPanel(new MigLayout("insets 0, wrap 1, gap 0, fill", "[grow,fill]", "[grow,fill][]"));
+        JPanel root = new JPanel(new MigLayout("insets 0, gap 0, fill", sids == null ? "[grow,fill]" : "[grow,fill][360!,fill]", "[grow,fill][]"));
         root.setBackground(pal.bg);
-        root.add(view, "grow, wmin 0, hmin 0");
+        root.add(view, "grow, wmin 0, hmin 0" + (sids == null ? ", wrap" : ""));
+        if (sids != null) {
+            side.setOpaque(false);
+            side.setBorder(BorderFactory.createEmptyBorder(14, 0, 0, 0));
+            root.add(side, "grow, spany 2, hmin 0, wrap");
+        }
         root.add(foot(), "growx, wmin 0");
         d.setContentPane(root);
         keys(root);
 
         Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
         int w = screen.width - in.left - in.right, h = screen.height - in.top - in.bottom;
-        d.setMinimumSize(new Dimension(Math.min(640, w), Math.min(440, h)));
+        d.setMinimumSize(new Dimension(Math.min(sids == null ? 640 : 900, w), Math.min(440, h)));
         LookUi.decorate(d, owner);
         d.setSize(Math.min(1500, w * 88 / 100), Math.min(940, h * 88 / 100));
         d.setLocation(screen.x + in.left + (w - d.getWidth()) / 2, screen.y + in.top + (h - d.getHeight()) / 2);
@@ -107,7 +161,7 @@ final class ScreenshotViewer {
     }
 
     private JPanel foot() {
-        JPanel foot = new JPanel(new MigLayout("insets 10 16 12 16, gap 10, fillx", "[][grow,fill][][][]", "[34!]"));
+        JPanel foot = new JPanel(new MigLayout("insets 10 16 12 16, gap 10, fillx", "[][grow,fill][][][][]", "[34!]"));
         foot.setOpaque(false);
         count.setForeground(pal.text);
         count.setFont(count.getFont().deriveFont(Font.BOLD, 14f));
@@ -119,10 +173,13 @@ final class ScreenshotViewer {
         close.addActionListener(e -> d.dispose());
         foot.add(count);
         foot.add(name, "wmin 0");
-        for (JButton b : new JButton[]{copy, folder, close}) {
+        profile.setToolTipText(tr("profile.shot.tip"));
+        profile.addActionListener(e -> toggleProfile());
+        profile.setVisible(own);
+        for (JButton b : new JButton[]{profile, copy, folder, close}) {
             b.putClientProperty("FlatLaf.styleClass", null);
             b.setFocusable(false); // стрілки і пробіл лишаються для гортання
-            foot.add(b, "h 34!");
+            foot.add(b, b == profile ? "h 34!, hidemode 3" : "h 34!");
         }
         return foot;
     }
@@ -136,9 +193,15 @@ final class ScreenshotViewer {
         bind(root, KeyEvent.VK_ESCAPE, d::dispose);
     }
 
-    private static void bind(JComponent c, int key, final Runnable action) {
+    private static void bind(JComponent c, final int key, final Runnable action) {
         c.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(key, 0), "shot" + key);
         c.getActionMap().put("shot" + key, new AbstractAction() {
+            /** У полі коментаря стрілки, пробіл, Home і End належать тексту. */
+            @Override
+            public boolean isEnabled() {
+                return key == KeyEvent.VK_ESCAPE || !(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() instanceof javax.swing.text.JTextComponent);
+            }
+
             @Override
             public void actionPerformed(ActionEvent e) {
                 action.run();
@@ -150,12 +213,116 @@ final class ScreenshotViewer {
     void go(int to) {
         index = Math.floorMod(to, files.length);
         count.setText(tr("manage.shots.count", index + 1, files.length));
-        name.setText(files[index].getName());
+        name.setText(sids == null ? files[index].getName() : "");
         ready.keySet().removeIf(i -> !near(i));
         load(index);
         load(Math.floorMod(index + 1, files.length));
         load(Math.floorMod(index - 1, files.length));
         view.repaint();
+        profileState();
+        talk();
+    }
+
+    /** Автор, лайк і коментарі цього скріна; недописаний коментар лишається при своєму скріні. */
+    private void talk() {
+        if (sids == null) return;
+        final String sid = sids.get(index);
+        ShotPage p = talks.get(sid);
+        if (p == null) {
+            p = new ShotPage(sid, null, () -> {
+                d.dispose();
+                if (gone != null) gone.run();
+            }, nick -> {
+                // сторінка гравця закриває попередню, а з нею і це вікно, тож її власник: головне вікно
+                Window top = d.getOwner();
+                while (top instanceof JDialog && top.getOwner() != null) top = top.getOwner();
+                d.dispose();
+                PlayerCard.open(top, nick);
+            });
+            talks.put(sid, p);
+        }
+        if (p.getParent() != side) {
+            side.removeAll();
+            side.add(p);
+            side.revalidate();
+            side.repaint();
+        }
+        p.load();
+    }
+
+    /** Скрін гравця ще не завантажено: з сервера у тимчасову теку. */
+    private void fetch(int i) throws IOException {
+        if (sids == null || files[i].isFile()) return;
+        byte[] b = com.gummer.launcher.account.Profile.image(sids.get(i), false);
+        java.nio.file.Files.createDirectories(files[i].getParentFile().toPath());
+        java.nio.file.Path part = java.nio.file.Files.createTempFile(files[i].getParentFile().toPath(), "shot", ".part");
+        java.nio.file.Files.write(part, b);
+        java.nio.file.Files.move(part, files[i].toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    /** Чи цей скрін уже в профілі: ключ файлу і список моїх скрінів з сервера (один раз на вікно). */
+    private void profileState() {
+        if (!own) return;
+        final int i = index;
+        if (shared.containsKey(i)) {
+            showProfile(shared.get(i));
+            return;
+        }
+        profile.setEnabled(false);
+        profile.setText(tr("profile.shot.show"));
+        if (com.gummer.launcher.account.ServerAccount.saved() == null) {
+            profile.setEnabled(true); // клік попросить увійти
+            return;
+        }
+        final File f = files[i];
+        loader.execute(() -> {
+            String sid = "";
+            try {
+                sid = com.gummer.launcher.account.Profile.mine(false).shots.getOrDefault(com.gummer.launcher.account.Profile.key(f), "");
+            } catch (IOException | RuntimeException ignored) {
+                // немає мережі: кнопка просто «Показувати в профілі»
+            }
+            final String got = sid;
+            SwingUtilities.invokeLater(() -> {
+                if (closed) return;
+                shared.put(i, got);
+                if (i == index) showProfile(got);
+            });
+        });
+    }
+
+    private void showProfile(String sid) {
+        boolean on = sid != null && !sid.isEmpty();
+        profile.setText(tr(on ? "profile.shot.shown" : "profile.shot.show"));
+        profile.setIcon(new FunIcon(on ? FunIcon.Kind.CHECK : FunIcon.Kind.FRIENDS, 18));
+        profile.setEnabled(!profileBusy);
+    }
+
+    private void toggleProfile() {
+        if (profileBusy || !CommunityDock.needLogin()) return;
+        final int i = index;
+        final File f = files[i];
+        final String sid = shared.get(i);
+        profileBusy = true;
+        profile.setEnabled(false);
+        CommunityDock.background(() -> {
+            if (sid != null && !sid.isEmpty()) {
+                com.gummer.launcher.account.Profile.unshare(sid);
+                return "";
+            }
+            com.gummer.launcher.account.Profile.mine(false);
+            return HubView.share(f);
+        }, now -> {
+            profileBusy = false;
+            shared.put(i, now);
+            if (i == index) showProfile(now);
+            else profile.setEnabled(true);
+            if (!now.isEmpty()) Toasts.done(FunIcon.Kind.FRIENDS, tr("profile.shot.shownTitle"), tr("profile.shot.shownText"));
+        }, ex -> {
+            profileBusy = false;
+            profile.setEnabled(true);
+            CommunityDock.toastError(ex);
+        });
     }
 
     int index() {
@@ -178,6 +345,7 @@ final class ScreenshotViewer {
             if (closed || !near(i)) return; // поки черга дійшла, вже пролистали далі
             BufferedImage img = null;
             try {
+                fetch(i);
                 img = fit(ImageIO.read(files[i]));
             } catch (IOException | RuntimeException | OutOfMemoryError ignored) {
                 // зіпсований чи щойно видалений файл: напис замість картинки
@@ -332,7 +500,7 @@ final class ScreenshotViewer {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
             boolean done = ready.containsKey(index);
-            BufferedImage img = done ? ready.get(index) : thumbs.apply(index);
+            BufferedImage img = done ? ready.get(index) : thumbs != null ? thumbs.apply(index) : null; // 20.12.2026: без мініатюр (скріни профілю)
             if (img != null) {
                 double k = Math.min((double) w / img.getWidth(), (double) h / img.getHeight());
                 int iw = (int) Math.round(img.getWidth() * k), ih = (int) Math.round(img.getHeight() * k);

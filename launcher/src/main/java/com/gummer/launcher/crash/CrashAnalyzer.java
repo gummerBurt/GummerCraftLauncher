@@ -132,6 +132,8 @@ public final class CrashAnalyzer {
         /** 27.11.2026: modBreaksMod: назва і версія мода B, в який не вставився мод A ({@link #depFile}). */
         public String depName;
         public String depVersion;
+        /** 21.12.2026 (тікет #567): depTooNew: яка версія залежності підходить моду («3.2.2+1.20.1» чи «[2.1,2.2)»). */
+        public String depNeed;
         /** 27.11.2026: modBreaksMod: B стоїть бетою чи альфою, тож кнопка «Поставити стабільну», інакше «попередню». */
         public boolean depPrerelease;
         /**
@@ -167,6 +169,8 @@ public final class CrashAnalyzer {
         public boolean oneDrive;
         /** 07.12.2026 (тікет #300): loadHang: вікно гри закрив сам гравець, поки вона вантажилась. */
         public boolean closed;
+        /** 22.12.2026 (тікет #579): loadHang, playHang: грі вже дано майже половину пам'яті ПК, «дай більше» лише зашкодить. */
+        public boolean memoryFull;
         /** 07.12.2026 (тікет #294): accessDenied, а «Контрольований доступ до папок» вимкнено. */
         public boolean cfaOff;
         /**
@@ -197,11 +201,18 @@ public final class CrashAnalyzer {
         public String mixinTarget;
         /** 11.12.2026 (тікет #330): Intel HD Graphics 2000 чи 3000 (Sandy Bridge): нові версії гри на ній не підуть. */
         public boolean sandyBridge;
+        /** 22.12.2026 (тікет #592): разом з {@link #noGl}: єдина відеокарта ПК «Intel HD Graphics» без номера моделі. */
+        public boolean bareIntel;
         /**
          * 14.12.2026 (тікет #409): driver: Windows не дала грі OpenGL зовсім («WGL: The driver does not appear to support
          * OpenGL»), хоча відеокарта не стара: драйвер зламаний чи чекає перезавантаження. Порада почати з нього.
          */
         public boolean noGl;
+        /**
+         * 23.12.2026 (тікет #618, RX 580, Fabric 26.4): разом з {@link #noGl}: у збірці «Графічний API» = OpenGL (його вмикає
+         * і наша кнопка {@link Action#USE_OPENGL} після вильоту на Vulkan), тож на Vulkan гра навіть не пробує перейти.
+         */
+        public boolean glForced;
         /**
          * 18.12.2026 (тікет #478): driver: драйвер не вміє OpenGL 3.2 («WGL_ARB_create_context_profile is unavailable»), а
          * гра 1.17 і новіша без нього не створить вікна. Найчастіше це вбудована Intel 2010-2011 років без нових драйверів.
@@ -292,9 +303,16 @@ public final class CrashAnalyzer {
                 while (m.find()) report = new File(m.group(1).trim());
             }
             if (untrustedMount(console)) return new Diagnosis("horizonMount", Action.REOPEN_LAUNCHER, null, report != null && report.isFile() ? report : null);
+            // 21.12.2026 (тікет #564): ресурсам Horizon бракує файлу, хоча перевірка лаунчера казала «повні»
+            String prepText = (console != null ? console : "") + (report != null && report.isFile() ? head(report, 20000) : "");
+            if (prepText.contains("Prepare resources with the launcher") && com.gummer.launcher.horizon.Horizon.requestReprepare(instance)) {
+                return new Diagnosis("horizonPrepared", Action.NONE, null, report != null && report.isFile() ? report : null);
+            }
             Diagnosis refused = horizonRefused(console, com.gummer.launcher.horizon.HorizonMods.installed(instance.getContentDir()));
             if (refused != null) return refused;
-            if (horizonGlHang(console) || horizonGlCrash(console, report)) return new Diagnosis("horizonGl", Action.NONE, null, report != null && report.isFile() ? report : null);
+            Diagnosis data = horizonModData(console, report, com.gummer.launcher.horizon.HorizonMods.installed(instance.getContentDir()));
+            if (data != null) return data;
+            if (horizonGlHang(console) || horizonGlCrash(console, report) || horizonGlDriver(console, exitCode)) return new Diagnosis("horizonGl", Action.NONE, null, report != null && report.isFile() ? report : null);
             // 15.12.2026 (тікет #436): не виліт, а зависання (після переходу на весь екран), Windows закрила вікно
             if (exitCode == KILLED_HUNG && report == null) return new Diagnosis("horizonHang", Action.NONE, null, null);
             String why = exitCode == 2 ? "2 (option)" : exitCode == 101 ? "101 (panic)" : String.valueOf(exitCode);
@@ -328,6 +346,16 @@ public final class CrashAnalyzer {
         // «напиши в підтримку», у статистиці помічника окремий вид exitHang
         Diagnosis hang = exitHang(crash != null ? tail(crash) : null, console, latest.isFile() && latest.lastModified() >= startedAt - 5000 ? tail(latest) : null, exitCode, source);
         if (hang != null) return hang;
+        hang = exitCrash(crash != null, hsErr != null ? head(hsErr, 65536) : null, latest.isFile() && latest.lastModified() >= startedAt - 5000 ? tail(latest) : null, console, source);
+        if (hang != null) {
+            // гравцю кнопка «Оновити Ixeris»: у 4.7.0 автор виправив саме такі падіння
+            if (hang.detail != null) for (com.gummer.launcher.manage.InstanceMods.Mod m : com.gummer.launcher.manage.InstanceMods.list(instance)) {
+                if (!m.enabled || m.locked || !com.gummer.launcher.manage.ModInfo.of(m.file).provides.contains("ixeris")) continue;
+                Diagnosis named = new Diagnosis("exitCrash", Action.NONE, hang.detail, hang.source, m.file, hang.detail);
+                return named;
+            }
+            return hang;
+        }
         // 05.12.2026 (тікет #256): Windows закрила гру, що не відповідала (код 0xCFFFFFFF), без звіту про збій і hs_err.
         // Це зависання, а не виліт: у логах до моменту закриття звичайні WARN, і раніше було «не вдалося визначити»
         Diagnosis frozen = freezeHang(instance, latest.isFile() && latest.lastModified() >= startedAt - 5000 ? tail(latest) : null,
@@ -412,7 +440,19 @@ public final class CrashAnalyzer {
             }
             return s;
         }
-        if (d != null && "driver".equals(d.key) && !d.oldIntel && hsErr == null && t.contains(NO_OPENGL)) d.noGl = true;
+        // 23.12.2026 (тікет #618): у 26.x рядка WGL немає, той самий випадок видно лише за «No context is current» у GlDevice
+        if (d != null && "driver".equals(d.key) && !d.oldIntel && hsErr == null && (t.contains(NO_OPENGL) || noGlContext(t))) {
+            d.noGl = true;
+            d.glForced = noGlContext(t) && GRAPHICS_OPENGL.equals(graphicsApi(new File(instance.getContentDir(), "options.txt")));
+            if (com.gummer.launcher.util.Gpu.adaptersReady() && bareIntel(com.gummer.launcher.util.Gpu.adapters())) {
+                d.bareIntel = true;
+                try {
+                    d.gameVersion = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
+                } catch (RuntimeException ignored) {
+                    // без версії гри: загальна порада про драйвер
+                }
+            }
+        }
         if (d != null && "driver".equals(d.key) && !d.oldIntel && hsErr == null && t.contains(NO_GL32)) d.noGl32 = true;
         if (d != null && "driver".equals(d.key) && !d.noGl && lastDriver(t)) d.lastDriver = true;
         if (d != null && "driver".equals(d.key) && hsErr != null) d = withShaders(instance, d, tail(hsErr));
@@ -434,6 +474,7 @@ public final class CrashAnalyzer {
         if (d != null && "modClassMissing".equals(d.key)) return withRecent(instance, withClassOwner(instance, d));
         if (d != null && "modBreaksMod".equals(d.key)) return withRecent(instance, withBreaks(instance, d));
         if (d != null && "packetTwice".equals(d.key)) return withPacketPair(instance, d);
+        if (d != null && "libTwice".equals(d.key)) return withRecent(instance, withLibOwner(instance, d));
         if (d != null && ("packageClash".equals(d.key) || "optionClash".equals(d.key) || "modCrash".equals(d.key) && d.missingClass != null)) {
             return withRecent(instance, withFriendOrPair(instance, d));
         }
@@ -580,6 +621,34 @@ public final class CrashAnalyzer {
         return null;
     }
 
+    /**
+     * 23.12.2026 (тікет #600, NeoForge 1.21.1, Ixeris 4.4.4, AMD): гравець вийшов з гри, світ збережено, і Java впала у
+     * драйвері аж на закритті вікна ({@code glfwDestroyWindow} у потоці «Ixeris Event Polling Thread»). Лаунчер казав
+     * «Проблема з драйвером відеокарти» і радив його оновити. {@code detail}: «Ixeris», якщо вікно закривав він.
+     */
+    static Diagnosis exitCrash(boolean crashReport, String hsErr, String latest, String console, File source) {
+        if (crashReport || hsErr == null || !hsErr.contains("GLFW.glfwDestroyWindow") && !hsErr.contains("GLFW.glfwTerminate")) return null;
+        for (String log : new String[]{latest, console}) {
+            if (log == null || log.isEmpty()) continue;
+            Matcher m = SAVED_AND_STOPPING.matcher(log);
+            int last = -1;
+            while (m.find()) last = m.end();
+            if (last < 0) continue;
+            // сама Java дописує в консоль звіт про своє падіння («# A fatal error ...»): це не робота гри після виходу
+            String after = log.substring(last);
+            int fatal = after.indexOf("# A fatal error has been detected");
+            if (fatal >= 0) after = after.substring(0, fatal);
+            if (after.split("\n", -1).length > 60) continue;
+            return new Diagnosis("exitCrash", Action.NONE, hsErr.contains("Ixeris Event Polling Thread") ? "Ixeris" : null, source);
+        }
+        return null;
+    }
+
+    /** Світ збережено, гра зависла чи впала вже на виході: не виліт для помічника, нових модів і статистики. */
+    public static boolean onExit(Diagnosis d) {
+        return d != null && ("exitHang".equals(d.key) || "exitCrash".equals(d.key));
+    }
+
     private static final Pattern CLIENT_STOPPING = Pattern.compile("\\]: Stopping!");
 
     /**
@@ -616,7 +685,38 @@ public final class CrashAnalyzer {
         if (exitCode != KILLED_HUNG || crash != null || hsErr != null) return null;
         String log = latest != null && !latest.isEmpty() ? latest : console;
         boolean inWorld = log != null && IN_WORLD.matcher(log).find();
-        return frozen(instance, inWorld ? "playHang" : "loadHang", source);
+        Diagnosis d = frozen(instance, inWorld ? "playHang" : "loadHang", source);
+        // 22.12.2026 (тікет #579): останній рядок гри за 3 с до закриття, тобто вона ще завантажувалась, а не зависла
+        if (!inWorld && stillLoading(log, console, System.currentTimeMillis())) d.closed = true;
+        return d;
+    }
+
+    private static final Pattern LOG_TIME = Pattern.compile("(?m)^\\[(?:\\d{1,2}\\p{L}{3}\\.?\\d{4} )?(\\d{2}):(\\d{2}):(\\d{2})");
+    private static final Pattern EXIT_TIME = Pattern.compile("^# GummerCraft Launcher: game console, exit code -?\\d+, \\d{4}-\\d{2}-\\d{2} (\\d{2}):(\\d{2}):(\\d{2})");
+    /** Скільки секунд тиші в лозі ще не зависання. */
+    private static final int ALIVE_SECONDS = 15;
+
+    /** Гра писала в лог щойно перед закриттям. Час закриття: з шапки збереженої консолі, а одразу після гри це «зараз». */
+    static boolean stillLoading(String log, String console, long now) {
+        if (log == null) return false;
+        int last = -1;
+        Matcher m = LOG_TIME.matcher(log);
+        while (m.find()) last = seconds(m);
+        if (last < 0) return false;
+        Matcher x = EXIT_TIME.matcher(console == null ? "" : console);
+        int end;
+        if (x.find()) end = seconds(x);
+        else {
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            c.setTimeInMillis(now);
+            end = c.get(java.util.Calendar.HOUR_OF_DAY) * 3600 + c.get(java.util.Calendar.MINUTE) * 60 + c.get(java.util.Calendar.SECOND);
+        }
+        int gap = ((end - last) % 86400 + 86400) % 86400;
+        return gap <= ALIVE_SECONDS;
+    }
+
+    private static int seconds(Matcher m) {
+        return Integer.parseInt(m.group(1)) * 3600 + Integer.parseInt(m.group(2)) * 60 + Integer.parseInt(m.group(3));
     }
 
     private static Diagnosis frozen(Instance instance, String key, File source) {
@@ -628,6 +728,13 @@ public final class CrashAnalyzer {
         }
         Diagnosis d = new Diagnosis(key, oneDrive ? Action.MOVE_DATA_DIR : Action.NONE, null, source);
         d.oneDrive = oneDrive;
+        try {
+            com.skcraft.launcher.Launcher l = com.gummer.launcher.curseforge.CurseBrowse.shared();
+            if (l != null) d.memoryFull = com.gummer.launcher.manage.MemoryAdvice.nearMost(
+                    com.gummer.launcher.manage.MemoryAdvice.effective(l.getConfig(), instance)[0]);
+        } catch (RuntimeException ignored) {
+            // порада як раніше
+        }
         return d;
     }
 
@@ -794,6 +901,14 @@ public final class CrashAnalyzer {
     /** «requires version 0.16.10 or later of mod 'Fabric Loader' (fabricloader)»: кожен мод окремо, береться найбільша. */
     private static final Pattern FABRIC_REQUIRES = Pattern.compile(
             "requires version ([0-9][0-9A-Za-z.+_-]*) or later of mod '(?:Fabric Loader|Quilt Loader)' \\((fabricloader|quilt_loader)\\)");
+    /**
+     * 23.12.2026: новішого модлоадера хоче мод, вкладений у Sodium, і сам Fabric про це словами не каже («other constraints
+     * that can't be automatically determined»), лише рядком «Immediate reason: [... HARD_DEP_NO_CANDIDATE
+     * fabric-block-getter-api-v2 2.0.15 {depends fabricloader @ [>=0.20.0]}». Було «Моди не сумісні між собою (Sodium)».
+     */
+    private static final Pattern FABRIC_REASON = Pattern.compile("(?m)^.*Immediate reason: .*$");
+    private static final Pattern FABRIC_REASON_LOADER = Pattern.compile("[{]depends (fabricloader|quilt_loader) @ \\[>=([0-9][0-9A-Za-z.+_-]*)\\][}]");
+    private static final Pattern FABRIC_RUNS = Pattern.compile("with (?:Fabric|Quilt) Loader ([0-9][0-9A-Za-z.+_-]*)");
     /** Forge 1.17+ і NeoForge: «Mod ID: 'forge', Requested by: 'create', Expected range: '[47.2.0,)', Actual version: '47.1.0'». */
     private static final Pattern FORGE_RANGE = Pattern.compile(
             "Mod ID: '(forge|neoforge)', Requested by: '[A-Za-z0-9_\\-]+', Expected range: '[\\[(]([0-9][^,'\\]]*)[^']*'(?:, Actual version: '([^'\\[]+)')?");
@@ -835,7 +950,18 @@ public final class CrashAnalyzer {
     static Diagnosis loaderTooOld(String t, File source) {
         String loader = null, need = null;
         Matcher m = FABRIC_REPLACE.matcher(t);
-        if (m.find()) {
+        // 21.12.2026 (тікет #570): Embeddium на старому Forge 1.19.2 (див. LoaderVersion.needOf); було «Мод Embeddium не для
+        // цієї версії гри»
+        if (t.contains("NoSuchMethodError: 'boolean net.minecraft.client.renderer.block.model.BakedQuad.hasAmbientOcclusion()'")
+                && t.contains("mc1.19.2")) {
+            loader = "forge";
+            need = com.gummer.launcher.manage.LoaderVersion.EMBEDDIUM_1192;
+        } else if (umlbOld(t)) {
+            // 21.12.2026 (тікети #571, #572): дві копії однієї бібліотеки (MixinExtras) від різних модів на Forge 1.18.2 до
+            // 40.3.10; було «Причину визначити не вдалось»
+            loader = "forge";
+            need = com.gummer.launcher.manage.LoaderVersion.UMLB_1182;
+        } else if (m.find()) {
             loader = "quilt_loader".equals(m.group(1)) ? "quilt" : "fabric";
             need = m.group(2);
         } else {
@@ -855,6 +981,19 @@ public final class CrashAnalyzer {
                 if (loader != null) break;
             }
         }
+        if (loader == null) {
+            Matcher why = FABRIC_REASON.matcher(t), runs = FABRIC_RUNS.matcher(t);
+            String have = runs.find() ? runs.group(1) : null;
+            while (why.find()) {
+                m = FABRIC_REASON_LOADER.matcher(why.group());
+                while (m.find()) {
+                    if (have != null && com.gummer.launcher.manage.ModVersionFix.compare(have, m.group(2)) >= 0) continue;
+                    if (need != null && com.gummer.launcher.manage.ModVersionFix.compare(m.group(2), need) <= 0) continue;
+                    loader = "quilt_loader".equals(m.group(1)) ? "quilt" : "fabric";
+                    need = m.group(2);
+                }
+            }
+        }
         if (loader == null || need == null) return null;
         need = need.trim();
         Diagnosis d = new Diagnosis("loaderTooOld", Action.UPDATE_LOADER,
@@ -862,6 +1001,16 @@ public final class CrashAnalyzer {
         d.loader = loader;
         d.loaderNeed = need;
         return d;
+    }
+
+    private static final Pattern FML_1182 = Pattern.compile("fmlloader@1\\.18\\.2-(40\\.[0-9.]+)");
+
+    /** Forge 1.18.2 до 40.3.10 впав, бо не зміг узяти версію бібліотеки (IndexOutOfBoundsException в UniqueModListBuilder). */
+    static boolean umlbOld(String t) {
+        if (!t.contains("UniqueModListBuilder.getVersion") || !t.contains("IndexOutOfBoundsException")) return false;
+        Matcher m = FML_1182.matcher(t);
+        return m.find() && com.gummer.launcher.manage.ModVersionFix.compare(m.group(1),
+                com.gummer.launcher.manage.LoaderVersion.UMLB_1182) < 0;
     }
 
     /** Значення {@code earlyWindowControl} у fml.toml (рядок цілком, з відступами). */
@@ -878,7 +1027,12 @@ public final class CrashAnalyzer {
     private static Diagnosis earlyWindow(Instance instance, String t, File source) {
         // 11.12.2026 (тікет #219, NeoForge 1.21.1, GTX 1650 і Vega 8): лог закінчився на «Searching for graphics cards...»
         // і код 0xC0000005. Це той самий ранній екран: він перебирає відеокарти через OpenGL ще до «Trying GL version»
-        boolean early = t.contains("Trying GL version") || t.contains("Searching for graphics cards");
+        // 20.12.2026 (тікет #528, Radeon у Ryzen 7 5825U, NeoForge 1.21.8): гра впала ще в glfwCreateWindow раннього
+        // екрана, до обох рядків вище; видно лише стек у hs_err (fml.earlydisplay.DisplayWindow.initWindow)
+        boolean early = t.contains("Trying GL version") || t.contains("Searching for graphics cards")
+                || t.contains("fml.earlydisplay.DisplayWindow.initWindow")
+                || (source != null && source.getName().startsWith("hs_err_pid")
+                    && head(source, 16384).contains("fml.earlydisplay.DisplayWindow.initWindow")); // стек на початку hs_err, у tail його немає
         // 14.12.2026 (тікет #409): OpenGL немає зовсім, тож без раннього екрана не відкриється і звичайне вікно гри
         if (!early || t.contains("Backend library") || t.contains(NO_OPENGL)) return null;
         File fml = new File(new File(instance.getContentDir(), "config"), "fml.toml");
@@ -1092,6 +1246,8 @@ public final class CrashAnalyzer {
         if (keep > 0 && keep < parts.length - 1 && java.util.Arrays.asList("mods", "mod", "common", "api", "client", "core").contains(depGuess)) {
             depGuess = parts[keep];
         }
+        // 23.12.2026 (тікет #594): пакета baubles.api.expanded у звичайному Baubles немає, він лише у форку Baubles Expanded
+        if (missingEntry.startsWith(BAUBLES_EXPANDED_API)) depGuess = BAUBLES_EXPANDED;
         com.gummer.launcher.manage.InstanceMods.Mod culprit = null;
         File depJar = null;
         boolean depLocked = false;
@@ -1165,7 +1321,8 @@ public final class CrashAnalyzer {
             off.missingClass = missingEntry;
             return off;
         }
-        String dep = depJar != null && com.gummer.launcher.manage.ModInfo.of(depJar).name != null ? com.gummer.launcher.manage.ModInfo.of(depJar).name : depGuess;
+        String dep = depJar != null && com.gummer.launcher.manage.ModInfo.of(depJar).name != null ? com.gummer.launcher.manage.ModInfo.of(depJar).name
+                : BAUBLES_EXPANDED.equals(depGuess) ? "Baubles Expanded" : depGuess;
         Diagnosis out = new Diagnosis("modClassMissing", culprit.locked ? Action.NONE : Action.DISABLE_MOD, name + " → " + dep, d.source,
                 culprit.locked ? null : culprit.file, name);
         // 25.11.2026: depId для докачування, якщо залежності немає зовсім (здогад за пакетом: entityculling)
@@ -1175,6 +1332,9 @@ public final class CrashAnalyzer {
         out.missingClass = missingEntry;
         return out;
     }
+
+    /** Мод на Modrinth, у якому є пакет {@code baubles.api.expanded} (тікет #594). */
+    public static final String BAUBLES_EXPANDED = "baubles-expanded", BAUBLES_EXPANDED_API = "baubles/api/expanded/";
 
     /** Ім'я класу (з крапками чи слешами, можливо вкладеного) у шлях усередині jar. */
     private static String classEntry(String cls) {
@@ -1374,6 +1534,13 @@ public final class CrashAnalyzer {
      * Лише коли це сталось під час створення графіки гри (GlDevice, GlBackend.createDevice, вікно, Minecraft.<init>):
      * мод, який малює не з того потоку, дає той самий рядок, і тоді драйвер не винен.
      */
+    /**
+     * 23.12.2026 (тікет #594, Forge 1.7.10): звіт про збій внутрішнього сервера сам пише «GL info: ~~ERROR~~
+     * RuntimeException: No OpenGL context found in the current thread», бо збирається не в потоці малювання. Це є в
+     * КОЖНОМУ такому звіті старих версій, і будь-який виліт світу ставав «Проблема з драйвером відеокарти».
+     */
+    static final Pattern NO_GL_CONTEXT = Pattern.compile("(?m)^(?!.*GL info: ~~ERROR~~).*No OpenGL context found");
+
     static boolean noGlContext(String t) {
         int i = t.indexOf("No context is current");
         if (i < 0) return false;
@@ -1454,6 +1621,8 @@ public final class CrashAnalyzer {
             }
             return new Diagnosis("javaVersion", Action.REINSTALL, null, source);
         }
+        Diagnosis world = worldMods(t, source);
+        if (world != null) return world;
         // 06.12.2026 (тікет #270): анімована текстура ресурс-пака (часто ресурс-пака сервера) замала для вибраних «Рівнів
         // MIP-текстур»: «mipLevels must be at most 4 for a texture of width 8 and height 8». Гра падає під час завантаження
         // ресурсів; з меншим значенням у налаштуваннях графіки текстура вантажиться
@@ -1474,7 +1643,7 @@ public final class CrashAnalyzer {
             return new Diagnosis("vulkan", Action.USE_OPENGL, null, source);
         }
         if (t.contains("Pixel format not accelerated") || t.contains("WGL: The driver does not appear to support OpenGL")
-                || t.contains("GLFW error 65542") || t.contains("GLFW error 65543") || t.contains("No OpenGL context found")
+                || t.contains("GLFW error 65542") || t.contains("GLFW error 65543") || NO_GL_CONTEXT.matcher(t).find()
                 || t.contains("OpenGL 3.2 is required") || t.contains("Couldn't set pixel format")
                 // Linux (1.32): Mesa/GLX без потрібного OpenGL або без драйвера
                 || t.contains("libGL error") || t.contains("GLXBadFBConfig") || t.contains("GLX: No GLXFBConfigs")
@@ -1534,7 +1703,15 @@ public final class CrashAnalyzer {
         }
         Matcher oldForge2 = Pattern.compile("Mod ID: '([A-Za-z0-9_\\-]+)', Requested by: '([A-Za-z0-9_\\-]+)', Expected range: '[\\[(]([^,'\\]]+)[^']*', Actual version: '([^'\\[]+)'").matcher(t);
         if (oldForge2.find()) {
+            Diagnosis newer = depTooNew(oldForge2.group(2), oldForge2.group(1), oldForge2.group(), oldForge2.group(4), source);
+            if (newer != null) return newer;
             return new Diagnosis("depTooOld", Action.NONE, oldForge2.group(2) + " → " + oldForge2.group(1) + " " + oldForge2.group(3) + "+", source);
+        }
+        Matcher exactForge = EXACT_DEP.matcher(t);
+        if (exactForge.find() && !"not".equals(exactForge.group(4))) {
+            Diagnosis newer = depTooNew(exactForge.group(1), exactForge.group(2),
+                    "Expected range: '[" + exactForge.group(3) + "]'", exactForge.group(4), source);
+            if (newer != null) return newer;
         }
         Matcher oldFabric = Pattern.compile("Mod '([^'\\n]+)' \\([A-Za-z0-9_\\-]+\\)[^\\n]*? requires version (\\S+) or later of (?:mod )?'?([^'\\n,]+?)'?(?: \\([A-Za-z0-9_\\-]+\\))?, but only the wrong version is present").matcher(t);
         if (oldFabric.find()) {
@@ -1547,6 +1724,16 @@ public final class CrashAnalyzer {
         if (clash.find()) {
             Diagnosis c = new Diagnosis("packageClash", Action.NONE, clash.group(1) + " / " + clash.group(2), source);
             c.depId = clash.group(3);
+            return c;
+        }
+        // 20.12.2026 (тікет #551): мод несе всередині (jar-in-jar) другу копію бібліотеки, яка вже є у Forge: «Module
+        // hordes reads more than one module named com.electronwill.nightconfig.toml». Названий модуль (hordes) лише перший,
+        // хто читає обидві копії, винний інший: CorgiLib 4.0.2.0 з night-config 3.6.7 поруч з 3.6.4 у Forge 47.2.17.
+        // Власника копії шукає withLibOwner за пакетом
+        Matcher twice = LIB_TWICE.matcher(t);
+        if (twice.find()) {
+            Diagnosis c = new Diagnosis("libTwice", Action.NONE, twice.group(2), source, null, null);
+            c.depName = twice.group(2);
             return c;
         }
         // 07.12.2026 (тікет #297): на Forge 1.12.2 e4all несе свою бібліотеку Mixin (MixinTweaker у маніфесті), а інший мод
@@ -1797,6 +1984,11 @@ public final class CrashAnalyzer {
                 || t.contains("invalid LOC header") || t.contains("invalid CEN header"))) {
             return new Diagnosis("fabricCache", Action.CLEAR_FABRIC_CACHE, fabricCache.group(1), source);
         }
+        // 21.12.2026 (тікет #557, Prominence II): «Could not execute entrypoint stage 'main' ... provided by 'create_questing'»
+        // і «NoClassDefFoundError: dev/ftb/mods/ftblibrary/ui/Theme»: моду бракує іншого мода, а виходило «Файли гри
+        // пошкоджені» з порадою перевстановити. Моди FTB мають id у назві пакета
+        Diagnosis noFtb = entrypointWithoutFtb(crashText != null ? crashText : t, source);
+        if (noFtb != null) return noFtb;
         if (t.contains("java.util.zip.ZipException") || t.contains("zip END header not found") || t.contains("Invalid or corrupt jarfile")
                 || classErrorFatal && strict.contains("java.lang.NoClassDefFoundError") || strict.contains("java.lang.ClassNotFoundException: net.minecraft")) {
             // 03.12.2026 (тікет #196): strict, а не t: Mixin пише «Error loading class: net/minecraft/... (ClassNotFoundException:
@@ -2332,6 +2524,7 @@ public final class CrashAnalyzer {
                     bestAt = at;
                 }
             }
+            if (best == null && anyClass) best = nestedOwner(instance, classes, enabled);
             if (best == null || best.locked) return null;
             com.gummer.launcher.manage.ModInfo info = com.gummer.launcher.manage.ModInfo.of(best.file);
             String name = info.name != null ? info.name : best.name;
@@ -2339,6 +2532,41 @@ public final class CrashAnalyzer {
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    /**
+     * 23.12.2026 (тікет #611, Polymer на Fabric 26.4): клас першого кадру лежить у модулі всередині мода
+     * ({@code META-INF/jars/polymer-sound-patcher.jar} у {@code polymer-bundled.jar}), тому причину не було названо. Лише коли в самих
+     * jar збірки жодного класу стеку немає. Модуль несуть кілька модів (спільна бібліотека): null, винного не вгадуємо.
+     */
+    private static com.gummer.launcher.manage.InstanceMods.Mod nestedOwner(Instance instance, java.util.List<String> classes, boolean enabled) {
+        com.gummer.launcher.manage.InstanceMods.Mod best = null;
+        int bestAt = Integer.MAX_VALUE;
+        boolean two = false;
+        for (com.gummer.launcher.manage.InstanceMods.Mod m : com.gummer.launcher.manage.InstanceMods.list(instance)) {
+            if (m.enabled != enabled) continue;
+            int at = Integer.MAX_VALUE;
+            try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(m.file)) {
+                java.util.Enumeration<? extends java.util.zip.ZipEntry> all = z.entries();
+                while (all.hasMoreElements()) {
+                    java.util.zip.ZipEntry e = all.nextElement();
+                    if (!e.getName().endsWith(".jar") || !e.getName().startsWith("META-INF/jar") || e.getSize() > 16L << 20) continue;
+                    try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(z.getInputStream(e))) {
+                        for (java.util.zip.ZipEntry c = in.getNextEntry(); c != null; c = in.getNextEntry()) {
+                            int i = classes.indexOf(c.getName());
+                            if (i >= 0 && i < at) at = i;
+                        }
+                    }
+                }
+            } catch (IOException | RuntimeException ignored) {
+                // не jar чи пошкоджений: далі
+            }
+            if (at == Integer.MAX_VALUE || at > bestAt) continue;
+            two = at == bestAt;
+            best = m;
+            bestAt = at;
+        }
+        return two ? null : best;
     }
 
     /** «sodium / veil 4.3.2» з правила несумісності FML. */
@@ -2428,6 +2656,31 @@ public final class CrashAnalyzer {
         return console != null && console.contains("(os error 448)");
     }
 
+    private static final Pattern HORIZON_BAD_DATA = Pattern.compile("Couldn't parse data file data/([a-z0-9_.-]+)/");
+
+    /**
+     * 20.12.2026 (тікет #530): Horizon не прочитав таблиці луту модів (mcwdoors, regions_unexplored: «Unknown
+     * minecraft:loot_condition_type minecraft:block_state_property») і закрився на завантаженні світу з «Fatal error».
+     * Було «закрився з помилкою (код 1)». Винний мод той, у кого найбільше таких файлів, серед установлених з вікна «Моди».
+     */
+    static Diagnosis horizonModData(String console, File report, java.util.Map<String, com.fasterxml.jackson.databind.JsonNode> installed) {
+        String text = (console != null ? console : "") + (report != null && report.isFile() ? head(report, 200000) : "");
+        if (!text.contains("Couldn't parse data file")) return null;
+        java.util.Map<String, Integer> count = new java.util.HashMap<String, Integer>();
+        java.util.regex.Matcher m = HORIZON_BAD_DATA.matcher(text);
+        while (m.find()) count.merge(m.group(1), 1, Integer::sum);
+        String best = null;
+        for (java.util.Map.Entry<String, Integer> e : count.entrySet()) {
+            if ("minecraft".equals(e.getKey())) continue;
+            if (best == null || e.getValue() > count.get(best)) best = e.getKey();
+        }
+        if (best == null) return null;
+        com.fasterxml.jackson.databind.JsonNode rec = installed.get(best);
+        Diagnosis d = new Diagnosis("horizonModData", rec != null ? Action.REMOVE_HORIZON_MOD : Action.NONE, best, null, null,
+                rec != null ? rec.path("name").asText(best) : best);
+        return d;
+    }
+
     private static final Pattern HORIZON_REFUSED = Pattern.compile(
             "mod load refused: ([a-z0-9_]+) (requires missing mod|requires|is incompatible with) ([a-z0-9_]+)");
 
@@ -2474,6 +2727,15 @@ public final class CrashAnalyzer {
         return text.contains("Failed to wait for GPU to come idle") || text.contains("In Surface::configure");
     }
 
+    /**
+     * 23.12.2026 (тікет #616, Intel HD Graphics, драйвер 9.17.10.4459): Horizon перейшов на OpenGL, і драйвер упав
+     * (0xC0000005) без звіту, на «creating the pipelines». Причина та сама: відеокарта без Vulkan і DirectX 12.
+     */
+    static boolean horizonGlDriver(String console, int exitCode) {
+        return exitCode == -1073741819 && console != null && console.contains("Horizon renderer: trying OpenGL")
+                && console.contains("(Gl, ");
+    }
+
     private static final Pattern MIXIN_JAVA_LEVEL = Pattern.compile("The requested compatibility level JAVA_[0-9]+ could not be set");
     private static final Pattern MIXIN_CONFIG_INIT = Pattern.compile("Error initialising mixin config ([A-Za-z0-9_.\\-]+\\.json)");
 
@@ -2502,6 +2764,16 @@ public final class CrashAnalyzer {
             return d;
         }
         return null;
+    }
+
+    private static final Pattern FTB_CLASS = Pattern.compile("NoClassDefFoundError: dev/ftb/mods/(ftb[a-z]+)/");
+
+    /** Fabric: мод на старті не знайшов класу мода FTB (тікет #557): «мод → чого бракує». */
+    static Diagnosis entrypointWithoutFtb(String t, File source) {
+        Matcher by = ENTRYPOINT_BY.matcher(t), ftb = FTB_CLASS.matcher(t);
+        if (!by.find() || !ftb.find() || by.group(1).equalsIgnoreCase(ftb.group(1))) return null;
+        String must = com.gummer.launcher.manage.FabricOverrides.hard(by.group(1));
+        return new Diagnosis("missingDep", Action.NONE, by.group(1) + " → " + (must != null ? must : ftb.group(1)), source);
     }
 
     private static final Pattern MIXIN_TWEAKER_FROM = Pattern.compile(
@@ -2664,6 +2936,7 @@ public final class CrashAnalyzer {
     }
 
     /** Див. тікет #250: група 1 і 2 модулі (моди), група 3 пакет. */
+    private static final Pattern LIB_TWICE = Pattern.compile("Module (\\S+) reads more than one module named ([A-Za-z0-9_.]+)");
     private static final Pattern PACKAGE_CLASH = Pattern.compile(
             "Modules ([A-Za-z0-9_.\\-]+) and ([A-Za-z0-9_.\\-]+) export package ([A-Za-z0-9_.]+) to module");
     /** Див. тікет #297: мод «Гри з другом», що завантажив свій Mixin; група 1 його id. */
@@ -2754,6 +3027,49 @@ public final class CrashAnalyzer {
             // без кнопки
         }
         return withMod(instance, d);
+    }
+
+    /**
+     * 20.12.2026 (тікет #551): мод, у якого всередині (META-INF/jars, META-INF/jarjar) лежить jar з пакетом модуля
+     * {@code d.detail} (com.electronwill.nightconfig.toml → com/electronwill/nightconfig/toml/). Знайшли: кнопка
+     * «Вимкнути» для нього; ні: причина без кнопки, з назвою бібліотеки.
+     */
+    static Diagnosis withLibOwner(Instance instance, Diagnosis d) {
+        if (d.detail == null) return d;
+        String pkg = d.detail.replace('.', '/') + "/";
+        try {
+            for (com.gummer.launcher.manage.InstanceMods.Mod m : com.gummer.launcher.manage.InstanceMods.list(instance)) {
+                if (!m.enabled || !nestsPackage(m.file, pkg)) continue;
+                com.gummer.launcher.manage.ModInfo info = com.gummer.launcher.manage.ModInfo.of(m.file);
+                String name = info.name != null ? info.name : m.file.getName();
+                Diagnosis out = new Diagnosis("libTwice", m.locked ? Action.NONE : Action.DISABLE_MOD, d.detail, d.source, m.file, name);
+                out.depName = d.detail;
+                return out;
+            }
+        } catch (RuntimeException ignored) {
+            // без кнопки
+        }
+        return d;
+    }
+
+    /** У jar-in-jar цього мода є класи пакета {@code pkg}. */
+    static boolean nestsPackage(File jar, String pkg) {
+        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(jar)) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> en = z.entries();
+            while (en.hasMoreElements()) {
+                java.util.zip.ZipEntry e = en.nextElement();
+                String n = e.getName();
+                if (!n.endsWith(".jar") || !(n.startsWith("META-INF/jars/") || n.startsWith("META-INF/jarjar/"))) continue;
+                try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(z.getInputStream(e))) {
+                    for (java.util.zip.ZipEntry ie; (ie = in.getNextEntry()) != null; ) {
+                        if (ie.getName().startsWith(pkg) && ie.getName().endsWith(".class")) return true;
+                    }
+                }
+            }
+        } catch (java.io.IOException e) {
+            // не читається
+        }
+        return false;
     }
 
     /** У jar є хоч один з цих файлів міксинів (у корені, як їх пише Mixin). */
@@ -2861,8 +3177,41 @@ public final class CrashAnalyzer {
         }
     }
 
+    /** «Mod soulsweapons requires projectile_damage 3.2.2+1.20.1», далі «Currently, projectile_damage is 3.2.3+1.20.1». */
+    private static final Pattern EXACT_DEP = Pattern.compile("Mod ([A-Za-z0-9_\\-]+) (?:requires|only supports) (?!minecraft |forge |neoforge |java )"
+            + "([A-Za-z0-9_\\-]+) ([0-9][^\\s]*)\\s*\\n\\s*Currently, [A-Za-z0-9_\\-]+ is (\\S+)");
+    private static final Pattern UPPER_DEP = Pattern.compile("Expected range: '[\\[(](?:([^,'\\])]*),)?([^,'\\])]+)[\\])]'");
+
+    /**
+     * 21.12.2026 (тікет #567, JoJo's Bizarre Modpack): Marium's Soulslike Weaponry 1.2.4 вимагає projectile_damage рівно
+     * 3.2.2+1.20.1, а в збірці 3.2.3+1.20.1, тобто новіша. Лаунчер казав «потрібна новіша версія» і радив оновити. Тут
+     * версія вища за верхню межу: потрібна старша. null: не вища або не розібрати (тоді як раніше).
+     */
+    private static Diagnosis depTooNew(String mod, String dep, String range, String have, File source) {
+        Matcher m = UPPER_DEP.matcher(range);
+        if (!m.find()) return null;
+        String low = m.group(1), up = m.group(2).trim();
+        int[] h = com.gummer.launcher.manage.McRange.parse(numbers(have)), u = com.gummer.launcher.manage.McRange.parse(numbers(up));
+        if (h == null || u == null) return null;
+        int c = com.gummer.launcher.manage.McRange.cmp(h, u);
+        boolean open = m.group().endsWith(")'"); // «[2.1.34,2.2)»: 2.2 вже зависока
+        if (c < 0 || c == 0 && !open) return null;
+        String need = low == null || low.trim().equals(up) ? up : m.group().substring("Expected range: '".length(), m.group().length() - 1);
+        Diagnosis d = new Diagnosis("depTooNew", Action.NONE, mod + " → " + dep + " " + need, source);
+        d.depId = dep;
+        d.depName = dep;
+        d.depVersion = have;
+        d.depNeed = need;
+        return d;
+    }
+
+    private static String numbers(String v) {
+        int plus = v.indexOf('+');
+        return (plus >= 0 ? v.substring(0, plus) : v).trim();
+    }
+
     private static Diagnosis withMod(Instance instance, Diagnosis d) {
-        if (d.detail != null && ("missingDep".equals(d.key) || "depTooOld".equals(d.key))) return withDependent(instance, d);
+        if (d.detail != null && ("missingDep".equals(d.key) || "depTooOld".equals(d.key) || "depTooNew".equals(d.key))) return withDependent(instance, d);
         if (d.detail == null || !("mixin".equals(d.key) || "modCrash".equals(d.key) || "modSuspect".equals(d.key)
                 || "modLoaderApi".equals(d.key) || "modBadFile".equals(d.key) || "modPinsLoader".equals(d.key)
                 || "modInvalidFile".equals(d.key))) return d;
@@ -2913,6 +3262,17 @@ public final class CrashAnalyzer {
                 int sp = dep.indexOf(' ');
                 out.depId = sp > 0 ? dep.substring(0, sp) : dep;
                 if ("depTooOld".equals(d.key)) out.depFile = providerOf(instance, out.depId);
+                if ("depTooNew".equals(d.key)) {
+                    // кнопки «Встановити попередню версію» залежності і «Вимкнути» мод, якому вона не підходить
+                    Diagnosis fix = new Diagnosis(d.key, Action.FIX_OTHER_MOD, out.detail, d.source, m.file, name);
+                    fix.depId = d.depId;
+                    fix.depFile = providerOf(instance, d.depId);
+                    String title = fix.depFile == null ? null : com.gummer.launcher.manage.ModInfo.of(fix.depFile).name;
+                    fix.depName = title != null ? title : d.depName;
+                    fix.depVersion = d.depVersion;
+                    fix.depNeed = d.depNeed;
+                    return fix;
+                }
                 return out;
             }
         } catch (RuntimeException ignored) {
@@ -3083,6 +3443,39 @@ public final class CrashAnalyzer {
 
     private static final String RELOADING = "Reloading ResourceManager";
 
+    /** «	jcraft:stand_type: jcraft_d4clt:d4c_love_train»: реєстр, потім предмет світу, якого в гравця немає. */
+    private static final Pattern MISSING_ENTRY = Pattern.compile("^\\s+[a-z0-9_.-]+:[a-z0-9_./-]+: ([a-z0-9_.-]+):[^\\s:]+\\s*$");
+    private static final String MISSING_ENTRIES = "Missing registry data for impl connection:";
+
+    /**
+     * 22.12.2026 (тікет #585, Forge 1.20.1, вхід у світ друга): моди гравця і світу різні. Forge мав показати вікно з
+     * переліком, але впав у ньому самому (NullPointerException у {@code ModMismatchDisconnectedScreen}), і гравець бачив
+     * «причину визначити не вдалось». Чиїх предметів бракує, Forge пише в лог перед відмовою: беремо звідти id модів.
+     */
+    static Diagnosis worldMods(String t, File source) {
+        if (!t.contains("ModMismatchDisconnectedScreen$MismatchInfoPanel")) return null;
+        java.util.Set<String> mods = new java.util.LinkedHashSet<String>();
+        int at = t.lastIndexOf(MISSING_ENTRIES);
+        if (at >= 0) {
+            String[] lines = t.substring(at).split("\n");
+            for (int i = 1; i < lines.length; i++) {
+                Matcher m = MISSING_ENTRY.matcher(lines[i]);
+                if (!m.matches()) break;
+                if (!"minecraft".equals(m.group(1)) && !"forge".equals(m.group(1))) mods.add(m.group(1));
+            }
+        }
+        StringBuilder names = new StringBuilder();
+        int n = 0;
+        for (String id : mods) {
+            if (n++ == 8) {
+                names.append("...");
+                break;
+            }
+            names.append(names.length() > 0 ? ", " : "").append(id);
+        }
+        return new Diagnosis("worldMods", Action.NONE, names.length() == 0 ? null : names.toString(), source);
+    }
+
     /** 07.12.2026 (тікет #284): помилка Vulkan («VK_ERROR_OUT_OF_DEVICE_MEMORY»). */
     static final Pattern VK_ERROR = Pattern.compile("VK_ERROR_[A-Z_]{3,}");
     /** 07.12.2026 (тікет #284): рядок стеку в рушії Vulkan гри 26.x. */
@@ -3137,6 +3530,17 @@ public final class CrashAnalyzer {
     static final Pattern SDL_APP_VERSION = Pattern.compile("SDL \\[SYSTEM\\]: App version: ([0-9][0-9A-Za-z.\\-]*)");
     /** 11.12.2026 (тікет #330): Intel HD Graphics 2000 чи 3000 (Sandy Bridge, 2011): OpenGL 3.1 і не вище. */
     static final Pattern SANDY_BRIDGE = Pattern.compile("Intel(?:\\(R\\))? HD Graphics [23]000\\b", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern BARE_INTEL = Pattern.compile("Intel(?:\\(R\\))? HD Graphics(?: Family)?", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * 22.12.2026 (тікет #592): Windows називає відеокарту просто «Intel(R) HD Graphics». Так підписані вбудовані відеокарти
+     * перших Core i і дешевих Pentium та Celeron, серед них ті, чий останній драйвер не дає Java OpenGL. Іншої в ПК немає.
+     */
+    static boolean bareIntel(java.util.List<String> adapters) {
+        for (String a : adapters) if (!BARE_INTEL.matcher(a.trim()).matches()) return false;
+        return !adapters.isEmpty();
+    }
 
     /** Відеокарта ПК (список Windows) чи текст логів називає Intel HD Graphics 2000 чи 3000. */
     static boolean sandyBridge(String t) {

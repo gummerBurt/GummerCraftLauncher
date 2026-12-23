@@ -63,6 +63,13 @@ public final class Friends {
          * лаунчер ({@link FriendHeads}: GummerCraft, якщо там є свій скін, інакше StalDayZ). {@code uuid}: для сервера скінів.
          */
         public String avatar = "", uuid = "";
+        /** 21.12.2026: час останнього особистого з цим другом у будь-який бік (с, час сервера), 0: не листувались або старий сервер. */
+        public long last;
+        /** 22.12.2026: останнє повідомлення для списку розмов: текст, чи це картинка, чи написав я, чи прочитано. */
+        public String lastText = "";
+        public boolean lastPic, lastMine, lastSeen;
+        /** 23.12.2026: вже не друг, але переписка залишилась: лише читання ({@link State#former}). */
+        public boolean former;
 
         Friend(String nick, boolean online, long seen, World world) {
             this.nick = nick;
@@ -75,6 +82,8 @@ public final class Friends {
     public static final class Request {
         public final String nick;
         public final long at;
+        /** 22.12.2026: скільки в нас спільних друзів. */
+        public int common;
 
         Request(String nick, long at) {
             this.nick = nick;
@@ -106,7 +115,7 @@ public final class Friends {
         /** етап 3 (свої запрошення): друг уже скачав збірку */
         public boolean downloaded;
 
-        Invite(String id, String nick, String pack, String packId, String mc, String loader, long created, long expires,
+        public Invite(String id, String nick, String pack, String packId, String mc, String loader, long created, long expires,
                String state, boolean online, World world) {
             this.id = id;
             this.nick = nick;
@@ -207,6 +216,39 @@ public final class Friends {
         public long wantUntil;
         /** 30.11.2026: моя аватарка для друзів ({@code gc}, {@code dz}, порожньо: сам лаунчер), див. {@link Friend#avatar}. */
         public String avatar = "";
+        /** 20.12.2026: мої приватні лоббі (останнє, куди прийшов, перше) і куди мене кличуть. */
+        public List<Party> parties = Collections.emptyList();
+        public List<Party.Call> partyIn = Collections.emptyList();
+        /** Номер найновішої події друзів у стрічці (лічильник на смузі). */
+        public long feedTop;
+        /** 21.12.2026: форум: тем з новими відповідями серед моїх підписок, до трьох таких тем і номер найновішої новини. */
+        public int forumUnread;
+        public List<Forum.Fresh> forumNew = Collections.emptyList();
+        public long newsTop;
+        /** 22.12.2026: прикраси: мітка моїх прав (міняється, коли щось видали чи забрали) і коли видали востаннє (с). */
+        public String cosmetics = "";
+        public long gift;
+        /** 23.12.2026: значки, здобуті за останні 14 днів. */
+        public List<Awards.Award> awards = Collections.emptyList();
+        /**
+         * 21.12.2026 (гаммер схвалив: «Автор дізнається про коментарі та вподобайки»): нові коментарі до моїх публікацій,
+         * скріншотів і на моїй стіні (сервер пам'ятає, що я вже бачив: {@link Hub#seen}), до яких номерів вони, і
+         * вподобайки за добу одним підсумком (null: немає).
+         */
+        public List<Mine> mineNew = Collections.emptyList();
+        public int mineTotal;
+        public long mineTopPub, mineTopShot, mineTopWall;
+        public MineLikes mineLikes;
+        /** 22.12.2026: нове в збірках і авторів, за якими стежу; хто проситься в мою картку «Шукаю гравців»; її номер (0: немає). */
+        public List<Plus.Fresh> followNew = Collections.emptyList();
+        public List<Plus.Ask> lfgAsks = Collections.emptyList();
+        public long lfgMine;
+        /** 22.12.2026: публічні лоббі: що нового для мене як господаря чи гостя. */
+        public Lobby.News lobby = Lobby.News.NONE;
+        /** 22.12.2026: я приховую «прочитано» (і сам його не бачу). */
+        public boolean hideRead;
+        /** 23.12.2026 (гаммер: «чати навіть з колишніми друзями видаляти не треба»): з ким є переписка, але вже не друзі. */
+        public List<Friend> former = Collections.emptyList();
 
         State(String me, long now, List<Friend> friends, List<Request> incoming, List<Request> outgoing,
               List<Invite> invitesIn, List<Invite> invitesOut) {
@@ -217,6 +259,12 @@ public final class Friends {
             this.outgoing = outgoing;
             this.invitesIn = invitesIn;
             this.invitesOut = invitesOut;
+        }
+
+        /** Моє приватне лоббі з цим номером або null. */
+        public Party party(String id) {
+            for (Party p : parties) if (p.id.equals(id)) return p;
+            return null;
         }
 
         /** Усього непрочитаних особистих повідомлень від друзів. */
@@ -348,11 +396,13 @@ public final class Friends {
             // 29.11.2026: у що я граю (друзі бачать «Грає на Main»), якщо гравець не вимкнув це в «Друзях»
             Playing pl = myPlaying;
             String playing = pl != null && showPlaying() ? pl.json() : "-";
-            JsonNode n = w == null ? api.social(l, "state", TIMEOUT_MS, "world", "-", "playing", playing)
+            JsonNode n = w == null ? api.social(l, "state", TIMEOUT_MS, "world", "-", "playing", playing, "party", "1")
                     : api.social(l, "state", TIMEOUT_MS, "world", w.address, "world_pack", w.pack, "world_mc", w.mc, "playing", playing,
-                    "world_to", worldTo());
+                    "world_to", worldTo(), "party", "1");
             byeSent = false;
-            set(parse(n), null);
+            State fresh = parse(n);
+            set(fresh, null);
+            Lobby.host(w, fresh); // 22.12.2026: світ відкрився, сервер ще не знає, чия це сторінка
             saveDisk(l.nick, n);
         } catch (ServerAccount.AccountException e) {
             // недійсний токен: ServerAccount уже забув вхід, список зникне
@@ -448,16 +498,23 @@ public final class Friends {
         return s;
     }
 
-    private static State parseState(JsonNode n) {
+    private static List<Friend> people(JsonNode arr) {
         List<Friend> friends = new ArrayList<Friend>();
-        for (JsonNode f : n.path("friends")) {
+        for (JsonNode f : arr) {
             JsonNode w = f.path("world");
             World world = w.isObject() && !w.path("address").asText("").isEmpty()
                     ? new World(w.path("address").asText(), w.path("pack").asText(""), w.path("mc").asText(""))
                     : null;
             friends.add(new Friend(f.path("nick").asText(""), f.path("online").asBoolean(false), f.path("seen").asLong(0), world));
             Friend fr = friends.get(friends.size() - 1);
+            Cosmetics.learn(fr.nick, Community.badgesOf(f.path("b"))); // рамка і шапка аватарки
             fr.unread = f.path("unread").asInt(0);
+            fr.last = f.path("last").asLong(0);
+            JsonNode lm = f.path("lm");
+            fr.lastText = lm.path("text").asText("");
+            fr.lastPic = lm.path("img").asBoolean(false);
+            fr.lastMine = lm.path("mine").asBoolean(false);
+            fr.lastSeen = lm.path("seen").asBoolean(false);
             fr.playing = Playing.of(f.path("playing"));
             fr.wantUntil = f.path("want").path("until").asLong(0);
             fr.wantWhere = f.path("want").path("where").asText("");
@@ -468,6 +525,12 @@ public final class Friends {
                 fr.uuid = java.util.UUID.nameUUIDFromBytes(("OfflinePlayer:" + fr.nick).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
             }
         }
+        return friends;
+    }
+
+    private static State parseState(JsonNode n) {
+        List<Friend> friends = people(n.path("friends")), former = people(n.path("former"));
+        for (Friend f : former) f.former = true;
         State s = new State(n.path("me").asText(""), n.path("now").asLong(System.currentTimeMillis() / 1000L),
                 Collections.unmodifiableList(friends), requests(n.path("incoming")), requests(n.path("outgoing")),
                 invites(n.path("invites_in"), "from"), invites(n.path("invites_out"), "to"));
@@ -475,7 +538,60 @@ public final class Friends {
         s.joinOut = joins(n.path("join_out"), "to");
         s.wantUntil = n.path("want").path("until").asLong(0);
         s.avatar = n.path("avatar").asText("");
+        s.parties = Party.list(n.path("parties"));
+        s.lobby = Lobby.News.of(n.path("lobby"));
+        s.partyIn = Party.calls(n.path("party_in"));
+        s.feedTop = n.path("feed_top").asLong(0);
+        s.forumUnread = n.path("forum_unread").asInt(0);
+        s.forumNew = Forum.fresh(n.path("forum_new"));
+        s.newsTop = n.path("news_top").asLong(0);
+        s.cosmetics = n.path("cos").path("v").asText("");
+        s.gift = n.path("cos").path("got").asLong(0);
+        s.awards = Awards.parse(n.path("aw"));
+        s.mineTotal = n.path("mine_total").asInt(0);
+        List<Mine> mine = new ArrayList<Mine>();
+        for (JsonNode m : n.path("mine_new")) mine.add(new Mine(m));
+        s.mineNew = Collections.unmodifiableList(mine);
+        s.mineTopPub = n.path("mine_top").path("c").asLong(0);
+        s.mineTopShot = n.path("mine_top").path("s").asLong(0);
+        s.mineTopWall = n.path("mine_top").path("w").asLong(0);
+        s.mineLikes = n.path("mine_likes").isObject() ? new MineLikes(n.path("mine_likes")) : null;
+        s.followNew = Plus.fresh(n.path("follow_new"));
+        s.lfgAsks = Plus.asks(n.path("lfg_asks"));
+        s.lfgMine = n.path("lfg_mine").asLong(0);
+        s.hideRead = n.path("hide_read").asBoolean(false);
+        s.former = Collections.unmodifiableList(former);
         return s;
+    }
+
+    /** Нові коментарі до одного мого: публікації ({@code pub}), скріншота ({@code shot}) чи на стіні ({@code wall}). */
+    public static final class Mine {
+        public final String kind, ref, title, nick, text;
+        /** Скільки нових; {@link #nick} і {@link #text} з останнього. */
+        public final int count;
+
+        Mine(JsonNode n) {
+            kind = n.path("k").asText("");
+            ref = n.path("ref").asText("");
+            title = n.path("title").asText("");
+            nick = n.path("nick").asText("");
+            text = n.path("text").asText("");
+            count = n.path("n").asInt(1);
+        }
+    }
+
+    /** Вподобайки за добу: скільки, на скількох публікаціях і скріншотах, і де їх найбільше. */
+    public static final class MineLikes {
+        public final int count, of;
+        public final String kind, ref, title;
+
+        MineLikes(JsonNode n) {
+            count = n.path("n").asInt(0);
+            of = n.path("of").asInt(1);
+            kind = n.path("k").asText("");
+            ref = n.path("ref").asText("");
+            title = n.path("title").asText("");
+        }
     }
 
     private static Boolean tri(JsonNode n) {
@@ -537,7 +653,11 @@ public final class Friends {
 
     private static List<Request> requests(JsonNode arr) {
         List<Request> out = new ArrayList<Request>();
-        for (JsonNode r : arr) out.add(new Request(r.path("nick").asText(""), r.path("at").asLong(0)));
+        for (JsonNode r : arr) {
+            Request q = new Request(r.path("nick").asText(""), r.path("at").asLong(0));
+            q.common = r.path("common").asInt(0);
+            out.add(q);
+        }
         return Collections.unmodifiableList(out);
     }
 
@@ -561,6 +681,12 @@ public final class Friends {
             n.put("now", now);
             n.remove("join_in");
             n.remove("join_out");
+            n.remove("parties");
+            n.remove("lobby");
+            n.remove("party_in");
+            n.remove("follow_new");
+            n.remove("lfg_asks");
+            n.remove("lfg_mine");
             if (n.path("want").path("until").asLong(0) <= now) n.remove("want");
             for (JsonNode fr : n.path("friends")) {
                 com.fasterxml.jackson.databind.node.ObjectNode o = (com.fasterxml.jackson.databind.node.ObjectNode) fr;

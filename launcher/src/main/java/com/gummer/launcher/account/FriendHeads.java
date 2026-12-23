@@ -298,6 +298,11 @@ public final class FriendHeads {
         return e == null ? null : e.face;
     }
 
+    /** Чи вже відомо, яке обличчя (чи що його немає): чекати більше нічого. */
+    public static boolean known(String uuid, String choice) {
+        return exec == null || uuid == null || uuid.isEmpty() || mem.containsKey(uuid.toLowerCase() + "|" + choiceOf(choice));
+    }
+
     private static void queue(final String key, final String uuid, final String choice) {
         ExecutorService x = exec;
         if (x == null || queued.putIfAbsent(key, Boolean.TRUE) != null) return;

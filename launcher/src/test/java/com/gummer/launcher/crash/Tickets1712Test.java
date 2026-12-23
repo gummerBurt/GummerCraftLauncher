@@ -99,6 +99,18 @@ public class Tickets1712Test {
         assertTrue(!CrashAnalyzer.horizonGlCrash(null, report));
     }
 
+    /** #616: той самий перехід на OpenGL, але драйвер упав без звіту; на Vulkan такий код не про стару відеокарту. */
+    @Test
+    public void ticket616() {
+        String gl = "Horizon renderer: trying OpenGL (Vulkan surface: Failed to create surface for any enabled backend: {})"
+                + "Horizon renderer: Intel(R) HD Graphics (Gl, IntegratedGpu) Horizon renderer: creating the pipelines";
+        assertTrue(CrashAnalyzer.horizonGlDriver(gl, -1073741819));
+        assertTrue(!CrashAnalyzer.horizonGlDriver(gl, 0));
+        assertTrue(!CrashAnalyzer.horizonGlDriver("Horizon renderer: AMD Radeon RX 6400 (Vulkan, DiscreteGpu)", -1073741819));
+        CrashAnalyzer.Diagnosis d = new CrashAnalyzer.Diagnosis("horizon", CrashAnalyzer.Action.NONE, "-5", null);
+        assertTrue(CrashDialog.titleOf(d), CrashDialog.titleOf(d).contains(" -5)") && !CrashDialog.titleOf(d).contains("  "));
+    }
+
     /** #472: «os error 448» дає кнопку «Відкрити лаунчер заново». */
     @Test
     public void ticket472() throws Exception {

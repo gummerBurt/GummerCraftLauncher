@@ -134,6 +134,9 @@ public class FlatBackgroundPanel extends JPanel {
         /** Скло смуги «Спільноти» (edgeGlass). */
         BufferedImage edge;
         String edgeFor;
+        /** Для чого скло смуги вже рахується у фоні (glassAhead). */
+        String edgeAsked;
+        boolean logoAsked;
 
         Scene(String key, Image background, boolean packBackground, Image logo, Properties layout) {
             this.key = key;
@@ -143,9 +146,15 @@ public class FlatBackgroundPanel extends JPanel {
             this.layout = layout;
         }
 
-        int bgDx() { return intOf(layout, "background.x"); }
-        int bgDy() { return intOf(layout, "background.y"); }
-        double bgScale() { return doubleOf(layout, "background.scale", 1.0); }
+        /**
+         * 22.12.2026: фон свій (InstanceArt), а не типу збірки: зсув у frame_forge, frame_neoforge і frame_vanilla підібрано
+         * під їхні картинки, а свій фон він зсував теж, і той самий інтерфейс виглядав по-різному (на NeoForge на 174 px).
+         */
+        boolean customBackground;
+
+        int bgDx() { return customBackground ? 0 : intOf(layout, "background.x"); }
+        int bgDy() { return customBackground ? 0 : intOf(layout, "background.y"); }
+        double bgScale() { return customBackground ? 1.0 : doubleOf(layout, "background.scale", 1.0); }
         int logoDx() { return intOf(layout, "logo.x"); }
         int logoDy() { return intOf(layout, "logo.y"); }
         double logoScale() { return doubleOf(layout, "logo.scale", 1.0); }
@@ -221,7 +230,12 @@ public class FlatBackgroundPanel extends JPanel {
                 paintBackground(k, current, 1.0F);
                 k.dispose();
             }
-            if (com.gummer.launcher.look.DevicePixels.waiting(this) && System.currentTimeMillis() - fadeStart < 200) return true;
+            // 23.12.2026: і розмите скло (меню та смуга праворуч). Знімок «як буде» робиться з previous = null, тож захист у
+            // paintGlass його не бачив, і скло нового фону рахувалось у потоці інтерфейсу: ривок 60-130 мс на кожній збірці
+            if ((com.gummer.launcher.look.DevicePixels.waiting(this) || !glassAhead(current)) && System.currentTimeMillis() - fadeStart < 400) {
+                com.gummer.launcher.look.Pacer.same();
+                return true;
+            }
             kicked = false;
             // 19.12.2026: вікно «як було» і «як буде» знімається перед першим кадром (тут уже вибрано збірку і оновлено
             // кнопки), і лише тоді починається відлік часу
@@ -294,6 +308,17 @@ public class FlatBackgroundPanel extends JPanel {
     private final long splashStart = System.currentTimeMillis();
     /** Де сплеш намальовано востаннє (для перемальовки і кліку). */
     private Rectangle splashBounds;
+    /** 23.12.2026: видимість напису 0..1. Край висунутої панелі спільноти різав його навпіл, тепер він під нею згасає. */
+    private float splashShow = 1.0F;
+
+    /** Крок напису; true, якщо його треба перемалювати. */
+    private boolean splashStep() {
+        boolean lite = com.gummer.launcher.look.LookTheme.LITE;
+        float to = splashBounds.x + splashBounds.width > com.gummer.launcher.dialog.CommunityDock.coverLeft(this) ? 0.0F : 1.0F;
+        if (splashShow == to) return to > 0 && !lite; // стоїть на місці: лише пульсація
+        splashShow = lite ? to : to > splashShow ? Math.min(to, splashShow + 0.2F) : Math.max(to, splashShow - 0.34F);
+        return true;
+    }
     private final Rectangle logoBounds = new Rectangle(LOGO_X, LOGO_Y, LOGO_W, LOGO_H);
     private Image logoImage;
     /** 16.12.2026: малює свої картинки гравця (look.UiPlace.paintDecor), null: немає редактора інтерфейсу. */
@@ -326,13 +351,13 @@ public class FlatBackgroundPanel extends JPanel {
         splashTimer = new Timer(33, e -> {
             // paintImmediately, а не repaint: інакше менеджер перемальовки зливає ділянку напису з ділянкою сяйва кнопки
             // в один великий прямокутник, і разом з ними щоразу перемальовувався список збірок
-            if (splashBounds != null && isShowing() && !com.gummer.launcher.look.DevicePixels.iconified(this)) paintImmediately(splashBounds);
+            if (splashBounds != null && isShowing() && !com.gummer.launcher.look.DevicePixels.iconified(this) && splashStep()) paintImmediately(splashBounds);
         });
         // клік по сплешу: наступний напис
         addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                if (splashBounds != null && splashBounds.contains(e.getPoint()) && splashes.length > 1 && customSplash() == null) {
+                if (splashBounds != null && splashShow > 0 && splashBounds.contains(e.getPoint()) && splashes.length > 1 && customSplash() == null) {
                     splashIndex = (splashIndex + 1) % splashes.length;
                     repaint(splashBounds);
                 }
@@ -343,7 +368,7 @@ public class FlatBackgroundPanel extends JPanel {
     @Override
     public void addNotify() {
         super.addNotify();
-        if (!com.gummer.launcher.look.LookTheme.LITE) splashTimer.start(); // спрощений режим: сплеш без пульсації
+        splashTimer.start(); // спрощений режим: сплеш без пульсації (splashStep)
         if (!prewarmHooked) {
             prewarmHooked = true;
             addComponentListener(new java.awt.event.ComponentAdapter() {
@@ -406,7 +431,7 @@ public class FlatBackgroundPanel extends JPanel {
                     Scene sc = new Scene(key, bg != null ? bg : defaultBackground, bg != null, null, layout);
                     if (sc.background == null || sc.background.getWidth(null) <= 0) continue;
                     Rectangle r = backgroundRect(sc, sc.background);
-                    final java.util.List<Object> gkey = java.util.Arrays.<Object>asList(sc.background, sc.bgGeometry() + "," + w + "x" + h + "," + side);
+                    final java.util.List<Object> gkey = java.util.Arrays.<Object>asList(sc.background, sc.bgGeometry() + "," + w + "x" + h + "," + side + themeStamp());
                     BufferedImage dev = com.gummer.launcher.look.DevicePixels.cached(sc.background,
                             com.gummer.launcher.look.DevicePixels.px(r.width, ds), com.gummer.launcher.look.DevicePixels.px(r.height, ds), false);
                     final BufferedImage glass = makeGlass(sc.background, dev, r, side, h);
@@ -509,6 +534,7 @@ public class FlatBackgroundPanel extends JPanel {
         Scene next = new Scene(key, background != null ? background : defaultBackground, background != null,
                 browser ? NO_LOGO : customLogo != null ? customLogo : logo != null ? logo : defaultLogo, layout);
         next.customLogo = !browser && customLogo != null;
+        next.customBackground = customBackground != null && !DESKTOP_LOOK.equals(key);
         if (user != null && user.length >= 6 && !browser) next.user = com.gummer.launcher.prefs.UiLayout.fullScene(user);
         next.fit = DESKTOP_LOOK.equals(key) ? nextFit : null;
         if (next.looksSame(current)) {
@@ -543,6 +569,20 @@ public class FlatBackgroundPanel extends JPanel {
         kicked = false;
         com.gummer.launcher.look.Pacer.start("glass-bg", this, this::fadeStep);
         repaint();
+    }
+
+    /**
+     * 23.12.2026: фон збірки, яку ось-ось виберуть (look.PackAhead), під розмір вікна наперед, у фоні: клік бере готовий.
+     */
+    public void ahead(Image background, double[] user) {
+        if (background == null || background.getWidth(null) <= 0 || !isShowing() || getWidth() <= 0 || getGraphicsConfiguration() == null) return;
+        Scene s = new Scene("default", background, true, null, new Properties());
+        s.customBackground = true;
+        if (user != null && user.length >= 6) s.user = com.gummer.launcher.prefs.UiLayout.fullScene(user);
+        Rectangle r = backgroundRect(s, background);
+        double ds = getGraphicsConfiguration().getDefaultTransform().getScaleX();
+        com.gummer.launcher.look.DevicePixels.prewarm(background, com.gummer.launcher.look.DevicePixels.px(r.width, ds),
+                com.gummer.launcher.look.DevicePixels.px(r.height, ds), false);
     }
 
     /** Налаштування вибраної збірки з frame_&lt;назва&gt;.properties (наприклад "wiki.url"), або null. Для адрес приймаються лише http(s). */
@@ -938,10 +978,15 @@ public class FlatBackgroundPanel extends JPanel {
         glassCache.clear();
     }
 
+    /** Світле і темне скло (22.12.2026): різні картинки. */
+    private static String themeStamp() {
+        return com.gummer.launcher.look.LookTheme.dark() ? ",dark" : "";
+    }
+
     private void paintGlass(Graphics2D g2, Scene scene, float alpha) {
         if (alpha <= 0.0F || getHeight() <= 0) return;
         BufferedImage glass = scene.glass;
-        String stamp = scene.bgGeometry() + "," + getWidth() + "x" + getHeight() + "," + sidebarW;
+        String stamp = scene.bgGeometry() + "," + getWidth() + "x" + getHeight() + "," + sidebarW + themeStamp();
         if (glass == null || !stamp.equals(scene.glassFor)) {
             // 16.11.2026: сцена створюється заново при кожному перемиканні, а розмите скло те саме: тримаємо кілька
             java.util.List<Object> key = java.util.Arrays.<Object>asList(scene.background, stamp);
@@ -962,6 +1007,65 @@ public class FlatBackgroundPanel extends JPanel {
         }
         g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.min(1.0F, alpha)));
         g2.drawImage(glass, 0, 0, null);
+    }
+
+    /**
+     * 23.12.2026: скло меню і смуги праворуч для сцени готове; інакше рахується у фоні, і перехід ще мить тримає старий
+     * вигляд. Лише з потоку інтерфейсу, коли якісний фон уже є.
+     */
+    private boolean glassAhead(final Scene s) {
+        if (s == null || s.background == null || getWidth() <= 0 || getHeight() <= 0) return true;
+        final Rectangle r = backgroundRect(s, s.background);
+        GraphicsConfiguration gc = getGraphicsConfiguration();
+        AffineTransform dt = gc != null ? gc.getDefaultTransform() : new AffineTransform();
+        double ds = dt.getScaleX() == dt.getScaleY() && dt.getShearX() == 0 && dt.getShearY() == 0 ? dt.getScaleX() : 1.0;
+        s.bgDev = com.gummer.launcher.look.DevicePixels.cachedQuick(s.background, com.gummer.launcher.look.DevicePixels.px(r.width, ds),
+                com.gummer.launcher.look.DevicePixels.px(r.height, ds), false, this);
+        if (com.gummer.launcher.look.DevicePixels.waiting(this)) return false;
+        boolean ready = true;
+        String stamp = s.bgGeometry() + "," + getWidth() + "x" + getHeight() + "," + sidebarW + themeStamp();
+        java.util.List<Object> key = java.util.Arrays.<Object>asList(s.background, stamp);
+        if (!(s.glass != null && stamp.equals(s.glassFor)) && !glassCache.containsKey(key)) {
+            glassLater(key, s.background, s.bgDev, r, sidebarW, getHeight());
+            ready = false;
+        }
+        final String edgeFor = edgeStampOf(s);
+        if (edge != null && edge.isShowing() && !(s.edge != null && edgeFor.equals(s.edgeFor))) {
+            ready = false;
+            if (!edgeFor.equals(s.edgeAsked)) {
+                s.edgeAsked = edgeFor;
+                final BufferedImage dev = s.bgDev;
+                final int h = getHeight(), w = getWidth();
+                GLASS.execute(() -> {
+                    final BufferedImage made;
+                    try {
+                        made = makeGlass(s.background, dev, r, EDGE_SPAN, h, w);
+                    } catch (RuntimeException | OutOfMemoryError e) {
+                        return; // порахується при першому показі, як раніше
+                    }
+                    SwingUtilities.invokeLater(() -> {
+                        s.edge = made;
+                        s.edgeFor = edgeFor;
+                    });
+                });
+            }
+        }
+        if (s.logo instanceof BufferedImage && !logoOpaque.containsKey(s.logo)) {
+            ready = false;
+            if (!s.logoAsked) {
+                s.logoAsked = true;
+                final Image logo = s.logo;
+                GLASS.execute(() -> {
+                    final double[] part = opaquePart(logo);
+                    SwingUtilities.invokeLater(() -> logoOpaque.putIfAbsent(logo, part));
+                });
+            }
+        }
+        return ready;
+    }
+
+    private String edgeStampOf(Scene s) {
+        return s.bgGeometry() + "," + getWidth() + "x" + getHeight() + themeStamp();
     }
 
     private static final java.util.Set<java.util.List<Object>> GLASS_PENDING = new java.util.HashSet<java.util.List<Object>>();
@@ -1008,6 +1112,21 @@ public class FlatBackgroundPanel extends JPanel {
         edge = c;
     }
 
+    /**
+     * 21.12.2026: відбиток того, що зараз намалює {@link #paintEdge} (сцена, її геометрія, розмір, перетікання фону і
+     * свій колір меню). Смуга спільноти тримає себе готовою картинкою і перераховує її, лише коли відбиток інший:
+     * кадри перетікання фону малюють смугу через paintImmediately, без repaint, тож лише repaint тут не вистачає.
+     */
+    public String edgeStamp() {
+        if (current == null) return "";
+        Color tint = com.gummer.launcher.look.UiPlace.chromeNow(true, new Color(0, 0, 0, 0));
+        return System.identityHashCode(current) + "|" + current.bgGeometry() + "|" + getWidth() + "x" + getHeight()
+                + "|" + (previous != null ? System.identityHashCode(previous) + ":" + fade : "-")
+                + "|" + (tint == null ? 0 : tint.getRGB()) + themeStamp()
+                + "|" + (current.edge != null ? System.identityHashCode(current.edge) : 0)
+                + "|" + (previous != null && previous.edge != null ? System.identityHashCode(previous.edge) : 0);
+    }
+
     /** Намалювати скло смуги шириною w; false: ще немає з чого (смуга малює суцільне тло). */
     public boolean paintEdge(Graphics2D g0, int w) {
         if (getWidth() < EDGE_SPAN || getHeight() <= 0 || w > EDGE_SPAN) return false;
@@ -1037,7 +1156,7 @@ public class FlatBackgroundPanel extends JPanel {
     }
 
     private BufferedImage edgeGlass(Scene scene) {
-        String stamp = scene.bgGeometry() + "," + getWidth() + "x" + getHeight();
+        String stamp = edgeStampOf(scene);
         if (scene.edge == null || !stamp.equals(scene.edgeFor)) {
             if (scene.background != null && scene.bgDev == null) return null; // фон ще не намальовано: за кадр буде
             Rectangle r = scene.background != null ? backgroundRect(scene, scene.background) : null;
@@ -1084,7 +1203,7 @@ public class FlatBackgroundPanel extends JPanel {
             }
         }
         Graphics2D bg = blurred.createGraphics();
-        bg.setColor(new Color(14, 14, 16, 175));
+        bg.setColor(new Color(14, 14, 16, com.gummer.launcher.look.LookTheme.dark() ? 218 : 175));
         bg.fillRect(0, 0, sidebarW, h);
         // ледь помітний відблиск згори скла
         bg.setPaint(new GradientPaint(0, 0, new Color(255, 255, 255, 18), 0, 260, new Color(255, 255, 255, 0)));
@@ -1147,24 +1266,27 @@ public class FlatBackgroundPanel extends JPanel {
     private Rectangle visibleLogoBounds() {
         Rectangle lb = logoBounds;
         if (!(logoImage instanceof BufferedImage)) return lb;
-        double[] f = logoOpaque.computeIfAbsent(logoImage, im -> {
-            BufferedImage bi = (BufferedImage) im;
-            int w = bi.getWidth(), h = bi.getHeight(), x0 = w, y0 = h, x1 = -1, y1 = -1;
-            for (int y = 0; y < h; y += 2) {
-                for (int x = 0; x < w; x += 2) {
-                    if ((bi.getRGB(x, y) >>> 24) > 40) {
-                        if (x < x0) x0 = x;
-                        if (x > x1) x1 = x;
-                        if (y < y0) y0 = y;
-                        if (y > y1) y1 = y;
-                    }
-                }
-            }
-            if (x1 < 0) return new double[]{0, 0, 1, 1};
-            return new double[]{x0 / (double) w, y0 / (double) h, (x1 + 1) / (double) w, (y1 + 1) / (double) h};
-        });
+        double[] f = logoOpaque.computeIfAbsent(logoImage, FlatBackgroundPanel::opaquePart);
         return new Rectangle((int) (lb.x + f[0] * lb.width), (int) (lb.y + f[1] * lb.height),
                 (int) ((f[2] - f[0]) * lb.width), (int) ((f[3] - f[1]) * lb.height));
+    }
+
+    /** Непрозора частина картинки, частки 0..1. Обхід пікселів великого логотипа це до 20 мс. */
+    private static double[] opaquePart(Image im) {
+        BufferedImage bi = (BufferedImage) im;
+        int w = bi.getWidth(), h = bi.getHeight(), x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (int y = 0; y < h; y += 2) {
+            for (int x = 0; x < w; x += 2) {
+                if ((bi.getRGB(x, y) >>> 24) > 40) {
+                    if (x < x0) x0 = x;
+                    if (x > x1) x1 = x;
+                    if (y < y0) y0 = y;
+                    if (y > y1) y1 = y;
+                }
+            }
+        }
+        if (x1 < 0) return new double[]{0, 0, 1, 1};
+        return new double[]{x0 / (double) w, y0 / (double) h, (x1 + 1) / (double) w, (y1 + 1) / (double) h};
     }
 
     /** Готовий напис (текст з тінню) у 2x, щоб пульс масштабував картинку цілком, а не кожну літеру окремо (без мерехтіння). */
@@ -1239,7 +1361,7 @@ public class FlatBackgroundPanel extends JPanel {
             splashBounds = null;
             return;
         }
-        g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.min(1.0F, alpha)));
+        g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.min(1.0F, alpha) * splashShow));
         BufferedImage img = splashImage(custom != null ? custom : splashes[splashIndex]);
         // плавна синусоїда без зламу (abs(sin) давав ривок унизу), період 1.6 с, розмах 5%
         double t = (System.currentTimeMillis() - splashStart) % SPLASH_PERIOD_MS / (double) SPLASH_PERIOD_MS;
@@ -1386,7 +1508,7 @@ public class FlatBackgroundPanel extends JPanel {
         if (!scene.customLogo && com.gummer.launcher.look.HorizonHero.wants(scene.layout)) {
             // 14.12.2026: напис Horizon малює лаунчер, ліворуч угорі правої частини, завжди правіше за бічну панель
             double ds = com.gummer.launcher.look.DevicePixels.scale(g2);
-            int left = sidebarW + 44 + (int) Math.round(scene.user[0] * getWidth()), top = 40 + (int) Math.round(scene.user[1] * getHeight());
+            int left = sidebarW + 44 + (int) Math.round(scene.user[0] * getWidth()), top = 64 + (int) Math.round(scene.user[1] * getHeight()); // 23.12.2026: нижче палітри в куті, вона закривала першу літеру
             BufferedImage hero = com.gummer.launcher.look.HorizonHero.render(getWidth() - 190 - left, getHeight() - 150 - top, ds);
             if (hero == null) return;
             int w = (int) Math.round(hero.getWidth() / ds), h = (int) Math.round(hero.getHeight() / ds);

@@ -28,7 +28,7 @@ public final class LauncherPrefs {
      * змінив інший лаунчер, перед записом береться його стан і поверх лише свої змінені ключі.
      */
     private static final java.util.Set<String> dirty = new java.util.HashSet<String>();
-    private static String seen = "";
+    private static volatile String seen = "";
 
     private LauncherPrefs() {
     }
@@ -76,32 +76,83 @@ public final class LauncherPrefs {
         save();
     }
 
+    private static final Object IO = new Object();
+    private static boolean pending, hooked;
+    private static final java.util.concurrent.ExecutorService WRITER = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "GummerCraft prefs writer");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /**
+     * 23.12.2026: запис у фоні. Кожен клік по розділу «Спільноти» писав файл у потоці інтерфейсу (10-30 мс на SSD, а на
+     * жорсткому диску чи під антивірусом більше), і це був ривок. Кілька змін поспіль ідуть одним записом; на виході з
+     * лаунчера і перед перезапуском дописується {@link #flush}.
+     */
     private static void save() {
-        if (file == null) return;
-        try {
-            if (file.isFile() && !stamp(file).equals(seen)) {
-                Object read = null;
-                try {
-                    read = MAPPER.readTree(file);
-                } catch (Exception e) {
-                    // інший лаунчер саме пише або файл зіпсовано: пишемо свій стан, як раніше
-                }
-                if (read instanceof ObjectNode) {
-                    ObjectNode disk = (ObjectNode) read;
-                    for (String k : dirty) {
-                        if (data.has(k)) disk.set(k, data.get(k));
-                        else disk.remove(k);
-                    }
-                    data = disk;
-                }
+        if (file == null || pending) return;
+        pending = true;
+        if (!hooked) {
+            hooked = true;
+            try {
+                Runtime.getRuntime().addShutdownHook(new Thread(LauncherPrefs::flush, "GummerCraft prefs flush"));
+            } catch (IllegalStateException e) {
+                // лаунчер уже закривається: встигне фоновий запис нижче або ні
             }
-            File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
-            MAPPER.writerWithDefaultPrettyPrinter().writeValue(tmp, data);
-            moveOver(tmp, file);
-            seen = stamp(file);
-            dirty.clear();
-        } catch (Exception e) {
-            log.log(Level.INFO, "Could not save launcher-ui.json", e);
+        }
+        WRITER.execute(LauncherPrefs::flush);
+    }
+
+    /** Дописати незбережене зараз. Стан читається під замком класу, а диск поза ним: читачі налаштувань не чекають. */
+    public static void flush() {
+        synchronized (IO) {
+            File to;
+            ObjectNode out;
+            java.util.Set<String> mine;
+            synchronized (LauncherPrefs.class) {
+                if (!pending || file == null) return;
+                pending = false;
+                to = file;
+                out = data.deepCopy();
+                mine = new java.util.HashSet<String>(dirty);
+                dirty.clear();
+            }
+            try {
+                if (to.isFile() && !stamp(to).equals(seen)) {
+                    Object read = null;
+                    try {
+                        read = MAPPER.readTree(to);
+                    } catch (Exception e) {
+                        // інший лаунчер саме пише або файл зіпсовано: пишемо свій стан, як раніше
+                    }
+                    if (read instanceof ObjectNode) {
+                        ObjectNode disk = (ObjectNode) read;
+                        put(out, mine, disk);
+                        out = disk;
+                        synchronized (LauncherPrefs.class) {
+                            ObjectNode now = disk.deepCopy();
+                            put(data, dirty, now); // змінене, поки читали файл
+                            data = now;
+                        }
+                    }
+                }
+                File tmp = new File(to.getParentFile(), to.getName() + ".tmp");
+                MAPPER.writerWithDefaultPrettyPrinter().writeValue(tmp, out);
+                moveOver(tmp, to);
+                seen = stamp(to);
+            } catch (Exception e) {
+                synchronized (LauncherPrefs.class) {
+                    dirty.addAll(mine); // наступний запис спробує ще раз
+                }
+                log.log(Level.INFO, "Could not save launcher-ui.json", e);
+            }
+        }
+    }
+
+    private static void put(ObjectNode from, java.util.Set<String> keys, ObjectNode to) {
+        for (String k : keys) {
+            if (from.has(k)) to.set(k, from.get(k));
+            else to.remove(k);
         }
     }
 

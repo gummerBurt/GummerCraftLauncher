@@ -25,8 +25,10 @@ public class RestartRequiredDialog extends JDialog {
     }
 
     private void initComponents() {
-        JPanel container = new JPanel();
-        JPanel buttons = new JPanel();
+        JPanel container = new JPanel(new BorderLayout());
+        container.setBorder(BorderFactory.createEmptyBorder(20, 22, 8, 22));
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        buttons.setBorder(BorderFactory.createEmptyBorder(6, 14, 16, 14));
 
         container.add(new JLabel(SharedLocale.tr("dialog.restartRequired.text")));
 

@@ -1,0 +1,159 @@
+/*
+ * Copyright (C) 2021-2026 GummerCraft <http://gummercraft.fun>
+ */
+package com.gummer.launcher.dialog;
+
+import com.gummer.launcher.account.Friends;
+import com.gummer.launcher.account.Party;
+import com.gummer.launcher.ui.UiHooks;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+import static com.skcraft.launcher.util.SharedLocale.tr;
+
+/**
+ * 22.12.2026 (гаммер вибрав: «Сповіщення з дією»): куди веде сповіщення, рядком «вид:що», тож клік і кнопки в історії
+ * працюють і після перезапуску лаунчера. Кнопки залежать від того, що є зараз: на заявку, яку вже прийнято, «Прийняти»
+ * немає, залишається «Відкрити».
+ */
+final class NoteAct {
+
+    /** Кнопка в рядку історії. */
+    static final class Button {
+        final String text;
+        final boolean main;
+        final Runnable run;
+
+        Button(String text, boolean main, Runnable run) {
+            this.text = text;
+            this.main = main;
+            this.run = run;
+        }
+    }
+
+    private NoteAct() {
+    }
+
+    private static String kind(String act) {
+        int i = act == null ? -1 : act.indexOf(':');
+        return i < 0 ? act == null ? "" : act : act.substring(0, i);
+    }
+
+    private static String ref(String act) {
+        int i = act == null ? -1 : act.indexOf(':');
+        return i < 0 ? "" : act.substring(i + 1);
+    }
+
+    /** Нове сповіщення про те саме замінює старе в історії (три листи від одного друга: один рядок). */
+    static boolean single(String act) {
+        String k = kind(act);
+        return "dm".equals(k) || "req".equals(k) || "party".equals(k) || "chat".equals(k) || "ask".equals(k) || "likes".equals(k) || "want".equals(k) || "lobby".equals(k);
+    }
+
+    static void open(String act) {
+        String r = ref(act);
+        switch (kind(act)) {
+            case "dm":
+                if (!CommunityDock.openMail(r)) account();
+                break;
+            case "req":
+            case "people":
+            case "want":
+                CommunityDock.openSection(CommunityDock.Section.PEOPLE);
+                break;
+            case "party":
+                PartyView.open(r.isEmpty() ? null : r);
+                break;
+            case "lobby":
+                LobbyView.openPage(r);
+                break;
+            case "ask":
+                CommunityDock.openSection(CommunityDock.Section.PARTY);
+                break;
+            case "pub":
+                CommunityDock.openPub(r);
+                break;
+            case "shot":
+                CommunityDock.openShotPage(r);
+                break;
+            case "likes": // «likes:pub:номер» чи «likes:shot:номер»
+                open(r);
+                break;
+            case "topic":
+                try {
+                    CommunityDock.openTopic(Long.parseLong(r));
+                } catch (NumberFormatException ignored) {
+                    // зіпсований запис історії
+                }
+                break;
+            case "wall":
+            case "player":
+                PlayerCard.open(CommunityDock.mainWindow(), r);
+                break;
+            case "chat":
+                CommunityDock.openChat();
+                break;
+            case "cos":
+                Wardrobe.open(CommunityDock.mainWindow(), null);
+                break;
+            case "awards":
+                AwardsWindow.open(CommunityDock.mainWindow(), null);
+                break;
+            case "news":
+                CommunityDock.openSection(CommunityDock.Section.NEWS);
+                break;
+            default:
+                account();
+        }
+    }
+
+    private static void account() {
+        Runnable r = UiHooks.openAccount;
+        if (r != null) r.run();
+    }
+
+    /** Кнопки для сповіщення зараз; порожньо, якщо вести нікуди. */
+    static List<Button> buttons(String act) {
+        final String r = ref(act);
+        Friends.State s = Friends.state();
+        List<Button> out = new ArrayList<Button>();
+        switch (kind(act)) {
+            case "":
+                return Collections.emptyList();
+            case "req":
+                if (s != null) for (Friends.Request q : s.incoming) if (q.nick.equalsIgnoreCase(r)) {
+                    out.add(new Button(tr("friends.accept"), true, () -> answer(r, true)));
+                    out.add(new Button(tr("friends.decline"), false, () -> answer(r, false)));
+                    return out;
+                }
+                out.add(new Button(tr("notify.act.open"), false, () -> PlayerCard.open(CommunityDock.mainWindow(), r)));
+                return out;
+            case "party":
+                if (s != null) for (final Party.Call c : s.partyIn) if (String.valueOf(c.id).equals(r)) {
+                    out.add(new Button(tr("community.party.join"), true, () -> CommunityDock.background(() -> {
+                        Party.answer(c.id, true);
+                        return null;
+                    }, x -> PartyView.open(c.id), CommunityDock::toastError)));
+                    out.add(new Button(tr("community.party.no"), false, () -> CommunityDock.background(() -> {
+                        Party.answer(c.id, false);
+                        return null;
+                    }, x -> {
+                    }, CommunityDock::toastError)));
+                }
+                return out;
+            case "dm":
+                out.add(new Button(tr("notify.act.reply"), true, () -> open(act)));
+                return out;
+            default:
+                out.add(new Button(tr("notify.act.open"), false, () -> open(act)));
+                return out;
+        }
+    }
+
+    private static void answer(final String nick, final boolean yes) {
+        CommunityDock.background(() -> Friends.act("answer", "nick", nick, "accept", yes ? "1" : "0"), x -> {
+        }, CommunityDock::toastError);
+    }
+}

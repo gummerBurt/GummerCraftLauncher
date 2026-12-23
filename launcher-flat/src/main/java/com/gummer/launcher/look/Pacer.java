@@ -99,6 +99,16 @@ public final class Pacer {
     private Pacer() {
     }
 
+    private static boolean same;
+
+    /**
+     * 23.12.2026: крок нічого не змінив (фон нової збірки ще готується): кадру не малювати. Раніше все вікно
+     * перемальовувалось щокадру, поки масштабувався фон, і саме цим його затримувало. Кличеться всередині кроку.
+     */
+    public static void same() {
+        same = true;
+    }
+
     /** Почати перехід {@code c}; кадри малюються одразу після кожного кроку. Викликати з потоку Swing. */
     public static void start(final String name, final JComponent c, final Step step) {
         start(name, c, step, null);
@@ -136,10 +146,13 @@ public final class Pacer {
                         go[0] = false;
                         return;
                     }
+                    same = false;
                     boolean more = step.step();
                     if (!more) {
                         go[0] = false;
                         c.putClientProperty(KEY, null);
+                    } else if (same) {
+                        return;
                     }
                     if (canvas.isShowing() && canvas.getWidth() > 0 && canvas.getHeight() > 0) {
                         long p0 = System.nanoTime();

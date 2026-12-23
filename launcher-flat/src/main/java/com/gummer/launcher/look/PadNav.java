@@ -662,12 +662,27 @@ public final class PadNav {
             return false;
         }
 
+        /** 23.12.2026: елемент під панеллю спільноти (фокус повернувся на «ЗАПУСК» після вікна): рамка поверх панелі зайва. */
+        private boolean covered(Component f, int x, int y) {
+            Container lp = getParent();
+            Component top = f;
+            while (top != null && top.getParent() != lp) top = top.getParent();
+            if (top == null) return false;
+            for (Component c : lp.getComponents()) { // спершу верхні
+                if (c == top) return false;
+                if (c != this && c.isVisible() && c.contains(x - c.getX(), y - c.getY())) return true;
+            }
+            return false;
+        }
+
         @Override
         protected void paintComponent(Graphics g) {
             if (!FocusVisible.on()) return;
             Component f = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
             if (f == null || !f.isShowing() || SwingUtilities.getWindowAncestor(f) != SwingUtilities.getWindowAncestor(this)) return;
             if (f instanceof JRootPane || f instanceof Window) return;
+            // 23.12.2026: у поля вводу своя рамка фокусу, друга всередині неї (чат після стрілок) зайва
+            if (f instanceof JTextComponent && ((JTextComponent) f).isEditable()) return;
             Rectangle r;
             if (f instanceof JTable && ((JTable) f).getSelectedRow() >= 0) {
                 JTable t = (JTable) f;
@@ -678,7 +693,7 @@ public final class PadNav {
             } else {
                 r = SwingUtilities.convertRectangle(f, ((JComponent) f).getVisibleRect(), this);
             }
-            if (r.isEmpty()) return;
+            if (r.isEmpty() || covered(f, r.x + r.width / 2, r.y + r.height / 2)) return;
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             Color accent = UIManager.getColor("Component.focusColor");

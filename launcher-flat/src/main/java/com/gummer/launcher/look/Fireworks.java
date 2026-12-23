@@ -44,6 +44,26 @@ public final class Fireworks extends JComponent {
     private long last = System.nanoTime();
     private Rectangle dirty = new Rectangle();
 
+    /** 23.12.2026: скільки залпів ще після цього (привітання з 10 000 гравців). */
+    private int more;
+
+    /** Привітання: чотири залпи по три ракети знизу вікна, обабіч і над вікном посередині. */
+    public static void party(JFrame frame) {
+        volley(frame.getRootPane(), 3);
+    }
+
+    private static void volley(JRootPane root, int more) {
+        if (running != null && running.isShowing()) return;
+        JLayeredPane lp = root.getLayeredPane();
+        int w = lp.getWidth(), h = lp.getHeight();
+        Fireworks f = new Fireworks(new Point(w / 2, h), w, h);
+        double shift = more % 2 == 0 ? 0 : 0.07;
+        double[][] at = {{0.16 + shift, 0.34 - shift}, {0.84 - shift, 0.28 + shift}, {0.5, 0.16}};
+        for (int i = 0; i < 3; i++) f.goal[i] = new double[]{w * at[i][0], h * at[i][1]};
+        f.more = more;
+        start(f, lp);
+    }
+
     private Fireworks(Point from, int w, int h) {
         this.from = from;
         this.goal = new double[][]{{w * 0.42, h * 0.36}, {w * 0.78, h * 0.30}, {w * 0.60, h * 0.40}};
@@ -65,7 +85,10 @@ public final class Fireworks extends JComponent {
         JRootPane root = SwingUtilities.getRootPane(c);
         if (root == null || running != null && running.isShowing()) return; // поки летять, нових не треба
         JLayeredPane lp = root.getLayeredPane();
-        Fireworks f = new Fireworks(SwingUtilities.convertPoint(c, c.getWidth() / 2, 0, lp), lp.getWidth(), lp.getHeight());
+        start(new Fireworks(SwingUtilities.convertPoint(c, c.getWidth() / 2, 0, lp), lp.getWidth(), lp.getHeight()), lp);
+    }
+
+    private static void start(Fireworks f, JLayeredPane lp) {
         f.setBounds(0, 0, lp.getWidth(), lp.getHeight());
         // 19.12.2026 (тест 160: «Поки летів салют підказок не було видно»): салют був у DRAG_LAYER, над підказками і
         // сповіщеннями (POPUP_LAYER). Тепер одразу під ними: над вікном і панеллю чату, але підказка лишається зверху
@@ -109,6 +132,8 @@ public final class Fireworks extends JComponent {
             if (p != null) {
                 p.remove(this);
                 p.repaint(dirty.x, dirty.y, dirty.width, dirty.height);
+                JRootPane root = SwingUtilities.getRootPane(p);
+                if (more > 0 && root != null && p.isShowing()) volley(root, more - 1);
             }
             return;
         }

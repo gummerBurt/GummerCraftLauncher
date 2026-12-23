@@ -64,7 +64,7 @@ public final class ModPages {
         }
         if (todo.isEmpty()) return out;
         Map<String, String> found = new HashMap<String, String>();
-        modrinth(new ArrayList<String>(todo.keySet()), found);
+        boolean modrinthOk = modrinth(new ArrayList<String>(todo.keySet()), found);
         Map<String, File> rest = new LinkedHashMap<String, File>();
         for (Map.Entry<String, File> e : todo.entrySet()) if (!found.containsKey(e.getKey())) rest.put(e.getKey(), e.getValue());
         boolean curseOk = rest.isEmpty() || curse(rest, found);
@@ -74,7 +74,7 @@ public final class ModPages {
             if (url != null) {
                 out.put(e.getValue(), url);
                 remember(e.getKey(), url);
-            } else if (curseOk && !Thread.currentThread().isInterrupted()) {
+            } else if (curseOk && modrinthOk && !Thread.currentThread().isInterrupted()) {
                 remember(e.getKey(), ""); // ніде немає (свій мод, приватна збірка); без відповіді CurseForge не записуємо
             }
         }
@@ -82,8 +82,71 @@ public final class ModPages {
         return out;
     }
 
-    /** Modrinth: sha1 -> версія -> проєкт -> https://modrinth.com/<тип>/<slug>. Збій мережі: нічого не знайдено. */
-    private static void modrinth(List<String> hashes, Map<String, String> found) {
+    /**
+     * 20.12.2026: які з цих sha1 (малі літери) справді опубліковано на Modrinth у проєкті, що пройшов модерацію. Адреса
+     * {@code cdn.modrinth.com} цього не доводить: файл чернетки, яку ніхто не перевіряв, теж лежить там.
+     *
+     * @throws java.io.IOException Modrinth не відповів: не знаємо, чи справжні файли
+     */
+    public static java.util.Set<String> published(java.util.Collection<String> sha1) throws java.io.IOException {
+        java.util.Set<String> out = new java.util.HashSet<String>();
+        List<String> todo = new ArrayList<String>();
+        for (String h : new java.util.LinkedHashSet<String>(sha1)) {
+            String k = known(h);
+            if (k != null && !k.isEmpty()) out.add(h);
+            else todo.add(h);
+        }
+        if (todo.isEmpty()) return out;
+        Map<String, String> found = new HashMap<String, String>();
+        if (!modrinth(todo, found) && !modrinth(todo, found)) throw new java.io.IOException("Modrinth did not answer, the mods cannot be verified");
+        for (Map.Entry<String, String> e : found.entrySet()) remember(e.getKey(), e.getValue());
+        save();
+        out.addAll(found.keySet());
+        return out;
+    }
+
+    /** Проєкт бачать усі (модерацію пройдено). Чернетка, відхилений чи на перевірці: ні. */
+    private static boolean open(JsonNode project) {
+        String s = project.path("status").asText("");
+        return s.equals("approved") || s.equals("archived") || s.equals("unlisted");
+    }
+
+    /**
+     * Мод, під який підроблено файл {@code jar} (його самого немає ні на Modrinth, ні на CurseForge): назва справжнього мода
+     * з таким самим id і назвою на одному з сайтів, або null. Це може бути і чесна власна переробка, тому лише попередження.
+     */
+    public static String pretends(File jar) throws InterruptedException {
+        ModInfo m = ModInfo.of(jar);
+        if (m == null || m.id == null || m.id.length() < 3 || !m.id.matches("[A-Za-z0-9_.-]+")) return null;
+        String name = plain(m.name);
+        java.util.Set<String> slugs = new java.util.LinkedHashSet<String>(java.util.Arrays.asList(m.id.toLowerCase(Locale.ROOT),
+                m.id.toLowerCase(Locale.ROOT).replace('_', '-')));
+        for (String slug : slugs) {
+            try {
+                JsonNode p = JSON.readTree(HttpRequest.get(new URL("https://api.modrinth.com/v2/project/" + slug)).execute()
+                        .expectResponseCode(200).returnContent().asString("UTF-8"));
+                String t = p.path("title").asText("");
+                if (open(p) && same(plain(t), name, plain(m.id))) return t;
+            } catch (java.io.IOException e) {
+                log.fine("Mod pages: no Modrinth project " + slug + ": " + e);
+            }
+        }
+        for (ModrinthBrowse.Hit h : CurseBrowse.searchMods(m.name == null || m.name.isEmpty() ? m.id : m.name, null, null)) {
+            if (h.slug != null && slugs.contains(h.slug.toLowerCase(Locale.ROOT)) && same(plain(h.title), name, plain(m.id))) return h.title;
+        }
+        return null;
+    }
+
+    static boolean same(String title, String name, String id) {
+        return !title.isEmpty() && (title.equals(name) || title.equals(id) || name.length() > 3 && title.startsWith(name));
+    }
+
+    private static String plain(String s) {
+        return s == null ? "" : s.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", "");
+    }
+
+    /** Modrinth: sha1 -> версія -> проєкт -> https://modrinth.com/<тип>/<slug>. false: збій мережі, знайдено не все. */
+    private static boolean modrinth(List<String> hashes, Map<String, String> found) {
         for (int from = 0; from < hashes.size(); from += 500) {
             List<String> chunk = hashes.subList(from, Math.min(hashes.size(), from + 500));
             try {
@@ -105,6 +168,7 @@ public final class ModPages {
                         .returnContent().asString("UTF-8"));
                 Map<String, String> pageOf = new HashMap<String, String>();
                 for (JsonNode p : projects) {
+                    if (!open(p)) continue;
                     String slug = p.path("slug").asText(""), type = p.path("project_type").asText("mod");
                     if (!slug.matches("[A-Za-z0-9._-]+") || !type.matches("[a-z]+")) continue;
                     pageOf.put(p.path("id").asText(""), "https://modrinth.com/" + type + "/" + slug);
@@ -115,12 +179,13 @@ public final class ModPages {
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                return;
+                return false;
             } catch (Exception e) {
                 log.info("Mod pages: Modrinth lookup failed: " + e);
-                return;
+                return false;
             }
         }
+        return true;
     }
 
     /** CurseForge за fingerprint (наш проксі): сторінка мода з даних файлу. true: CurseForge відповів. */

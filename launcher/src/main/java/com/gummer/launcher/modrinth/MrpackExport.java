@@ -87,6 +87,14 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
      * до 1.43.6 прибрав би незнайомий файл і написав би гравцеві «прибрано 1 файл».
      */
     public volatile boolean writeBuildId = true;
+    /**
+     * 20.12.2026: публікація в спільноті. Моди лише посиланнями: чого немає ні на Modrinth, ні на CurseForge, іде в
+     * {@link #skipped}, а не всередину файлу, і без відповіді сайтів експорт не вдається (інакше пропали б усі моди).
+     * Файли, яких сервер не приймає (архіви, програми, скрипти), з конфігів теж не кладуться.
+     */
+    public volatile boolean linksOnly;
+    /** Назва збірки у файлі, якщо вона не та, що в самої збірки (назва публікації у спільноті). */
+    public volatile String title;
     private volatile String status = "";
     private volatile double progress = -1;
 
@@ -116,6 +124,10 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
     }
 
     /** {завантажувач у форматі .mrpack, версія}, або null. */
+    public static String[] loaderOf(Instance instance) {
+        return loader(instance);
+    }
+
     static String[] loader(Instance instance) {
         if (instance.isMrpack()) {
             JsonNode i = MrpackPacks.info(instance);
@@ -189,6 +201,7 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
                     }
                 }
             } catch (IOException e) {
+                if (linksOnly) throw e;
                 // без інтернету: усі моди у файл (крім копій модпаків)
                 log.info("Modrinth is unavailable for export, mods go into the file: " + e);
             }
@@ -199,7 +212,7 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
         index.put("formatVersion", 1);
         index.put("game", "minecraft");
         index.put("versionId", "1");
-        index.put("name", instance.getTitle());
+        index.put("name", title == null || title.isEmpty() ? instance.getTitle() : title);
         index.put("summary", "GummerCraft Launcher");
         ArrayNode files = index.putArray("files");
         List<File[]> overrides = new ArrayList<File[]>(); // {файл, шлях у zip}
@@ -235,7 +248,7 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
                 o.putArray("downloads").add(k.path("url").asText());
                 o.put("fileSize", f.length());
                 sent.add(com.gummer.launcher.account.BuildId.normalName(f.getName()) + ":" + f.length());
-            } else if (fromPack) {
+            } else if (fromPack || linksOnly) {
                 skipped.add(f.getName());
             } else {
                 overrides.add(new File[]{f, new File("overrides/mods/" + f.getName())});
@@ -253,6 +266,7 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
             dirs.add("shaderpacks");
         }
         for (String d : dirs) collect(new File(content, d), "overrides/" + d, overrides);
+        if (linksOnly) overrides.removeIf(o -> badForHub(o[1].getPath()));
 
         // 5. запис у тимчасовий файл поруч, потім заміна (недописаний файл не лишиться)
         File part = new File(target.getPath() + ".part");
@@ -308,7 +322,7 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
      * 25.11.2026: моди поза Modrinth, які є на CurseForge точно цим файлом (fingerprint, потім sha1 з CurseForge, якщо
      * він там є). Без інтернету чи зі старим проксі: порожньо, моди підуть у файл.
      */
-    private Map<File, com.gummer.launcher.curseforge.CurseForge.FileInfo> curseForgeOf(Map<String, File> byHash, Map<File, JsonNode> known) {
+    private Map<File, com.gummer.launcher.curseforge.CurseForge.FileInfo> curseForgeOf(Map<String, File> byHash, Map<File, JsonNode> known) throws IOException {
         Map<File, com.gummer.launcher.curseforge.CurseForge.FileInfo> out = new HashMap<File, com.gummer.launcher.curseforge.CurseForge.FileInfo>();
         if (launcher == null) return out;
         Map<Long, File> byFp = new LinkedHashMap<Long, File>();
@@ -335,6 +349,7 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
                 out.put(f, i);
             }
         } catch (IOException | RuntimeException e) {
+            if (linksOnly) throw e instanceof IOException ? (IOException) e : new IOException(e);
             log.info("CurseForge lookup for export is unavailable, these mods go into the file: " + e);
             out.clear();
         } catch (InterruptedException e) {
@@ -342,6 +357,14 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
             out.clear();
         }
         return out;
+    }
+
+    /** Файл, через який сервер спільноти відхилив би всю збірку: заборонене розширення чи крапка або пробіл у кінці назви теки. */
+    static boolean badForHub(String path) {
+        String p = path.replace(File.separatorChar, '/');
+        if (com.gummer.launcher.account.Hub.BAD_FILE.matcher(p).find() || p.indexOf(':') >= 0) return true;
+        for (String part : p.split("/")) if (part.endsWith(".") || part.endsWith(" ")) return true;
+        return false;
     }
 
     private static void collect(File dir, String prefix, List<File[]> out) {

@@ -21,6 +21,7 @@ public class SelfRestart {
         java.util.List<String> command = bootstrapCommand();
         if (command == null) return false;
         try {
+            com.gummer.launcher.prefs.LauncherPrefs.flush(); // новий процес одразу читає налаштування
             new ProcessBuilder(command).directory(new File(System.getProperty("user.dir"))).start();
         } catch (IOException e) {
             Logger.getLogger(SelfRestart.class.getName()).log(Level.WARNING, "Failed to relaunch " + command, e);

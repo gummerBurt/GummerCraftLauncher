@@ -41,6 +41,11 @@ public class FlatBackgroundPanel3 extends JPanel {
         final int logoDx, logoDy;
         /** 14.12.2026: напис Horizon замість лого (look.HorizonHero, hero=horizon). */
         boolean hero;
+        /** 22.12.2026: логотип і фон з редактора інтерфейсу гравця (UiLayout.Look.scene). */
+        double[] user = com.gummer.launcher.prefs.UiLayout.plainScene();
+
+        double logoAngle() { return user.length > com.gummer.launcher.prefs.UiLayout.LOGO_ANGLE ? user[com.gummer.launcher.prefs.UiLayout.LOGO_ANGLE] : 0; }
+        boolean logoHidden() { return user.length > com.gummer.launcher.prefs.UiLayout.LOGO_HIDDEN && user[com.gummer.launcher.prefs.UiLayout.LOGO_HIDDEN] >= 0.5; }
 
         Scene(Image background, boolean packBackground, int backgroundDx, int backgroundDy, Image logo, int logoDx, int logoDy) {
             this.background = background;
@@ -54,7 +59,7 @@ public class FlatBackgroundPanel3 extends JPanel {
 
         boolean looksSame(Scene o) {
             return o != null && background == o.background && logo == o.logo && backgroundDx == o.backgroundDx && backgroundDy == o.backgroundDy
-                    && logoDx == o.logoDx && logoDy == o.logoDy;
+                    && logoDx == o.logoDx && logoDy == o.logoDy && java.util.Arrays.equals(user, o.user);
         }
     }
 
@@ -113,7 +118,10 @@ public class FlatBackgroundPanel3 extends JPanel {
                 paintScene(k, current, 1.0F);
                 k.dispose();
             }
-            if (com.gummer.launcher.look.DevicePixels.waiting(this) && System.currentTimeMillis() - fadeStart < 200) return true;
+            if (com.gummer.launcher.look.DevicePixels.waiting(this) && System.currentTimeMillis() - fadeStart < 200) {
+                com.gummer.launcher.look.Pacer.same();
+                return true;
+            }
             kicked = false;
             fadeNew = false; // 19.12.2026: картинки «як було» і «як буде», далі відлік часу (як у FlatBackgroundPanel)
             final Scene was = previous;
@@ -172,6 +180,11 @@ public class FlatBackgroundPanel3 extends JPanel {
 
     /** 17.11.2026: customBackground - свій фон копії збірки (InstanceArt), замість фону типу збірки; null - звичайний. */
     public void showPack(String packName, boolean animate, Image customBackground) {
+        showPack(packName, animate, customBackground, null, null);
+    }
+
+    /** 22.12.2026: user: логотип і фон з редактора інтерфейсу для цієї збірки, customLogo: свій логотип збірки; null: звичайні. */
+    public void showPack(String packName, boolean animate, Image customBackground, double[] user, Image customLogo) {
         Image background = null;
         Image logo = null;
         Properties layout = new Properties();
@@ -193,9 +206,13 @@ public class FlatBackgroundPanel3 extends JPanel {
         Scene next = new Scene(background != null ? background : defaultBackground, background != null,
                 intOf(layout, "background.x"), intOf(layout, "background.y"),
                 FlatBackgroundPanel.isBrowserLook(packName) ? FlatBackgroundPanel.NO_LOGO // 17.11.2026: сторінка Modrinth
-                        : logo != null ? logo : defaultLogo, intOf(layout, "logo.x"), intOf(layout, "logo.y"));
-        next.hero = com.gummer.launcher.look.HorizonHero.wants(layout);
-        if (next.looksSame(current)) return;
+                        : customLogo != null ? customLogo : logo != null ? logo : defaultLogo, intOf(layout, "logo.x"), intOf(layout, "logo.y"));
+        next.hero = customLogo == null && com.gummer.launcher.look.HorizonHero.wants(layout);
+        if (user != null && user.length >= 6 && !FlatBackgroundPanel.isBrowserLook(packName)) next.user = com.gummer.launcher.prefs.UiLayout.fullScene(user);
+        if (next.looksSame(current)) {
+            current = next;
+            return;
+        }
 
         if (!animate || com.gummer.launcher.look.LookTheme.LITE) {
             fadeTimer.stop();
@@ -216,6 +233,18 @@ public class FlatBackgroundPanel3 extends JPanel {
         fadeStart = System.currentTimeMillis();
         com.gummer.launcher.look.Pacer.start("library-bg", this, this::fadeStep);
         repaint();
+    }
+
+    /**
+     * 23.12.2026: фон збірки, яку ось-ось виберуть (look.PackAhead), під розмір вікна наперед, у фоні: клік бере готовий.
+     */
+    public void ahead(Image background, double[] user) {
+        if (background == null || background.getWidth(null) <= 0 || !isShowing() || getWidth() <= 0 || getGraphicsConfiguration() == null) return;
+        Scene s = new Scene(background, true, 0, 0, null, 0, 0);
+        if (user != null && user.length >= 6) s.user = com.gummer.launcher.prefs.UiLayout.fullScene(user);
+        double sx = getGraphicsConfiguration().getDefaultTransform().getScaleX(), sy = getGraphicsConfiguration().getDefaultTransform().getScaleY();
+        Rectangle b = bgRect(s, (int) Math.round(getWidth() * sx), (int) Math.round(sceneHeight() * sy), sx, sy);
+        com.gummer.launcher.look.DevicePixels.prewarm(background, b.width, b.height, false);
     }
 
     /** Налаштування вибраної збірки з frame_&lt;назва&gt;.properties (наприклад "wiki.url"), або null. Для адрес приймаються лише http(s). */
@@ -274,6 +303,146 @@ public class FlatBackgroundPanel3 extends JPanel {
         }
     }
 
+    /**
+     * 22.12.2026: інтерфейс збірки з іншого вигляду лаунчера (UiPlace.wholeScene): сцена до полиці без затемнень героя,
+     * логотип угорі по центру, як там. shelf: колір полиці з інтерфейсу (бокове меню автора) або null.
+     */
+    private boolean whole;
+    private Color shelf;
+    /** Де під верхньою панеллю починається сцена такого інтерфейсу. */
+    private int sceneTop;
+
+    public void setWhole(boolean on, int top, Color shelfColor) {
+        if (whole == on && sceneTop == top && Objects.equals(shelf, shelfColor)) return;
+        whole = on;
+        sceneTop = top;
+        shelf = shelfColor;
+        repaint();
+    }
+
+    private java.util.function.BiConsumer<Graphics2D, Component> decorPainter;
+
+    public void setDecorPainter(java.util.function.BiConsumer<Graphics2D, Component> p) {
+        decorPainter = p;
+        repaint();
+    }
+
+    /** Те, що закриває фон: усе вікно, а під чужим інтерфейсом лише до полиці (його панель задач стоїть на ній). */
+    private int sceneHeight() {
+        return whole ? Math.max(1, getHeight() - com.gummer.launcher.ui3.Ui.SHELF_H) : getHeight();
+    }
+
+    private void paintDecor(Graphics2D g2) {
+        if (decorPainter == null) return;
+        g2.setComposite(AlphaComposite.SrcOver);
+        decorPainter.accept(g2, this);
+    }
+
+    /** Фон гравця: масштаб і зсув поверх звичайного. */
+    private Rectangle bgRect(Scene s, int W, int H, double sx, double sy) {
+        int iw = s.background.getWidth(null), ih = s.background.getHeight(null);
+        double k = Math.max(W / (double) iw, H / (double) ih) * s.user[5];
+        int w = (int) Math.ceil(iw * k), h = (int) Math.ceil(ih * k);
+        double kl = k / sx; // зсув фону з frame_*.properties задано в пікселях картинки
+        int x = (W - w) / 2 + (int) Math.round(s.backgroundDx * kl * sx) + (int) Math.round(s.user[3] * W);
+        int y = (H - h) / 2 + (int) Math.round(s.backgroundDy * kl * sy) + (int) Math.round(s.user[4] * H);
+        return new Rectangle(Math.max(W - w, Math.min(0, x)), Math.max(H - h, Math.min(0, y)), w, h);
+    }
+
+    /** Де видно логотип сцени (без повороту), або null. */
+    private Rectangle logoRect(Scene s) {
+        if (s.logo == null || s.logo == FlatBackgroundPanel.NO_LOGO || s.logoHidden() || s.hero || !whole && logoSlot == null) return null;
+        Rectangle r = logoBounds.computeIfAbsent(s.logo, FlatBackgroundPanel3::opaqueBounds);
+        if (r.width <= 0 || r.height <= 0) return null;
+        int W = getWidth(), H = Math.max(1, getHeight() - com.gummer.launcher.ui3.Ui.SHELF_H);
+        if (whole) {
+            int sh = Math.max(1, H - sceneTop);
+            double k = Math.min(1.0, Math.min(Math.min(440, W - 64) / (double) r.width, Math.min(104, sh / 5.0) / r.height)) * s.user[2];
+            int w = Math.max(1, (int) Math.round(r.width * k)), h = Math.max(1, (int) Math.round(r.height * k));
+            int cx = W / 2 + (int) Math.round(s.user[0] * W), cy = sceneTop + 6 + (int) Math.round(h / s.user[2] / 2) + (int) Math.round(s.user[1] * sh);
+            return new Rectangle(cx - w / 2, cy - h / 2, w, h);
+        }
+        double k = Math.min(1.0, Math.min(logoSlot.width / (double) r.width, logoSlot.height / (double) r.height)) * s.user[2];
+        int w = Math.max(1, (int) Math.round(r.width * k)), h = Math.max(1, (int) Math.round(r.height * k));
+        return new Rectangle(logoSlot.x + (int) Math.round(s.user[0] * W), logoSlot.y + logoSlot.height - h + (int) Math.round(s.user[1] * H), w, h);
+    }
+
+    /** Логотип і фон збірки, яку видно, для редактора інтерфейсу гравця (як у FlatBackgroundPanel2). */
+    public com.gummer.launcher.look.UiPlace.Scenery scenery() {
+        return new com.gummer.launcher.look.UiPlace.Scenery() {
+            @Override
+            public Rectangle logoBounds(Component in) {
+                Rectangle l = logoRect(current);
+                if (l == null) return null;
+                l = com.gummer.launcher.look.UiPlace.turned(l, current.logoAngle(), l.getCenterX(), l.getCenterY());
+                return SwingUtilities.convertRectangle(FlatBackgroundPanel3.this, l, in);
+            }
+
+            @Override
+            public void moveLogo(int dx, int dy) {
+                double[] u = current.user;
+                int h = Math.max(1, getHeight() - com.gummer.launcher.ui3.Ui.SHELF_H - (whole ? sceneTop : 0));
+                u[0] = limit(u[0] + dx / (double) Math.max(1, getWidth()), -1, 1);
+                u[1] = limit(u[1] + dy / (double) h, -1, 1);
+                still();
+            }
+
+            @Override
+            public void scaleLogo(double factor) {
+                current.user[2] = limit(current.user[2] * factor, com.gummer.launcher.prefs.UiLayout.LOGO_MIN, com.gummer.launcher.prefs.UiLayout.LOGO_MAX);
+                still();
+            }
+
+            @Override
+            public void moveBackground(int dx, int dy) {
+                int W = Math.max(1, getWidth()), H = sceneHeight();
+                double[] u = current.user;
+                Rectangle before = bgRect(current, W, H, 1, 1);
+                u[3] = limit(u[3] + dx / (double) W, -1, 1);
+                u[4] = limit(u[4] + dy / (double) H, -1, 1);
+                // фон упирається в край: не копити зсув, який нічого не міняє
+                Rectangle after = bgRect(current, W, H, 1, 1);
+                u[3] -= (dx - (after.x - before.x)) / (double) W;
+                u[4] -= (dy - (after.y - before.y)) / (double) H;
+                still();
+            }
+
+            @Override
+            public void scaleBackground(double factor) {
+                current.user[5] = limit(current.user[5] * factor, 1.0, com.gummer.launcher.prefs.UiLayout.BG_MAX);
+                still();
+            }
+
+            @Override
+            public double[] values() {
+                return current.user.clone();
+            }
+
+            @Override
+            public void setValues(double[] v) {
+                current.user = v != null && v.length >= 6 ? com.gummer.launcher.prefs.UiLayout.fullScene(v) : com.gummer.launcher.prefs.UiLayout.plainScene();
+                still();
+            }
+        };
+    }
+
+    private static double limit(double v, double min, double max) {
+        return Math.max(min, Math.min(max, v));
+    }
+
+    /** Перехід, що ще йде, закінчити одразу і показати нові значення. */
+    private void still() {
+        if (previous != null) {
+            fadeTimer.stop();
+            com.gummer.launcher.look.Pacer.stop(this);
+            stills.end();
+            previous = null;
+            fadeNew = false;
+            fade = 1.0F;
+        }
+        repaint();
+    }
+
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = (Graphics2D) g.create();
@@ -296,6 +465,18 @@ public class FlatBackgroundPanel3 extends JPanel {
             // згори: під верхню панель
             g2.setPaint(new GradientPaint(0, 0, new Color(0, 0, 0, 170), 0, 150, new Color(0, 0, 0, 0)));
             g2.fillRect(0, 0, W, 150);
+            if (whole) {
+                g2.setColor(bg);
+                g2.fillRect(0, shelfTop, W, H - shelfTop);
+                if (shelf != null) {
+                    g2.setColor(shelf);
+                    g2.fillRect(0, shelfTop, W, H - shelfTop);
+                }
+                if (previous != null) paintLogo3(g2, previous, 1.0F - fade);
+                paintLogo3(g2, current, previous != null ? fade : 1.0F);
+                paintDecor(g2);
+                return;
+            }
             // ліворуч: під текст героя
             int heroW = (int) (W * 0.68);
             g2.setPaint(new GradientPaint(0, 0, new Color(0, 0, 0, 190), heroW, 0, new Color(0, 0, 0, 0)));
@@ -309,6 +490,7 @@ public class FlatBackgroundPanel3 extends JPanel {
 
             if (previous != null) paintLogo3(g2, previous, 1.0F - fade);
             paintLogo3(g2, current, previous != null ? fade : 1.0F);
+            paintDecor(g2);
         } finally {
             g2.dispose();
         }
@@ -324,16 +506,12 @@ public class FlatBackgroundPanel3 extends JPanel {
         java.awt.geom.AffineTransform at = g2.getTransform();
         boolean plain = at.getShearX() == 0 && at.getShearY() == 0 && at.getScaleX() > 0 && at.getScaleY() > 0;
         double sx = plain ? at.getScaleX() : 1, sy = plain ? at.getScaleY() : 1;
-        int W = (int) Math.round(getWidth() * sx), H = (int) Math.round(getHeight() * sy);
-        double k = Math.max(W / (double) iw, H / (double) ih);
-        int w = (int) Math.ceil(iw * k), h = (int) Math.ceil(ih * k);
+        int W = (int) Math.round(getWidth() * sx), H = (int) Math.round(sceneHeight() * sy);
+        Rectangle place = bgRect(s, W, H, sx, sy);
+        int w = place.width, h = place.height;
         // 16.11.2026: кроки навпіл + бікубічний замість getScaledInstance (той стояв у потоці інтерфейсу), спільний кеш
         java.awt.image.BufferedImage img = com.gummer.launcher.look.DevicePixels.cachedQuick(image, w, h, false, com.gummer.launcher.look.DevicePixels.target(this, sx));
-        double kl = k / sx; // зсув фону з frame_*.properties задано в пікселях картинки
-        int x = (W - w) / 2 + (int) Math.round(s.backgroundDx * kl * sx);
-        int y = (H - h) / 2 + (int) Math.round(s.backgroundDy * kl * sy);
-        x = Math.max(W - w, Math.min(0, x));
-        y = Math.max(H - h, Math.min(0, y));
+        int x = place.x, y = place.y;
         Graphics2D d = (Graphics2D) g2.create();
         try {
             d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.min(1.0F, alpha)));
@@ -347,7 +525,7 @@ public class FlatBackgroundPanel3 extends JPanel {
                     d.drawImage(img, x, y, null);
                 }
             } else {
-                d.drawImage(img, x, y, getWidth() * w / Math.max(1, W), getHeight() * h / Math.max(1, H), null);
+                d.drawImage(img, x, y, getWidth() * w / Math.max(1, W), sceneHeight() * h / Math.max(1, H), null);
             }
         } finally {
             d.dispose();
@@ -369,8 +547,10 @@ public class FlatBackgroundPanel3 extends JPanel {
 
     private void paintLogo3(Graphics2D g2, Scene s, float alpha) {
         Image image = s.logo;
-        if (image == null || alpha <= 0.0F || logoSlot == null) return;
-        if (stills.taking()) { // логотипи двох збірок перетікають не так, як фон: їхнє місце наживо
+        if (image == null || alpha <= 0.0F || logoSlot == null && !whole) return;
+        Rectangle at = logoRect(s);
+        if (!s.hero && at == null) return;
+        if (stills.taking() && !whole) { // логотипи двох збірок перетікають не так, як фон: їхнє місце наживо
             Rectangle zone = new Rectangle(logoSlot);
             zone.grow(3, 3);
             stills.live(zone);
@@ -378,19 +558,23 @@ public class FlatBackgroundPanel3 extends JPanel {
         if (s.hero) {
             // 14.12.2026: напис Horizon у слоті героя, притиснутий до лівого нижнього кута, цілим кроком пікселя
             double hds = com.gummer.launcher.look.DevicePixels.scale(g2);
-            java.awt.image.BufferedImage hero = com.gummer.launcher.look.HorizonHero.render(logoSlot.width, logoSlot.height, hds);
+            // 22.12.2026: сцена з чужого вигляду: слота героя немає, напис по центру вгорі, як інші логотипи
+            int sh = Math.max(1, getHeight() - com.gummer.launcher.ui3.Ui.SHELF_H - sceneTop);
+            Rectangle slot = whole ? new Rectangle(0, 0, Math.max(1, Math.min(440, getWidth() - 64)), Math.max(1, Math.min(116, sh / 4))) : logoSlot;
+            java.awt.image.BufferedImage hero = com.gummer.launcher.look.HorizonHero.render(slot.width, slot.height, hds);
             if (hero == null) return;
             int hw = (int) Math.round(hero.getWidth() / hds), hh = (int) Math.round(hero.getHeight() / hds);
             g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.min(1.0F, alpha)));
-            com.gummer.launcher.look.DevicePixels.draw(g2, hero, logoSlot.x, logoSlot.y + logoSlot.height - hh, hw, hh);
+            com.gummer.launcher.look.DevicePixels.draw(g2, hero, whole ? (getWidth() - hw) / 2 : slot.x, whole ? sceneTop + 16 : slot.y + slot.height - hh, hw, hh);
             return;
         }
         Rectangle r = logoBounds.computeIfAbsent(image, FlatBackgroundPanel3::opaqueBounds);
         if (r.width <= 0 || r.height <= 0) return;
-        double k = Math.min(1.0, Math.min(logoSlot.width / (double) r.width, logoSlot.height / (double) r.height));
-        int w = (int) Math.round(r.width * k), h = (int) Math.round(r.height * k);
-        int x = logoSlot.x;
-        int y = logoSlot.y + logoSlot.height - h;
+        int x = at.x, y = at.y, w = at.width, h = at.height;
+        if (s.logoAngle() != 0) {
+            g2 = (Graphics2D) g2.create();
+            g2.rotate(Math.toRadians(s.logoAngle()), at.getCenterX(), at.getCenterY());
+        }
         g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.min(1.0F, alpha)));
         // 16.11.2026: логотип масштабується один раз під розмір і масштаб екрана, а не на кожному кадрі
         double ds = com.gummer.launcher.look.DevicePixels.scale(g2);

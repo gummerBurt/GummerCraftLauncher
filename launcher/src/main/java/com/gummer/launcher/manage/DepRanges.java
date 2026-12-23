@@ -106,6 +106,20 @@ final class DepRanges {
         return id != null && !id.equals(slug) && id.startsWith("fabric-") && id.matches(".*-v[0-9]+$");
     }
 
+    /** 21.12.2026 (тікет #567): умови інших увімкнених модів тієї ж теки на мод {@code jar} (за його id). */
+    static List<Cond> onJar(File jar, String loader, String game) {
+        List<Cond> out = new ArrayList<Cond>();
+        ModInfo own = ModInfo.of(jar).forLoader(loader, game);
+        File[] files = jar.getParentFile() == null ? null : jar.getParentFile().listFiles();
+        if (own.id == null || files == null) return out;
+        for (File f : files) {
+            String n = f.getName().toLowerCase(Locale.ROOT);
+            if (!f.isFile() || !n.endsWith(".jar") || n.startsWith(".") || f.equals(jar)) continue;
+            for (Cond c : of(ModInfo.of(f), f, loader, game)) if (own.id.equalsIgnoreCase(c.id)) out.add(c);
+        }
+        return out;
+    }
+
     /** Перша умова, якій версія точно не підходить, або null. */
     static Cond rejecting(List<Cond> conds, String version) {
         for (Cond c : conds) if (Boolean.FALSE.equals(c.accepts(version))) return c;

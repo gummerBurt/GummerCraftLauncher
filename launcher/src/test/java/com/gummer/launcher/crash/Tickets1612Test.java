@@ -78,6 +78,26 @@ public class Tickets1612Test {
         assertTrue(d.key, !"modBadFile".equals(d.key));
     }
 
+    /** 23.12.2026 (тест 1.47): новішого Fabric Loader хоче мод, вкладений у Sodium; словами Fabric цього не пише. */
+    @Test
+    public void nestedModNeedsLoader() throws Exception {
+        Instance i = instance();
+        String log = "[05:03:25] [main/INFO]: Loading Minecraft 26.4.1 with Fabric Loader 0.19.3\n"
+                + "[05:03:25] [main/WARN]: Mod resolution failed\n"
+                + "[05:03:25] [main/INFO]: Immediate reason: [HARD_DEP sodium 0.9.4+mc26.4 {depends fabric-block-getter-api-v2 @ [*]}, "
+                + "HARD_DEP_NO_CANDIDATE fabric-block-getter-api-v2 2.0.15+42ae23a1a2 {depends fabricloader @ [>=0.20.0]}]\n"
+                + "net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible with the game or each other!\n"
+                + "A potential solution has been determined, this may resolve your problem:\n"
+                + " - Replace mod 'Sodium' (sodium) 0.9.4+mc26.4 with any version that is compatible with:\n";
+        CrashAnalyzer.Diagnosis d = CrashAnalyzer.analyze(i, System.currentTimeMillis() - 1000, log, 1);
+        assertEquals("loaderTooOld", d.key);
+        assertEquals("fabric", d.loader);
+        assertEquals("0.20.0", d.loaderNeed);
+        // модлоадер уже новий: причина інша
+        d = CrashAnalyzer.analyze(i, System.currentTimeMillis() - 1000, log.replace("Loader 0.19.3", "Loader 0.20.1"), 1);
+        assertTrue(d.key, !"loaderTooOld".equals(d.key));
+    }
+
     /** #453: Horizon без потрібного мода не запускається зовсім, рядок з game-console.log. */
     @Test
     public void ticket453() throws Exception {

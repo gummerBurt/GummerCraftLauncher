@@ -7,7 +7,6 @@ package com.gummer.launcher.dialog;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.auth.OfflineSession;
 import com.skcraft.launcher.auth.Session;
-import com.skcraft.launcher.swing.FormPanel;
 import com.skcraft.launcher.swing.SwingHelper;
 import com.skcraft.launcher.util.SharedLocale;
 import java.awt.*;
@@ -18,20 +17,11 @@ import lombok.NonNull;
 
 public class OfflineLoginDialog extends JDialog {
 
-    FormPanel formPanel = new FormPanel();
-
     @Getter private Session session;
 
     private final JTextField usernameText = new JTextField();
-    private final JButton loginButton = new JButton(SharedLocale.tr("accounts.local.add"));
+    private final JButton loginButton = new JButton(SharedLocale.tr("loginOffline.add"));
     private final JButton cancelButton = new JButton(SharedLocale.tr("button.cancelsm"));
-
-    private final FormPanel formInfoPanel = new FormPanel();
-    private final FormPanel formInputPanel = new FormPanel();
-    private final JPanel buttonsPanel = new JPanel(new FlowLayout(FlowLayout.CENTER));
-
-    private final JLabel loginTitle = new JLabel(SharedLocale.tr("loginOffline.name_title"));
-    private final JLabel formInfoLabel = new JLabel(SharedLocale.tr("accounts.local.note"));
 
     public OfflineLoginDialog(Window owner, @NonNull Launcher launcher) {
         super(owner, ModalityType.DOCUMENT_MODAL);
@@ -40,7 +30,7 @@ public class OfflineLoginDialog extends JDialog {
         setTitle(SharedLocale.tr("loginOffline.title"));
         initComponents();
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
-        setMinimumSize(new Dimension(380, 0));
+        com.gummer.launcher.ui.UiHooks.skin(this);
         setResizable(false);
         pack();
         setLocationRelativeTo(owner);
@@ -55,39 +45,27 @@ public class OfflineLoginDialog extends JDialog {
     }
 
     private void initComponents() {
-        // global styling
-        formInfoLabel.putClientProperty("FlatLaf.styleClass", "large");
-        loginTitle.putClientProperty("FlatLaf.styleClass", "h1");
-        loginTitle.setHorizontalAlignment(SwingConstants.CENTER);
+        JLabel head = new JLabel(SharedLocale.tr("loginOffline.head"));
+        head.setFont(head.getFont().deriveFont(Font.BOLD, 18f));
+        usernameText.setFont(usernameText.getFont().deriveFont(Font.BOLD, 18f));
+        usernameText.putClientProperty("JTextField.placeholderText", SharedLocale.tr("loginOffline.example"));
+        JLabel note = new JLabel("<html><div style='width:270px'>" + SharedLocale.tr("loginOffline.note") + "</div></html>");
+        note.setFont(note.getFont().deriveFont(12.5f));
+        java.awt.Color dim = UIManager.getColor("Label.disabledForeground");
+        if (dim != null) note.setForeground(dim);
+        loginButton.setFont(loginButton.getFont().deriveFont(Font.BOLD, 14f));
+        cancelButton.setFont(cancelButton.getFont().deriveFont(Font.BOLD, 13f));
 
-        // style button and inputs
-        loginButton.setFont(loginButton.getFont().deriveFont(Font.BOLD, 17));
-        usernameText.setFont(usernameText.getFont().deriveFont(Font.BOLD, 28));
-        usernameText.setHorizontalAlignment(JTextField.CENTER);
-        usernameText.setColumns(15);
-        usernameText.setEditable(true);
-
-        // setup input form
-        formInputPanel.addRow(loginTitle);
-        formInputPanel.addRow(Box.createVerticalStrut(2));
-        formInputPanel.addRow(usernameText);
-
-        // setup description panel
-        formInfoPanel.addRow(formInfoLabel);
-        formInfoPanel.addRow(Box.createVerticalStrut(2));
-
-        // setup buttons panel
-        buttonsPanel.setBorder(BorderFactory.createEmptyBorder(0, 13, 20, 23));
-        buttonsPanel.add(loginButton);
-        //buttonsPanel.addElement(cancelButton);
-
-        // build main form panel
-        formPanel.addRow(formInputPanel);
-        formPanel.addRow(formInfoPanel);
-
-        // build window container
-        add(formPanel, BorderLayout.CENTER);
-        add(buttonsPanel, BorderLayout.SOUTH);
+        JPanel p = new JPanel(new net.miginfocom.swing.MigLayout("insets 20 22 18 22, wrap 1, gap 0 12", "[360!,fill]", ""));
+        p.add(head);
+        p.add(usernameText, "h 44!");
+        p.add(note);
+        JPanel row = new JPanel(new net.miginfocom.swing.MigLayout("insets 4 0 0 0, gap 8 0, alignx right", "", ""));
+        row.setOpaque(false);
+        row.add(cancelButton, "h 36!");
+        row.add(loginButton, "h 36!");
+        p.add(row);
+        add(p, BorderLayout.CENTER);
 
         // set selection to login button
         getRootPane().setDefaultButton(loginButton);

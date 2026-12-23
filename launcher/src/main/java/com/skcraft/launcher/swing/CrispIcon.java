@@ -18,7 +18,17 @@ import java.awt.image.BufferedImage;
  * і в {@link #paintIcon} готує картинку одразу у фізичному розмірі (усереднення при стисканні, найближчий піксель
  * при збільшенні, щоб піксель-арт лишався різким), а малює її з одиничним масштабом по цілому пікселю.</p>
  */
-public class CrispIcon implements Icon {
+public class CrispIcon implements SizedIcon {
+
+    /** Іконка потрібного розміру, чітка на будь-якому масштабі екрана; невідома спершу стає картинкою. */
+    public static Icon sized(Icon i, int w, int h) {
+        if (i instanceof SizedIcon) return ((SizedIcon) i).resized(w, h);
+        BufferedImage src = new BufferedImage(Math.max(1, i.getIconWidth()), Math.max(1, i.getIconHeight()), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = src.createGraphics();
+        i.paintIcon(null, g, 0, 0);
+        g.dispose();
+        return new CrispIcon(src, w, h);
+    }
 
     private final BufferedImage source;
     private final int width, height;
@@ -56,6 +66,7 @@ public class CrispIcon implements Icon {
     }
 
     /** Та сама картинка іншого логічного розміру (наприклад, велика іконка в панелі запуску). */
+    @Override
     public CrispIcon resized(int w, int h) {
         CrispIcon icon = new CrispIcon(source, w, h);
         icon.sharpen = sharpen;

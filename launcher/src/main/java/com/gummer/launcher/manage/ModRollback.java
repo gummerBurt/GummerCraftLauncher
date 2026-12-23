@@ -168,6 +168,22 @@ public final class ModRollback {
         }
     }
 
+    /**
+     * 21.12.2026 (тікет #562: у збірці лишились обидві версії AmbientSounds): нова версія {@code fresh} вже в теці, стару
+     * прибрати. Стару тримає запущена гра чи антивірус: нова теж прибирається, і оновлення не вдалось; інакше в збірці
+     * лишались би обидві.
+     */
+    public static void replace(File old, File fresh, String prevVersion, String projectId) throws IOException {
+        if (keep(old, fresh.getName(), prevVersion, projectId)) return;
+        try {
+            Files.deleteIfExists(old.toPath());
+        } catch (IOException e) {
+            Files.deleteIfExists(fresh.toPath());
+            log.info("Mod rollback: " + old.getName() + " is in use, " + fresh.getName() + " taken back");
+            throw e;
+        }
+    }
+
     /** Прибрати старі копії (старші за 30 днів) і попередні копії цього ж мода. */
     private static void prune(File modsDir, ArrayNode a, String newBase, String oldBase) {
         long now = System.currentTimeMillis();

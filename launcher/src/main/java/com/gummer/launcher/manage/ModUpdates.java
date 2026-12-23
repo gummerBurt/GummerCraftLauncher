@@ -623,14 +623,14 @@ public final class ModUpdates {
                 if (back != null) ModRollback.rollback(back);
                 throw new IOException("No fitting version of " + u.file.getName() + " >= " + atLeast + " (found " + info.version + ")");
             }
-            if (have != null && !have.fits(info)) {
+            if (have != null && !have.fits(info, dir)) {
                 ModRollback.Entry back = ModRollback.recentFor(nf);
                 if (back != null) {
                     ModRollback.rollback(back);
                     // 20.12.2026: як і з Modrinth, вдруге не пропонувати: інакше «Оновити все» качало б його щоразу
                     if (u.file.isFile()) TOO_NEW.add(ModSides.sha1Cached(u.file) + "|cf" + u.cf.id);
-                    log.info("Mod update rolled back, needs a newer loader: " + nf.getName() + " (" + have.needOf(info) + " > " + have.version + ")");
-                    throw new LoaderTooOld(info.name != null ? info.name : nf.getName(), have, have.needOf(info));
+                    log.info("Mod update rolled back, needs a newer loader: " + nf.getName() + " (" + have.needOf(info, dir) + " > " + have.version + ")");
+                    throw new LoaderTooOld(info.name != null ? info.name : nf.getName(), have, have.needOf(info, dir));
                 }
             }
             return nf;
@@ -651,7 +651,7 @@ public final class ModUpdates {
                 com.skcraft.launcher.install.FileMover.move(p.part, target);
             } else {
                 com.skcraft.launcher.install.FileMover.move(p.part, target);
-                if (!ModRollback.keep(u.file, target.getName(), u.currentNumber, u.projectId)) Files.deleteIfExists(u.file.toPath());
+                ModRollback.replace(u.file, target, u.currentNumber, u.projectId);
             }
         } finally {
             p.part.delete();
@@ -738,13 +738,13 @@ public final class ModUpdates {
                     continue;
                 }
                 ModInfo info = ModInfo.of(part);
-                boolean loaderOk = have == null || have.fits(info);
+                boolean loaderOk = have == null || have.fits(info, dir);
                 boolean versionOk = atLeast == null || info.version == null || info.version.contains("${")
                         || ModVersionFix.compare(ModVersionFix.strip(info.version, game), ModVersionFix.strip(atLeast, game)) >= 0;
                 if (loaderOk && versionOk) return new Picked(v, primary, part);
                 part.delete();
                 if (!loaderOk) {
-                    String need = have.needOf(info);
+                    String need = have.needOf(info, dir);
                     log.info(u.file.getName() + ": " + number + " needs " + have.title() + " " + need + ", the instance has " + have.version);
                     if (loaderNeed == null || ModVersionFix.compare(need, loaderNeed) < 0) loaderNeed = need;
                 } else {

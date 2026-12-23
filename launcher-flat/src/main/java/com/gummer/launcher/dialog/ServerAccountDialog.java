@@ -88,9 +88,9 @@ public class ServerAccountDialog extends JDialog {
     /** Закрито: відповіді, що прийшли пізніше, не чіпають вікно. Не isDisplayable(): швидка відповідь могла прийти
      *  ще до першого показу вікна і губилась (голова в кабінеті на пробі 13.11). */
     private volatile boolean closed;
-    /** 29.11.2026: розділи після входу (кабінет, друзі, заявки, запрошення) або null. */
-    private AccountUi.Pills nav;
-    private final Runnable tabsListener = () -> SwingUtilities.invokeLater(this::updateTabTitles);
+    /** 22.12.2026: кнопки до розділів панелі «Спільнота» або null, поки входу немає. */
+    private JButton toFriends, toMail;
+    private final Runnable tabsListener = () -> SwingUtilities.invokeLater(this::updateLinks);
     /**
      * 29.11.2026 (власник: «бачу як контент підвантажується на очах та скаче»): кабінет, голова, фігурка і скіни
      * беруться з {@link AccountCache} одразу при побудові; свіже приходить у фоні і міняє лише вміст.
@@ -152,6 +152,7 @@ public class ServerAccountDialog extends JDialog {
      */
     public static void showFor(Window owner, Launcher launcher, SupportService support, Supplier<Instance> selectedInstance,
                                Runnable onChange, boolean forSkin) {
+        owner = GameOverlay.owner(owner); // 21.12.2026: йде гра, головне вікно сховане: акаунт і листи в оверлеї
         if (open == null || !open.isDisplayable() || open.getOwner() != owner) {
             if (open != null) open.dispose();
             open = new ServerAccountDialog(owner, launcher, support, selectedInstance, onChange);
@@ -160,9 +161,7 @@ public class ServerAccountDialog extends JDialog {
             AccountCache.refresh();
             com.gummer.launcher.account.Friends.refreshNow();
             if (!open.isVisible()) {
-                // як нове: розділ «Мій акаунт» і по центру головного вікна (воно могло переїхати)
-                if (open.nav != null) open.nav.select(0);
-                open.setLocationRelativeTo(owner);
+                LookUi.center(open, owner); // по центру головного вікна (воно могло переїхати)
             }
         }
         if (forSkin && ServerAccount.saved() == null) {
@@ -174,6 +173,44 @@ public class ServerAccountDialog extends JDialog {
         open.openSkins = forSkin;
         open.setVisible(true);
         open.toFront();
+    }
+
+    /**
+     * 21.12.2026 (тікет #550: Erik_Mensy ввійшов через Microsoft у «Запуск» і думав, що це вже Акаунт ГК; гаммер: «так,
+     * звісно. Нам треба бустити аккаунт ГК»). Після нового входу через Microsoft у виборі акаунта перед запуском, якщо
+     * Акаунта ГК в лаунчері ще немає: пропозиція ввійти в нього цією ж ліцензією. Згода відкриває вікно акаунта і одразу
+     * перевіряє ліцензію тією сесією, що вже є (другого браузера немає); далі як кнопка «Увійти через Microsoft»: вхід,
+     * прив'язка старим паролем або новий акаунт. «Не зараз» запам'ятовується для цієї ліцензії, щоб не питати щоразу.
+     */
+    public static void offerMicrosoft(Window owner, Launcher launcher, SupportService support, Supplier<Instance> selectedInstance,
+                                      Runnable onChange, com.skcraft.launcher.auth.Session s) {
+        if (s == null || owner == null || !owner.isShowing() || ServerAccount.saved() != null) return;
+        String id = s.getUuid() == null || s.getUuid().isEmpty() ? s.getName() : s.getUuid();
+        String key = "serverAccount.msOffer.no." + id;
+        if (com.gummer.launcher.prefs.LauncherPrefs.getBoolean(key, false)) return;
+        Object[] opts = {tr("serverAccount.msOffer.yes"), tr("serverAccount.msOffer.no")};
+        JTextArea text = wrapText(tr("serverAccount.msOffer.text", s.getName()), false);
+        text.setColumns(36);
+        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1", "[420!,fill]", ""));
+        p.setOpaque(false);
+        p.add(text);
+        LookUi.freeze(p); // 23.12.2026: без цього NPE «xTotal is null», і вікно не відкривалось зовсім
+        int r = JOptionPane.showOptionDialog(owner, p,
+                tr("serverAccount.msOffer.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, opts, opts[0]);
+        if (r != 0) {
+            com.gummer.launcher.prefs.LauncherPrefs.set(key, true);
+            return;
+        }
+        if (ServerAccount.saved() != null) return; // поки думав, ввійшов іншим шляхом
+        showFor(owner, launcher, support, selectedInstance, onChange);
+        if (open != null) open.microsoftWith(s);
+    }
+
+    /** Вхід через Microsoft сесією, яка вже є (без вибору акаунта і без браузера). */
+    private void microsoftWith(com.skcraft.launcher.auth.Session s) {
+        busy(msButton, loginStatus, tr("serverAccount.ms.checking"));
+        loginButton.setEnabled(false);
+        background(() -> com.gummer.launcher.account.MicrosoftGc.verify(api, s), this::msSignedIn, this::msFailed);
     }
 
     private ServerAccountDialog(Window owner, Launcher launcher, SupportService support, Supplier<Instance> selectedInstance, Runnable onChange) {
@@ -195,7 +232,7 @@ public class ServerAccountDialog extends JDialog {
         root.add(buildSignedOut(), "out");
         accountCard.setOpaque(false);
         root.add(accountCard, "in");
-        setContentPane(root);
+        setContentPane(Emoji.host(root)); // 21.12.2026: кольорові емодзі в друзях, повідомленнях, акаунті
         // UIScale: на Java 8 FlatLaf сам збільшує шрифти під масштаб Windows, а розмір у пікселях лишався б малим
         // 16.11.2026: не більше за екран, стиль вигляду лаунчера
         Dimension size = com.gummer.launcher.look.LookTheme.fitToScreen(this, UIScale.scale(860), UIScale.scale(600), 460, 420);
@@ -203,7 +240,7 @@ public class ServerAccountDialog extends JDialog {
         baseSize = size;
         setMinimumSize(new Dimension(Math.min(UIScale.scale(560), size.width), Math.min(UIScale.scale(380), size.height)));
         com.gummer.launcher.look.LookUi.decorate(this, owner);
-        setLocationRelativeTo(owner);
+        LookUi.center(this, owner);
 
         Login saved = ServerAccount.saved();
         if (saved != null) {
@@ -425,13 +462,14 @@ public class ServerAccountDialog extends JDialog {
      */
     private void msLinkAsk(String nick, String proof) {
         JPasswordField pass = new JPasswordField(18);
-        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, fillx, gap 0 8", "[0:0:,grow,fill]", ""));
+        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 8", "[420!,fill]", ""));
         p.setOpaque(false);
         JTextArea text = wrapText(tr("serverAccount.ms.linkText", nick), false);
         text.setColumns(36);
-        p.add(text, "w 420!");
+        p.add(text);
         p.add(AccountUi.label(tr("serverAccount.ms.oldPassword", nick)), "gaptop 4");
         p.add(pass, "h 34!");
+        LookUi.freeze(p); // 23.12.2026: без цього NPE «xTotal is null»: вікна не було, і прив'язати ліцензію не виходило
         SwingUtilities.invokeLater(pass::requestFocusInWindow);
         Object[] opts = {tr("serverAccount.ms.link"), tr("serverAccount.ms.forgot"), tr("serverAccount.ms.cancel")};
         int r = JOptionPane.showOptionDialog(this, p, tr("serverAccount.ms.linkTitle"), JOptionPane.DEFAULT_OPTION,
@@ -535,9 +573,10 @@ public class ServerAccountDialog extends JDialog {
     private void showAccount(Login login, boolean skinsFirst) {
         accountCard.removeAll();
         skinPanels.clear();
-        // 29.11.2026: після входу розділи «Мій акаунт» (кабінет), «Друзі», «Заявки в друзі», «Куди мене покликали».
-        // Редизайн «для дітей» того ж дня: зверху голова скіна і нік, під ними великі «таблетки» з лічильниками
-        // замість вкладок, одна кнопка «Закрити» внизу для всіх розділів.
+        // 29.11.2026, редизайн «для дітей»: зверху голова скіна і нік, одна кнопка «Закрити» внизу.
+        // 22.12.2026 (гаммер: «"Аккаунт ГК" та все що ти щойно додав якось "не уживаються" між собою»): вкладки «Друзі»,
+        // «Заявки в друзі», «Запрошення в гру» і «Повідомлення» повторювали розділи «Спільноти». Друзі тепер лише там,
+        // а тут кнопки до них; вікно лише про сам акаунт.
         JPanel shell = new JPanel(new MigLayout("insets 16 20 14 20, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", "[][][grow,fill][]"));
         shell.setOpaque(false);
         JLabel head = new JLabel(new AccountUi.Avatar(login.nick, 52, null, false));
@@ -552,58 +591,32 @@ public class ServerAccountDialog extends JDialog {
         top.add(KidUi.text(tr("serverAccount.kid.subtitle"), 13f, true), "wmin 0");
         shell.add(top);
 
-        final CardLayout sections = new CardLayout();
-        final JPanel content = new JPanel(sections);
-        content.setOpaque(false);
-        JLabel figure = new JLabel();
-        content.add(buildCabinet(login, figure), "0");
-        // 29.11.2026: «Друзі», «Заявки», «Куди мене покликали» і «Повідомлення» будуються при першому показі, а не
-        // всі разом при відкритті вікна (перше відкриття швидше). Дані в них уже є (Friends, AccountCache), тож
-        // розділ з'являється одразу заповненим.
-        final JComponent[] built = new JComponent[5];
-        final AccountUi.Pills[] pillsRef = new AccountUi.Pills[1];
-        final java.util.function.IntFunction<JComponent> section = i -> {
-            if (built[i] == null) {
-                if (i == 4) {
-                    // особисті повідомлення між друзями окремою вкладкою (власник 29.11)
-                    built[i] = new MessagesPanel();
-                } else {
-                    FriendsPanel fp = new FriendsPanel(i == 1 ? FriendsPanel.Mode.FRIENDS : i == 2 ? FriendsPanel.Mode.REQUESTS
-                            : FriendsPanel.Mode.INVITES, launcher, null);
-                    if (i == 1) fp.setOnMessage(nick -> {
-                        pillsRef[0].select(4);
-                        ((MessagesPanel) built[4]).open(nick);
-                    });
-                    built[i] = fp;
-                }
-                content.add(built[i], String.valueOf(i));
-            }
-            return built[i];
-        };
-        AccountUi.Pills pills = new AccountUi.Pills(i -> {
-            if (i > 0) section.apply(i);
-            sections.show(content, String.valueOf(i));
+        // гаммер 22.12.2026: «Скіни мають бути окремою кнопкою! Це ДУЖЕ важливо!»
+        JButton skins = KidUi.iconButton(LookUi.secondary(new JButton(tr("serverAccount.skinChipShort"))), FunIcon.Kind.PALETTE);
+        skins.addActionListener(e -> showPage("skins"));
+        toFriends = link(FunIcon.Kind.FRIENDS, tr("friends.tab"), CommunityDock::newRequests, () -> CommunityDock.openSection(CommunityDock.Section.PEOPLE));
+        toMail = link(FunIcon.Kind.MAIL, tr("friends.tabMessages"), CommunityDock::newMail, () -> CommunityDock.openMail(null));
+        JButton invite = KidUi.iconButton(LookUi.secondary(new JButton(tr("community.people.invite"))), FunIcon.Kind.LINK);
+        invite.addActionListener(e -> PeopleView.codeDialog(this)); // тут і свій код, і поле для коду друга
+        // 22.12.2026 (гаммер: «Кнопка "Прикраси" мала б бути ... в аккаунт гк справа від запросити друга»)
+        final JButton looks = KidUi.iconButton(LookUi.secondary(new JButton(tr("cos.title"))), FunIcon.Kind.STAR);
+        looks.addActionListener(e -> Wardrobe.open(this, this::repaint));
+        looks.setVisible(false);
+        final JButton shop = KidUi.iconButton(LookUi.secondary(new JButton(tr("shop.title"))), FunIcon.Kind.SHOP); // 23.12.2026
+        shop.addActionListener(e -> Shop.open(this));
+        shop.setVisible(false);
+        final JPanel acts = new AdaptRow(null, 36, skins, toFriends, toMail, invite, looks, shop).even();
+        shell.add(acts, "growx, wmin 0");
+        Wardrobe.whenOpen(() -> {
+            looks.setVisible(true);
+            shop.setVisible(true);
+            acts.revalidate();
         });
-        pillsRef[0] = pills;
-        // 18.12.2026: «Написати» з картки гравця в чаті лаунчера (CommunityDock)
-        chatWith = nick -> {
-            pills.select(4);
-            ((MessagesPanel) section.apply(4)).open(nick);
-        };
-        pills.add(FunIcon.Kind.HOUSE, tr("friends.tabAccount"));
-        pills.add(FunIcon.Kind.FRIENDS, tr("friends.tab"), true);
-        pills.add(FunIcon.Kind.HAND, tr("friends.tabRequests"), true);
-        pills.add(FunIcon.Kind.PARTY, tr("friends.tabInvites"), true);
-        pills.add(FunIcon.Kind.CHAT, tr("friends.tabMessages"), true);
-        com.gummer.launcher.look.GroupKeys.installTabs(pills, pills.group());
-        pills.select(0);
-        shell.add(pills, "growx, wmin 0");
-        shell.add(content, "grow, pushy, gaptop 2");
+        shell.add(buildCabinet(login, new JLabel()), "grow, pushy, gaptop 2");
         JButton close = LookUi.secondary(new JButton(tr("serverAccount.close")));
         close.addActionListener(e -> closeAsked());
         shell.add(close, "growx 0, alignx right, h 34!");
-        nav = pills;
-        updateTabTitles();
+        updateLinks();
 
         accountCard.add(shell, "cabinet");
         // сторінка скінів теж при першому показі (showPage)
@@ -711,6 +724,11 @@ public class ServerAccountDialog extends JDialog {
         JButton skin = KidUi.iconButton(LookUi.primary(new JButton(tr("serverAccount.cabinetChangeSkin"))), FunIcon.Kind.PALETTE);
         skin.addActionListener(e -> showPage("skins"));
         me.add(skin, "h 38!");
+        // 21.12.2026 (гаммер: «з "твій аккаунт на гаммеркрафті" гравець має дістатись на "аккаунт котрий бачать всі"»)
+        JButton page = KidUi.iconButton(LookUi.secondary(new JButton(tr("serverAccount.publicPage"))), FunIcon.Kind.FRIENDS);
+        page.setToolTipText(tr("serverAccount.publicPageTip"));
+        page.addActionListener(e -> ProfileWindow.open(this, login.nick));
+        me.add(page, "h 34!");
         // 30.11.2026: чию голову скіна друзі бачать аватаркою («Друзі», «Повідомлення»)
         me.add(new AvatarPicker(), "gaptop 6, gapbottom 4, wmin 0");
         // 30.11.2026: новий пароль гри одразу тут, без звернення (раніше «Забув пароль?» відкривало підтримку)
@@ -743,35 +761,18 @@ public class ServerAccountDialog extends JDialog {
         scroll.getViewport().setOpaque(false);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
         scroll.setPreferredSize(new Dimension(UIScale.scale(300), UIScale.scale(200)));
-        p.add(scroll, "grow, push");
+        DotsGate gate = new DotsGate(scroll);
+        gate.setPreferredSize(scroll.getPreferredSize());
+        p.add(gate, "grow, push");
 
-        // кешу ще немає (перший вхід): заповнювач тієї ж форми, що і кабінет (плитки і картки), а не напис, після
-        // якого все розсувається
+        // кешу ще немає (перший вхід): 22.12.2026 замість плиток з «...» три крапки, доки не прийде все разом
         myProfile = new ProfileBadges.Mine(login.nick);
         myProfile.load();
-        if (AccountCache.profile() == null) skeleton(body, myProfile);
+        if (AccountCache.profile() == null) {
+            body.add(myProfile);
+            gate.hold(() -> (shownProfile != null || cabinetFailed) && myProfile.loaded());
+        }
         return p;
-    }
-
-    /** Кабінет без даних: сірі плитки і картки розміру справжніх, з написом «Завантажую...». */
-    private static void skeleton(JPanel body, JComponent profile) {
-        body.removeAll();
-        body.add(profile);
-        JPanel facts = new JPanel(new MigLayout("insets 0, gap 8 8, fillx, wrap 2", "[0:0:,grow,fill,sg f][0:0:,grow,fill,sg f]", ""));
-        facts.setOpaque(false);
-        facts.add(AccountUi.factTile(FunIcon.Kind.GRASS, "...", tr("serverAccount.cabinetFirstJoin")));
-        facts.add(AccountUi.factTile(FunIcon.Kind.PLAY, "...", tr("serverAccount.cabinetLastLogin")));
-        facts.add(AccountUi.factTile(FunIcon.Kind.STAR, "...", tr("serverAccount.cabinetTotal")), "span 2");
-        body.add(facts);
-        JPanel sc = sectionCard(FunIcon.Kind.MAP, tr("serverAccount.cabinetServers"));
-        // 09.12.2026 (гаммер: «вікно аккаунту після логіну» з загрузочною смужкою)
-        sc.add(com.gummer.launcher.look.Loading.busy(tr("serverAccount.cabinetLoading")), "span, growx, h 96!");
-        body.add(sc, "gaptop 2");
-        JPanel pc = sectionCard(FunIcon.Kind.SHIELD, tr("serverAccount.cabinetPerks"));
-        pc.add(muted(" "), "span, h 60!");
-        body.add(pc);
-        body.revalidate();
-        body.repaint();
     }
 
     /**
@@ -824,6 +825,8 @@ public class ServerAccountDialog extends JDialog {
         facts.add(AccountUi.factTile(FunIcon.Kind.PLAY, date(n.path("last_login").asLong()), tr("serverAccount.cabinetLastLogin")));
         if (stats) facts.add(AccountUi.factTile(FunIcon.Kind.STAR, hours(n.path("total_ms").asLong()), tr("serverAccount.cabinetTotal")), "span 2");
         body.add(facts);
+        JPanel builds = buildHours();
+        if (builds != null) body.add(builds, "gaptop 2");
 
         if (!stats) {
             body.add(AccountUi.tip(FunIcon.Kind.CONFUSED, tr("serverAccount.cabinetNoStats")), "gaptop 4, wmin 0");
@@ -878,8 +881,48 @@ public class ServerAccountDialog extends JDialog {
             }
             body.add(rc);
         }
+        // 22.12.2026: «Хмара»: налаштування і список збірок
+        JPanel cloud = sectionCard(FunIcon.Kind.GLOBE, tr("cloud.title"));
+        cloud.add(muted(CloudDialog.line() == null ? " " : CloudDialog.line()), "span, split 2, growx, wmin 0"); // без pushx: він відсував заголовок до середини
+        JButton cloudOpen = LookUi.secondary(new JButton(tr("cloud.show")));
+        cloudOpen.addActionListener(e -> CloudDialog.open(this));
+        cloud.add(cloudOpen, "h 32!");
+        body.add(cloud);
         body.revalidate();
         body.repaint();
+    }
+
+    /** 22.12.2026 (гаммер: «Години збірок є, можна їх ще звести в якусь статистику в "Аккаунті ГК"»); null: ще не грав. */
+    private JPanel buildHours() {
+        List<com.skcraft.launcher.Instance> in = new ArrayList<com.skcraft.launcher.Instance>();
+        long all = 0;
+        for (int i = 0; i < launcher.getInstances().size(); i++) {
+            com.skcraft.launcher.Instance x = launcher.getInstances().get(i);
+            if (x.getPlaySeconds() < 60) continue;
+            in.add(x);
+            all += x.getPlaySeconds();
+        }
+        if (in.isEmpty()) return null;
+        in.sort((a, b) -> Long.compare(b.getPlaySeconds(), a.getPlaySeconds()));
+        JPanel c = sectionCard(FunIcon.Kind.CLOCK, tr("serverAccount.cabinetBuilds"));
+        c.add(muted(tr("serverAccount.cabinetBuildsTotal", com.gummer.launcher.util.PlayTime.duration(all), in.size())), "span, wmin 0");
+        JPanel t = new JPanel(new MigLayout("insets 0, wrap 2, gap 10 2, fillx", "[34!][0:0:,grow,fill]", ""));
+        t.setOpaque(false);
+        long max = in.get(0).getPlaySeconds();
+        for (com.skcraft.launcher.Instance x : in.subList(0, Math.min(6, in.size()))) {
+            Icon f = LaunchBar.iconOf(x);
+            t.add(new JLabel(f == null ? new FunIcon(FunIcon.Kind.BOX, 32) : LaunchBar.sized(f, 32)), "spany 2, aligny center");
+            JPanel row = new JPanel(new BorderLayout(10, 0));
+            row.setOpaque(false);
+            JLabel name = LookUi.title(LaunchBar.titleOf(x), 13f);
+            name.putClientProperty("html.disable", Boolean.TRUE);
+            row.add(name, BorderLayout.CENTER);
+            row.add(muted(com.gummer.launcher.util.PlayTime.duration(x.getPlaySeconds())), BorderLayout.EAST);
+            t.add(row, "wmin 0");
+            t.add(new Bar(x.getPlaySeconds() / (double) max), "h 12!, gapbottom 6");
+        }
+        c.add(t, "span, growx");
+        return c;
     }
 
     /** Картка розділу кабінету: іконка і назва зверху, вміст нижче. */
@@ -1002,12 +1045,15 @@ public class ServerAccountDialog extends JDialog {
             public void setText(String text) {
                 super.setText(text == null || text.startsWith("<html>") ? text
                         : "<html><div style='text-align:center'>" + SwingHelper.htmlEscape(text) + "</div></html>");
+                SwingUtilities.invokeLater(ServerAccountDialog.this::growSkins);
             }
         };
         private final JRadioButton classic = new JRadioButton(tr("serverAccount.armsClassic"), true);
         private final JRadioButton slim = new JRadioButton(tr("serverAccount.armsSlim"));
         private final JButton choose = KidUi.iconButton(LookUi.secondary(new JButton(tr("serverAccount.choosePng"))), FunIcon.Kind.FOLDER);
         private final JButton upload = KidUi.iconButton(LookUi.primary(new JButton(tr("serverAccount.upload"))), FunIcon.Kind.SEND);
+        /** 20.12.2026 (гаммер: «в "скіни" додай кнопку котра дозволить скачати вже завантажений скін собі на пк»). */
+        private final JButton save = AccountUi.link(tr("serverAccount.skinSave"));
         private BufferedImage current;
         /** Стандартний скін сервера, коли свого немає (лише для показу). */
         private BufferedImage fallback;
@@ -1048,6 +1094,9 @@ public class ServerAccountDialog extends JDialog {
             add(slim, "growx 0, gapleft 12");
             add(choose, "h 34!, gaptop 4");
             add(upload, "h 38!");
+            add(save, "growx 0, alignx center, hidemode 3");
+            save.setVisible(false);
+            save.addActionListener(e -> saveToPc());
             upload.setEnabled(false);
             classic.addActionListener(e -> redraw());
             slim.addActionListener(e -> redraw());
@@ -1150,7 +1199,29 @@ public class ServerAccountDialog extends JDialog {
             });
         }
 
+        /**
+         * Зберегти свій уже завантажений скін (той, що на сервері) у PNG на ПК: байти як їх віддав сервер, а щойно
+         * завантажений з цього вікна ще не в кеші, тоді картинка, записана заново (64x64, без втрат).
+         */
+        private void saveToPc() {
+            if (current == null) return;
+            String file = (target == Target.STALDAYZ ? "staldayz" : "gummercraft") + "-skin.png";
+            File f = new com.gummer.launcher.swing.NativeFileDialog(ServerAccountDialog.this).filter(tr("serverAccount.pngFilter"), "png")
+                    .fileName(file).saveFile();
+            if (f == null) return;
+            AccountCache.Skin s = AccountCache.skin(target);
+            byte[] png = s != null && s.has && s.image == current ? s.png() : null;
+            try {
+                if (png != null) Files.write(f.toPath(), png);
+                else if (!ImageIO.write(current, "png", f)) throw new IOException("no PNG writer");
+                state.setText(tr("serverAccount.skinSaved", f.getName()));
+            } catch (IOException ex) {
+                state.setText(tr("serverAccount.skinSaveFailed", String.valueOf(ex.getMessage())));
+            }
+        }
+
         private void redraw() {
+            save.setVisible(current != null);
             BufferedImage img = chosen != null ? chosen : current != null ? current : fallback;
             preview.setIcon(img == null ? null : new ImageIcon(SkinRender.front(img, slim.isSelected(), 6)));
             preview.setText("");
@@ -1194,6 +1265,13 @@ public class ServerAccountDialog extends JDialog {
         }
     }
 
+    /** 23.12.2026: стан під скіном у два рядки (помилка, довга назва файлу) виштовхував кнопки за нижній край. Лише росте, щоб не смикалось. */
+    private void growSkins() {
+        if (!onSkins || skinsPage == null || !isDisplayable()) return;
+        validate();
+        if (skinsPage.getPreferredSize().height > accountCard.getHeight()) fitSkins();
+    }
+
     /** Збільшити вікно, якщо вміст не влазить (великий масштаб, довгі тексти), але не більше за екран. */
     private void fitContent() {
         // 30.11.2026 (власник: «нашо таке велике вікно»): текст з переносом знає свою висоту лише після розкладки на
@@ -1212,7 +1290,7 @@ public class ServerAccountDialog extends JDialog {
         int h = Math.min(Math.max(base.height, pref.height), screen.height - 60);
         if (w != getWidth() || h != getHeight()) {
             setSize(w, h);
-            setLocationRelativeTo(getOwner());
+            LookUi.center(this, getOwner());
         }
     }
 
@@ -1423,6 +1501,20 @@ public class ServerAccountDialog extends JDialog {
     }
 
     /** Закрити вікно, якщо немає вибраного, але не завантаженого скіна (або гравець відмовився від нього). */
+    /** Сховати вікно, бо на його місце стає публічна сторінка; false: гравець вирішив залишитись (незбережений скін). */
+    boolean leave() {
+        closeAsked();
+        return !isVisible();
+    }
+
+    /** 22.12.2026 (гаммер: «не закривай аккаунт гк - гравцю його треба відкривати заново»): стати ліворуч від панелі. */
+    private void aside() {
+        Rectangle r = CommunityDock.spot();
+        if (r == null || !isShowing() || getX() + getWidth() <= r.x - 8) return;
+        int left = getOwner() == null ? 0 : Math.max(getOwner().getX(), getGraphicsConfiguration().getBounds().x) + 8;
+        setLocation(Math.max(left, r.x - 8 - getWidth()), getY());
+    }
+
     private void closeAsked() {
         // 29.11.2026: сховати, а не зруйнувати: наступне відкриття покаже готове вікно одразу (prebuild)
         if (skinsSettled()) {
@@ -1453,52 +1545,43 @@ public class ServerAccountDialog extends JDialog {
         return true;
     }
 
-    /** Лічильники на «таблетках»: зелений, скільки друзів у лаунчері; червоний, скільки нових заявок і запрошень. */
-    private void updateTabTitles() {
-        AccountUi.Pills t = nav;
-        if (t == null || t.count() < 5) return;
+    /** Кнопка до розділу панелі з лічильником нового; вікно залишається відкритим поруч. */
+    private JButton link(FunIcon.Kind icon, String text, final java.util.function.IntSupplier news, final Runnable go) {
+        JButton b = new JButton(text) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                super.paintComponent(g);
+                int n = news.getAsInt();
+                if (n <= 0) return;
+                Graphics2D q = DockUi.smooth(g);
+                // 22.12.2026 (гаммер: «Цифра з кількістю нових пвд мала б бути в кутику зверху ... вона закрила "ня"»)
+                DockUi.badge(q, n, getWidth() - 2, 1, getFont());
+                q.dispose();
+            }
+        };
+        KidUi.iconButton(LookUi.secondary(b), icon);
+        b.addActionListener(e -> {
+            go.run();
+            aside();
+        });
+        return b;
+    }
+
+    /** Скільки друзів у лаунчері та лічильники нового на кнопках до розділів. */
+    private void updateLinks() {
+        if (toFriends == null) return;
         com.gummer.launcher.account.Friends.State s = com.gummer.launcher.account.Friends.state();
         int online = 0;
         if (s != null) for (com.gummer.launcher.account.Friends.Friend f : s.friends) if (f.online) online++;
-        t.setBadge(1, online, online > 0 ? tr("friends.tabN", online) : null, AccountUi.ONLINE);
-        int req = s == null ? 0 : s.incoming.size();
-        t.setBadge(2, req, req > 0 ? tr("friends.tabRequestsN", req) : null, AccountUi.BADGE);
-        int inv = s == null ? 0 : s.pendingInvites();
-        t.setBadge(3, inv, inv > 0 ? tr("friends.tabInvitesN", inv) : null, AccountUi.BADGE);
-        int msg = s == null ? 0 : s.unreadMessages();
-        t.setBadge(4, msg, null, AccountUi.BADGE);
+        toFriends.setText(online > 0 ? tr("friends.tabN", online) : tr("friends.tab"));
+        toFriends.repaint();
+        toMail.repaint();
     }
 
-    /** 18.12.2026: розмова з другом (вкладка «Повідомлення»): з картки гравця в чаті лаунчера. */
-    private java.util.function.Consumer<String> chatWith;
-
-    /** Відкрити вікно акаунта на розмові з другом {@code nick} (вікно відкриває головне через {@code UiHooks.openAccount}). */
-    static void openMessages(String nick) {
+    /** Вікно свого акаунта (аватарка в «Спільноті», «Мій акаунт» на своїй сторінці). */
+    static void openMine() {
         Runnable r = com.gummer.launcher.ui.UiHooks.openAccount;
         if (r != null) r.run();
-        if (open != null && open.chatWith != null && ServerAccount.saved() != null) {
-            open.showPage("cabinet");
-            open.chatWith.accept(nick);
-        }
-    }
-
-    /** 18.12.2026: з шапки «Спільноти» (конвертик і чоловічок): вікно акаунта на вкладці кабінету {@code tab} (0 мій акаунт, 1 друзі, 2 заявки, 4 повідомлення). */
-    static void openTab(int tab) {
-        Runnable r = com.gummer.launcher.ui.UiHooks.openAccount;
-        if (r != null) r.run();
-        if (open != null && open.nav != null && ServerAccount.saved() != null) {
-            open.showPage("cabinet");
-            open.nav.select(tab);
-        }
-    }
-
-    /** Відкрити одразу на вкладці «Друзі» (для «Зі списку друзів» у «Грі з другом»). */
-    public static void showFriends(Window owner, Launcher launcher, SupportService support, Supplier<Instance> selectedInstance, Runnable onChange) {
-        showFor(owner, launcher, support, selectedInstance, onChange, false);
-        if (open != null && open.nav != null && ServerAccount.saved() != null) {
-            open.showPage("cabinet");
-            open.nav.select(1);
-        }
     }
 
     @Override

@@ -405,7 +405,8 @@ public final class NativeFileDialog {
         try {
             Function f = NativeLibrary.getInstance("shell32").getFunction("SHCreateItemFromParsingName", Function.ALT_CONVENTION);
             PointerByReference ref = new PointerByReference();
-            int hr = f.invokeInt(new Object[]{new WString(dir.getAbsolutePath()), null, new Guid.GUID(IID_SHELL_ITEM), ref});
+            // канонічний шлях: на «..././instances» (переносний лаунчер) Windows відповідає помилкою, і вікно відкривалось не там
+            int hr = f.invokeInt(new Object[]{new WString(dir.getCanonicalPath()), null, new Guid.GUID(IID_SHELL_ITEM), ref});
             return hr < 0 ? null : ref.getValue();
         } catch (Throwable t) {
             return null;

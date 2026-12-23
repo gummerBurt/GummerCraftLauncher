@@ -225,6 +225,12 @@ public final class VanillaVersions {
 
     /** Версія з назви паку: vanilla-1.21.4 -> 1.21.4. */
     public static String versionIdOf(Instance instance) {
+        // 23.12.2026: збірка з модпака чи мапи без модлоадера (тека mrpack-...): версія записана в ній, а не в назві теки;
+        // у manifest.json ставало «Minecraft echnical-details-puzzle-map»
+        if (instance.isMrpack()) {
+            String mc = com.gummer.launcher.modrinth.MrpackPacks.mcOf(instance);
+            if (mc != null && !mc.isEmpty()) return mc;
+        }
         String safe = instance.getKindName().substring(PREFIX.length());
         // 13.12.2026: назва теки першоквітневої версії без пробілів, id Mojang з ними
         for (String id : APRIL.keySet()) if (safeId(id).equalsIgnoreCase(safe)) return id;

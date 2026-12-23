@@ -158,12 +158,12 @@ public class ConfigurationDialogFlat extends JDialog {
         initComponents(); // Must be called after jvmRuntime model setup
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         // 16.11.2026: під розмір екрана (на малому екрані і з масштабом Windows старе 400x560 обрізалось), розтягується
-        Dimension size = LookTheme.fitToScreen(this, 760, 560, 560, 420);
+        Dimension size = LookTheme.fitToScreen(this, 800, 700, 560, 420); // 22.12.2026: як «Моди» і «Керування збіркою» (було 760 x 560)
         setSize(size);
         setMinimumSize(new Dimension(Math.min(560, size.width), Math.min(420, size.height)));
         setResizable(true);
         LookUi.decorate(this, owner);
-        setLocationRelativeTo(owner);
+        LookUi.center(this, owner);
 
         mapper.map(jvmArgsText, "jvmArgs");
         //mapper.map(minMemorySpinner, "minMemory"); // use slider instead
@@ -209,6 +209,12 @@ public class ConfigurationDialogFlat extends JDialog {
         JPanel general = page();
         JPanel lookCard = section(SharedLocale.tr("settings.look.title"), SharedLocale.tr("settings.look.desc"));
         lookCard.add(createLookTiles(), "gaptop 8, wmin 0");
+        if (pal.glass()) { // 22.12.2026: те саме, що сонце і місяць біля «Вигляд» у головному вікні
+            final JCheckBox darkBox = new JCheckBox();
+            darkBox.setSelected(LookTheme.dark());
+            darkBox.addActionListener(e -> LookTheme.dark(darkBox.isSelected()));
+            lookCard.add(KidUi.toggleRow(FunIcon.Kind.PALETTE, SharedLocale.tr("settings.look.dark"), SharedLocale.tr("settings.look.darkSub"), null, darkBox), "gaptop 8, wmin 0, growx");
+        }
         general.add(lookCard);
         general.add(createUiEditCard()); // 16.12.2026: редактор інтерфейсу гравця
 
@@ -322,9 +328,11 @@ public class ConfigurationDialogFlat extends JDialog {
         pageHost.add(scroll(general), "0");
         pageHost.add(scroll(java), "1");
         pageHost.add(scroll(notify), "2");
-        pageHost.add(scroll(adv), "3");
+        pageHost.add(scroll(createPrivacyPage()), "3");
+        pageHost.add(scroll(adv), "4");
         LookUi.Nav nav = new LookUi.Nav(new String[]{SharedLocale.tr("settings.nav.general"),
-                SharedLocale.tr("settings.nav.java"), SharedLocale.tr("settings.nav.notify"), SharedLocale.tr("settings.nav.advanced")},
+                SharedLocale.tr("settings.nav.java"), SharedLocale.tr("settings.nav.notify"), SharedLocale.tr("settings.nav.privacy"),
+                SharedLocale.tr("settings.nav.advanced")},
                 i -> {
                     pages.show(pageHost, String.valueOf(i));
                     // 19.11.2026: прихована сторінка рахувала висоту текстів з нульовою шириною (порожнє місце під
@@ -417,8 +425,100 @@ public class ConfigurationDialogFlat extends JDialog {
      * сповіщення про те що підтримка відповіла»): картки праворуч унизу по видах ({@link NotifyPrefs}) і звук.
      * «Підтримка відповіла» показана ввімкненою і сірою: її не вимкнути.
      */
+    /** 21.12.2026: спільнота поверх гри: чи ввімкнено і якою комбінацією клавіш. */
+    private JPanel createOverlayCard() {
+        JPanel c = section(SharedLocale.tr("settings.overlay.title"), SharedLocale.tr("settings.overlay.desc"));
+        overlayCheck.setSelected(com.gummer.launcher.prefs.LauncherPrefs.getBoolean(GameOverlay.ON, true));
+        overlayCheck.setOpaque(false);
+        c.add(overlayCheck, "gaptop 6, wmin 0");
+        overlayKey = GameOverlay.key();
+        final JButton pick = LookUi.secondary(new JButton(overlayKey.label()));
+        final JButton reset = LookUi.secondary(new JButton(SharedLocale.tr("settings.overlay.reset")));
+        final JLabel note = new JLabel(" ");
+        note.setForeground(LookTheme.palette().text3);
+        pick.setFocusTraversalKeysEnabled(false); // Tab теж частина комбінації
+        final boolean[] wait = {false};
+        final Runnable done = () -> {
+            wait[0] = false;
+            pick.setText(overlayKey.label());
+            reset.setEnabled(!overlayKey.equals(com.gummer.launcher.util.OverlayKey.DEFAULT));
+        };
+        pick.addActionListener(e -> {
+            wait[0] = true;
+            pick.setText(SharedLocale.tr("settings.overlay.press"));
+            note.setText(" ");
+            pick.requestFocusInWindow();
+        });
+        pick.addKeyListener(new java.awt.event.KeyAdapter() {
+            @Override
+            public void keyPressed(java.awt.event.KeyEvent e) {
+                if (!wait[0]) return;
+                e.consume();
+                int k = e.getKeyCode();
+                if (k == java.awt.event.KeyEvent.VK_SHIFT || k == java.awt.event.KeyEvent.VK_CONTROL || k == java.awt.event.KeyEvent.VK_ALT
+                        || k == java.awt.event.KeyEvent.VK_ALT_GRAPH || k == java.awt.event.KeyEvent.VK_WINDOWS) return; // чекаємо саму клавішу
+                if (k == java.awt.event.KeyEvent.VK_ESCAPE) {
+                    done.run();
+                    return;
+                }
+                com.gummer.launcher.util.OverlayKey got = com.gummer.launcher.util.OverlayKey.of(e.getModifiersEx(), k);
+                if (got == null) {
+                    note.setText(SharedLocale.tr("settings.overlay.bad"));
+                    return;
+                }
+                overlayKey = got;
+                note.setText(" ");
+                done.run();
+            }
+
+            @Override
+            public void keyTyped(java.awt.event.KeyEvent e) {
+                if (wait[0]) e.consume();
+            }
+        });
+        // Esc скасовує вибір комбінації, а не закриває налаштування
+        pick.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0), "gc.overlayKeep");
+        pick.getActionMap().put("gc.overlayKeep", new AbstractAction() {
+            @Override
+            public boolean isEnabled() {
+                return wait[0];
+            }
+
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                done.run();
+            }
+        });
+        pick.addFocusListener(new java.awt.event.FocusAdapter() {
+            @Override
+            public void focusLost(java.awt.event.FocusEvent e) {
+                if (wait[0]) done.run();
+            }
+        });
+        reset.addActionListener(e -> {
+            overlayKey = com.gummer.launcher.util.OverlayKey.DEFAULT;
+            note.setText(" ");
+            done.run();
+        });
+        overlayCheck.addActionListener(e -> pick.setEnabled(overlayCheck.isSelected()));
+        pick.setEnabled(overlayCheck.isSelected());
+        done.run();
+        JPanel row = new JPanel(new MigLayout("insets 0, gap 8 0", "[][][]", ""));
+        row.setOpaque(false);
+        row.add(label(SharedLocale.tr("settings.overlay.key")));
+        row.add(pick, "h 30!, wmin 150");
+        row.add(reset, "h 30!");
+        c.add(row, "gaptop 6, wmin 0");
+        c.add(note, "wmin 0");
+        return c;
+    }
+
+    private final JCheckBox overlayCheck = new JCheckBox(SharedLocale.tr("settings.overlay.on"));
+    private com.gummer.launcher.util.OverlayKey overlayKey;
+
     private JPanel createNotifyPage() {
         JPanel p = page();
+        if (GameOverlay.supported()) p.add(createOverlayCard());
         JPanel cards = section(SharedLocale.tr("settings.notify.title"), SharedLocale.tr("settings.notify.desc"));
         JCheckBox support = new JCheckBox(SharedLocale.tr("settings.notify.support"), true);
         support.setEnabled(false);
@@ -427,6 +527,8 @@ public class ConfigurationDialogFlat extends JDialog {
         cards.add(LookUi.body(SharedLocale.tr("settings.notify.supportNote"), true), "gapleft 26, wmin 0");
         for (String key : NotifyPrefs.ALL) {
             JCheckBox c = new JCheckBox(SharedLocale.tr("settings." + key), NotifyPrefs.on(key));
+            // 22.12.2026: найдовший напис у вікно не влазив, а прапорець без html рядка не переносить
+            if (NotifyPrefs.WINDOWS.equals(key)) c.setText("<html><div style='width:390px'>" + c.getText() + "</div></html>");
             c.setOpaque(false);
             notifyChecks.put(key, c);
             cards.add(c, "gaptop 6, wmin 0");
@@ -589,6 +691,119 @@ public class ConfigurationDialogFlat extends JDialog {
         });
     }
 
+    /**
+     * 21.12.2026 (гаммер: «Все що не показувати треба вивести в налаштування - "Приватність". Не показувати друзів, ітд -
+     * все де є такі перемикачі»): усі перемикачі «що бачать інші» в одному місці. Діють одразу (на сервері), кнопка
+     * «Зберегти» для них не потрібна; ті самі перемикачі лишаються і там, де були (профіль, чат, стрічка).
+     */
+    private JPanel createPrivacyPage() {
+        JPanel p = page();
+        JPanel play = section(SharedLocale.tr("settings.privacy.playTitle"), SharedLocale.tr("settings.privacy.playDesc"));
+        final JCheckBox playing = new JCheckBox(SharedLocale.tr("friends.showPlaying"), com.gummer.launcher.account.Friends.showPlaying());
+        playing.setOpaque(false);
+        playing.addActionListener(e -> com.gummer.launcher.prefs.LauncherPrefs.set(com.gummer.launcher.account.Friends.SHOW_PLAYING, playing.isSelected()));
+        play.add(playing, "gaptop 6, wmin 0");
+        p.add(play);
+        JPanel acc = section(SharedLocale.tr("settings.privacy.accountTitle"), SharedLocale.tr("settings.privacy.accountDesc"));
+        p.add(acc);
+        if (com.gummer.launcher.account.ServerAccount.saved() == null) {
+            acc.add(LookUi.body(SharedLocale.tr("settings.privacy.needLogin"), true), "gaptop 6, wmin 0");
+            return p;
+        }
+        final JCheckBox online = new JCheckBox(SharedLocale.tr("settings.privacy.hideOnline"));
+        final JCheckBox feed = new JCheckBox(SharedLocale.tr("community.feed.show"));
+        final JCheckBox friends = new JCheckBox(SharedLocale.tr("settings.privacy.friends"));
+        final JCheckBox recent = new JCheckBox(SharedLocale.tr("settings.privacy.recent"));
+        final String[] walls = {com.gummer.launcher.account.Profile.WALL_ALL, com.gummer.launcher.account.Profile.WALL_FRIENDS, com.gummer.launcher.account.Profile.WALL_OFF};
+        final JComboBox<String> wall = new JComboBox<String>();
+        for (String w : walls) wall.addItem(SharedLocale.tr("settings.privacy.wall." + w));
+        final JLabel state = new JLabel(SharedLocale.tr("settings.privacy.loading"));
+        state.setForeground(LookTheme.palette().text3);
+        for (JCheckBox c : new JCheckBox[]{online, feed, friends, recent}) {
+            c.setOpaque(false);
+            c.setEnabled(false);
+            acc.add(c, "gaptop 6, wmin 0");
+        }
+        JPanel wallRow = new JPanel(new MigLayout("insets 0, gap 8 0", "[][]", ""));
+        wallRow.setOpaque(false);
+        wallRow.add(label(SharedLocale.tr("settings.privacy.wall")));
+        wall.setEnabled(false);
+        wallRow.add(wall, "h 30!");
+        acc.add(wallRow, "gaptop 8, wmin 0");
+        // 21.12.2026: кому видно соцмережі в профілі
+        final String[] socs = {com.gummer.launcher.account.Profile.SOC_AUTO, com.gummer.launcher.account.Profile.SOC_ALL, com.gummer.launcher.account.Profile.SOC_FRIENDS, com.gummer.launcher.account.Profile.SOC_OFF};
+        final JComboBox<String> soc = new JComboBox<String>();
+        for (String w : socs) soc.addItem(SharedLocale.tr("settings.privacy.soc." + w));
+        // 23.12.2026: довгий варіант («YouTube та Twitch бачать усі, ...») поруч з підписом вилазив за картку, тож список під підписом
+        JPanel socRow = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 6", "[]", ""));
+        socRow.setOpaque(false);
+        socRow.add(label(SharedLocale.tr("settings.privacy.soc")));
+        soc.setEnabled(false);
+        socRow.add(soc, "h 30!, wmin 0");
+        acc.add(socRow, "gaptop 8, wmin 0");
+        acc.add(state, "gaptop 6, wmin 0");
+        CommunityDock.background(() -> new Object[]{com.gummer.launcher.account.Community.me().hideOnline, com.gummer.launcher.account.Feed.load(0).on,
+                com.gummer.launcher.account.Profile.mine(true)}, r -> {
+            com.gummer.launcher.account.Profile.Mine m = (com.gummer.launcher.account.Profile.Mine) r[2];
+            online.setSelected((Boolean) r[0]);
+            feed.setSelected((Boolean) r[1]);
+            friends.setSelected(m.friends);
+            recent.setSelected(m.recent);
+            wall.setSelectedIndex(Math.max(0, java.util.Arrays.asList(walls).indexOf(m.wall)));
+            soc.setSelectedIndex(Math.max(0, java.util.Arrays.asList(socs).indexOf(m.socShow)));
+            for (JComponent c : new JComponent[]{online, feed, friends, recent, wall, soc}) c.setEnabled(true);
+            state.setText(SharedLocale.tr("settings.privacy.now"));
+            privacyApply(online, () -> com.gummer.launcher.account.Community.setHideOnline(online.isSelected()));
+            privacyApply(feed, () -> com.gummer.launcher.account.Feed.setOn(feed.isSelected()));
+            privacyApply(friends, () -> com.gummer.launcher.account.Profile.privacy(friends.isSelected(), null, null));
+            privacyApply(recent, () -> com.gummer.launcher.account.Profile.privacy(null, null, recent.isSelected()));
+            final int[] was = {wall.getSelectedIndex()};
+            wall.addActionListener(e -> {
+                final int i = wall.getSelectedIndex();
+                if (i == was[0] || i < 0) return;
+                CommunityDock.background(() -> {
+                    com.gummer.launcher.account.Profile.privacy(null, walls[i], null);
+                    return null;
+                }, x -> was[0] = i, ex -> {
+                    wall.setSelectedIndex(was[0]);
+                    CommunityDock.toastError(ex);
+                });
+            });
+            final int[] socWas = {soc.getSelectedIndex()};
+            soc.addActionListener(e -> {
+                final int i = soc.getSelectedIndex();
+                if (i == socWas[0] || i < 0) return;
+                CommunityDock.background(() -> {
+                    com.gummer.launcher.account.Profile.socShow(socs[i]);
+                    return null;
+                }, x -> socWas[0] = i, ex -> {
+                    soc.setSelectedIndex(socWas[0]);
+                    CommunityDock.toastError(ex);
+                });
+            });
+        }, ex -> state.setText(CommunityDock.errorText(ex)));
+        return p;
+    }
+
+    private interface PrivacyCall {
+        void run() throws Exception;
+    }
+
+    /** Перемикач приватності діє одразу; сервер не прийняв: повертається як був. */
+    private static void privacyApply(final JCheckBox c, final PrivacyCall call) {
+        c.addActionListener(e -> {
+            c.setEnabled(false);
+            CommunityDock.background(() -> {
+                call.run();
+                return null;
+            }, r -> c.setEnabled(true), ex -> {
+                c.setSelected(!c.isSelected());
+                c.setEnabled(true);
+                CommunityDock.toastError(ex);
+            });
+        });
+    }
+
     /** Сторінка розділу: картки одна під одною. */
     private static JPanel page() {
         JPanel p = new JPanel(new MigLayout("insets 0 0 14 4, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
@@ -696,16 +911,14 @@ public class ConfigurationDialogFlat extends JDialog {
     /** 02.12.2026: «Ярлик на робочому столі»: кнопка ставить (чи перезаписує) GummerCraft.lnk. */
     /**
      * 16.12.2026 (гаммер: «редактор інтерфейсу ... два режими - вкл та викл»): кнопка вмикає редактор у головному
-     * вікні (look.UiPlace). Налаштування зберігаються і вікно закривається, як при зміні вигляду. У Бібліотеці
-     * редактора немає: замість кнопки пояснення.
+     * вікні (look.UiPlace). Налаштування зберігаються і вікно закривається, як при зміні вигляду.
      */
     private JPanel createUiEditCard() {
         JPanel c = section(SharedLocale.tr("settings.uiedit.title"), SharedLocale.tr("settings.uiedit.desc"));
-        boolean library = com.gummer.launcher.FancyLauncher.LOOK_LIBRARY.equals(config.getLauncherLook());
         com.gummer.launcher.look.UiPlace place = com.gummer.launcher.look.UiPlace.current();
-        if (library || place == null || !place.canEdit()) {
+        if (place == null || !place.canEdit()) {
             // 17.12.2026: на столі редактора немає, лише в збірці
-            c.add(LookUi.body(SharedLocale.tr(library || place == null ? "settings.uiedit.library"
+            c.add(LookUi.body(SharedLocale.tr(place == null ? "settings.uiedit.pickBuild"
                     : place.buildLocked() ? "uiedit.locked" : place.onAddPage() ? "uiedit.addPage" : "settings.uiedit.pickBuild"), true), "gaptop 6, wmin 0");
             return c;
         }
@@ -1014,6 +1227,10 @@ public class ConfigurationDialogFlat extends JDialog {
         com.gummer.launcher.discord.DiscordPresence.setEnabled(config.isDiscordPresence());
         for (java.util.Map.Entry<String, JCheckBox> e : notifyChecks.entrySet()) com.gummer.launcher.prefs.LauncherPrefs.set(e.getKey(), e.getValue().isSelected());
         com.gummer.launcher.prefs.LauncherPrefs.set(Toasts.SOUND, notifySoundCheck.isSelected());
+        if (overlayKey != null) {
+            com.gummer.launcher.prefs.LauncherPrefs.set(GameOverlay.ON, overlayCheck.isSelected());
+            com.gummer.launcher.prefs.LauncherPrefs.set(GameOverlay.KEY, overlayKey.toString());
+        }
 
         Persistence.commitAndForget(config);
         dispose();

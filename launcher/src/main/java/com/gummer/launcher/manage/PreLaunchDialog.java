@@ -48,6 +48,21 @@ public final class PreLaunchDialog {
             return; // перевірка не має заважати запуску
         }
         if (issues.isEmpty()) return;
+        try {
+            resolve(instance, issues);
+        } finally {
+            BuildDoctor.Badges.touched(instance); // 22.12.2026: «Докачати» і «Вимкнути» міняють моди, а «Проблем: 1» у списку залишалось
+        }
+    }
+
+    private static void resolve(final Instance instance, final List<PreLaunchCheck.Issue> issues) throws LauncherException {
+        // 21.12.2026 (тікет #562): «Запустити як є» пам'ятається, доки проблеми ті самі і гра не вилітає
+        final java.util.Set<String> keys = new java.util.HashSet<String>();
+        for (PreLaunchCheck.Issue is : issues) keys.add(HelperSeen.key(is));
+        if (HelperSeen.accepted(instance, keys)) {
+            log.info("Pre-launch check: " + issues.size() + " issue(s), the player already chose to play with them");
+            return;
+        }
         log.info("Pre-launch check: " + issues.size() + " issue(s)");
         final int[] answer = {-1};
         // 01.12.2026: несумісні пари: який мод лишити, вибирає гравець (за замовчуванням як раніше, вимикається перший)
@@ -128,6 +143,8 @@ public final class PreLaunchDialog {
             log.info("Pre-launch check: disabled " + n + " mod file(s)");
         } else if (answer[0] != 1) {
             throw new LauncherException("Cancelled by pre-launch check", SharedLocale.tr("prelaunch.cancelled"));
+        } else {
+            HelperSeen.accept(instance, keys);
         }
     }
 

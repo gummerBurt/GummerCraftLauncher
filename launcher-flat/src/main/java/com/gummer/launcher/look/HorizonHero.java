@@ -113,13 +113,32 @@ public final class HorizonHero {
         if (t == null || maxW <= 0 || maxH <= 0) return null;
         double fit = Math.min(maxW / wCells(t), maxH / hCells(t));
         int n = (int) Math.floor(Math.min(fit, MAX_CELL) * ds); // фізичних пікселів на клітинку, ціле
+        // 23.12.2026: у тісному місці («Бібліотека») рядки над і під заголовком були нечитабельні (2-3 пікселі):
+        // там лише заголовок, зате вдвічі більший
+        boolean small = n < 2 * ds;
+        if (small) n = (int) Math.floor(Math.min(Math.min(maxW / (t.getWidth() + 2), maxH / (t.getHeight() + 1)), MAX_CELL) * ds);
         if (n < 1) return null;
-        String key = n + (uk() ? "uk" : "en");
+        String key = n + (small ? "s" : "") + (uk() ? "uk" : "en");
         BufferedImage img = CACHE.get(key);
         if (img == null) {
             if (CACHE.size() > 6) CACHE.clear();
-            img = draw(t, n);
+            img = small ? drawTitle(t, n) : draw(t, n);
             CACHE.put(key, img);
+        }
+        return img;
+    }
+
+    /** Лише заголовок з тінню. */
+    private static BufferedImage drawTitle(BufferedImage t, int n) {
+        BufferedImage img = new BufferedImage((t.getWidth() + 2) * n, (t.getHeight() + 1) * n, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            int sh = Math.max(1, n / 2);
+            g.drawImage(tint(t, SHADOW), sh, sh, t.getWidth() * n, t.getHeight() * n, null);
+            g.drawImage(tint(t, TITLE), 0, 0, t.getWidth() * n, t.getHeight() * n, null);
+        } finally {
+            g.dispose();
         }
         return img;
     }

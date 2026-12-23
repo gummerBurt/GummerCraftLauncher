@@ -71,6 +71,8 @@ public final class MrpackUpdate implements ProgressObservable {
         public ModrinthBrowse.PackVersion otherGame;
         /** Номер версії, записаний у збірці. */
         public String currentNumber;
+        /** 21.12.2026: публікації зі «Спільноти» більше немає, оновлень не буде. */
+        public boolean gone;
     }
 
     /** Одна зміна плану. */
@@ -126,6 +128,8 @@ public final class MrpackUpdate implements ProgressObservable {
         public String fromNumber;
         /** 18.11.2026: що змінилось від поточної версії до нової (усі проміжні версії, простий текст), або null. */
         public String changelog;
+        /** 21.12.2026: моди нової версії, яких немає ні на Modrinth, ні на CurseForge (збірка зі «Спільноти»), без них. */
+        public final List<String> skipped = new ArrayList<String>();
         File packFile;
         JsonNode index;
         final Map<String, Entry> entries = new LinkedHashMap<String, Entry>();
@@ -168,6 +172,7 @@ public final class MrpackUpdate implements ProgressObservable {
     public static boolean canUpdate(Instance instance) {
         if (instance == null || !instance.isMrpack() || !instance.isLocal()) return false;
         JsonNode info = MrpackPacks.info(instance);
+        if (HubPack.is(info)) return info.hasNonNull("mc");
         if (info == null || info.path("projectId").asText(null) == null || info.path("mc").asText(null) == null) return false;
         return !isCurse(info) || com.gummer.launcher.curseforge.CurseBrowse.isCurseId(info.path("projectId").asText(""));
     }
@@ -214,6 +219,7 @@ public final class MrpackUpdate implements ProgressObservable {
     public static void forgetAll(Instance instance) {
         forget(instance);
         JsonNode info = instance == null ? null : MrpackPacks.info(instance);
+        if (HubPack.is(info)) HubPack.forget(info);
         String pid = info == null ? null : info.path("projectId").asText(null);
         if (pid == null) return;
         if (isCurse(info)) com.gummer.launcher.curseforge.CurseBrowse.forgetVersions(pid);
@@ -229,6 +235,11 @@ public final class MrpackUpdate implements ProgressObservable {
         if (cached != null) return cached;
         JsonNode info = MrpackPacks.info(instance);
         if (info == null) return null;
+        if (HubPack.is(info)) {
+            Check h = HubPack.check(info);
+            CHECKS.put(instance.getDir().getAbsolutePath(), new Object[]{System.currentTimeMillis(), h});
+            return h;
+        }
         String project = info.path("projectId").asText(null);
         String mc = info.path("mc").asText(null);
         String loader = info.path("loader").asText("");
@@ -279,6 +290,7 @@ public final class MrpackUpdate implements ProgressObservable {
     public static String changelog(Instance instance, ModrinthBrowse.PackVersion target) throws IOException, InterruptedException {
         JsonNode info = MrpackPacks.info(instance);
         if (info == null) return null;
+        if (HubPack.is(info)) return HubPack.changelog(info);
         String project = info.path("projectId").asText(null);
         String mc = info.path("mc").asText("");
         String loader = info.path("loader").asText("");
@@ -361,8 +373,16 @@ public final class MrpackUpdate implements ProgressObservable {
         status = SharedLocale.tr("mrpack.update.status.download", target.number);
         downloading = true;
         try {
-            plan.packFile = isCurse(info) ? downloadCurse(target, info.path("name").asText("CurseForge"))
-                    : ModrinthBrowse.downloadPackFile(launcher, target, download);
+            if (HubPack.is(info)) {
+                downloading = false;
+                final long size = ((com.gummer.launcher.account.Hub.Versions) target.extra).size;
+                launcher.getTemporaryDir().mkdirs();
+                plan.packFile = HubPack.download(info, target, launcher.getTemporaryDir(), plan.skipped,
+                        got -> progress = size > 0 && got < size ? (double) got / size : -1);
+            } else {
+                plan.packFile = isCurse(info) ? downloadCurse(target, info.path("name").asText("CurseForge"))
+                        : ModrinthBrowse.downloadPackFile(launcher, target, download);
+            }
         } finally {
             downloading = false;
         }
@@ -375,6 +395,7 @@ public final class MrpackUpdate implements ProgressObservable {
                     plan.index = readCurse(zip, plan.entries);
                 } else {
                     plan.index = readIndex(zip);
+                    readOurCurse(zip, plan.entries);
                     readEntries(zip, plan.index, plan.entries);
                 }
                 if (!mc.equals(plan.index.path("dependencies").path("minecraft").asText(""))) {
@@ -469,20 +490,7 @@ public final class MrpackUpdate implements ProgressObservable {
             int id = f.path("fileID").asInt(0);
             if (id > 0 && !ids.contains(id)) ids.add(id);
         }
-        status = SharedLocale.tr("curseforge.status.lookup", ids.size());
-        List<com.gummer.launcher.curseforge.CurseForge.FileInfo> infos = ids.isEmpty()
-                ? new ArrayList<com.gummer.launcher.curseforge.CurseForge.FileInfo>()
-                : com.gummer.launcher.curseforge.CurseForge.lookup(launcher, ids);
-        for (com.gummer.launcher.curseforge.CurseForge.FileInfo i : infos) {
-            Entry e = new Entry();
-            e.path = i.folder() + "/" + i.fileName;
-            MrpackPacks.safe(new File(instance.getDir(), "minecraft"), e.path);
-            e.sha1 = i.sha1 != null ? i.sha1 : "";
-            e.project = com.gummer.launcher.curseforge.CurseBrowse.ID_PREFIX + i.modId;
-            e.cf = i;
-            if (i.downloadUrl != null) e.urls.add(com.gummer.launcher.curseforge.CurseForge.fileUrl(i.downloadUrl).toString());
-            out.put(e.path, e);
-        }
+        addCurse(ids, out);
         String ov = m.path("overrides").asText("overrides").replace('\\', '/');
         if (ov.isEmpty()) ov = "overrides";
         if (!ov.endsWith("/")) ov += "/";
@@ -500,6 +508,35 @@ public final class MrpackUpdate implements ProgressObservable {
             out.put(e.path, e);
         }
         return index;
+    }
+
+    /**
+     * 21.12.2026: моди CurseForge збірки, зробленої нашим експортом ({@link MrpackExport#CF_FILE} поруч з індексом): без них
+     * оновлення збірки зі «Спільноти» вважало б їх прибраними.
+     */
+    private void readOurCurse(ZipFile zip, Map<String, Entry> out) throws Exception {
+        ZipEntry e = zip.getEntry(MrpackExport.CF_FILE);
+        if (e == null) return;
+        try (InputStream in = zip.getInputStream(e)) {
+            addCurse(HubPack.curseIds(MAPPER.readTree(in)), out);
+        }
+    }
+
+    private void addCurse(List<Integer> ids, Map<String, Entry> out) throws Exception {
+        status = SharedLocale.tr("curseforge.status.lookup", ids.size());
+        List<com.gummer.launcher.curseforge.CurseForge.FileInfo> infos = ids.isEmpty()
+                ? new ArrayList<com.gummer.launcher.curseforge.CurseForge.FileInfo>()
+                : com.gummer.launcher.curseforge.CurseForge.lookup(launcher, ids);
+        for (com.gummer.launcher.curseforge.CurseForge.FileInfo i : infos) {
+            Entry e = new Entry();
+            e.path = i.folder() + "/" + i.fileName;
+            MrpackPacks.safe(new File(instance.getDir(), "minecraft"), e.path);
+            e.sha1 = i.sha1 != null ? i.sha1 : "";
+            e.project = com.gummer.launcher.curseforge.CurseBrowse.ID_PREFIX + i.modId;
+            e.cf = i;
+            if (i.downloadUrl != null) e.urls.add(com.gummer.launcher.curseforge.CurseForge.fileUrl(i.downloadUrl).toString());
+            out.put(e.path, e);
+        }
     }
 
     private static JsonNode readIndex(ZipFile zip) throws IOException {
@@ -582,6 +619,49 @@ public final class MrpackUpdate implements ProgressObservable {
             old.delete();
         }
         return base;
+    }
+
+    /**
+     * 22.12.2026 (тікет #583, Slimes Adventure): автор поклав у сам модпак свою копію мода (clientsort, на байт менша за ту,
+     * що на Modrinth). За sha1 її немає ні на Modrinth, ні на CurseForge, тож Помічник не міг її повернути. Беремо такі
+     * файли з архіву тієї самої версії модпака. {@code want}: шлях у збірці -> sha1; повертає лише ті, що збіглись.
+     */
+    public static Map<String, byte[]> originals(Instance instance, Map<String, String> want) throws Exception {
+        Map<String, byte[]> out = new HashMap<String, byte[]>();
+        JsonNode info = MrpackPacks.info(instance);
+        Launcher l = com.gummer.launcher.curseforge.CurseBrowse.shared();
+        if (want.isEmpty() || info == null || l == null) return out;
+        Check c = check(instance);
+        if (c == null || c.current == null) return out;
+        MrpackUpdate u = new MrpackUpdate(l, instance);
+        l.getTemporaryDir().mkdirs();
+        File pack = HubPack.is(info) ? HubPack.download(info, c.current, l.getTemporaryDir(), new ArrayList<String>(), got -> { })
+                : isCurse(info) ? u.downloadCurse(c.current, info.path("name").asText("CurseForge"))
+                : ModrinthBrowse.downloadPackFile(l, c.current, u.download);
+        try (ZipFile zip = com.gummer.launcher.manage.WorldImport.open(pack)) { // тікет #470: не UTF-8
+            pick(zip, want, out);
+        } finally {
+            pack.delete();
+        }
+        return out;
+    }
+
+    /** Файли архіву модпака («overrides/mods/x.jar»), чий шлях і sha1 збіглись з тим, що записано у збірці. */
+    static void pick(ZipFile zip, Map<String, String> want, Map<String, byte[]> out) throws IOException {
+        for (java.util.Enumeration<? extends ZipEntry> en = zip.entries(); en.hasMoreElements(); ) {
+            ZipEntry z = en.nextElement();
+            if (z.isDirectory()) continue;
+            String name = z.getName().replace('\\', '/');
+            for (Map.Entry<String, String> w : want.entrySet()) {
+                if (out.containsKey(w.getKey()) || !name.endsWith("/" + w.getKey())) continue;
+                java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                try (InputStream in = zip.getInputStream(z)) {
+                    byte[] buf = new byte[65536];
+                    for (int n; (n = in.read(buf)) > 0; ) b.write(buf, 0, n);
+                }
+                if (w.getValue().equalsIgnoreCase(sha1(new java.io.ByteArrayInputStream(b.toByteArray())))) out.put(w.getKey(), b.toByteArray());
+            }
+        }
     }
 
     /** 09.12.2026: початок тексту помилки, коли гравець не скачав файли CurseForge, заборонені автором (далі назви). */
@@ -701,7 +781,7 @@ public final class MrpackUpdate implements ProgressObservable {
     public static boolean needsIdentify(Instance instance) {
         if (instance == null || !instance.isMrpack() || !instance.isLocal() || instance.getDir() == null) return false;
         JsonNode info = MrpackPacks.info(instance);
-        return info != null && !info.hasNonNull("projectId") && info.hasNonNull("mc") && !info.path("name").asText("").trim().isEmpty();
+        return info != null && !HubPack.is(info) && !info.hasNonNull("projectId") && info.hasNonNull("mc") && !info.path("name").asText("").trim().isEmpty();
     }
 
     /**
@@ -1007,7 +1087,10 @@ public final class MrpackUpdate implements ProgressObservable {
             info.put("loaderVersion", lv);
         }
         info.put("versionId", plan.index.path("versionId").asText(""));
-        if (isCurse(old)) {
+        if (HubPack.is(old)) {
+            HubPack.write(info, old.path(HubPack.ID).asText(""), Integer.parseInt(plan.target.id), null);
+            info.remove("missing");
+        } else if (isCurse(old)) {
             info.put("cfFileId", plan.target.id);   // 09.12.2026: збірка CurseForge
             info.remove("missing");                 // цього разу все потрібне скачано (інакше оновлення не почалось би)
         } else {
@@ -1090,7 +1173,7 @@ public final class MrpackUpdate implements ProgressObservable {
         }
     }
 
-    private static void deleteTree(File f) {
+    static void deleteTree(File f) {
         File[] kids = f.listFiles();
         if (kids != null) for (File k : kids) deleteTree(k);
         f.delete();

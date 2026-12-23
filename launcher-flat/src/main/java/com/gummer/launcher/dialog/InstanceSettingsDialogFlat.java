@@ -75,7 +75,7 @@ public class InstanceSettingsDialogFlat extends JDialog {
         setMinimumSize(new Dimension(Math.min(440, size.width), Math.min(380, size.height)));
         setResizable(true);
         LookUi.decorate(this, owner);
-        setLocationRelativeTo(owner);
+        LookUi.center(this, owner);
     }
 
     /**

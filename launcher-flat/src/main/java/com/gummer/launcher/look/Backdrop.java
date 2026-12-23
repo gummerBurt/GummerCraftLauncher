@@ -60,6 +60,9 @@ public final class Backdrop extends JPanel {
      * Без головного вікна чи без знімка: просто темне тло.
      */
     public static void install(RootPaneContainer dialog, Window owner) {
+        // 22.12.2026 (гаммер: «я бачу крізь неї "аккаунт гк" але там де аккаунта гк нема - чорнота»): вікно, відкрите з іншого
+        // вікна, брало скло з нього. Скло всіх вікон тепер з головного, скільки б вікон не було між ними
+        while (owner instanceof Dialog && owner.getOwner() instanceof RootPaneContainer && owner.getOwner().isShowing()) owner = owner.getOwner();
         Window dw = (Window) dialog;
         BufferedImage img = null;
         Point at = null;
@@ -110,11 +113,32 @@ public final class Backdrop extends JPanel {
         refreshOwned(w, fade);
     }
 
+    private static boolean instant;
+
+    /** Скло просять перезняти негайно, без таймерів і перетікання (перемикання теми). */
+    public static boolean instant() {
+        return instant;
+    }
+
+    /** 22.12.2026: перемкнули світлу чи темну тему: нове скло всім вікнам {@code w} і панелі в ту ж мить. Потік Swing. */
+    static void themeChanged(Window w) {
+        if (LookTheme.LITE) return;
+        ownerVersion++;
+        instant = true;
+        try {
+            for (Runnable r : ownerListeners) r.run();
+            refreshOwned(w, false);
+        } finally {
+            instant = false;
+        }
+    }
+
     private static void refreshOwned(Window w, boolean fade) {
         for (Window d : w.getOwnedWindows()) {
             if (d.isShowing() && d instanceof RootPaneContainer && ((RootPaneContainer) d).getContentPane() instanceof Backdrop) {
                 ((Backdrop) ((RootPaneContainer) d).getContentPane()).refresh(fade);
             }
+            refreshOwned(d, fade); // вікна, відкриті з вікон: їхнє скло теж з головного
         }
     }
 
@@ -178,10 +202,10 @@ public final class Backdrop extends JPanel {
         int cw = Math.max(1, Math.min(cells, (area.x + area.width) / SCALE + 3) - cx), ch = Math.max(1, Math.min(rows, (area.y + area.height) / SCALE + 3) - cy);
         BufferedImage b = snapshot(content, cx, cy, cw, ch);
         BufferedImage out = new BufferedImage(DevicePixels.px(area.width, ds), DevicePixels.px(area.height, ds), BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = out.createGraphics();
-        g.scale(ds, ds);
-        tint(g, b, cx * SCALE - area.x, cy * SCALE - area.y, area.width, area.height);
-        g.dispose();
+        DevicePixels.strips(out, g -> {
+            g.scale(ds, ds);
+            tint(g, b, cx * SCALE - area.x, cy * SCALE - area.y, area.width, area.height);
+        });
         return out;
     }
 
@@ -320,15 +344,14 @@ public final class Backdrop extends JPanel {
 
     private BufferedImage compose(int pw, int ph, double ds, int w, int h, boolean withBlur, int dx, int dy) {
         BufferedImage out = new BufferedImage(pw, ph, BufferedImage.TYPE_INT_RGB);
-        Graphics2D g2 = out.createGraphics();
-        try {
+        final Color base = getBackground();
+        final BufferedImage under = withBlur ? blur : null;
+        DevicePixels.strips(out, g2 -> {
             g2.scale(ds, ds);
-            g2.setColor(getBackground());
+            g2.setColor(base);
             g2.fillRect(0, 0, w + 1, h + 1);
-            tint(g2, withBlur ? blur : null, dx, dy, w, h);
-        } finally {
-            g2.dispose();
-        }
+            tint(g2, under, dx, dy, w, h);
+        });
         return out;
     }
 
@@ -338,7 +361,7 @@ public final class Backdrop extends JPanel {
             g2.drawImage(blur, dx, dy, blur.getWidth() * SCALE, blur.getHeight() * SCALE, null);
         }
         // темний шар і легкий відблиск згори
-        g2.setColor(new Color(10, 12, 15, 168));
+        g2.setColor(new Color(10, 12, 15, LookTheme.dark() ? 214 : 168));
         g2.fillRect(0, 0, w + 1, h + 1);
         g2.setPaint(new GradientPaint(0, 0, new Color(255, 255, 255, 16), 0, Math.min(h, 160), new Color(255, 255, 255, 0)));
         g2.fillRect(0, 0, w + 1, Math.min(h, 160));

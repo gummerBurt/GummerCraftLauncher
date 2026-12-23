@@ -76,8 +76,14 @@ final class NewBuildQuiz {
         // 17.12.2026 (тест 1.46, гаммер: після зміни версії «Встановити», а далі вікно наборів): копія і переведена на іншу
         // версію збірка вже мають свої моди, гра в них лише доставляється. Копія з «Додати» сюди не доходить: її
         // відповідь записано вище ({@link #decided}) ще до створення копії
-        if (instance.isCopy()) return null;
+        if (instance.isCopy() || hasMods(instance)) return null;
         return askFresh(owner, launcher, instance, true);
+    }
+
+    /** 22.12.2026: збірка з файла чи зі «Спільноти» вже має свої моди, хоч гру ще не встановлено: «Просто гра, без модів» тут неправда. */
+    static boolean hasMods(Instance instance) {
+        String[] jars = new java.io.File(instance.getContentDir(), "mods").list((dir, n) -> n.toLowerCase(java.util.Locale.ROOT).endsWith(".jar"));
+        return jars != null && jars.length > 0;
     }
 
     /**

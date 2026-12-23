@@ -68,14 +68,15 @@ public final class SwingHelper {
     }
 
     public static String htmlEscape(String str) {
-        return str.replace(">", "&gt;")
-                .replace("<", "&lt;")
-                .replace("&", "&amp;");
+        return str.replace("&", "&amp;") // першим: інакше «<» ставало «&amp;lt;», і гравець бачив «&lt;»
+                .replace(">", "&gt;")
+                .replace("<", "&lt;");
     }
 
     public static String htmlWrap(String message) {
         // To force the label to wrap, convert the message to broken HTML
-        return "<html><div style=\"width: 250px\">" + htmlEscape(message);
+        // 23.12.2026: без <br> усі абзаци повідомлення зливались в один
+        return "<html><div style=\"width: 250px\">" + htmlEscape(message).replace("\n", "<br>");
     }
 
     public static void setClipboard(String text) {
@@ -659,7 +660,7 @@ public final class SwingHelper {
                 SwingUtilities.invokeAndWait(new Runnable() {
                     @Override
                     public void run() {
-                        yesSelected.set(confirmDialog(parentComponent, title, message));
+                        yesSelected.set(confirmDialog(parentComponent, message, title));
                     }
                 });
             } catch (InterruptedException e) {

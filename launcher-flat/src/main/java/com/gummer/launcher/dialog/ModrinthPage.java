@@ -86,7 +86,7 @@ public final class ModrinthPage extends JPanel {
     private String[] categories = ModrinthBrowse.MODPACK_CATEGORIES;
     private boolean adjusting;
 
-    private final JTextField search = new JTextField();
+    private final JTextField search = com.gummer.launcher.look.SearchFocus.of(new JTextField());
     private final JComboBox<String> loaderBox = new JComboBox<String>();
     private final JComboBox<String> gameBox = new JComboBox<String>();
     // 17.11.2026: список тягнеться рівно по ширині видимої області (Scrollable), тож висота описів рахується від
@@ -135,7 +135,7 @@ public final class ModrinthPage extends JPanel {
     private java.util.List<ModrinthBrowse.Hit> otherSite(ModrinthBrowse.Page page, String text, ModrinthBrowse.Kind k, String loader, String game) {
         final java.util.List<ModrinthBrowse.Hit> best = new java.util.ArrayList<ModrinthBrowse.Hit>();
         final String q = text.trim();
-        if (openOther == null || q.length() < 3) return best;
+        if (openOther == null || q.length() < 3 || k == ModrinthBrowse.Kind.WORLD) return best; // мапи лише на CurseForge
         final java.util.List<String> qs = java.util.Collections.singletonList(q);
         if (page != null) {
             for (ModrinthBrowse.Hit h : page.hits) if (com.gummer.launcher.manage.SmartSearch.tier(h, qs) == 3) return best;
@@ -205,9 +205,11 @@ public final class ModrinthPage extends JPanel {
         top.setOpaque(false);
         if (curse) title.setText(tr("cpage.title"));
         top.add(title);
-        tabs = new com.gummer.launcher.look.ListModeSwitch(
-                tr("mpage.tab.packs"), tr("mpage.tab.mods"), false, mods -> setKind(mods ? ModrinthBrowse.Kind.MOD : ModrinthBrowse.Kind.MODPACK));
-        top.add(tabs, "aligny center, w 220!, h 30!");
+        // 23.12.2026: третя вкладка «Мапи» лише в CurseForge, на Modrinth світів немає
+        tabs = new com.gummer.launcher.look.ListModeSwitch(curse
+                ? new String[]{tr("mpage.tab.mods"), tr("mpage.tab.packs"), tr("mpage.tab.maps")}
+                : new String[]{tr("mpage.tab.mods"), tr("mpage.tab.packs")}, 1, i -> setKind(TABS[i]));
+        top.add(tabs, curse ? "aligny center, w 300!, h 30!" : "aligny center, w 220!, h 30!");
         headerSlot.setOpaque(false);
         top.add(headerSlot, "aligny center");
         add(top, "wmin 0");
@@ -221,27 +223,28 @@ public final class ModrinthPage extends JPanel {
         filters.setOpaque(false);
         search.putClientProperty("JTextField.placeholderText", tr(curse ? "cpage.placeholder" : "mpage.placeholder"));
         search.putClientProperty("JTextField.showClearButton", true);
-        filters.add(search, "wmin 100");
+        // клітинки явні: на «Мапах» списку модлоадерів немає, і без цього решта з'їхала б у чужі колонки
+        filters.add(search, "cell 0 0, wmin 100");
         loaderBox.addItem(tr("mpage.allLoaders"));
         for (int i = 1; i < LOADERS.length; i++) loaderBox.addItem(loaderTitle(LOADERS[i]));
         loaderBox.setFocusable(false);
-        filters.add(loaderBox, "wmin 60"); // інакше мінімум = найдовший пункт, і список виїжджає за рядок
+        filters.add(loaderBox, "cell 1 0, wmin 60, hidemode 3"); // інакше мінімум = найдовший пункт, і список виїжджає за рядок
         gameBox.addItem(tr("mpage.allGames"));
         gameBox.setFocusable(false);
         gameBox.setMaximumRowCount(16);
-        filters.add(gameBox, "wmin 60"); // інакше мінімум = найдовший пункт, і список виїжджає за рядок
+        filters.add(gameBox, "cell 2 0, wmin 60"); // інакше мінімум = найдовший пункт, і список виїжджає за рядок
         fillCategories();
         categoryBox.setFocusable(false);
         categoryBox.setMaximumRowCount(20);
         // 06.12.2026: категорії CurseForge приходять з мережі, і список розширювався до 170 px, стискаючи пошук на очах;
         // зразок задає ширину одразу (довгі назви все одно влазять до 170, як і раніше)
         if (curse) categoryBox.setPrototypeDisplayValue("Miscellaneous Technology");
-        filters.add(categoryBox, "wmin 60"); // інакше мінімум = найдовший пункт, і список виїжджає за рядок
+        filters.add(categoryBox, "cell 3 0, wmin 60"); // інакше мінімум = найдовший пункт, і список виїжджає за рядок
         sortBox.addItem(tr("mpage.sort.best"));
         sortBox.addItem(tr("mpage.sort.new"));
         sortBox.addItem(tr("mpage.sort.updated"));
         sortBox.setFocusable(false);
-        filters.add(sortBox, "wmin 60"); // інакше мінімум = найдовший пункт, і список виїжджає за рядок
+        filters.add(sortBox, "cell 4 0, wmin 60"); // інакше мінімум = найдовший пункт, і список виїжджає за рядок
         add(filters, "wmin 0");
 
         status.setForeground(p.text3);
@@ -339,7 +342,7 @@ public final class ModrinthPage extends JPanel {
         debounce.stop();
         ModrinthBrowse.Kind want = like == null ? ModrinthBrowse.Kind.MOD : (ModrinthBrowse.Kind) like[1];
         if (kind != want && tabs != null) {
-            tabs.setInstalledOnly(want == ModrinthBrowse.Kind.MOD); // слухач вкладок: setKind, а він перешукує
+            tabs.select(java.util.Arrays.asList(TABS).indexOf(want)); // слухач вкладок: setKind, а він перешукує
             debounce.stop();
             if (kind == want) return;
         }
@@ -351,15 +354,42 @@ public final class ModrinthPage extends JPanel {
         return false;
     }
 
-    /** Вкладка «Модпаки» чи «Моди»: свій заголовок, підказка, категорії; пошук і фільтри лишаються. */
+    private static final ModrinthBrowse.Kind[] TABS = {ModrinthBrowse.Kind.MOD, ModrinthBrowse.Kind.MODPACK, ModrinthBrowse.Kind.WORLD};
+
+    /** 23.12.2026: зі «Світів» збірки («Знайти мапи»): вкладку «Мапи» ще треба відкрити; тека збірки, яка в меню перша. */
+    private boolean pendingMaps;
+    private String mapsFor;
+
+    public void focusMaps(com.skcraft.launcher.Instance build) {
+        mapsFor = build == null ? null : build.getName();
+        pendingMaps = true;
+        if (loadedOnce) applyMaps();
+    }
+
+    private boolean applyMaps() {
+        pendingMaps = false;
+        if (kind == ModrinthBrowse.Kind.WORLD) return false;
+        debounce.stop();
+        adjusting = true;
+        search.setText(""); // шукав мод, а не мапу
+        if (gameBox.getItemCount() > 0) gameBox.setSelectedIndex(0);
+        adjusting = false;
+        debounce.stop();
+        tabs.select(2); // слухач вкладок: setKind, а він шукає
+        return true;
+    }
+
+    /** Вкладка «Модпаки», «Моди» чи «Мапи»: свій заголовок, підказка, категорії; пошук і фільтри лишаються. */
     private void setKind(ModrinthBrowse.Kind k) {
         if (k == kind) return;
         kind = k;
         boolean mods = k == ModrinthBrowse.Kind.MOD;
         String p = curse ? "cpage." : "mpage.";
-        title.setText(tr(p + (mods ? "titleMods" : "title")));
-        hint.setText(tr((mods ? "mpage." : p) + (mods ? "hintMods" : "hint"))); // підказка модів однакова
-        search.putClientProperty("JTextField.placeholderText", tr(mods ? "mpage.placeholderMods" : p + "placeholder"));
+        boolean maps = k == ModrinthBrowse.Kind.WORLD;
+        title.setText(tr(maps ? "cpage.titleMaps" : p + (mods ? "titleMods" : "title")));
+        hint.setText(tr(maps ? "cpage.hintMaps" : (mods ? "mpage." : p) + (mods ? "hintMods" : "hint"))); // підказка модів однакова
+        search.putClientProperty("JTextField.placeholderText", tr(maps ? "cpage.placeholderMaps" : mods ? "mpage.placeholderMods" : p + "placeholder"));
+        loaderBox.setVisible(!maps); // мапі байдуже, який модлоадер
         search.repaint();
         categories = mods ? ModrinthBrowse.MOD_CATEGORIES : ModrinthBrowse.MODPACK_CATEGORIES;
         if (curse) {
@@ -424,6 +454,10 @@ public final class ModrinthPage extends JPanel {
             applyFocus();
             return;
         }
+        if (loadedOnce && pendingMaps) {
+            applyMaps();
+            return;
+        }
         if (loadedOnce) {
             // 18.11.2026 (власник: «після видалення збірки в модрінті вона залишилась як "встановлено"»): позначка
             // рахувалась лише при пошуку. Тепер при кожному поверненні на сторінку вона звіряється з диском у фоні, і якщо
@@ -443,7 +477,7 @@ public final class ModrinthPage extends JPanel {
         }
         loadedOnce = true;
         if (pendingFocus != null) applyFocus();
-        else reload();
+        else if (!pendingMaps || !applyMaps()) reload();
         if (curse) loadCurseCategories(kind);
         ModrinthBrowse.POOL.submit(() -> {
             try {
@@ -463,7 +497,7 @@ public final class ModrinthPage extends JPanel {
 
     private String loaderFilter() {
         int i = loaderBox.getSelectedIndex();
-        return i > 0 && i < LOADERS.length ? LOADERS[i] : null;
+        return i > 0 && i < LOADERS.length && kind != ModrinthBrowse.Kind.WORLD ? LOADERS[i] : null;
     }
 
     private String gameFilter() {
@@ -653,7 +687,7 @@ public final class ModrinthPage extends JPanel {
             }
             // гравець саме клацає чи гортає: спробувати трохи згодом
             if (com.gummer.launcher.look.PackPrewarm.idleMs() < 1200) {
-                t.setDelay(1500);
+                t.setInitialDelay(1500);
                 t.restart();
                 return;
             }
@@ -665,7 +699,7 @@ public final class ModrinthPage extends JPanel {
                 t.stop();
                 return;
             }
-            t.setDelay(9 * 60_000);
+            t.setInitialDelay(9 * 60_000); // 22.12.2026: restart() бере саме initialDelay, з setDelay прогрів ішов кожні 4 с
             t.restart();
         });
         t.setRepeats(false);
@@ -1002,6 +1036,12 @@ public final class ModrinthPage extends JPanel {
                 install.addActionListener(e -> modMenu(install));
                 actions.add(install, "h 30!");
                 modInstall = install;
+            } else if (cardKind == ModrinthBrowse.Kind.WORLD) {
+                final JButton install = LookUi.primary(new JButton(tr("mpage.mod.install")));
+                install.putClientProperty("FlatLaf.styleClass", null);
+                final MapInstall map = new MapInstall(launcher, ModrinthPage.this, h, installed, play, ModrinthPage.this::toast);
+                install.addActionListener(e -> map.ask(install, mapsFor));
+                actions.add(install, "h 30!");
             } else {
                 if (h.installed && play != null) {
                     JButton go = LookUi.primary(new JButton(tr("mpage.play")));
@@ -1216,6 +1256,8 @@ public final class ModrinthPage extends JPanel {
 
         /** «Встановити» мода: версії мода і підхожі збірки у фоні, потім меню. */
         private void modMenu(final JButton button) {
+            Emoji.toggleable(button);
+            if (Emoji.skipToggle(button)) return; // меню відкрите: повторний клік закриває його і нічого не питає в мережі
             button.setEnabled(false);
             com.gummer.launcher.look.Loading.keepWidth(button, tr("manage.browse.loading"));
             final java.util.List<com.skcraft.launcher.Instance> targets = modTargets();
@@ -1297,7 +1339,7 @@ public final class ModrinthPage extends JPanel {
                 }
             });
             menu.add(create);
-            menu.show(button, 0, button.getHeight());
+            DockUi.showInside(menu, button, 0, button.getHeight() + 2);
         }
 
         /** 26.11.2026: версії мода під вибрану збірку (CurseForge: файли у фоні), вікно вибору, далі як звичайно. */
@@ -1522,6 +1564,8 @@ public final class ModrinthPage extends JPanel {
                     Throwable t = ex.getCause() != null ? ex.getCause() : ex;
                     button.setEnabled(true);
                     com.gummer.launcher.look.Loading.keepWidth(button, tr("manage.browse.install"));
+                    // 23.12.2026: гравець натиснув «Скасувати», це не «Не вдалось встановити»
+                    if (t instanceof java.util.concurrent.CancellationException || t instanceof InterruptedException) return;
                     toast(Notification.Type.WARNING, tr("manage.browse.installFailed", LookUi.plainText(hit.title)));
                     log.log(Level.WARNING, "Modpack install failed: " + hit.slug + " " + v.number, t);
                 }

@@ -523,6 +523,8 @@ public class SupportService {
         sb.append("Пам'ять лаунчера: ").append(rt.maxMemory() / (1024 * 1024)).append(" МБ max\n");
         long total = com.skcraft.launcher.util.Environment.getTotalSystemMemory();
         if (total > 0) sb.append("RAM системи: ").append(total / (1024 * 1024)).append(" МБ\n");
+        // 22.12.2026 (тікет #592): «Intel(R) HD Graphics» без номера: яка це відеокарта, видно лише з процесора і драйвера
+        sb.append(com.gummer.launcher.util.Gpu.hardware());
         sb.append("Тека даних: ").append(launcher.getBaseDir()).append('\n');
         // 29.11.2026 (тікети #164-#166): вільне місце, бо на повному диску моди мовчки лишають порожні конфіги
         sb.append("Вільно на диску теки даних: ").append(com.gummer.launcher.crash.DiskCheck.line(launcher.getBaseDir())).append('\n');
@@ -580,6 +582,8 @@ public class SupportService {
         // 16.11.2026: лог попереднього запуску (гравець часто пише вже після перезапуску лаунчера)
         File previous = LauncherLogFile.previousLog(launcher.getBaseDir());
         if (previous != null) addFile(files, previous, "launcher-previous.log");
+        File other = LauncherLogFile.otherLog(launcher.getBaseDir());
+        if (other != null) addFile(files, other, "launcher-first.log");
         // 13.12.2026 (тікет #394): гра впала до свого лога (FindException), і в зверненні не було видно, які моди в збірці
         if (selected != null) {
             String mods = modsList(selected);
@@ -619,6 +623,7 @@ public class SupportService {
                 for (File f : hsErrs) if (f.lastModified() > newest.lastModified()) newest = f;
                 if (System.currentTimeMillis() - newest.lastModified() < 3L * 24 * HOUR_MS) {
                     if (fromLastRun(newest, started)) addHead(files, newest, newest.getName());
+                    else if (justBefore(newest, started)) addPrevious(files, newest, started, true);
                     else stale.append(staleLine(newest));
                 }
             }
@@ -628,6 +633,7 @@ public class SupportService {
                 for (File f : crashes) if (f.lastModified() > newest.lastModified()) newest = f;
                 if (System.currentTimeMillis() - newest.lastModified() < 3L * 24 * HOUR_MS) { // свіжий, за 3 дні
                     if (fromLastRun(newest, started)) addFile(files, newest, "crash-" + newest.getName());
+                    else if (justBefore(newest, started)) addPrevious(files, newest, started, false);
                     else stale.append(staleLine(newest));
                 }
             }
@@ -644,6 +650,31 @@ public class SupportService {
     /** Файл з останнього запуску гри (новіший за його старт з запасом 5 с); старт невідомий: як раніше, докладаємо. */
     static boolean fromLastRun(File f, long started) {
         return started <= 0 || f.lastModified() >= started - 5000L;
+    }
+
+    /**
+     * 22.12.2026 (тікет #591): гра впала, гравець запустив її ще раз (щоб перевірити) і лише тоді написав. Звіт про виліт
+     * тут старший за останній запуск, але саме про нього і мова. Виліт не раніше ніж за годину до запуску докладається.
+     */
+    static boolean justBefore(File f, long started) {
+        return !fromLastRun(f, started) && f.lastModified() >= started - HOUR_MS;
+    }
+
+    /** Під іменем previous-…: «crash-…» і «hs_err…» аналізатор і підтримка беруть за причину останнього запуску (#127). */
+    private static void addPrevious(List<Map.Entry<String, byte[]>> files, File f, long started, boolean head) {
+        int before = files.size();
+        String name = "previous-" + f.getName();
+        if (head) addHead(files, f, name);
+        else addFile(files, f, name);
+        if (files.size() == before) return;
+        files.set(before, entry(name, (previousMark(f.lastModified(), started) + new String(files.get(before).getValue(), StandardCharsets.UTF_8))
+                .getBytes(StandardCharsets.UTF_8)));
+    }
+
+    static String previousMark(long crashed, long started) {
+        java.text.SimpleDateFormat at = new java.text.SimpleDateFormat("dd.MM HH:mm");
+        return "# УВАГА: цей виліт (" + at.format(new java.util.Date(crashed)) + ") стався до останнього запуску гри ("
+                + at.format(new java.util.Date(started)) + "). Логи game-latest.log і game-console.log вже про останній запуск\n";
     }
 
     private static String staleLine(File f) {

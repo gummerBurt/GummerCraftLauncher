@@ -213,6 +213,12 @@ public final class ServerAccount {
         return LauncherPrefs.getString(K_TOKEN, "").isEmpty() ? "" : LauncherPrefs.getString(K_NICK, "");
     }
 
+    /** 23.12.2026: ключ налаштування цього акаунта: на спільному ПК брат не бачить чужих сповіщень і чернеток. */
+    public static String own(String key) {
+        String n = savedNick();
+        return n.isEmpty() ? key : key + "@" + n.toLowerCase(java.util.Locale.ROOT);
+    }
+
     private static void accountChanged(String was) {
         if (savedNick().equalsIgnoreCase(was)) return;
         for (Runnable r : accountListeners) {
@@ -401,7 +407,7 @@ public final class ServerAccount {
         part(out, boundary, "slim", null, (slim ? "1" : "0").getBytes(StandardCharsets.UTF_8));
         part(out, boundary, "file", "skin.png", png);
         out.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
-        post(target, "skin", new Body(out.toByteArray(), "multipart/form-data; boundary=" + boundary), SKIN_TIMEOUT_MS);
+        post(target, "skin", new Body(out.toByteArray(), "multipart/form-data; boundary=" + boundary, login.token), SKIN_TIMEOUT_MS);
         // 14.11.2026: «готово» лише тоді, коли сервер справді прив'язав скін до гравця, а не лише відповів ok
         if (!status(target, login).hasSkin) throw new AccountException("skin_not_saved", 0, null);
         FriendHeads.forget(login.uuid); // своя голова в «Спільноті» і друзях одразу нова
@@ -474,20 +480,38 @@ public final class ServerAccount {
     private static final class Body {
         final byte[] data;
         final String type;
+        /** Токен, з яким пішов запит, або null для публічних дій (див. {@link #post}, {@code token_invalid}). */
+        final String token;
 
-        Body(byte[] data, String type) {
+        Body(byte[] data, String type, String token) {
             this.data = data;
             this.type = type;
+            this.token = token;
         }
     }
 
     private static Body form(String... kv) throws IOException {
         StringBuilder sb = new StringBuilder();
+        String token = null;
         for (int i = 0; i + 1 < kv.length; i += 2) {
             if (sb.length() > 0) sb.append('&');
             sb.append(URLEncoder.encode(kv[i], "UTF-8")).append('=').append(URLEncoder.encode(kv[i + 1] == null ? "" : kv[i + 1], "UTF-8"));
+            if ("token".equals(kv[i])) token = kv[i + 1];
         }
-        return new Body(sb.toString().getBytes(StandardCharsets.UTF_8), "application/x-www-form-urlencoded; charset=UTF-8");
+        return new Body(sb.toString().getBytes(StandardCharsets.UTF_8), "application/x-www-form-urlencoded; charset=UTF-8", token);
+    }
+
+    /**
+     * 21.12.2026 (гаммер: «пропонує увійти в аккаунт ... коли я туди заходжу - я залогінений»): вхід стирається лише
+     * тоді, коли сервер відкинув саме той токен, що зараз збережено. Раніше {@code token_invalid} стирав вхід на будь-
+     * якому запиті: публічна дія, якої сервер ще не знає ({@code shots_list} до викладки), падає в перевірку токена без
+     * токена і теж дає {@code token_invalid}, тож вкладка «Скріншоти спільноти» розлогінювала гравця. Так само старий
+     * фоновий запит з попереднім токеном не має права викинути гравця, який щойно ввійшов заново.
+     */
+    private static boolean rejectsSaved(Body body) {
+        if (body.token == null || body.token.isEmpty()) return false;
+        Login now = saved();
+        return now != null && body.token.equals(now.token);
     }
 
     private JsonNode post(Target target, String action, Body body, int timeout) throws IOException {
@@ -526,7 +550,12 @@ public final class ServerAccount {
         }
         if (!n.path("ok").asBoolean(false)) {
             String err = n.path("error").asText("server_error");
-            if ("token_invalid".equals(err)) forget();
+            if ("token_invalid".equals(err)) {
+                if (rejectsSaved(body)) forget();
+                else if (body.token == null) err = "server_error"; // публічна дія без токена: сервер її не знає
+            }
+            // 20.12.2026 (#541): MineSkin відхилив сам файл («Image is banned»), повтор не допоможе: просимо інший PNG
+            if ("mineskin_failed".equals(err) && "rejected".equals(n.path("reason").asText(""))) err = "skin_rejected";
             AccountException ae = new AccountException(err, n.path("retryAfter").asInt(0), null);
             ae.nick = n.hasNonNull("nick") ? n.path("nick").asText() : null;
             ae.proof = n.hasNonNull("proof") ? n.path("proof").asText() : null;

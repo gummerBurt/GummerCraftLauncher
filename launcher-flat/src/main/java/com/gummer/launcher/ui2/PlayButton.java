@@ -74,10 +74,14 @@ public class PlayButton extends JButton implements com.gummer.launcher.swing.UiF
             labelAt = null;
             // 16.12.2026 ~19:30: фон (зелена грань) і рамка окремо; без фону з рамкою лишається обведення кольору грані
             if (faceBack) {
+                // 20.12.2026: прозорість фону кнопки з редактора (грань і заливка разом, без просвіту між ними)
+                java.awt.Composite was = g2.getComposite();
+                if (this.face.backAlpha < 1f) g2.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, this.face.backAlpha));
                 g2.setColor(bottom);
                 g2.fillRoundRect(0, top, w, h - top, arc, arc);
                 g2.setColor(face);
                 g2.fillRoundRect(0, top, w, h - top - edge, arc, arc);
+                g2.setComposite(was);
             } else if (faceFrame) {
                 com.gummer.launcher.look.Edge.pill(g2, 0, top, w, h - top, arc, null, hover ? face : bottom, 2.0);
             }
@@ -133,7 +137,7 @@ public class PlayButton extends JButton implements com.gummer.launcher.swing.UiF
                 int cx = (w - fs.stringWidth(c)) / 2 + ldx, cy = baseline + fs.getHeight() + ldy;
                 ll.add(g2, c, cx, cy, true);
             }
-            labelAt = ll.paint(g2, this.face); // 16.12.2026 ~19:35: свій розмір підпису
+            labelAt = ll.paint(g2, this.face, w); // 16.12.2026 ~19:35: свій розмір підпису
             if (isFocusOwner()) Ui.focusRing(g2, w, h, arc);
         } finally {
             g2.dispose();

@@ -40,4 +40,20 @@ public final class EnforcedJava {
         if (required > 0 && major > 0 && major < required) return "Java " + major + " is older than required " + required;
         return null;
     }
+
+    /**
+     * 20.12.2026 (тікет #537): як вище, але для гри через launchwrapper (Forge 1.12.2 і старші): там Java новіша за 8
+     * гарантовано падає (ClassCastException AppClassLoader -> URLClassLoader), тож і вона відкидається.
+     */
+    public static String reject(JavaRuntime rt, int required, String mainClass) {
+        String r = reject(rt, required);
+        if (r != null || !"net.minecraft.launchwrapper.Launch".equals(mainClass)) return r;
+        try {
+            int major = rt.getMajorVersion();
+            if (major > 8) return "Java " + major + " cannot run launchwrapper (Java 8 only)";
+        } catch (RuntimeException e) {
+            return null;
+        }
+        return null;
+    }
 }

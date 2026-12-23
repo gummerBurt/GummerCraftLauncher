@@ -132,7 +132,8 @@ public final class LoaderVersion {
             String v = read(new File(dir, l + "-loader.txt"));
             if (v == null) continue;
             if (found != null) return null; // два файли: не знаємо, який діє
-            found = new LoaderVersion(l, plain(l, v, null), null, false);
+            String game = "forge".equals(l) ? gameOf(v) : null;
+            found = new LoaderVersion(l, plain(l, v, game), game, false);
         }
         return found;
     }
@@ -150,6 +151,15 @@ public final class LoaderVersion {
         // вимогою до Forge (Xaero's Minimap «[67.0.6,)»). «10.13.4.1614-1.7.10» і «26.0.63» не чіпаються
         int dash = v.indexOf('-');
         return dash > 0 && v.substring(0, dash).matches("(?:1|2[0-9])\\.[0-9.]+") ? v.substring(dash + 1) : v;
+    }
+
+    /**
+     * 23.12.2026: версія гри з «1.12.2-14.23.5.2859», або null. Без неї {@link ModInfo#forLoader} не знав, що Forge до 1.13 не
+     * читає {@code mods.toml}, і набір «Більше ФПС» не ставив у Forge 1.12.2 Entity Culling («потрібен Forge 35»).
+     */
+    private static String gameOf(String v) {
+        int dash = v.indexOf('-');
+        return dash > 0 && v.substring(0, dash).matches("(?:1|2[0-9])[.][0-9.]+") ? v.substring(0, dash) : null;
     }
 
     private static String read(File f) {
@@ -205,9 +215,41 @@ public final class LoaderVersion {
         return need == null || ModVersionFix.compare(version, need) >= 0;
     }
 
-    /** Чи досить завантажувача збірки для мода (лише вимога під завантажувач самої збірки). */
-    public boolean fits(ModInfo info) {
-        return satisfies(needOf(info));
+    /** Чи досить завантажувача збірки для мода (лише вимога під завантажувач самої збірки); {@code modsDir}: {@link #needOf(ModInfo, File)}. */
+    public boolean fits(ModInfo info, File modsDir) {
+        return satisfies(needOf(info, modsDir));
+    }
+
+    /**
+     * 23.12.2026: {@link #needOf(ModInfo)} разом з тим, чого хочуть моди, вкладені в цей ({@link ModInfo#nestedLoader}), якщо
+     * їх не дає інший увімкнений мод з теки {@code modsDir}.
+     */
+    public String needOf(ModInfo info, File modsDir) {
+        String need = needOf(info);
+        if (info == null || !"fabric".equals(loader)) return need;
+        boolean ask = false;
+        for (String v : info.nestedLoader.values()) ask |= !satisfies(v);
+        if (!ask) return need; // майже завжди: теку модів не читаємо
+        List<ModInfo> all = new java.util.ArrayList<ModInfo>();
+        File[] files = modsDir == null ? null : modsDir.listFiles();
+        if (files != null) for (File f : files) {
+            String n = f.getName().toLowerCase(java.util.Locale.ROOT);
+            if (f.isFile() && n.endsWith(".jar") && !n.startsWith(".")) all.add(ModInfo.of(f));
+        }
+        return nestedNeed(info, all, need);
+    }
+
+    /** Найбільша з {@code need} і вимог вкладених модів, яких не дає жоден інший мод зі списку. */
+    static String nestedNeed(ModInfo info, Iterable<ModInfo> all, String need) {
+        for (java.util.Map.Entry<String, String> e : info.nestedLoader.entrySet()) {
+            boolean given = false;
+            for (ModInfo o : all) {
+                if (o == null || o == info || info.id != null && info.id.equalsIgnoreCase(o.id)) continue; // стара версія того самого мода
+                given |= o.provides.contains(e.getKey());
+            }
+            if (!given && (need == null || ModVersionFix.compare(e.getValue(), need) > 0)) need = e.getValue();
+        }
+        return need;
     }
 
     /**
@@ -216,8 +258,27 @@ public final class LoaderVersion {
      * опис з neoforge.mods.toml, і вимогу Forge раніше не бачили зовсім, тож стара версія мода «підходила» до будь-якого Forge.
      */
     public String needOf(ModInfo info) {
-        return info == null ? null : info.forLoader(loader, game).loaderMin.get(loader);
+        if (info == null) return null;
+        ModInfo mi = info.forLoader(loader, game);
+        String need = mi.loaderMin.get(loader);
+        // 21.12.2026 (тікет #570, Forge 43.0.11): Embeddium для 1.19.2 (усі 35 версій на Modrinth) кличе
+        // BakedQuad.hasAmbientOcclusion(), який Forge додав у 43.1.24, а в mods.toml цього не пише. Гра доходить до меню і
+        // падає у світі на першому ж чанку
+        if ("forge".equals(loader) && "embeddium".equalsIgnoreCase(mi.id) && mi.version != null && mi.version.contains("mc1.19.2")
+                && (need == null || ModVersionFix.compare(need, EMBEDDIUM_1192) < 0)) return EMBEDDIUM_1192;
+        // 21.12.2026 (тікети #571, #572, DawnCraft на Forge 40.2.17): e4mc з 6.0.6 несе вкладений mixinextras-forge
+        // (GAMELIBRARY). Якщо інший мод збірки несе свій MixinExtras, Forge 1.18.2 до 40.3.10 падає ще до вікна гри
+        // (IndexOutOfBoundsException в UniqueModListBuilder.getVersion, виправлено в 40.3.10). Тоді береться e4mc 6.0.5
+        if ("forge".equals(loader) && "1.18.2".equals(game) && "e4mc".equalsIgnoreCase(mi.id) && mi.version != null
+                && ModVersionFix.compare(mi.version, "6.0.6") >= 0
+                && (need == null || ModVersionFix.compare(need, UMLB_1182) < 0)) return UMLB_1182;
+        return need;
     }
+
+    /** Перший Forge 1.19.2 з {@code BakedQuad.hasAmbientOcclusion()} (список змін Forge, #9019). */
+    public static final String EMBEDDIUM_1192 = "43.1.24";
+    /** Перший Forge 1.18.2, що не падає на двох копіях бібліотеки (список змін Forge 40.3.10, #10522). */
+    public static final String UMLB_1182 = "40.3.10";
 
     /**
      * Найменша відома стабільна версія завантажувача, не нижча за {@code need}, для цієї гри (списки з кешу лаунчера).

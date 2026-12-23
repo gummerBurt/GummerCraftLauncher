@@ -29,6 +29,26 @@ public class RedirectGuardTest {
         assertFalse(RedirectGuard.due(mark, now));
     }
 
+    /** 23.12.2026, тікет #615: справжня точка входу має перевіряти захист до першого вікна. */
+    @Test
+    public void realEntryPointChecksTheGuard() throws Exception {
+        String src = new String(Files.readAllBytes(new File("../launcher-flat/src/main/java/com/gummer/launcher/FancyLauncher.java")
+                .toPath()), StandardCharsets.UTF_8);
+        int main = src.indexOf("public static void main(");
+        int guard = src.indexOf("RedirectGuard.reopenIfNeeded()", main);
+        assertTrue(guard > main && guard < src.indexOf("StartSplash.show()", main));
+    }
+
+    /** Помічник мовчить про виліт лише, коли він був у попередньому лаунчері і захисту тепер точно немає. */
+    @Test
+    public void crashUnderTheGuardIsForgottenAfterReopening() {
+        assertTrue(RedirectGuard.goneSince(1_000, 2_000, false));
+        assertFalse(RedirectGuard.goneSince(3_000, 2_000, false));
+        assertFalse(RedirectGuard.goneSince(1_000, 2_000, true));
+        assertFalse(RedirectGuard.goneSince(1_000, 2_000, null));
+        assertFalse(RedirectGuard.goneSince(0, 2_000, false));
+    }
+
     /** Скачаний файл відкрили двічі за 5 хв: після вдалого перевідкриття відмітки немає, і друге теж спрацює. */
     @Test
     public void secondDownloadedStartReopensToo() throws Exception {

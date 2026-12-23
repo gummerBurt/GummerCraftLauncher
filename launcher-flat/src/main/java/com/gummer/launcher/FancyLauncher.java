@@ -39,6 +39,9 @@ public class FancyLauncher {
         com.gummer.launcher.util.JavaSecurity.applyScreens(baseDirFromArgs(args)); // теж до AWT: кілька моніторів (1.46)
         SwingExtras.enforceMacDefaults(); // tune and enforce macos defaults
         Launcher.setupLogger();
+        // 23.12.2026 (тікет #615): перевірка захисту встановлювача стояла лише в Launcher.main, а лаунчер стартує звідси, тож
+        // з 1.45.4 вона жодного разу не спрацювала, і Vanilla (Rust) далі падала з «os error 448» одразу після встановлення
+        if (com.gummer.launcher.util.RedirectGuard.reopenIfNeeded()) System.exit(0);
         // 06.12.2026 (прохання гравця): «Закріпити на панелі завдань» на Windows, до першого вікна
         com.gummer.launcher.util.WinTaskbar.install();
         // 17.11.2026: картинки з потоків (іконки Modrinth і модів, скіни, новини) читати з пам'яті, а не через тимчасовий
@@ -106,6 +109,8 @@ public class FancyLauncher {
                     com.gummer.launcher.account.AccountCache.start(launcher.getProperties(), launcher.getBaseDir());
                     // 29.11.2026: сповіщення про друзів (поверх гри, зі звуком) і відповіді підтримки під час гри
                     com.gummer.launcher.dialog.FriendNotices.start(launcher);
+                    // 22.12.2026: хмара (налаштування і список збірок в акаунті ГК) і одноразове знайомство з розділами
+                    com.gummer.launcher.dialog.FriendNotices.extras(launcher);
                     // 18.12.2026: згадки і відповіді в загальному чаті (картка або сповіщення Windows)
                     com.gummer.launcher.dialog.ChatNotices.start();
                     com.gummer.launcher.dialog.GameSupportWatch.start(launcher);
@@ -172,6 +177,8 @@ public class FancyLauncher {
                     com.skcraft.launcher.swing.InstanceTable.keyboardTop = com.gummer.launcher.look.PadNav::above;
                     // 20.11.2026 (власник: «всюди "скасувати"»): стандартні кнопки вікон підтвердження Java теж з мови
                     // лаунчера (українського перекладу в самій Java немає, і там були англійські Cancel, Yes, No)
+                    com.gummer.launcher.look.PasswordUi.install();
+                    com.gummer.launcher.look.DialogSkin.install(); // 22.12.2026: спільний вигляд усіх стандартних вікон
                     UIManager.put("OptionPane.cancelButtonText", tr("button.cancel"));
                     UIManager.put("OptionPane.okButtonText", tr("button.ok"));
                     UIManager.put("OptionPane.yesButtonText", tr("dialogYes"));
@@ -290,7 +297,7 @@ public class FancyLauncher {
             } catch (RuntimeException e) {
                 v = null;
             }
-            for (int pass = 0; pass < (v != null ? 2 : 1); pass++) {
+            for (int pass = 0; pass < 2; pass++) {
                 Image img = v != null ? v : new java.awt.image.BufferedImage(pw, ph, java.awt.image.BufferedImage.TYPE_INT_RGB);
                 if (v != null) v.validate(gc);
                 Graphics2D g = (Graphics2D) img.getGraphics();
@@ -301,6 +308,7 @@ public class FancyLauncher {
                     g.dispose();
                 }
                 if (v == null) img.flush();
+                if (pass == 0) com.gummer.launcher.look.DevicePixels.finish(700); // другий прохід і перший кадр уже з чітким фоном
             }
             if (v != null) v.flush();
             log.info("Main window prepainted in " + (System.nanoTime() - t0) / 1000000 + " ms at " + root.getWidth() + "x" + root.getHeight()
@@ -530,6 +538,7 @@ public class FancyLauncher {
     }
 
     public static void enforceUIManagerDefaults() {
+        com.gummer.launcher.look.TextAA.install(); // 22.12.2026: Mac: без LCD, яке Java малює зламаним
         UIManager.getDefaults().put("SplitPane.border", BorderFactory.createEmptyBorder());
         com.gummer.launcher.look.TextFit.install(); // 22.11.2026: написи не обрізаються з масштабом Windows 125-150%
         // 19.12.2026 (тест 1.46, 61, гаммер: підказки «працює лише коли лаунчер в фокусі. Якщо в фокусі скажімо браузер -

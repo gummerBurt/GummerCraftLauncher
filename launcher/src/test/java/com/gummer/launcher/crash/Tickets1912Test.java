@@ -48,6 +48,27 @@ public class Tickets1912Test {
         assertEquals("26.4.1", d.gameVersion);
     }
 
+    /** #618 (RX 580, Fabric 26.4): «Графічний API» = OpenGL, драйвер не дав контексту: порада «не відповів» і шлях назад на Vulkan. */
+    @Test
+    public void ticket618() throws Exception {
+        String log = "[22:16:58] [Render thread/INFO]: SDL [SYSTEM]: App version: 26.4\n"
+                + "FATAL ERROR in native method: [LWJGL] Thread[#3,Render thread,5,main]: No context is current or a function that is not available in the current context was called. The JVM will abort execution.\n"
+                + "\tat org.lwjgl.opengl.GL30C.nglGenFramebuffers(Native Method)\n"
+                + "\tat com.mojang.renderpearl.backend.opengl.GlDevice.<init>(GlDevice.java:160)\n"
+                + "\tat com.mojang.renderpearl.backend.opengl.GlBackend.createDevice(GlBackend.java:73)\n";
+        File dir = Files.createTempDirectory("gc-1912").toFile();
+        assertTrue(new File(dir, "minecraft").mkdirs());
+        Instance i = new Instance();
+        i.setName("fabric-26.4");
+        i.setDir(dir);
+        CrashAnalyzer.Diagnosis d = CrashAnalyzer.analyze(i, System.currentTimeMillis() - 1000, log, 1);
+        assertEquals("driver", d.key);
+        assertTrue(d.noGl && !d.glForced && !d.sandyBridge);
+        CrashAnalyzer.useOpenGl(new File(i.getContentDir(), "options.txt"));
+        d = CrashAnalyzer.analyze(i, System.currentTimeMillis() - 1000, log, 1);
+        assertTrue(d.noGl && d.glForced);
+    }
+
     static void jar(File f, String cls, String body) throws Exception {
         try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(f))) {
             z.putNextEntry(new java.util.zip.ZipEntry(cls));

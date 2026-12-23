@@ -188,6 +188,10 @@ public class FlatBackgroundPanel2 extends JPanel {
         Scene next = new Scene(key, background != null ? background : defaultBackground,
                 FlatBackgroundPanel.isBrowserLook(key) ? FlatBackgroundPanel.NO_LOGO : customLogo != null ? customLogo : logo != null ? logo : defaultLogo);
         applyValues(next);
+        if (customBackground != null && !FlatBackgroundPanel.DESKTOP_LOOK.equals(key)) { // 22.12.2026: зсув типу збірки лише для його фону
+            next.bgX = next.bgY = 0;
+            next.bgScale = 100;
+        }
         next.hero = customLogo == null && com.gummer.launcher.look.HorizonHero.wants(layout);
         if (user != null && user.length >= 6 && !FlatBackgroundPanel.isBrowserLook(key)) next.user = com.gummer.launcher.prefs.UiLayout.fullScene(user);
         next.fit = FlatBackgroundPanel.DESKTOP_LOOK.equals(key) ? nextFit : null;
@@ -218,6 +222,19 @@ public class FlatBackgroundPanel2 extends JPanel {
         fadeStart = System.currentTimeMillis();
         com.gummer.launcher.look.Pacer.start("classic-bg", this, this::fadeStep, this::fadeArea);
         repaintScene();
+    }
+
+    /**
+     * 23.12.2026: фон збірки, яку ось-ось виберуть (look.PackAhead), під розмір вікна наперед, у фоні: клік бере готовий.
+     */
+    public void ahead(Image background, double[] user) {
+        Rectangle scene = isShowing() ? sceneRect() : null;
+        if (background == null || background.getWidth(null) <= 0 || scene == null || scene.width <= 0 || scene.height <= 0) return;
+        Scene s = new Scene(null, background, defaultLogo);
+        if (user != null && user.length >= 6) s.user = com.gummer.launcher.prefs.UiLayout.fullScene(user);
+        Rectangle b = bgRect(scene, s);
+        double ds = deviceScale();
+        com.gummer.launcher.look.DevicePixels.prewarm(background, Math.max(1, (int) Math.round(b.width * ds)), Math.max(1, (int) Math.round(b.height * ds)), false);
     }
 
     /** Налаштування вибраної збірки з frame_&lt;назва&gt;.properties (наприклад "wiki.url"), або null. Для адрес приймаються лише http(s). */
@@ -319,6 +336,15 @@ public class FlatBackgroundPanel2 extends JPanel {
     /** 16.12.2026: ширина рейки (редактор інтерфейсу гравця може її змінити). */
     private int railW = com.gummer.launcher.ui2.Ui.RAIL_W;
 
+    /** 22.12.2026: висота панелі запуску під сценою; 0: сцена на все вікно (UiPlace.wholeScene). */
+    private int dockH = com.gummer.launcher.ui2.Ui.DOCK_H;
+
+    public void setDockHeight(int h) {
+        if (h == dockH) return;
+        dockH = h;
+        repaint();
+    }
+
     public void setRailWidth(int w) {
         if (w == railW || w <= 0) return;
         railW = w;
@@ -327,7 +353,7 @@ public class FlatBackgroundPanel2 extends JPanel {
 
     Rectangle sceneRect() {
         int x = railW;
-        return new Rectangle(x, 0, Math.max(1, getWidth() - x), Math.max(1, getHeight() - com.gummer.launcher.ui2.Ui.DOCK_H));
+        return new Rectangle(x, 0, Math.max(1, getWidth() - x), Math.max(1, getHeight() - dockH));
     }
 
     /**
@@ -427,7 +453,10 @@ public class FlatBackgroundPanel2 extends JPanel {
     private boolean fadeStep() {
         if (fadeNew) {
             // якісний фон, якщо його ще немає, рахується у фоні 20-40 мс: перехід починається вже з ним
-            if (com.gummer.launcher.look.DevicePixels.waiting(this) && System.currentTimeMillis() - fadeStart < 200) return true;
+            if (com.gummer.launcher.look.DevicePixels.waiting(this) && System.currentTimeMillis() - fadeStart < 200) {
+                com.gummer.launcher.look.Pacer.same();
+                return true;
+            }
             if (toFrame != null && frameBackground(current) != toBackground) {
                 toFrame = renderFrame(current);
                 toBackground = frameBackground(current);
@@ -531,7 +560,7 @@ public class FlatBackgroundPanel2 extends JPanel {
 
         if (s.hero) {
             // 14.12.2026: напис Horizon ліворуч угорі сцени, цілим кроком пікселя (різкий на будь-якому масштабі)
-            int left = scene.x + 40, top = scene.y + 36;
+            int left = scene.x + 40, top = scene.y + 60; // 23.12.2026: нижче палітри в куті
             BufferedImage hero = com.gummer.launcher.look.HorizonHero.render(scene.width - 80, scene.height * 0.55, ds);
             if (hero != null) {
                 // у вузькому вікні напис доходить до кнопок угорі («Акаунт», «Скіни»): тоді він під ними

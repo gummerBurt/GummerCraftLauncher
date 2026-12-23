@@ -41,7 +41,9 @@ final class FriendJoinFlow {
         if ("main".equals(p.kind)) return p.ver.isEmpty() ? tr("friends.playingMainAny") : tr("friends.playingMain", p.ver);
         if ("staldayz".equals(p.kind)) return tr("friends.playingStal");
         String game = (loaderName(p.loader) + " " + p.mc).trim();
-        return game.isEmpty() ? tr("friends.playingOwnBare", p.title) : tr("friends.playingOwn", p.title, game);
+        // 22.12.2026: модпак без своєї назви друзі бачили як «mrpack-main-client» (назва теки, її шлють і старі версії)
+        String title = p.title.startsWith("mrpack-") ? p.title.substring(7).replace('-', ' ') : p.title;
+        return game.isEmpty() ? tr("friends.playingOwnBare", title) : tr("friends.playingOwn", title, game);
     }
 
     private static String loaderName(String section) {
@@ -53,10 +55,15 @@ final class FriendJoinFlow {
     // ------------------------------------------------------------------ Main, StalDayZ
 
     static void joinServer(Window owner, Launcher launcher, Friend f) {
-        if (launcher == null || f.playing == null) return;
+        joinServer(owner, launcher, f.nick, f.playing);
+    }
+
+    /** 20.12.2026: і для паті, де кличе не обов'язково друг ({@code nick}: хто вибрав цю гру). */
+    static void joinServer(Window owner, Launcher launcher, String nick, Playing playing) {
+        if (launcher == null || playing == null) return;
         List<Instance> all = new ArrayList<Instance>();
         com.skcraft.launcher.InstanceList list = launcher.getInstances();
-        boolean stal = "staldayz".equals(f.playing.kind);
+        boolean stal = "staldayz".equals(playing.kind);
         for (int k = 0; k < list.size(); k++) {
             Instance i = list.get(k);
             if (i.isOrphaned() || i.isBuiltIn()) continue;
@@ -71,18 +78,18 @@ final class FriendJoinFlow {
         List<Instance> installed = new ArrayList<Instance>();
         for (Instance i : all) if (i.isLocal() && i.isInstalled()) installed.add(i);
         Instance friends = null;
-        if (!stal && !f.playing.ver.isEmpty()) {
-            for (Instance i : all) if (f.playing.ver.equals(com.gummer.launcher.account.PlayingNow.version(i))) friends = i;
+        if (!stal && !playing.ver.isEmpty()) {
+            for (Instance i : all) if (playing.ver.equals(com.gummer.launcher.account.PlayingNow.version(i))) friends = i;
         }
         Instance pick;
         if (stal) {
             pick = installed.isEmpty() ? all.get(0) : installed.get(0);
-            if (installed.isEmpty() && !confirm(owner, tr("friends.joinInstallStal", f.nick))) return;
+            if (installed.isEmpty() && !confirm(owner, tr("friends.joinInstallStal", nick))) return;
         } else if (installed.isEmpty()) {
             pick = friends != null ? friends : all.get(0);
-            if (!confirm(owner, tr("friends.joinInstallMain", f.nick, com.gummer.launcher.account.PlayingNow.version(pick)))) return;
+            if (!confirm(owner, tr("friends.joinInstallMain", nick, com.gummer.launcher.account.PlayingNow.version(pick)))) return;
         } else {
-            pick = chooseMain(owner, f, installed, friends);
+            pick = chooseMain(owner, nick, playing, installed, friends);
             if (pick == null) return;
         }
         String address = pick.getServerAddress();
@@ -92,7 +99,7 @@ final class FriendJoinFlow {
     }
 
     /** Вибір встановленої версії Main; якщо версії друга немає серед встановлених, ще й «Встановити Main …». */
-    private static Instance chooseMain(Window owner, Friend f, List<Instance> installed, Instance friends) {
+    private static Instance chooseMain(Window owner, String nick, Playing playing, List<Instance> installed, Instance friends) {
         JComboBox<Instance> box = new JComboBox<Instance>(installed.toArray(new Instance[0]));
         box.setRenderer(new DefaultListCellRenderer() {
             @Override
@@ -104,9 +111,9 @@ final class FriendJoinFlow {
         });
         if (friends != null && installed.contains(friends)) box.setSelectedItem(friends);
         JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, fillx", "[380:380:,grow,fill]", ""));
-        String ver = f.playing.ver;
+        String ver = playing.ver;
         p.add(new JLabel("<html>" + com.skcraft.launcher.swing.SwingHelper.htmlEscape(
-                ver.isEmpty() ? tr("friends.joinChooseAny", f.nick) : tr("friends.joinChoose", f.nick, ver)) + "</html>"));
+                ver.isEmpty() ? tr("friends.joinChooseAny", nick) : tr("friends.joinChoose", nick, ver)) + "</html>"));
         p.add(box, "gaptop 6");
         boolean offerInstall = friends != null && !installed.contains(friends);
         List<String> options = new ArrayList<String>(Arrays.asList(tr("friends.joinPlay")));

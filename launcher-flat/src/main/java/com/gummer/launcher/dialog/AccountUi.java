@@ -35,6 +35,34 @@ final class AccountUi {
     private static final int[] AVATAR = {0x5AA9E6, 0xE3B24F, 0x9B7BE0, 0xE07B9B, 0x4FC3B0, 0xE08A4F, 0x7BC46A, 0x6A8CE0};
 
     /**
+     * 22.12.2026 (гаммер: «Дай "помічника клацання" аватаркам гравців - трішки більший радіус для клацу і відкриття
+     * сторінки, як ми нині давали емодзі»): аватарка, що ловить мишу і на {@link #PAD} px навколо. Запас виходить за її
+     * місце в розкладці ({@link #at}), тож ніщо не зсувається.
+     */
+    static final class Face extends JLabel {
+        static final int PAD = 8;
+
+        /** {@code open}: що відкрити лівою кнопкою (null: лише запас, клік слухає хтось інший). */
+        Face(Icon icon, final Runnable open) {
+            super(icon);
+            setBorder(new javax.swing.border.EmptyBorder(PAD, PAD, PAD, PAD));
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            if (open == null) return;
+            addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override
+                public void mouseReleased(java.awt.event.MouseEvent e) {
+                    if (SwingUtilities.isLeftMouseButton(e) && contains(e.getPoint())) open.run();
+                }
+            });
+        }
+
+        /** Обмеження MigLayout: місце завбільшки з саму картинку, запас поверх сусідів. */
+        String at() {
+            return "w " + getIcon().getIconWidth() + "!, h " + getIcon().getIconHeight() + "!, pad -" + PAD + " -" + PAD + " " + PAD + " " + PAD;
+        }
+    }
+
+    /**
      * Кругла «голова» друга: кольорове коло з першою літерою ніку; {@code online} не null: кружечок онлайну знизу
      * праворуч (зелений: лаунчер відкритий, сірий: закритий).
      */
@@ -87,33 +115,30 @@ final class AccountUi {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             int d = getIconWidth();
+            // 22.12.2026: рамка і шапка (Cosmetics); без них обличчя на весь значок, як і було
+            String hat = com.gummer.launcher.account.Cosmetics.of(nick, com.gummer.launcher.account.Cosmetics.HAT);
+            String frame = com.gummer.launcher.account.Cosmetics.of(nick, com.gummer.launcher.account.Cosmetics.FRAME);
+            java.awt.geom.Rectangle2D.Double at = Trinkets.face(hat, frame, x, y, d);
+            Trinkets.frame(g, hat, frame, x, y, d, c);
             java.awt.image.BufferedImage face = uuid == null ? null : com.gummer.launcher.account.FriendHeads.face(nick, uuid, choice);
+            if (face == null && uuid != null && !com.gummer.launcher.account.FriendHeads.known(uuid, choice)) {
+                Loads.pending(() -> com.gummer.launcher.account.FriendHeads.known(uuid, choice));
+            }
             if (uuid != null && c != null) {
                 synchronized (waiting) {
                     waiting.add(c); // і після першої голови: друг може змінити аватарку
                 }
             }
             if (face != null) {
-                // піксельне обличчя без розмиття, у квадраті з круглими кутами (коло зрізало б очі)
-                Shape old = g.getClip();
-                double arc = d * .34;
-                g.clip(new java.awt.geom.RoundRectangle2D.Double(x, y, d, d, arc, arc));
-                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-                g.drawImage(face, x, y, d, d, null);
+                face(g, face, at);
                 if (dim) {
                     g.setColor(new Color(LookTheme.palette().surface.getRGB() & 0xFFFFFF | 0x8C000000, true));
-                    g.fillRect(x, y, d, d);
+                    g.fill(new java.awt.geom.RoundRectangle2D.Double(at.x, at.y, at.width, at.height, at.width * .34, at.width * .34));
                 }
-                g.setClip(old);
             } else {
-                Color base = new Color(AVATAR[Math.abs(nick.toLowerCase(java.util.Locale.ROOT).hashCode()) % AVATAR.length]);
-                if (dim) base = KidUi.blend(base, LookTheme.palette().surface, .55f);
-                g.setPaint(new GradientPaint(x, y, LookTheme.lighter(base, 28), x, y + d, base));
-                g.fillOval(x, y, d, d);
-                String letter = nick.substring(0, nick.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT);
-                g.setColor(Color.WHITE);
-                FunIcon.centerText(g, UIManager.getFont("Label.font").deriveFont(Font.BOLD, d * .46f), letter, x + d / 2.0, y + d / 2.0);
+                letter(g, nick, at, dim);
             }
+            Trinkets.hat(g, hat, at, y, d, c);
             if (online != null) {
                 int s = Math.max(8, d / 3);
                 int sx = x + d - s, sy = y + d - s;
@@ -123,6 +148,34 @@ final class AccountUi {
                 g.fillOval(sx, sy, s, s);
             }
             g.dispose();
+        }
+
+        /** Піксельне обличчя без розмиття, у квадраті з круглими кутами (коло зрізало б очі). */
+        private static void face(Graphics2D g, java.awt.image.BufferedImage face, java.awt.geom.Rectangle2D.Double at) {
+            Shape old = g.getClip();
+            g.clip(new java.awt.geom.RoundRectangle2D.Double(at.x, at.y, at.width, at.height, at.width * .34, at.width * .34));
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            int x0 = (int) Math.floor(at.x), y0 = (int) Math.floor(at.y);
+            g.drawImage(face, x0, y0, (int) Math.ceil(at.x + at.width) - x0, (int) Math.ceil(at.y + at.height) - y0, null);
+            g.setClip(old);
+        }
+
+        /** Гравець без скіна: літера на кольоровому колі, колір за ніком. */
+        private static void letter(Graphics2D g, String nick, java.awt.geom.Rectangle2D.Double at, boolean dim) {
+            Color base = new Color(AVATAR[Math.abs(nick.toLowerCase(java.util.Locale.ROOT).hashCode()) % AVATAR.length]);
+            if (dim) base = KidUi.blend(base, LookTheme.palette().surface, .55f);
+            g.setPaint(new GradientPaint((float) at.x, (float) at.y, LookTheme.lighter(base, 28), (float) at.x, (float) at.getMaxY(), base));
+            g.fill(new java.awt.geom.Ellipse2D.Double(at.x, at.y, at.width, at.height));
+            String letter = nick.substring(0, nick.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT);
+            g.setColor(Color.WHITE);
+            FunIcon.centerText(g, UIManager.getFont("Label.font").deriveFont(Font.BOLD, (float) (at.width * .46)), letter, at.getCenterX(), at.getCenterY());
+        }
+
+        /** Лише обличчя, без прикрас гравця (плитки «Прикрас»). */
+        static void bare(Graphics2D g, String nick, String uuid, String choice, java.awt.geom.Rectangle2D.Double at) {
+            java.awt.image.BufferedImage f = uuid == null || uuid.isEmpty() ? null : com.gummer.launcher.account.FriendHeads.face(nick, uuid, choice);
+            if (f != null) face(g, f, at);
+            else letter(g, nick == null || nick.isEmpty() ? "?" : nick, at, false); // 22.12.2026: як у чаті, а не порожній квадрат
         }
 
         @Override
@@ -456,7 +509,12 @@ final class AccountUi {
 
     /** Рядок-статус під ніком: кольоровий (зелений, коли друг у лаунчері чи світ відкритий). */
     static JLabel status(String text, boolean green) {
-        JLabel l = new JLabel(text);
+        JLabel l = new JLabel(text) {
+            @Override
+            public FontMetrics getFontMetrics(Font f) { // остання крапка довгої назви збірки зрізалась на 125%
+                return com.gummer.launcher.look.ScreenMetrics.of(f, super.getFontMetrics(f), getGraphicsConfiguration());
+            }
+        };
         l.setFont(l.getFont().deriveFont(12.5f));
         l.setForeground(green ? ONLINE : LookTheme.palette().text3);
         return l;

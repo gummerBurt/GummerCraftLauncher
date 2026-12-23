@@ -38,16 +38,27 @@ final class BuildShare {
 
     /** Тіло повідомлення: текст (з кольоровими емодзі) і картки збірок. */
     static JComponent body(String text, Font font, Color fg) {
-        List<String> ids = new ArrayList<String>();
-        Matcher m = Community.SHARE.matcher(text);
-        while (m.find()) if (!ids.contains(m.group(1)) && ids.size() < 3) ids.add(m.group(1));
-        String rest = Community.SHARE.matcher(text).replaceAll("").trim();
+        // 22.12.2026: не лише збірки: наліпки, публікації, скріни, теми і гравці (ShareCards)
+        List<JComponent> ids = ShareCards.cards(text);
+        String rest = ShareCards.words(text);
         JComponent t = null;
         if (!rest.isEmpty()) {
-            if (Emoji.has(rest)) {
-                t = Emoji.view(rest, font, fg);
+            if (Emoji.has(rest) || ChatLinks.has(rest)) {
+                JTextPane v = Emoji.view(rest, font, fg);
+                ChatLinks.decorate(v); // 21.12.2026: посилання клікабельні, чужі сайти через попередження
+                t = Selections.clearable(v);
             } else {
-                JTextArea a = new JTextArea(rest);
+                JTextArea a = new JTextArea(rest) {
+                    @Override
+                    protected void processMouseEvent(java.awt.event.MouseEvent e) {
+                        if (!Selections.offText(this, e)) super.processMouseEvent(e); // подвійний клік поза літерами: відповідь
+                    }
+
+                    @Override
+                    protected void processMouseMotionEvent(java.awt.event.MouseEvent e) {
+                        if (!Selections.shake(this, e)) super.processMouseMotionEvent(e); // 22.12.2026: рука здригнулась на кліку, це не виділення
+                    }
+                };
                 a.setEditable(false);
                 a.setLineWrap(true);
                 a.setWrapStyleWord(true);
@@ -55,7 +66,7 @@ final class BuildShare {
                 a.setBorder(null);
                 a.setForeground(fg);
                 a.setFont(font);
-                t = a;
+                t = Selections.clearable(a);
             }
         }
         if (ids.isEmpty()) return t != null ? t : new JLabel(" ");
@@ -66,8 +77,7 @@ final class BuildShare {
             t.setAlignmentX(Component.LEFT_ALIGNMENT);
             p.add(t);
         }
-        for (String id : ids) {
-            JComponent c = card(id);
+        for (JComponent c : ids) {
             c.setAlignmentX(Component.LEFT_ALIGNMENT);
             p.add(Box.createVerticalStrut(4));
             p.add(c);
@@ -75,8 +85,15 @@ final class BuildShare {
         return p;
     }
 
+    /** 23.12.2026: при масштабі 125% рядок, що переноситься, буває на 2-5 px ширший за розрахунок, і остання літера зрізалась. */
+    static void slack(JComponent body) {
+        for (Component c : body instanceof JPanel ? body.getComponents() : new Component[]{body})
+            if (c instanceof JTextArea) ((JTextArea) c).setBorder(new EmptyBorder(0, 0, 0, 7));
+    }
+
     /** Тіло фіксованої ширини (бульбашка особистих): висота під перенос тексту на цю ширину одразу. */
     static JComponent sized(JComponent body, int w) {
+        slack(body);
         int h = 0;
         Component[] parts = body instanceof JPanel ? ((JPanel) body).getComponents() : new Component[]{body};
         for (Component c : parts) {
@@ -89,7 +106,7 @@ final class BuildShare {
 
     /** Текст для сповіщень і рядків списку: позначка стає «📦 збірка». */
     static String plain(String text) {
-        return Community.SHARE.matcher(text).replaceAll(tr("share.inText")).trim();
+        return ShareCards.plain(text);
     }
 
     /** Картка збірки з повідомлення. Дані вантажаться у фоні. */
@@ -122,7 +139,13 @@ final class BuildShare {
         install.setEnabled(false);
         c.add(install, BorderLayout.EAST);
         c.setMaximumSize(new Dimension(Integer.MAX_VALUE, 64));
-        CommunityDock.background(() -> Community.shareInfo(id), s -> {
+        final boolean[] have = {false};
+        CommunityDock.background(() -> {
+            Community.Share s = Community.shareInfo(id);
+            // 23.12.2026: збірка вже є (моя власна чи встановлена з цієї картки): «Грати», а не «Встановити»
+            if (s.ready && launcher != null) have[0] = FriendInvite.installedFor(launcher, s.toInvite()) != null;
+            return s;
+        }, s -> {
             title.setText(s.pack);
             title.setToolTipText(s.pack);
             String what = (s.loader.isEmpty() ? "Minecraft" : cap(s.loader)) + (s.mc.isEmpty() ? "" : " " + s.mc);
@@ -132,8 +155,19 @@ final class BuildShare {
                 if (!CommunityDock.needLogin()) return;
                 Launcher l = launcher;
                 if (l == null) return;
-                FriendInvite.installShare(SwingUtilities.getWindowAncestor(c), l, s.toInvite());
+                Window w = SwingUtilities.getWindowAncestor(c);
+                Instance mine = FriendInvite.installedFor(l, s.toInvite());
+                if (mine != null) {
+                    if (com.skcraft.launcher.dialog.ProgressDialog.refuseWhileBusy(w)) return;
+                    Consumer<Instance> play = com.gummer.launcher.ui.UiHooks.launchInstance;
+                    if (play != null) play.accept(mine);
+                    return;
+                }
+                FriendInvite.installShare(w, l, s.toInvite(), null, in -> {
+                    if (in != null) install.setText(tr("community.hub.play"));
+                });
             });
+            if (have[0]) install.setText(tr("community.hub.play"));
         }, ex -> {
             title.setText(tr("share.gone"));
             sub.setText(tr("share.goneSub"));
@@ -141,7 +175,7 @@ final class BuildShare {
         return c;
     }
 
-    private static String cap(String s) {
+    static String cap(String s) {
         switch (s.toLowerCase(java.util.Locale.ROOT)) {
             case "neoforge":
                 return "NeoForge";

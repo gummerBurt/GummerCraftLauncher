@@ -91,8 +91,8 @@ public final class Community {
         }
 
         Player(JsonNode n) {
-            badges = badgesOf(n.has("badges") ? n.path("badges") : n.path("b"));
             nick = n.path("nick").asText("");
+            badges = Cosmetics.learn(nick, badgesOf(n.has("badges") ? n.path("badges") : n.path("b")));
             uuid = n.path("uuid").asText("");
             avatar = n.path("avatar").asText("");
             playing = Friends.Playing.of(n.path("playing"));
@@ -130,7 +130,7 @@ public final class Community {
         }
     }
 
-    private static List<String> badgesOf(JsonNode a) {
+    static List<String> badgesOf(JsonNode a) {
         List<String> out = new ArrayList<String>();
         for (JsonNode x : a) out.add(x.asText(""));
         return java.util.Collections.unmodifiableList(out);
@@ -173,7 +173,11 @@ public final class Community {
     /** Повідомлення загального чату. */
     public static final class Message {
         public final long id, at;
-        public final String nick, uuid, text;
+        public final String nick, uuid;
+        /** Текст; міняється, коли автор редагує повідомлення (20.12.2026). */
+        public volatile String text;
+        /** Коли востаннє змінено (с), 0: не змінювали. */
+        public volatile long edited;
         /** Чию голову скіна автор обрав аватаркою, як {@link Player#avatar}. */
         public final String avatar;
         /** 18.12.2026: написано в Discord-каналі #чат-лаунчера (міст на сервері), нік це ім'я в Discord. */
@@ -196,14 +200,19 @@ public final class Community {
         /** Значки автора, як у {@link Player#badges}. */
         public final List<String> badges;
 
+        /** 22.12.2026: автор уперше написав у чат менше доби тому. */
+        public final boolean fresh;
+
         Message(JsonNode n) {
-            badges = badgesOf(n.path("b"));
+            fresh = n.path("new").asBoolean(false);
+            badges = "discord".equals(n.path("src").asText("")) ? badgesOf(n.path("b")) : Cosmetics.learn(n.path("nick").asText(""), badgesOf(n.path("b")));
             avatar = n.path("avatar").asText("");
             id = n.path("id").asLong(0);
             at = n.path("at").asLong(0);
             nick = n.path("nick").asText("");
             uuid = n.path("uuid").asText("");
             text = n.path("text").asText("");
+            edited = n.path("edited").asLong(0);
             discord = "discord".equals(n.path("src").asText(""));
             JsonNode r = n.path("reply");
             replyId = r.isObject() ? r.path("id").asLong(0) : 0;
@@ -261,11 +270,15 @@ public final class Community {
     public static final class Me {
         public final boolean mod, hideOnline;
         public final long mutedUntil;
+        /** 21.12.2026: це бан у спільноті, а не мут; покарання назавжди. */
+        public final boolean banned, forever;
 
         Me(JsonNode n) {
             mod = n.path("mod").asBoolean(false);
             hideOnline = n.path("hide_online").asBoolean(false);
             mutedUntil = n.path("muted_until").asLong(0);
+            banned = n.path("banned").asBoolean(false);
+            forever = n.path("forever").asBoolean(false);
         }
     }
 
@@ -303,8 +316,20 @@ public final class Community {
             t.setDaemon(true);
             return t;
         });
-        exec.scheduleWithFixedDelay(Community::hello, 0, HELLO_SEC, TimeUnit.SECONDS);
+        // 23.12.2026 (гаммер: «вийти з відкритим чатом і зайти назад, чат та список онлайн довго прогружається»): чат чекав
+        // відповіді «hello», а список онлайн узагалі питали вже з вікна. Тепер чат перший, онлайн поруч з ним, і обидва
+        // зазвичай приходять, поки ще стоїть заставка
         reschedule();
+        exec.scheduleWithFixedDelay(Community::hello, 0, HELLO_SEC, TimeUnit.SECONDS);
+        Thread early = new Thread(() -> {
+            try {
+                online();
+            } catch (IOException | RuntimeException e) {
+                log.log(Level.FINE, "Early online list failed", e); // список запитає панель
+            }
+        }, "GummerCraft community online");
+        early.setDaemon(true);
+        early.start();
         Push.addStateListener(Community::pushChanged);
         // 19.12.2026: інший акаунт: своє і чуже в чаті, згадки й мої реакції перераховуються одразу
         ServerAccount.addAccountListener(() -> {
@@ -351,6 +376,8 @@ public final class Community {
         return sb.toString();
     }
 
+    private static volatile String wardrobeOf = "";
+
     private static void hello() {
         ServerAccount a = api;
         if (a == null) return;
@@ -358,6 +385,14 @@ public final class Community {
             JsonNode n = a.socialPublic("hello", TIMEOUT_MS, "iid", iid(), "logged", ServerAccount.saved() != null ? "1" : "0",
                     "game", Friends.myPlaying() != null ? "1" : "0");
             setCounts(n.path("counts"));
+            Cosmetics.takeGoal(n.path("goal"));
+            // 22.12.2026: свої прикраси раз за вхід, щоб і власні повідомлення були мого кольору одразу після запуску
+            ServerAccount.Login l = ServerAccount.saved();
+            String who = l == null ? "" : l.nick;
+            if (!who.equals(wardrobeOf)) {
+                wardrobeOf = who;
+                if (l != null) Cosmetics.mine();
+            }
         } catch (IOException | RuntimeException e) {
             log.log(Level.FINE, "Community hello failed", e);
         }
@@ -403,11 +438,24 @@ public final class Community {
             heads.add(new String[]{pl.uuid, pl.avatar});
         }
         lastOnline = out;
+        onlineAt = System.currentTimeMillis();
         FriendHeads.warm(heads); // список з'являється вже з головами
         return out;
     }
 
     private static volatile List<Player> lastOnline = java.util.Collections.emptyList();
+    private static volatile long onlineAt;
+
+    /** Останній список онлайн з пам'яті або null (ще не читали). */
+    public static List<Player> onlineNow() {
+        return onlineAt == 0 ? null : lastOnline;
+    }
+
+    /** Скільки мілісекунд тому його прочитано. */
+    public static long onlineAge() {
+        return System.currentTimeMillis() - onlineAt;
+    }
+
     private static final java.util.Map<String, Card> cards = new java.util.concurrent.ConcurrentHashMap<String, Card>();
 
     /**
@@ -548,8 +596,8 @@ public final class Community {
             long after = lastId;
             long since = serverNow;
             JsonNode n = since > 0
-                    ? a.socialPublic("chat_list", TIMEOUT_MS, "after", String.valueOf(after), "rsince", String.valueOf(since))
-                    : a.socialPublic("chat_list", TIMEOUT_MS, "after", String.valueOf(after));
+                    ? a.socialPublic("chat_list", TIMEOUT_MS, "rich", "1", "after", String.valueOf(after), "rsince", String.valueOf(since))
+                    : a.socialPublic("chat_list", TIMEOUT_MS, "rich", "1", "after", String.valueOf(after));
             applyChat(n, after);
         } catch (IOException | RuntimeException e) {
             log.log(Level.FINE, "Community chat failed", e);
@@ -585,6 +633,16 @@ public final class Community {
                         m.reactions = reactionsOf(r);
                         any = true;
                     }
+                }
+            }
+            // 20.12.2026: змінені повідомлення (тут чи в Discord)
+            for (JsonNode e : n.path("edits")) {
+                long eid = e.path("id").asLong(0);
+                for (Message m : messages) {
+                    if (m.id != eid || e.path("edited").asLong(0) <= m.edited) continue;
+                    m.text = e.path("text").asText(m.text);
+                    m.edited = e.path("edited").asLong(0);
+                    any = true;
                 }
             }
             int over = messages.size() - (historyLoaded ? KEEP_WITH_HISTORY : KEEP);
@@ -703,7 +761,7 @@ public final class Community {
                 first = messages.isEmpty() ? 0 : messages.get(0).id;
             }
             if (first <= 0) return 0;
-            JsonNode n = api().socialPublic("chat_list", TIMEOUT_MS, "before", String.valueOf(first));
+            JsonNode n = api().socialPublic("chat_list", TIMEOUT_MS, "rich", "1", "before", String.valueOf(first));
             List<Message> older = new ArrayList<Message>();
             for (JsonNode j : n.path("messages")) older.add(new Message(j));
             int added = 0;
@@ -775,8 +833,8 @@ public final class Community {
         public final List<String> badges;
 
         Found(JsonNode n) {
-            badges = badgesOf(n.path("b"));
             nick = n.path("nick").asText("");
+            badges = Cosmetics.learn(nick, badgesOf(n.path("b")));
             uuid = n.path("uuid").asText("");
             online = n.path("online").asBoolean(false);
             launcher = n.path("launcher").asBoolean(false);
@@ -795,6 +853,13 @@ public final class Community {
      * ({@code share_new}, той самий {@code upload}, що й у запрошенні в гру), лаунчер показує замість позначки картку.
      */
     public static final java.util.regex.Pattern SHARE = java.util.regex.Pattern.compile("\\[gcpack:([0-9a-f]{24})\\]");
+
+    /**
+     * 22.12.2026: усе, що лаунчер малює замість тексту: збірка файлом, наліпка (1-{@link #STICKERS}), публікація, скріншот,
+     * тема, гравець, лоббі. Старим лаунчерам і Discord сервер замість них дає слова.
+     */
+    public static final java.util.regex.Pattern MARK = java.util.regex.Pattern.compile("\\[gc(pack|pub|shot|topic|user|lobby|st):(\\w{1,40})\\]");
+    public static final int STICKERS = 16;
 
     public static String shareTag(String id) {
         return "[gcpack:" + id + "]";
@@ -861,17 +926,62 @@ public final class Community {
         Friends.ask("profile_set", "about", about, "fav", fav, "hours", hours ? "1" : "0");
     }
 
+    /** 22.12.2026: які значки (до двох) видно на моїй сторінці одразу. */
+    public static void pickBadges(List<String> badges) throws IOException {
+        Friends.ask("badge_pick", "pick", String.join("+", badges));
+    }
+
     /** Модератор: дати чи забрати значок «тестер». */
     public static void modTester(String nick, boolean on) throws IOException {
         Friends.ask("chat_mod", "op", "tester", "nick", nick, "on", on ? "1" : "0");
     }
 
+    /**
+     * 22.12.2026 (гаммер: «дай можливість модераторам не лише приховувати, але і видаляти будь-який вміст гравців»): один
+     * вхід на всі розділи. {@code kind}: chat, post (допис), topic (уся тема), pub, pubc (коментар публікації),
+     * shot, shotc, wall, lobby, said (запитання в лоббі), lfg. Сервер перевіряє права і пише в журнал модератора.
+     */
+    public static void modRemove(String kind, String id) throws IOException {
+        Friends.act("mod_delete", "kind", kind, "id", id);
+        if (!"chat".equals(kind)) return;
+        synchronized (messages) {
+            messages.removeIf(m -> String.valueOf(m.id).equals(id));
+        }
+    }
+
+    /** 22.12.2026: модератор прибирає ім'я, місто та опис профілю. */
+    public static void modClearBio(String nick) throws IOException {
+        Friends.ask("prof_bio_clear", "nick", nick);
+    }
+
     /** Модератор: прибрати чужий статус і назву улюбленої збірки. */
+    /** 21.12.2026: модератор прибирає соцмережі гравця. */
+    public static void modClearSoc(String nick) throws IOException {
+        Friends.ask("prof_soc_clear", "nick", nick);
+    }
+
     public static void modClearAbout(String nick) throws IOException {
         Friends.ask("chat_mod", "op", "clear_about", "nick", nick);
     }
 
     /** 18.12.2026: прибрати своє повідомлення з загального чату (ховається в усіх). */
+    /** Скільки секунд після надсилання своє повідомлення ще можна змінити (межа сервера). */
+    public static final long EDIT_SEC = 86400;
+
+    /** 20.12.2026 (гаммер: «редагування свого повідомлення»): змінити текст свого повідомлення. */
+    public static void edit(long id, String text) throws IOException {
+        JsonNode r = Friends.ask("chat_edit", "id", String.valueOf(id), "text", text);
+        synchronized (messages) {
+            for (Message m : messages) {
+                if (m.id != id) continue;
+                m.text = r.path("text").asText(text);
+                m.edited = r.path("edited").asLong(System.currentTimeMillis() / 1000L);
+                version++;
+            }
+        }
+        changed();
+    }
+
     public static void deleteMine(long id) throws IOException {
         Friends.ask("chat_delete", "id", String.valueOf(id));
         synchronized (messages) {
@@ -914,6 +1024,20 @@ public final class Community {
     public static void modMute(String nick, int minutes) throws IOException {
         if (minutes <= 0) Friends.ask("chat_mod", "op", "unmute", "nick", nick);
         else Friends.ask("chat_mod", "op", "mute", "nick", nick, "minutes", String.valueOf(minutes));
+    }
+
+    /** Покарання «назавжди» (сервер ставить 01.01.2100). */
+    public static final int FOREVER = -1;
+
+    /**
+     * 21.12.2026 (гаммер: «можливість мютити на тиждень і назавжди - для злісних довбойобів»): мут ({@code ban} false: не
+     * пише в загальне, у темах і коментарях) чи бан у спільноті ({@code ban} true: ще й особисті, друзі, паті, публікації) на
+     * {@code minutes} хв до тижня або {@link #FOREVER}. {@code reason} видно на сторінці модератора і в Telegram.
+     */
+    public static void modPunish(String nick, boolean ban, int minutes, String reason) throws IOException {
+        String r = reason == null ? "" : reason.trim();
+        if (minutes == FOREVER) Friends.ask("chat_mod", "op", ban ? "ban" : "mute", "nick", nick, "forever", "1", "reason", r);
+        else Friends.ask("chat_mod", "op", ban ? "ban" : "mute", "nick", nick, "minutes", String.valueOf(Math.max(1, Math.min(10080, minutes))), "reason", r);
     }
 
     // ------------------------------------------------------------------ «Не бачити цього гравця» (лише в цьому лаунчері)

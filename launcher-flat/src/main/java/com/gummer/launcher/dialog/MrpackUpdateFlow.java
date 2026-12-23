@@ -71,6 +71,7 @@ public final class MrpackUpdateFlow {
             try {
                 c = task.get();
             } catch (Exception e) {
+                if (cancelled(e)) return;
                 Throwable t = e.getCause() != null ? e.getCause() : e;
                 log.log(Level.WARNING, "Modpack update check failed: " + inst.getName(), t);
                 SwingHelper.showErrorDialog(owner, tr("mrpack.check.failed", title), tr("mrpack.update.title"));
@@ -79,7 +80,9 @@ public final class MrpackUpdateFlow {
             log.info("Modpack update check for " + inst.getName() + ": " + (c == null ? "not found on CurseForge or Modrinth"
                     : "installed " + c.currentNumber + ", newest " + (c.newest == null ? "-" : c.newest.number)));
             com.gummer.launcher.manage.UpdateBadges.recheck(inst, badges);
-            if (c == null) {
+            if (c != null && c.gone) {
+                SwingHelper.showMessageDialog(owner, tr("mrpack.hub.gone"), tr("mrpack.update.title"), null, JOptionPane.INFORMATION_MESSAGE);
+            } else if (c == null) {
                 SwingHelper.showMessageDialog(owner, tr("mrpack.check.unknown", title), tr("mrpack.update.title"),
                         null, JOptionPane.INFORMATION_MESSAGE);
             } else if (c.newest != null) {
@@ -116,6 +119,7 @@ public final class MrpackUpdateFlow {
             try {
                 info = task.get();
             } catch (Exception e) {
+                if (cancelled(e)) return;
                 info = null;
                 log.log(Level.WARNING, "Mod update check failed: " + inst.getName(), e.getCause() != null ? e.getCause() : e);
             }
@@ -138,6 +142,7 @@ public final class MrpackUpdateFlow {
     /** Оновити збірку до {@code target}. {@code done} отримує збірку після успіху (вікно доставляє гру і завантажувач). */
     public static void start(final Window owner, final Launcher launcher, final Instance instance,
                              final ModrinthBrowse.PackVersion target, final Consumer<Instance> done) {
+        if (!signedFor(instance)) return;
         final MrpackUpdate up = new MrpackUpdate(launcher, instance);
         final com.google.common.util.concurrent.ListenableFuture<MrpackUpdate.Plan> task =
                 launcher.getExecutor().submit(() -> up.prepare(target));
@@ -149,10 +154,11 @@ public final class MrpackUpdateFlow {
             try {
                 plan = task.get();
             } catch (Exception e) {
+                if (cancelled(e)) return;
                 Throwable t = e.getCause() != null ? e.getCause() : e;
                 log.log(Level.WARNING, "Modpack update check failed: " + instance.getName(), t);
                 String msg = MrpackUpdate.UNKNOWN_BASE.equals(t.getMessage()) ? tr("mrpack.update.unknownBase")
-                        : tr("mrpack.update.failed", String.valueOf(t.getMessage()));
+                        : failed(t);
                 SwingHelper.showErrorDialog(owner, msg, tr("mrpack.update.title"));
                 return;
             }
@@ -170,6 +176,7 @@ public final class MrpackUpdateFlow {
      */
     public static void reset(final Window owner, final Launcher launcher, final Instance instance,
                              final ModrinthBrowse.PackVersion current, final Consumer<Instance> done) {
+        if (!signedFor(instance)) return;
         final MrpackUpdate up = new MrpackUpdate(launcher, instance);
         final com.google.common.util.concurrent.ListenableFuture<MrpackUpdate.Plan> task =
                 launcher.getExecutor().submit(() -> up.prepareReset(current));
@@ -181,9 +188,10 @@ public final class MrpackUpdateFlow {
             try {
                 plan = task.get();
             } catch (Exception e) {
+                if (cancelled(e)) return;
                 Throwable t = e.getCause() != null ? e.getCause() : e;
                 log.log(Level.WARNING, "Modpack reset check failed: " + instance.getName(), t);
-                SwingHelper.showErrorDialog(owner, tr("mrpack.update.failed", String.valueOf(t.getMessage())), tr("mrpack.reset.title"));
+                SwingHelper.showErrorDialog(owner, failed(t), tr("mrpack.reset.title"));
                 return;
             }
             if (plan.changes.isEmpty()) {
@@ -202,6 +210,35 @@ public final class MrpackUpdateFlow {
         }, SwingExecutor.INSTANCE);
     }
 
+    /** 21.12.2026: «Оновити» на сторінці збірки у «Спільноті»: одразу вікно зі змінами, як кнопка у вікні збірки. */
+    static void updateHub(final Window owner, final Launcher launcher, final Instance in, final Consumer<Instance> done) {
+        if (!signedFor(in) || ProgressDialog.refuseWhileBusy(owner)) return;
+        CommunityDock.background(() -> {
+            MrpackUpdate.forgetAll(in);
+            return MrpackUpdate.check(in);
+        }, c -> {
+            if (c != null && c.gone) SwingHelper.showMessageDialog(owner, tr("mrpack.hub.gone"), tr("mrpack.update.title"), null, JOptionPane.INFORMATION_MESSAGE);
+            else if (c == null || c.newest == null) done.accept(in);
+            else start(owner, launcher, in, c.newest, i -> InstanceManageDialog.installOnly(owner, launcher, i, () -> done.accept(i)));
+        }, CommunityDock::toastError);
+    }
+
+    /** 21.12.2026: файли збірок зі «Спільноти» сервер дає лише тим, хто увійшов в акаунт GummerCraft. */
+    private static boolean signedFor(Instance in) {
+        return com.gummer.launcher.modrinth.HubPack.idOf(in).isEmpty() || CommunityDock.needLogin();
+    }
+
+    /** 23.12.2026: гравець натиснув «Скасувати» у вікні прогресу: вікно «Не вдалось ...» тут зайве. */
+    static boolean cancelled(Exception e) {
+        Throwable t = e.getCause() != null ? e.getCause() : e;
+        return t instanceof java.util.concurrent.CancellationException || t instanceof InterruptedException;
+    }
+
+    private static String failed(Throwable t) {
+        if (t instanceof com.gummer.launcher.account.ServerAccount.AccountException) return CommunityDock.errorText(t);
+        return tr("mrpack.update.failed", String.valueOf(t.getMessage()));
+    }
+
     private static void apply(final Window owner, final Launcher launcher, final MrpackUpdate up, final Instance instance, final MrpackUpdate.Plan plan,
                               final String title, final Consumer<Instance> done, final String doneText) {
         final com.google.common.util.concurrent.ListenableFuture<String> task =
@@ -214,8 +251,10 @@ public final class MrpackUpdateFlow {
                 instance.setUpdatePending(true); // новий завантажувач чи його версія ставиться наступним кроком
                 com.gummer.launcher.manage.UpdateBadges.recheck(instance, null);
                 showNotification(LauncherFrameFlat.rootFrame, LauncherFrameFlat.class, Notification.Type.SUCCESS, doneText);
+                InstanceManageDialog.toldAlready = instance.getName();
                 if (done != null) done.accept(instance);
             } catch (Exception e) {
+                if (cancelled(e)) return;
                 Throwable t = e.getCause() != null ? e.getCause() : e;
                 log.log(Level.WARNING, "Modpack update failed: " + instance.getName(), t);
                 String m = String.valueOf(t.getMessage());
@@ -256,6 +295,7 @@ public final class MrpackUpdateFlow {
             panel.add(ls, "wmin 0, w 460!, hmax 200");
         }
         if (gone > 0) panel.add(LookUi.body(tr("mrpack.update.deletedByYou", gone), true), "wmin 0, w 460!");
+        if (!plan.skipped.isEmpty()) panel.add(LookUi.body(tr("mrpack.hub.skipped", String.join(", ", plan.skipped)), true), "wmin 0, w 460!");
         final List<MrpackUpdate.Change> conflicts = plan.conflicts();
         // 19.12.2026 (FTB Continuum 2, 1.0.3 -> 1.2.0: понад 12 тисяч файлів, які гра генерує щозапуску): рядок на теку,
         // а не на файл; галочки за замовчуванням з плану (MrpackUpdate: версія модпака, окрім особистого і модів)
@@ -335,8 +375,10 @@ public final class MrpackUpdateFlow {
                 com.gummer.launcher.manage.UpdateBadges.recheck(instance, null);
                 showNotification(LauncherFrameFlat.rootFrame, LauncherFrameFlat.class, Notification.Type.SUCCESS,
                         tr("mrpack.update.rolledBack", title, from));
+                InstanceManageDialog.toldAlready = instance.getName();
                 if (done != null) done.accept(instance);
             } catch (Exception e) {
+                if (cancelled(e)) return;
                 Throwable t = e.getCause() != null ? e.getCause() : e;
                 log.log(Level.WARNING, "Modpack rollback failed: " + instance.getName(), t);
                 SwingHelper.showErrorDialog(owner, tr("mrpack.update.rollbackFailed", String.valueOf(t.getMessage())), tr("mrpack.update.rollbackTitle"));

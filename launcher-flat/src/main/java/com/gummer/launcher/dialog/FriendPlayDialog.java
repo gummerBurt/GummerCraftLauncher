@@ -118,6 +118,24 @@ public final class FriendPlayDialog {
         p.add(header(FunIcon.Kind.FRIENDS, SharedLocale.tr("friend.kid.title"), SharedLocale.tr("friend.kid.intro")));
         p.add(stepper(0), "gaptop 4");
         p.add(LookUi.title(SharedLocale.tr("friend.kid.where"), 16f), "gaptop 4");
+        // 21.12.2026 (гаммер: «На 26.4 треба зробити попередження що гри з другом немає ... Вже кілька людей на це
+        // жалілись»): під цю версію мода для гри через інтернет немає, сказати до вибору, а не після встановлення
+        final boolean noNet = Boolean.FALSE.equals(FriendPlay.netModKnown(instance));
+        if (noNet) {
+            DockUi.Box warn = new DockUi.Box(new MigLayout("insets 10 12 10 12, gap 10 0, fillx", "[][0:0:,grow,fill]", ""),
+                    new Color(0xD8, 0x2A, 0x2A, 46), 14, null);
+            warn.add(FunIcon.label(FunIcon.Kind.CONFUSED, 26));
+            JTextArea t = new JTextArea(SharedLocale.tr("friend.kid.noNet", FriendPlay.netVersionOf(instance)));
+            t.setLineWrap(true);
+            t.setWrapStyleWord(true);
+            t.setEditable(false);
+            t.setFocusable(false);
+            t.setOpaque(false);
+            t.setFont(UIManager.getFont("Label.font").deriveFont(13f));
+            t.setForeground(pal.text);
+            warn.add(t, "wmin 0, w 470!");
+            p.add(warn, "gaptop 2");
+        }
 
         final JCheckBox offline = new JCheckBox((String) null, true);
         final JCheckBox voice = new JCheckBox((String) null, false);
@@ -166,7 +184,7 @@ public final class FriendPlayDialog {
         two.setOpaque(false);
         two.add(choiceCard(FunIcon.Kind.HOUSE, SharedLocale.tr("friend.kid.near"), SharedLocale.tr("friend.kid.nearSub"),
                 () -> go.accept(FriendPlay.Mode.LAN)));
-        two.add(choiceCard(FunIcon.Kind.GLOBE, SharedLocale.tr("friend.kid.far"), SharedLocale.tr("friend.kid.farSub"),
+        two.add(choiceCard(FunIcon.Kind.GLOBE, SharedLocale.tr("friend.kid.far"), SharedLocale.tr(noNet ? "friend.kid.farNone" : "friend.kid.farSub"),
                 () -> go.accept(FriendPlay.Mode.INTERNET)));
         // 29.11.2026, друзі етап 3: покликати друга зі списку акаунта ГК (збірка їде до нього через наш сервер)
         two.add(choiceCard(FunIcon.Kind.FRIENDS, SharedLocale.tr("friend.kid.fromList"), SharedLocale.tr("friend.kid.fromListSub"),
@@ -408,7 +426,7 @@ public final class FriendPlayDialog {
      */
     private static JPanel vanillaPage(JDialog d, LookTheme.Palette pal, Launcher launcher, Instance instance,
                                       Runnable share, Consumer<String> switchTo) {
-        final String mc = InstanceCopies.minecraftVersionOf(instance);
+        final String mc = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance); // 23.12.2026: і для ванілі з .mrpack
         JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[]push[]", ""));
         row.setOpaque(false);
         final Instance base = loaderFor(launcher, mc);

@@ -32,7 +32,8 @@ public final class EscCloses {
 
     private static boolean dispatch(KeyEvent e) {
         if (e.getID() != KeyEvent.KEY_PRESSED || e.getKeyCode() != KeyEvent.VK_ESCAPE || e.getModifiersEx() != 0) return false;
-        if (MenuSelectionManager.defaultManager().getSelectedPath().length > 0) return false;
+        MenuElement[] path = MenuSelectionManager.defaultManager().getSelectedPath();
+        if (path.length > 0) return closeMenu(path);
         Component src = e.getComponent();
         Window w = src instanceof Window ? (Window) src : SwingUtilities.getWindowAncestor(src);
         if (!(w instanceof JDialog) || !w.isShowing()) return false;
@@ -47,6 +48,24 @@ public final class EscCloses {
             if (c instanceof JComponent && c != d.getRootPane() && hasEscBinding((JComponent) c)) return false;
         }
         d.dispatchEvent(new WindowEvent(d, WindowEvent.WINDOW_CLOSING));
+        return true;
+    }
+
+    /**
+     * 23.12.2026: Esc закриває відкрите меню в будь-якому вікні. Головне вікно тримає на Esc свої дії (редактор
+     * інтерфейсу), і вони перекривали закриття меню від Swing: меню правої кнопки, смайли і вибір збірки в чаті
+     * закривались лише кліком поза ними. Підменю закривається першим, наступний Esc закриває саме меню.
+     */
+    private static boolean closeMenu(MenuElement[] path) {
+        int last = -1;
+        for (int i = 0; i < path.length; i++) {
+            if (path[i] instanceof javax.swing.plaf.basic.ComboPopup) return false; // випадний список закриває себе сам
+            if (path[i] instanceof JPopupMenu) last = i;
+        }
+        if (last < 0) return false;
+        ((JPopupMenu) path[last]).putClientProperty("JPopupMenu.firePopupMenuCanceled", Boolean.TRUE);
+        if (last < 2) MenuSelectionManager.defaultManager().clearSelectedPath();
+        else MenuSelectionManager.defaultManager().setSelectedPath(java.util.Arrays.copyOf(path, last));
         return true;
     }
 

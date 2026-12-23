@@ -66,7 +66,10 @@ public final class WorldWatch {
                     if (nl < 0) continue;
                     String lines = tail.substring(0, nl + 1);
                     tail.delete(0, nl + 1);
-                    for (String line : lines.split("\n")) scan(line, pack, mc);
+                    for (String line : lines.split("\n")) {
+                        if (OPENED.matcher(line).find()) Lobby.opening(instance); // 22.12.2026: чия сторінка в «Публічних лоббі»
+                        scan(line, pack, mc);
+                    }
                 }
             } catch (RuntimeException e) {
                 WorldWatch.log.warning("World watch failed: " + e);
