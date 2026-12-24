@@ -253,6 +253,22 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                 log.log(Level.WARNING, "Crash analysis of the mod loading error screen failed", e);
             }
         }
+        // 24.12.2026 (тікет #626): світ «завантажувався» без кінця через помилку мода, гравець закрив гру сам (код 0), і
+        // лаунчер вважав це чистим закриттям: «Помічник» казав «проблем немає»
+        com.gummer.launcher.crash.CrashAnalyzer.Diagnosis stuckWorld = null;
+        if (exitCode == 0 && instance != null && !modFail && !byWindows && !instance.isHorizon()) {
+            try {
+                stuckWorld = com.gummer.launcher.crash.CrashAnalyzer.worldStuck(instance, console, null);
+                if (stuckWorld != null) {
+                    com.gummer.launcher.crash.CrashAnalyzer.lookForUpdate(instance, stuckWorld);
+                    diagnosis = stuckWorld;
+                    log.info("The world never loaded because of a mod error: " + stuckWorld.modName);
+                }
+            } catch (RuntimeException e) {
+                log.log(Level.WARNING, "World loading check failed", e);
+            }
+        }
+        final boolean worldStuck = stuckWorld != null;
         if (exitCode == 0 && instance != null && diagnosis == null && !modFail && !byWindows) com.gummer.launcher.crash.RecentMods.markOk(instance, startedAt);
         if (exitCode != 0 && instance != null) {
             try {
@@ -269,10 +285,10 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         final boolean exitHang = com.gummer.launcher.crash.CrashAnalyzer.onExit(crash); // 23.12.2026 (тікет #600): і виліт уже на виході
         if (exitHang) com.gummer.launcher.crash.RecentMods.markOk(instance, startedAt);
         // 01.12.2026: відмітка вильоту для «Помічника» («Проблем: N», рядок про останній виліт); чисте закриття прибирає
-        if (instance != null && !byWindows) com.gummer.launcher.manage.BuildDoctor.gameEnded(instance, startedAt, exitHang ? 0 : modFail ? 1 : exitCode,
+        if (instance != null && !byWindows) com.gummer.launcher.manage.BuildDoctor.gameEnded(instance, startedAt, exitHang ? 0 : modFail || worldStuck ? 1 : exitCode,
                 crash != null ? crash.key : modFail ? "modfail" : null);
         // 02.12.2026: анонімна статистика «що казала перевірка перед запуском і чим скінчилась гра» (HelperStats)
-        com.gummer.launcher.stats.HelperStats.gameEnded(launcher, instance, startedAt, exitCode, console, crash);
+        com.gummer.launcher.stats.HelperStats.gameEnded(launcher, instance, startedAt, worldStuck ? 1 : exitCode, console, crash);
 
         // 16.12.2026 (тікет #453): Horizon оновлюється сам, і після цього частина модів може не завантажитись
         if (instance != null && instance.isHorizon()) {
@@ -348,12 +364,14 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         final java.io.File gameLog = new java.io.File(new java.io.File(instance.getContentDir(), "logs"), "latest.log");
         Thread t = new Thread(new Runnable() {
             boolean portHintShown;
+            boolean stuckShown;
 
             @Override
             public void run() {
                 while (process.isAlive()) {
                     checkDisconnectReport();
                     if (!portHintShown) portHintShown = checkPortOnly(gameLog, startedAt);
+                    if (!stuckShown) stuckShown = checkWorldStuck(process, gameLog, startedAt);
                     try {
                         Thread.sleep(REPORT_POLL_MS);
                     } catch (InterruptedException e) {
@@ -364,6 +382,73 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         }, "Disconnect report watcher");
         t.setDaemon(true);
         t.start();
+    }
+
+    /** Скільки світ має не завантажуватись після помилки, перш ніж сказати про це. */
+    private static final long STUCK_MS = 10_000L;
+    /** Кінець лога, у якому шукаємо помилку завантаження світу. */
+    private static final int STUCK_TAIL = 256 * 1024;
+    private long stuckLogLen = -1;
+    private long stuckSince;
+
+    /**
+     * 24.12.2026 (тікет #626): світ не завантажиться ніколи, бо мод впав на кліку «Створити світ», а гра далі показує
+     * завантаження. Кажемо про це ще під час гри, раз за запуск; «Закрити гру» веде до звичайного вікна причини з
+     * кнопками «Оновити» та «Вимкнути». Потік стеження, true: вже показано.
+     */
+    private boolean checkWorldStuck(final Process process, java.io.File gameLog, long startedAt) {
+        if (instance.isHorizon() || !gameLog.isFile() || gameLog.lastModified() < startedAt - 2000L) return false;
+        long now = System.currentTimeMillis();
+        long len = gameLog.length();
+        final String tail;
+        if (len != stuckLogLen) {
+            stuckLogLen = len;
+            tail = readTail(gameLog, STUCK_TAIL);
+            if (com.gummer.launcher.crash.CrashAnalyzer.worldStuck(instance, tail, null) == null) stuckSince = 0;
+            else if (stuckSince == 0) stuckSince = now;
+        } else {
+            tail = null;
+        }
+        if (stuckSince == 0 || now - stuckSince < STUCK_MS) return false;
+        com.gummer.launcher.crash.CrashAnalyzer.Diagnosis d = com.gummer.launcher.crash.CrashAnalyzer.worldStuck(instance,
+                tail != null ? tail : readTail(gameLog, STUCK_TAIL), null);
+        if (d == null) return false;
+        log.info("The world is stuck loading because of a mod error: " + d.modName + ", telling the player");
+        final String text = d.modName != null ? tr("worldStuck.live.text", d.modName) : tr("worldStuck.live.textNoMod");
+        SwingUtilities.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                if (!process.isAlive()) return;
+                Object[] options = {tr("worldStuck.live.close"), tr("worldStuck.live.wait")};
+                JOptionPane pane = new JOptionPane(text, JOptionPane.WARNING_MESSAGE, JOptionPane.DEFAULT_OPTION, null, options, options[0]);
+                final javax.swing.JDialog dialog = pane.createDialog(owner, tr("worldStuck.live.title"));
+                dialog.setAlwaysOnTop(true); // гра на передньому плані
+                javax.swing.Timer gone = new javax.swing.Timer(1000, e -> {
+                    if (!process.isAlive()) dialog.dispose();
+                });
+                gone.start();
+                dialog.setVisible(true);
+                gone.stop();
+                dialog.dispose();
+                if (options[0].equals(pane.getValue()) && process.isAlive()) {
+                    log.info("The player closes the game from the stuck world window");
+                    process.destroy();
+                }
+            }
+        });
+        return true;
+    }
+
+    private static String readTail(java.io.File f, int max) {
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(f, "r")) {
+            long len = raf.length();
+            byte[] buf = new byte[(int) Math.min(len, max)];
+            raf.seek(len - buf.length);
+            raf.readFully(buf);
+            return new String(buf, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException e) {
+            return "";
+        }
     }
 
     /** Скільки байтів {@code latest.log} уже переглянуто на адресу з самих цифр (лише потік стеження). */
@@ -604,6 +689,17 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                     showPortOnlyHint(report.server.replace(":25565", ""));
                 } else if (com.gummer.launcher.support.DisconnectReport.commaFixed(report.server) != null) {
                     showCommaHint(report.server);
+                } else if (report.isStillIn()) {
+                    // 24.12.2026 (тікет #631): спершу «зачекай», звернення лише на кнопку
+                    String text = tr("disconnect.stillIn.text"), title = tr("disconnect.stillIn.title");
+                    if (support == null) {
+                        JOptionPane.showMessageDialog(owner, text, title, JOptionPane.INFORMATION_MESSAGE);
+                    } else {
+                        Object[] options = {tr("disconnect.authTimeout.support"), tr("disconnect.foreign.ok")};
+                        int choice = JOptionPane.showOptionDialog(owner, text, title,
+                                JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, options, options[1]);
+                        if (choice == 0) support.open(null, report.topic(), report.text());
+                    }
                 } else if (report.isPacketTooBig()) {
                     // 09.12.2026 (тікет #314): пакет понад 2 МБ, порада Packet Fixer обом; звернення до нас лише на кнопку
                     String text = tr("disconnect.packetBig.text", report.server.isEmpty() ? "?" : report.server);

@@ -1046,6 +1046,10 @@ public final class BuildDoctor {
                 changed = true;
             }
         }
+        for (String s : StaleMods.fix(instance, issues, missing, say)) {
+            res.done.add(tr("helper.done.swap", s));
+            changed = true;
+        }
         if (CompatFix.canTry(issues)) {
             say.accept(tr("helper.step.compat"));
             List<String> c = CompatFix.fix(instance, issues);

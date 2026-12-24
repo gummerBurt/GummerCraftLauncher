@@ -110,9 +110,39 @@ public final class OnePaint {
     }
 
     private void apart(JComponent c) {
+        JRootPane root = SwingUtilities.getRootPane(c);
+        GraphicsConfiguration gc = root == null ? null : root.getGraphicsConfiguration();
+        double sx = gc == null ? 1 : gc.getDefaultTransform().getScaleX(), sy = gc == null ? 1 : gc.getDefaultTransform().getScaleY();
         as(c, () -> {
-            for (Rectangle r : spots.get(c)) c.paintImmediately(r.x, r.y, r.width, r.height);
+            if (sx == Math.rint(sx) && sy == Math.rint(sy)) {
+                for (Rectangle r : spots.get(c)) c.paintImmediately(r.x, r.y, r.width, r.height);
+                return;
+            }
+            Rectangle seen = c.getVisibleRect();
+            for (Rectangle r : spots.get(c)) {
+                Rectangle v = r.intersection(seen);
+                if (!v.isEmpty()) root.paintImmediately(even(SwingUtilities.convertRectangle(c, v, root), sx, sy));
+            }
         });
+    }
+
+    /**
+     * 24.12.2026 (тікет #625: сніг лишав за собою білі сліди, NVIDIA без Direct3D, 125%): при дробовому масштабі Swing
+     * округлює до пікселя від початку кожної ділянки, тож та сама сніжинка в сусідніх ділянках лягала на піксель
+     * інакше, і зайвий рядок уже ніхто не стирав. Ділянка з запасом у піксель починається там, де логічний піксель
+     * збігається з пікселем екрана (125%: кожен четвертий), тому округлення скрізь однакове.
+     */
+    static Rectangle even(Rectangle r, double sx, double sy) {
+        int gx = step(sx), gy = step(sy);
+        int x = Math.floorDiv(r.x - 1, gx) * gx, y = Math.floorDiv(r.y - 1, gy) * gy;
+        int right = -Math.floorDiv(-(r.x + r.width + 1), gx) * gx, low = -Math.floorDiv(-(r.y + r.height + 1), gy) * gy;
+        return new Rectangle(x, y, right - x, low - y);
+    }
+
+    /** Через скільки логічних пікселів межа знову збігається з пікселем екрана. */
+    static int step(double scale) {
+        for (int n = 1; n <= 20; n++) if (Math.abs(n * scale - Math.rint(n * scale)) < 1e-4) return n;
+        return 1;
     }
 
     /** Шар над вікном (сніг, салют, ялинка): саме вікно під ним не змінилось ({@link Ahead#over}). */

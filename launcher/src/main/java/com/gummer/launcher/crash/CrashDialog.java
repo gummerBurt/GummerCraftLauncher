@@ -452,7 +452,7 @@ public final class CrashDialog {
             "duplicateMod", "modConflict", "mixin", "missingDep", "depTooOld", "depTooNew", "modCrash", "modClassMissing", "depDisabled",
             "modBreaksMod", "modSuspect", "modStack", "modLoaderApi", "packageClash", "optionClash", "friendModClash", "friendModVersion",
             "modWrongGame", "appControl", "modConflictSet", "modConflictInside", "packetTwice", "modBadFile", "modPinsLoader", "modInvalidFile", "libTwice",
-            "keysScreen", "worldMods"));
+            "keysScreen", "worldMods", "worldStuck"));
     /** Причини, де стара порада радить перевстановити пак: для збірок зі своїми модами є інша (adviceOwn). */
     private static final java.util.Set<String> OWN_ADVICE = new java.util.HashSet<String>(java.util.Arrays.asList(
             "duplicateMod", "modConflict", "mixin"));
@@ -511,7 +511,8 @@ public final class CrashDialog {
         final boolean hang = CrashAnalyzer.onExit(d);
         // 05.12.2026 (тікет #256): зависання під час завантаження чи гри теж не «закрилась з помилкою»
         final boolean frozen = "loadHang".equals(d.key) || "playHang".equals(d.key);
-        final String hangKey = hang || frozen ? "crash." + d.key : null;
+        // 24.12.2026 (тікет #626): гра працювала, але світ не завантажився: теж не «закрилась з помилкою»
+        final String hangKey = hang || frozen || "worldStuck".equals(d.key) ? "crash." + d.key : null;
         final JDialog dialog = new JDialog(owner, tr(hangKey != null ? hangKey + ".windowTitle" : "crash.windowTitle"), Dialog.ModalityType.MODELESS);
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
 
@@ -565,11 +566,16 @@ public final class CrashDialog {
                 : "driver".equals(d.key) && d.sandyBridge ? (CrashAnalyzer.preGl32(d.gameVersion) ? "crash.driver.adviceSandyOld" : "crash.driver.adviceSandyNew")
                 // 11.12.2026 (тікет #338): мод з модпака чи не знайдений: без кнопки
                 : "appControl".equals(d.key) && d.modFile == null ? "crash.appControl.adviceNoMod"
+                // 24.12.2026 (тікет #626): для цієї гри вже є версія мода
+                : "modWrongGame".equals(d.key) && ownMods && d.modUpdate != null ? "crash.modWrongGame.adviceUpdate"
+                : "worldStuck".equals(d.key) && d.modFile == null ? "crash.worldStuck.adviceNoMod"
+                : "worldStuck".equals(d.key) && ownMods && d.modUpdate != null ? "crash.worldStuck.adviceUpdate"
                 : "modWrongGame".equals(d.key) && d.modFor == null ? "crash.modWrongGame.adviceNoTag"
                 // 13.12.2026 (тікет #394): мод, що приносить модуль, не знайдено (лише назви модулів)
                 : "moduleMissing".equals(d.key) && d.modName == null ? "crash.moduleMissing.adviceNoMod"
                 // 11.12.2026 (тікети #347, #348, #352): кеш Fabric, і на диску мало місця
                 : "fabricCache".equals(d.key) && d.freeBytes >= 0 && d.freeBytes < DiskCheck.TIGHT * 2 ? "crash.fabricCache.adviceDisk"
+                : "driver".equals(d.key) && d.dllInit ? "crash.driver.adviceDll" // 24.12.2026 (тікет #627)
                 // 19.12.2026 (тікет #513): драйвер останній, радити новий марно
                 : "driver".equals(d.key) && d.lastDriver ? "crash.driver.adviceLast"
                 : "driver".equals(d.key) && d.glCrash ? "crash.driver.adviceGl"
@@ -1059,7 +1065,8 @@ public final class CrashDialog {
         final java.io.File updatable = "depTooOld".equals(d.key) ? d.depFile
                 : "modCrash".equals(d.key) || "mixin".equals(d.key) || "modClassMissing".equals(d.key)
                         || "modSuspect".equals(d.key) || "modStack".equals(d.key) || "modLoaderApi".equals(d.key)
-                        || "modBadFile".equals(d.key) || "modPinsLoader".equals(d.key) || "modInvalidFile".equals(d.key) || "exitCrash".equals(d.key) ? d.modFile : null;
+                        || "modBadFile".equals(d.key) || "modPinsLoader".equals(d.key) || "modInvalidFile".equals(d.key) || "exitCrash".equals(d.key)
+                        || "modWrongGame".equals(d.key) || "worldStuck".equals(d.key) ? d.modFile : null;
         if (ownMods && updatable != null) {
             String name = "depTooOld".equals(d.key) ? d.depId : d.modName;
             final JButton upd = new JButton(tr("crash.action.updateMod", name != null ? name : updatable.getName()));
@@ -1067,7 +1074,7 @@ public final class CrashDialog {
             final String none = "modLoaderApi".equals(d.key) ? tr("crash.modLoaderApi.noUpdate", name != null ? name : updatable.getName())
                     : tr("crash.updateMod.none");
             upd.addActionListener(e -> updateMod(dialog, instance, updatable, upd, none));
-            if ("depTooOld".equals(d.key)) {
+            if ("depTooOld".equals(d.key) || ("modWrongGame".equals(d.key) || "worldStuck".equals(d.key)) && d.modUpdate != null) {
                 if (primary != null) buttons.add(primary);
                 primary = upd;
             } else {

@@ -59,9 +59,12 @@ public final class AccountCache {
     public static final class Skin {
         public final boolean has;
         public final BufferedImage image;
+        /** 24.12.2026: є попередній скін, до якого можна повернутись. */
+        public final boolean prev;
         final byte[] png;
 
-        Skin(boolean has, byte[] png, BufferedImage image) {
+        Skin(boolean has, byte[] png, BufferedImage image, boolean prev) {
+            this.prev = prev;
             this.has = has;
             this.png = png;
             this.image = image;
@@ -172,7 +175,8 @@ public final class AccountCache {
         e.execute(() -> {
             BufferedImage img = decode(png);
             if (img == null) return;
-            skins.put(target, new Skin(true, png, img));
+            Skin old = skins.get(target);
+            skins.put(target, new Skin(true, png, img, old != null && old.prev));
             pickOwn();
             saveDisk();
             fire();
@@ -218,8 +222,8 @@ public final class AccountCache {
                 // без свого скіна сервер віддає стандартного Стіва: його і показуємо з підписом «Скін ще не завантажено»
                 byte[] png = api.currentSkin(t, st.uuid);
                 Skin old = skins.get(t);
-                if (old == null || old.has != st.hasSkin || !Arrays.equals(old.png, png)) {
-                    skins.put(t, new Skin(st.hasSkin, png, png == null ? null : decode(png)));
+                if (old == null || old.has != st.hasSkin || old.prev != st.hasPrev || !Arrays.equals(old.png, png)) {
+                    skins.put(t, new Skin(st.hasSkin, png, png == null ? null : decode(png), st.hasPrev));
                     changed = true;
                 }
             }
@@ -308,7 +312,7 @@ public final class AccountCache {
                 File f = new File(dir, t.name().toLowerCase(Locale.ROOT) + ".png");
                 if (!f.isFile() || skins.containsKey(t)) continue;
                 byte[] png = Files.readAllBytes(f.toPath());
-                skins.put(t, new Skin(m.path("skins").path(t.name()).asBoolean(false), png, decode(png)));
+                skins.put(t, new Skin(m.path("skins").path(t.name()).asBoolean(false), png, decode(png), false));
             }
             pickOwn();
             fire();

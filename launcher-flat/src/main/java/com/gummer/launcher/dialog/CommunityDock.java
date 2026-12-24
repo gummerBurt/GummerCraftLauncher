@@ -4590,7 +4590,7 @@ public final class CommunityDock extends JPanel {
                 bubble.setToolTipText(more ? time(m.at) : null);
                 col.add(bubble, side);
             }
-            for (JComponent card : ShareCards.cards(m.text)) col.add(card, side + (card instanceof JLabel ? "" : ", w " + Math.min(400, bubble()) + "!"));
+            for (JComponent card : ShareCards.cards(m.text)) col.add(card, side + ", " + ShareCards.wide(card, Math.min(400, bubble())));
             right = mine;
             face = col.getComponentCount() > 0 ? col.getComponent(col.getComponentCount() - 1) : col;
             sticker = reactions(m);

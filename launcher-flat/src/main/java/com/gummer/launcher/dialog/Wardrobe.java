@@ -368,7 +368,7 @@ final class Wardrobe {
         }
 
         private String name() {
-            return item == null ? tr("cos.none") : tr("cos.item." + item.id);
+            return item == null ? tr("cos.none." + slot) : tr("cos.item." + item.id);
         }
 
         private String was = "";

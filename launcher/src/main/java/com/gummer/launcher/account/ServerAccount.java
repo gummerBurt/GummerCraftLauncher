@@ -17,6 +17,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Properties;
 import java.util.UUID;
 
@@ -77,8 +78,11 @@ public final class ServerAccount {
         public final String nick;
         public final String uuid;
         public final boolean hasSkin;
+        /** 24.12.2026: сервер пам'ятає попередній скін, його можна повернути ({@link ServerAccount#undoSkin}). */
+        public final boolean hasPrev;
 
-        Status(String nick, String uuid, boolean hasSkin) {
+        Status(String nick, String uuid, boolean hasSkin, boolean hasPrev) {
+            this.hasPrev = hasPrev;
             this.nick = nick;
             this.uuid = uuid;
             this.hasSkin = hasSkin;
@@ -359,7 +363,7 @@ public final class ServerAccount {
 
     public Status status(Target target, Login login) throws IOException {
         JsonNode n = post(target, "status", form("token", login.token), TIMEOUT_MS);
-        return new Status(n.path("nick").asText(login.nick), n.path("uuid").asText(login.uuid), n.path("skin").asBoolean(false));
+        return new Status(n.path("nick").asText(login.nick), n.path("uuid").asText(login.uuid), n.path("skin").asBoolean(false), n.path("prev").asBoolean(false));
     }
 
     /**
@@ -411,6 +415,37 @@ public final class ServerAccount {
         // 14.11.2026: «готово» лише тоді, коли сервер справді прив'язав скін до гравця, а не лише відповів ok
         if (!status(target, login).hasSkin) throw new AccountException("skin_not_saved", 0, null);
         FriendHeads.forget(login.uuid); // своя голова в «Спільноті» і друзях одразу нова
+    }
+
+    /**
+     * 24.12.2026: вдягнути скін з каталогу ({@link SkinCatalog}): він уже підписаний, тож MineSkin нічого не генерує.
+     */
+    public void wearSkin(Target target, Login login, String id) throws IOException {
+        ready(post(target, "skin", form("token", login.token, "mineskin", id), SKIN_TIMEOUT_MS), login);
+    }
+
+    /** 24.12.2026: повернути попередній скін; теперішній стає попереднім. PNG повернутого скіна або null (не завантажився). */
+    public byte[] undoSkin(Target target, Login login) throws IOException {
+        return SkinCatalog.png(ready(post(target, "skin", form("token", login.token, "undo", "1"), SKIN_TIMEOUT_MS), login));
+    }
+
+    /** 24.12.2026 (гаммер: «збереження хоча б 10 останніх скінів»): скіни гравця на цьому сервері, найновіші вгорі. */
+    public List<SkinCatalog.Past> skinHistory(Target target, Login login) throws IOException {
+        List<SkinCatalog.Past> l = SkinCatalog.history(post(target, "status", form("token", login.token, "history", "1"), TIMEOUT_MS));
+        if (l == null) throw new AccountException("not_available", 0, null);
+        return l;
+    }
+
+    /** Вдягнути скін з історії: підпис Mojang зберігся на сервері, тож MineSkin нічого не генерує. */
+    public void wearPast(Target target, Login login, String tex) throws IOException {
+        ready(post(target, "skin", form("token", login.token, "hist", tex), SKIN_TIMEOUT_MS), login);
+    }
+
+    private static String ready(JsonNode n, Login login) throws AccountException {
+        String tex = n.path("tex").asText("");
+        if (tex.isEmpty()) throw new AccountException("skin_not_saved", 0, null);
+        FriendHeads.forget(login.uuid);
+        return tex;
     }
 
     /**

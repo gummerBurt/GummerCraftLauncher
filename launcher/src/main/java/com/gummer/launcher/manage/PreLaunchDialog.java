@@ -95,6 +95,13 @@ public final class PreLaunchDialog {
                     throw new LauncherException("Cancelled", SharedLocale.tr("prelaunch.cancelled"));
                 }
             }
+            // 24.12.2026 (тікет #626): і моди зі старої версії гри, які про це мовчать
+            try {
+                StaleMods.fix(instance, issues, missing, null);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new LauncherException("Cancelled", SharedLocale.tr("prelaunch.cancelled"));
+            }
             // 26.11.2026 (гравець вимкнув Sodium, і «Iris: бракує sodium» не прибиралось ніяк): вимкнений мод, якого
             // бракує, вмикається, а несумісні версії замінюються сумісними
             try {

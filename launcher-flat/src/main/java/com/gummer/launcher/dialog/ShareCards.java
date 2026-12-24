@@ -62,6 +62,13 @@ final class ShareCards {
         return m.appendTail(b).toString().trim();
     }
 
+    /** Картка фіксованої ширини: висота одразу під неї (вузька картка збірки має кнопку під текстом). */
+    static String wide(JComponent card, int w) {
+        if (card instanceof JLabel) return ""; // наліпка
+        card.setSize(w, 1);
+        return "w " + w + "!";
+    }
+
     /** Картки повідомлення, до {@link #MAX}. */
     static List<JComponent> cards(String text) {
         List<JComponent> out = new ArrayList<JComponent>();

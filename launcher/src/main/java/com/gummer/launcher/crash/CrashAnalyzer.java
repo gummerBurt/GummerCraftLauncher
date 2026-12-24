@@ -218,6 +218,8 @@ public final class CrashAnalyzer {
          * гра 1.17 і новіша без нього не створить вікна. Найчастіше це вбудована Intel 2010-2011 років без нових драйверів.
          */
         public boolean noGl32;
+        /** 24.12.2026 (тікет #627): driver: код виходу 1114, бібліотека драйвера не змогла ініціалізуватись. */
+        public boolean dllInit;
         /** 19.12.2026 (тікет #513): driver: для цієї NVIDIA драйвер уже останній ({@link #LAST_NVIDIA}), оновлювати нема куди. */
         public boolean lastDriver;
         /** 11.12.2026 (тікет #329): моди, які вимкнути разом ({@link Action#DISABLE_MOD}): мод з набору і його залежні. */
@@ -342,6 +344,11 @@ public final class CrashAnalyzer {
         String t = text.toString();
         File source = crash != null ? crash : hsErr;
 
+        // 24.12.2026 (тікет #626): світ не завантажився через помилку мода, гра показувала завантаження без кінця
+        if (crash == null && hsErr == null) {
+            Diagnosis stuck = worldStuck(instance, t, source);
+            if (stuck != null) return stuck;
+        }
         // 04.12.2026 (тікети #204, #205): гра зависла під час виходу, а світ уже збережено. Це не виліт: вікно без
         // «напиши в підтримку», у статистиці помічника окремий вид exitHang
         Diagnosis hang = exitHang(crash != null ? tail(crash) : null, console, latest.isFile() && latest.lastModified() >= startedAt - 5000 ? tail(latest) : null, exitCode, source);
@@ -488,6 +495,13 @@ public final class CrashAnalyzer {
         // але лише коли відомої причини немає (щоб не підміняти справжню)
         path = badLettersPath(instance, source);
         if (path != null) return path;
+        // 24.12.2026 (тікет #627, ноутбук з Radeon HD 7600M і Intel HD 3000): 1114 = ERROR_DLL_INIT_FAILED, гра двічі
+        // закрилась з ним на відкритті вікна, без звіту і без помилки в лозі
+        if (exitCode == DLL_INIT_FAILED && !windowOpened(t)) {
+            Diagnosis dll = new Diagnosis("driver", Action.NONE, null, source);
+            dll.dllInit = true;
+            return dll;
+        }
         // відомі коди виходу Windows: 0xC0000005 (-1073741819) доступ до пам'яті, найчастіше драйвер відеокарти
         if (accessViolation) {
             if (lastDriver(t)) {
@@ -503,6 +517,13 @@ public final class CrashAnalyzer {
         Diagnosis noStart = noStart(instance, crash, hsErr, latest.isFile() && latest.lastModified() >= startedAt - 5000, console);
         if (noStart != null) return noStart;
         return withRecent(instance, new Diagnosis("unknown", Action.NONE, null, source));
+    }
+
+    static final int DLL_INIT_FAILED = 1114;
+
+    /** Гра вже пройшла створення вікна: далі код 1114 міг дати і мод зі своєю бібліотекою. */
+    static boolean windowOpened(String t) {
+        return t != null && (t.contains("OpenGL debug") || t.contains("OpenGL Renderer") || t.contains("Reloading ResourceManager") || t.contains("Created: "));
     }
 
     private static final Pattern QUILT_TWICE = Pattern.compile("Duplicate mandatory mod ids \\[([^\\]\\n]+)\\]");
@@ -2293,7 +2314,9 @@ public final class CrashAnalyzer {
      * (він без мережі). Без інтернету чи мода немає ні на Modrinth, ні на CurseForge: нічого, кнопки як раніше.
      */
     public static void lookForUpdate(Instance instance, Diagnosis d) {
-        if (instance == null || d == null || !"modBreaksMod".equals(d.key) || d.action != Action.FIX_OTHER_MOD || d.modFile == null) return;
+        if (instance == null || d == null || d.modFile == null) return;
+        // 24.12.2026 (тікет #626): і мод не для цієї версії гри: якщо для неї вже є версія мода, головна дія «Оновити»
+        if (!("modBreaksMod".equals(d.key) && d.action == Action.FIX_OTHER_MOD) && !"modWrongGame".equals(d.key) && !"worldStuck".equals(d.key)) return;
         try {
             String game = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
             String[] loaders = com.gummer.launcher.manage.ModrinthBrowse.loadersOf(com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD, instance);
@@ -3456,6 +3479,45 @@ public final class CrashAnalyzer {
     }
 
     private static final String RELOADING = "Reloading ResourceManager";
+
+    /** Кадри завантаження світу до старту його сервера (назви гри 26.x). */
+    private static final Pattern WORLD_LOAD_FRAME = Pattern.compile(
+            "net\\.minecraft\\.(?:server\\.(?:ReloadableServerResources|WorldLoader)|client\\.gui\\.screens\\.worldselection\\.(?:WorldOpenFlows|CreateWorldScreen))\\b");
+    private static final String WORLD_STARTED = "Starting integrated minecraft server version";
+
+    /**
+     * 24.12.2026 (тікет #626, Fabric 26.4.1, mcwifipnp для 26.3): клік «Створити світ» впав з NoSuchFieldError у команді
+     * мода. Гра 26.x обробляє кліки як задачі, помилку лише пише в лог («Error executing task on Client»), і екран
+     * завантаження світу лишається назавжди: гравець чекав годину. Текст цієї помилки (від «Error executing task» до
+     * наступного запису лога), якщо після неї світ так і не почав завантажуватись, інакше null.
+     */
+    static String worldStuckTrace(String log) {
+        if (log == null) return null;
+        int at = log.lastIndexOf(CLIENT_TASK_ERROR);
+        while (at >= 0) {
+            int end = log.indexOf("\n[", at);
+            String trace = log.substring(at, end < 0 ? log.length() : end);
+            if (WORLD_LOAD_FRAME.matcher(trace).find()) return log.indexOf(WORLD_STARTED, at) >= 0 ? null : trace;
+            at = at == 0 ? -1 : log.lastIndexOf(CLIENT_TASK_ERROR, at - 1);
+        }
+        return null;
+    }
+
+    /** Світ не завантажився через помилку мода ({@link #worldStuckTrace}), або null. Мод не знайдено: лише порада. */
+    public static Diagnosis worldStuck(Instance instance, String log, File source) {
+        String trace = worldStuckTrace(log);
+        if (trace == null || instance == null) return null;
+        Diagnosis mod = gameMemberMissing(instance, trace, source);
+        if (mod == null) {
+            int cause = trace.lastIndexOf("Caused by: ");
+            mod = topFrameMod(instance, cause >= 0 ? trace.substring(cause) : trace, source);
+        }
+        if (mod == null || mod.modFile == null) return new Diagnosis("worldStuck", Action.NONE, null, source, null, null);
+        Diagnosis d = new Diagnosis("worldStuck", Action.DISABLE_MOD, mod.modName, source, mod.modFile, mod.modName);
+        d.modFor = mod.modFor;
+        d.gameVersion = mod.gameVersion;
+        return d;
+    }
 
     /** «	jcraft:stand_type: jcraft_d4clt:d4c_love_train»: реєстр, потім предмет світу, якого в гравця немає. */
     private static final Pattern MISSING_ENTRY = Pattern.compile("^\\s+[a-z0-9_.-]+:[a-z0-9_./-]+: ([a-z0-9_.-]+):[^\\s:]+\\s*$");

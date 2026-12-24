@@ -220,6 +220,11 @@ public final class DisconnectReport {
         return LAN_CONNECT.matcher(isoChunk).find();
     }
 
+    /** 24.12.2026 (тікет #631): зв'язок обірвався, гравець зайшов знову, а проксі ще тримає попередню сесію. */
+    public boolean isStillIn() {
+        return !isPassword() && reason.toLowerCase(java.util.Locale.ROOT).contains("already connected to this proxy");
+    }
+
     /** Тема форми підтримки (ті самі, що в {@link SupportService#TOPICS}). */
     public String topic() {
         return "staldayz".equalsIgnoreCase(game) ? "StalDayZ" : "Main (GummerCraft)";

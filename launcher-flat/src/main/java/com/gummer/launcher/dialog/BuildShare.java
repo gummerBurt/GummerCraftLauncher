@@ -101,6 +101,8 @@ final class BuildShare {
             h += c.getPreferredSize().height;
         }
         body.setPreferredSize(new Dimension(w, h));
+        // 24.12.2026 (скріншот LAYBRON): картка збірки не стискалась вужче за свій текст і кнопку, бульбашка вилазила за край
+        body.setMinimumSize(new Dimension(0, h));
         return body;
     }
 
@@ -109,10 +111,30 @@ final class BuildShare {
         return ShareCards.plain(text);
     }
 
+    /** Вужча картка має кнопку під текстом: поруч з нею назві збірки не лишалось місця. */
+    static final int NARROW = 340;
+
     /** Картка збірки з повідомлення. Дані вантажаться у фоні. */
     static JComponent card(final String id) {
         final LookTheme.Palette pal = LookTheme.palette();
-        final JPanel c = new JPanel(new BorderLayout(8, 2)) {
+        final JButton install = LookUi.primary(new JButton(tr("share.install")));
+        final JPanel c = new JPanel(new BorderLayout(8, 6)) {
+            private boolean narrow;
+
+            @Override
+            public void setBounds(int x, int y, int w, int h) {
+                if (w > 0 && narrow != w < com.formdev.flatlaf.util.UIScale.scale(NARROW)) {
+                    narrow = !narrow;
+                    add(install, narrow ? BorderLayout.SOUTH : BorderLayout.EAST);
+                }
+                super.setBounds(x, y, w, h);
+            }
+
+            @Override
+            public Dimension getMaximumSize() {
+                return new Dimension(Integer.MAX_VALUE, Math.max(64, getPreferredSize().height));
+            }
+
             @Override
             protected void paintComponent(Graphics g0) {
                 Graphics2D g = (Graphics2D) g0.create();
@@ -135,10 +157,8 @@ final class BuildShare {
         col.add(title);
         col.add(sub);
         c.add(col, BorderLayout.CENTER);
-        final JButton install = LookUi.primary(new JButton(tr("share.install")));
         install.setEnabled(false);
         c.add(install, BorderLayout.EAST);
-        c.setMaximumSize(new Dimension(Integer.MAX_VALUE, 64));
         final boolean[] have = {false};
         CommunityDock.background(() -> {
             Community.Share s = Community.shareInfo(id);
@@ -150,6 +170,7 @@ final class BuildShare {
             title.setToolTipText(s.pack);
             String what = (s.loader.isEmpty() ? "Minecraft" : cap(s.loader)) + (s.mc.isEmpty() ? "" : " " + s.mc);
             sub.setText(s.ready ? tr("share.sub", what, s.from, FriendInvite.mb(s.size)) : tr("share.notReady", s.from));
+            sub.setToolTipText(sub.getText());
             install.setEnabled(s.ready);
             install.addActionListener(e -> {
                 if (!CommunityDock.needLogin()) return;

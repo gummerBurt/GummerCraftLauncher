@@ -1059,6 +1059,11 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         private final JButton upload = KidUi.iconButton(LookUi.primary(new JButton(tr("serverAccount.upload"))), FunIcon.Kind.SEND);
         /** 20.12.2026 (гаммер: «в "скіни" додай кнопку котра дозволить скачати вже завантажений скін собі на пк»). */
         private final JButton save = AccountUi.link(tr("serverAccount.skinSave"));
+        /** 24.12.2026: каталог, малювалка і «Повернути попередній скін». */
+        private final JButton catalog = KidUi.iconButton(LookUi.secondary(new JButton(tr("skinCatalog.title"))), FunIcon.Kind.SHOP);
+        private final JButton paint = KidUi.iconButton(LookUi.secondary(new JButton(tr("skinPaint.open"))), FunIcon.Kind.PALETTE);
+        private final JButton undo = AccountUi.link(tr("serverAccount.skinUndo"));
+        private final JButton history = KidUi.iconButton(LookUi.secondary(new JButton(tr("skinHistory.title"))), FunIcon.Kind.CLOCK);
         private BufferedImage current;
         /** Стандартний скін сервера, коли свого немає (лише для показу). */
         private BufferedImage fallback;
@@ -1097,9 +1102,18 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             slim.setOpaque(false);
             add(classic, "split 2, growx 0, alignx center");
             add(slim, "growx 0, gapleft 12");
-            add(choose, "h 34!, gaptop 4");
+            add(catalog, "split 2, h 34!, gaptop 4, sg two");
+            add(paint, "h 34!, gapleft 6, sg two");
+            add(history, "split 2, h 34!, sg two");
+            add(choose, "h 34!, gapleft 6, sg two");
             add(upload, "h 38!");
             add(save, "growx 0, alignx center, hidemode 3");
+            add(undo, "growx 0, alignx center, hidemode 3");
+            undo.setVisible(false);
+            undo.addActionListener(e -> undo());
+            catalog.addActionListener(e -> openCatalog());
+            history.addActionListener(e -> openHistory());
+            paint.addActionListener(e -> openPaint(chosen != null ? SkinModel.pixels(chosen) : current == null ? null : SkinModel.pixels(current), slim.isSelected(), chosen != null));
             save.setVisible(false);
             save.addActionListener(e -> saveToPc());
             upload.setEnabled(false);
@@ -1129,6 +1143,10 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
                 return;
             }
             BufferedImage cur = s.has ? s.image : null, fb = s.has ? null : s.image;
+            if (undo.isVisible() != s.prev) {
+                undo.setVisible(s.prev);
+                SwingUtilities.invokeLater(ServerAccountDialog.this::growSkins);
+            }
             if (cur == current && fb == fallback) return;
             current = cur;
             fallback = fb;
@@ -1162,6 +1180,70 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             }
         }
 
+        private String where() {
+            return target == Target.STALDAYZ ? "staldayz" : "gummercraft";
+        }
+
+        private void openCatalog() {
+            SkinCatalogWindow.open(ServerAccountDialog.this, target.title, new SkinCatalogWindow.Use() {
+                @Override
+                public void wear(com.gummer.launcher.account.SkinCatalog.Item item, byte[] png, boolean thin) {
+                    choose(png, thin);
+                    send(() -> {
+                        api.wearSkin(target, login, item.id);
+                        return png;
+                    }, null, false);
+                }
+
+                @Override
+                public void edit(int[] px, boolean thin) {
+                    openPaint(px, thin, true);
+                }
+            });
+        }
+
+        private void openHistory() {
+            SkinCatalogWindow.history(ServerAccountDialog.this, target.title, () -> api.skinHistory(target, login), new SkinCatalogWindow.Use() {
+                @Override
+                public void wear(com.gummer.launcher.account.SkinCatalog.Item item, byte[] png, boolean thin) {
+                    choose(png, thin);
+                    send(() -> {
+                        api.wearPast(target, login, item.tex);
+                        return png;
+                    }, null, false);
+                }
+
+                @Override
+                public void edit(int[] px, boolean thin) {
+                    openPaint(px, thin, true);
+                }
+            });
+        }
+
+        private void openPaint(int[] px, boolean thin, boolean fresh) {
+            SkinPaint.open(ServerAccountDialog.this, launcher.getBaseDir(), where(), target.title, px, thin, fresh, (png, s) -> {
+                choose(png, s);
+                doUpload(() -> SkinPaint.forget(launcher.getBaseDir(), where()));
+            });
+        }
+
+        /** Скін з каталогу чи малювалки стає обраним, як файл з ПК. */
+        private void choose(byte[] png, boolean thin) {
+            int[] px = SkinCatalogWindow.pixels(png);
+            if (px == null) return;
+            chosen = SkinModel.image(px);
+            chosenBytes = png;
+            (thin ? slim : classic).setSelected(true);
+            redraw();
+        }
+
+        private void undo() {
+            send(() -> {
+                byte[] png = api.undoSkin(target, login);
+                return png == null ? new byte[0] : png;
+            }, null, chosenBytes != null);
+        }
+
         boolean hasPending() {
             return chosenBytes != null && upload.isEnabled();
         }
@@ -1175,31 +1257,53 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         }
 
         private void doUpload() {
+            doUpload(null);
+        }
+
+        private void doUpload(Runnable after) {
             if (chosenBytes == null) return;
-            upload.setEnabled(false);
-            choose.setEnabled(false);
-            state.setText(tr("serverAccount.uploading"));
             final byte[] data = chosenBytes;
             final boolean isSlim = slim.isSelected();
-            background(() -> {
+            send(() -> {
                 api.uploadSkin(target, login, data, isSlim);
-                return Boolean.TRUE;
-            }, ok -> {
-                choose.setEnabled(true);
-                current = chosen;
-                AccountCache.skinUploaded(target, data);
+                return data;
+            }, after, true);
+        }
+
+        private void buttons(boolean on) {
+            for (JButton b : new JButton[]{choose, catalog, paint, history, undo}) b.setEnabled(on);
+        }
+
+        /** Змінити скін на сервері: файл, скін з каталогу чи попередній. {@code retry}: після відмови обраний файл можна надіслати ще раз. */
+        private void send(Callable<byte[]> work, Runnable after, boolean retry) {
+            upload.setEnabled(false);
+            buttons(false);
+            state.setText(tr("serverAccount.uploading"));
+            background(work, data -> {
+                buttons(true);
+                int[] px = SkinCatalogWindow.pixels(data);
+                if (px != null) {
+                    current = SkinModel.image(px);
+                    slim.setSelected(SkinRender.looksSlim(current));
+                    classic.setSelected(!slim.isSelected());
+                    AccountCache.skinUploaded(target, data);
+                } else {
+                    AccountCache.refresh(); // скін змінено, а картинка не дійшла: кеш прочитає її з нашого сервера
+                }
+                if (after != null) after.run();
                 chosen = null;
                 chosenBytes = null;
                 state.setText(tr("serverAccount.uploaded"));
                 redraw();
                 changed();
             }, ex -> {
-                choose.setEnabled(true);
-                upload.setEnabled(true);
+                buttons(true);
                 if (ex instanceof AccountException && ((AccountException) ex).isTokenInvalid()) {
                     signedOut();
                     return;
                 }
+                if (retry) upload.setEnabled(true);
+                else discard();
                 state.setText(errorText(ex));
             });
         }

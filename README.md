@@ -81,27 +81,16 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.47
+## What's new in 1.48
 
-- **The launcher's "social network" panel.** In 1.46 only the chat and the online list lived here, and you liked the idea so much that we decided to expand it. Now this panel has ten new sections, quick search (Ctrl + K) and a bell with recent notifications. You can widen it up to the middle of the window, and most sections adapt to that and split into two panes.
-  - **"Home"** - your personal recap. Here you will find your last build with a "Play" button, mod updates, friends online and new posts in the "Community".
-  - **"Chat & online"** - the launcher's general chat with stickers, quick replies, drafts, emoji and other things you expect from a modern messenger. It now opens where you were when you closed the chat.
-  - **"Messages"** - talks with friends where you can now send pictures, builds and screenshots. The message history is no longer deleted.
-  - **"Friends"** - friend requests, friends' activity and adding friends by a link or a code.
-  - **Lobbies with friends** - gather up to 8 friends, pick a build or a server, set a game night and join together. "Public lobbies" show the open worlds of other players, and every lobby member installs the needed build with one button.
-  - **"Community"** - you can publish your builds, interfaces, schematics and screenshots in the "Community", where other players can install them with one button, like them, rate them with stars and save them to "My collection".
-  - **"My collection"** - everything you saved from the "Community" for later without installing it.
-  - **"Discussions"** - a small launcher forum: topics about builds, mods and help. Discussions are synced with our Discord, the обговорення-лаунчера channel.
-  - **"News"** - launcher and GummerCraft server news.
-- **Cloud saves.** Your settings and the list of your builds with their mods are kept in your GC account, so you can install the builds again on another computer. Worlds are not uploaded.
-- **Launcher overlay on top of the game.** Shift + Tab in the game opens the "Community" as an overlay: the chat, friends, lobbies, discussions and build notes. You can change the shortcut in the settings.
-- **Schematics.** "Manage build" has a new tab, Schematics: buildings and farms from the MineMev catalog and schematics from other players in the "Community". The launcher automatically installs the mod you need to use schematics together with the first one you download.
-- **Maps from CurseForge.** The CurseForge page in "Add +" has a new tab, Maps: adventure maps, parkour, puzzles and other worlds. The launcher shows your builds that can open the map, or automatically makes a new build with its game version. You can also find maps from the Worlds section of "Manage build".
-- **Public player page.** It shows recent builds, screenshots, social media links, 16 badges for achievements in the launcher and a wall where friends can write. In the new "Privacy" section of the launcher settings you can choose what other players see.
-- **Cosmetics and the Shop to buy them.** In the GC launcher you can now get decorations for your launcher profile for a small donation that supports the launcher and its development. Avatar frames, hats, backgrounds, nick colours and capes, and some of the frames, hats and backgrounds are animated! All launcher users see them, and players who also use our launcher see your cape in every game.
-- **Light and dark Liquid Glass themes.** Switch them with the sun or moon button next to the look picker.
-- **Interface editor.** It works in all three launcher looks, and a picture can now be a GIF animation, for buttons or just as a picture on its own, whatever you like. You can also apply one interface to all your builds at once.
-- **Helper.** It learned to explain and fix many more crashes, among them graphics driver failures, missing FTB mods, mismatched mod versions and mods you lack to join a friend's world. It gives fewer wrong tips and does not ask twice about the same problem.
+- **A skin catalog right in the launcher.** In "GC account", the "Skins" window now lets you pick a ready-made skin from the open MineSkin gallery. Search for skins or browse them by category. You can turn the selected skin around, wear it right away, edit it or save it to your PC.
+- **Skin painter.** You can now paint your own skin in the launcher with a brush, right on the figure. It has an eraser, fill, a color picker, the top clothing layer and mirrored painting. An unfinished drawing is kept as a draft, and the skin goes to the server only after you click "Apply".
+- **Skin history.** The "Skins" window keeps up to 20 of your latest skins, separately for StalDayZ and GummerCraft. You can wear or edit any of them again, and if you do not like the new skin, one button brings the previous one back.
+- **Snow without white trails.** On PCs with an NVIDIA graphics card and 125% or 175% display scaling, snowflakes no longer leave white streaks behind them.
+- **Worlds that load forever.** If a world cannot load because of a mod error, the launcher tells you while the game is still running and offers to update or turn off that mod. The Helper now also finds mods made for a different Minecraft version that it used to miss.
+- **Window size on Mac and Linux.** On Retina displays and on Linux with increased scaling, the launcher window no longer opens larger than the screen.
+- **Builds in messages.** The card of a build someone sent you no longer runs past the edge of a narrow panel, and the "Install" button is fully visible.
+- **New tips.** The launcher recognizes a graphics driver failure that closes the game before its window appears. It also tells you what to do if the server does not let you back in right after the connection drops.
 
 The full list of changes is in the [CHANGELOG](CHANGELOG.md#english-changelog).
 

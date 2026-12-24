@@ -1204,7 +1204,7 @@ final class PartyView extends DockView {
                 box.setToolTipText(CommunityDock.time(l.at));
                 r.add(box);
             }
-            for (JComponent card : ShareCards.cards(l.text)) r.add(card, card instanceof JLabel ? "" : "w " + Math.min(400, max) + "!");
+            for (JComponent card : ShareCards.cards(l.text)) r.add(card, ShareCards.wide(card, Math.min(400, max)));
             r.setMaximumSize(new Dimension(Integer.MAX_VALUE, r.getPreferredSize().height));
             lines.add(r);
             was = l;

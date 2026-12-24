@@ -4,6 +4,17 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.48
+
+- **Каталог скінів прямо в лаунчері.** В «Акаунті ГК» у вікні «Скіни» тепер можна обрати готовий скін з відкритої галереї MineSkin. Скіни можна шукати українською або переглядати за категоріями. Обраний скін можна покрутити, одразу вдягнути, домалювати чи зберегти на комп'ютер.
+- **Малювалка скінів.** Свій скін тепер можна намалювати прямо в лаунчері пензлем по фігурці. Ти знайдеш тут гумку, заливку, піпетку, верхній шар одягу та дзеркальне малювання. Незакінчений малюнок зберігається як чернетка, а на сервер скін потрапить лише після кнопки «Застосувати».
+- **Історія скінів.** У вікні «Скіни» ти знайдеш до 20 своїх останніх скінів, окремо для StalDayZ та GummerCraft. Будь-який з них можна знову вдягнути або домалювати, а якщо новий скін не сподобався, попередній можна повернути однією кнопкою.
+- **Сніг без білих слідів.** На комп'ютерах з відеокартою NVIDIA та масштабом екрана 125% або 175% сніжинки більше не залишають за собою білі смуги.
+- **Світ, що завантажується без кінця.** Якщо світ не може завантажитись через помилку мода, лаунчер скаже про це ще під час гри та запропонує оновити або вимкнути цей мод. «Помічник» тепер знаходить і ті моди від іншої версії Minecraft, які раніше пропускав.
+- **Розмір вікна на Mac та Linux.** На екранах Retina та на Linux зі збільшеним масштабом вікно лаунчера більше не відкривається більшим за екран.
+- **Збірка в повідомленнях.** Картка збірки, яку тобі надіслали, більше не виходить за край вузької панелі, і кнопку «Встановити» видно повністю.
+- **Нові поради.** Лаунчер розпізнає збій драйвера відеокарти, через який гра закривається ще до появи вікна. Також він підкаже, що робити, якщо після обриву з'єднання сервер одразу не пускає тебе назад.
+
 ## 1.47.2
 
 - **«Не оновлювати цей мод».** Тепер можна вимкнути оновлення окремого мода з Modrinth, CurseForge чи каталогу Horizon, і «Оновити все» його пропускатиме. Якщо ти повернеш попередню версію мода, вона теж не оновлюватиметься, доки ти не натиснеш «Знову оновлювати».
@@ -927,6 +938,17 @@
 ---
 
 ## English changelog
+
+**1.48:**
+
+- **A skin catalog right in the launcher.** In "GC account", the "Skins" window now lets you pick a ready-made skin from the open MineSkin gallery. Search for skins or browse them by category. You can turn the selected skin around, wear it right away, edit it or save it to your PC.
+- **Skin painter.** You can now paint your own skin in the launcher with a brush, right on the figure. It has an eraser, fill, a color picker, the top clothing layer and mirrored painting. An unfinished drawing is kept as a draft, and the skin goes to the server only after you click "Apply".
+- **Skin history.** The "Skins" window keeps up to 20 of your latest skins, separately for StalDayZ and GummerCraft. You can wear or edit any of them again, and if you do not like the new skin, one button brings the previous one back.
+- **Snow without white trails.** On PCs with an NVIDIA graphics card and 125% or 175% display scaling, snowflakes no longer leave white streaks behind them.
+- **Worlds that load forever.** If a world cannot load because of a mod error, the launcher tells you while the game is still running and offers to update or turn off that mod. The Helper now also finds mods made for a different Minecraft version that it used to miss.
+- **Window size on Mac and Linux.** On Retina displays and on Linux with increased scaling, the launcher window no longer opens larger than the screen.
+- **Builds in messages.** The card of a build someone sent you no longer runs past the edge of a narrow panel, and the "Install" button is fully visible.
+- **New tips.** The launcher recognizes a graphics driver failure that closes the game before its window appears. It also tells you what to do if the server does not let you back in right after the connection drops.
 
 **1.47.2:**
 
