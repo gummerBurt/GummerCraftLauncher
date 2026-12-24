@@ -252,7 +252,7 @@ final class ForumCompose {
     }
 
     /** Рядок прикріпленого з хрестиком: клік прибирає. */
-    private static void attached(JPanel list, String what, Runnable remove) {
+    static void attached(JPanel list, String what, Runnable remove) {
         JButton b = CommunityDock.flat(new JButton("✕  " + what));
         b.putClientProperty("html.disable", Boolean.TRUE);
         b.setHorizontalAlignment(SwingConstants.LEFT);
@@ -353,7 +353,7 @@ final class ForumCompose {
     /** Вікно вибору картинки від системи, відкривається в теці найсвіжіших скріншотів гри. */
     static File chooseImage(Component owner) {
         com.gummer.launcher.swing.NativeFileDialog fd = new com.gummer.launcher.swing.NativeFileDialog(owner).title(tr("community.forum.attachShot"))
-                .filter(tr("community.pub.pictures"), "png", "jpg", "jpeg", "webp");
+                .filter(tr("community.pub.pictures"), "png", "jpg", "jpeg", "webp", "gif", "bmp");
         List<File> last = GameFiles.shots(1);
         if (!last.isEmpty()) fd.folder(last.get(0).getParentFile());
         File f = fd.openFile();
@@ -448,9 +448,14 @@ final class ForumCompose {
 
     /** Додати скріншот до списку: без повторів, не більше {@link Forum#SHOTS}, не завеликий. Повертає, чи додано. */
     static boolean addShot(List<File> list, File f) {
+        return addShot(list, f, "community.forum.shotsMax");
+    }
+
+    /** {@code maxKey}: текст, коли скріншотів вже досить (на форумі про допис, у підтримці про повідомлення). */
+    static boolean addShot(List<File> list, File f, String maxKey) {
         if (f == null || list.contains(f)) return false;
         if (list.size() >= Forum.SHOTS) {
-            Toasts.show(FunIcon.Kind.CONFUSED, tr("community.forum.shotsMaxTitle"), tr("community.forum.shotsMax", Forum.SHOTS), null);
+            Toasts.show(FunIcon.Kind.CONFUSED, tr("community.forum.shotsMaxTitle"), tr(maxKey, Forum.SHOTS), null);
             return false;
         }
         if (f.length() > IMAGE_MAX) {
@@ -473,7 +478,12 @@ final class ForumCompose {
      * Поле тексту приймає ще й картинки: Ctrl + V картинки з буфера (скрін Windows) і перетягнуті файли картинок.
      * Решта (текст, вирізати, копіювати) іде звичайному обробнику поля.
      */
-    static void acceptImages(final javax.swing.text.JTextComponent area, final java.util.function.Consumer<File> add) {
+    static void acceptImages(javax.swing.text.JTextComponent area, java.util.function.Consumer<File> add) {
+        acceptImages(area, add, "community.forum.notPicture");
+    }
+
+    /** {@code notKey}: пояснення, коли перетягнуто не картинку. */
+    static void acceptImages(final javax.swing.text.JTextComponent area, final java.util.function.Consumer<File> add, final String notKey) {
         final TransferHandler base = area.getTransferHandler();
         area.setTransferHandler(new TransferHandler() {
             @Override
@@ -490,7 +500,7 @@ final class ForumCompose {
             public boolean importData(TransferSupport s) {
                 List<File> got;
                 try {
-                    got = pictures(s.getTransferable());
+                    got = pictures(s.getTransferable(), notKey);
                 } catch (Exception e) {
                     CommunityDock.toastError(e);
                     return false;
@@ -518,7 +528,7 @@ final class ForumCompose {
     }
 
     /** Картинки з буфера чи перетягування; null: картинок там немає (тоді це текст). */
-    private static List<File> pictures(java.awt.datatransfer.Transferable t) throws Exception {
+    private static List<File> pictures(java.awt.datatransfer.Transferable t, String notKey) throws Exception {
         if (t.isDataFlavorSupported(java.awt.datatransfer.DataFlavor.javaFileListFlavor)) {
             List<File> out = new ArrayList<File>();
             for (Object o : (List<?>) t.getTransferData(java.awt.datatransfer.DataFlavor.javaFileListFlavor)) {
@@ -527,7 +537,7 @@ final class ForumCompose {
                 for (String ext : PICTURES) if (n.endsWith("." + ext)) out.add((File) o);
             }
             if (out.isEmpty()) {
-                Toasts.show(FunIcon.Kind.CONFUSED, tr("community.forum.notPictureTitle"), tr("community.forum.notPicture"), null);
+                Toasts.show(FunIcon.Kind.CONFUSED, tr("community.forum.notPictureTitle"), tr(notKey), null);
             }
             return out;
         }

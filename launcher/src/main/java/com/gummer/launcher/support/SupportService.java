@@ -286,6 +286,18 @@ public class SupportService {
     /** @param extraAttrs додаткові атрибути розмови (06.12.2026: {@code forgot_proof} для «Забув пароль?»), може бути null */
     public int submit(String nick, String topic, String text, String contact, boolean withLogs, Instance selected,
                       Map<String, Object> extraAttrs) throws IOException {
+        return submit(nick, topic, text, contact, withLogs, selected, extraAttrs, null, null);
+    }
+
+    /**
+     * 24.12.2026 (тікет #620): зі скріншотами. Текст іде першим: картинки не дійшли, а звернення вже є, тож повторне
+     * «Надіслати» створило б друге. {@code shotsFailed}: у цьому ж потоці, причина, чому скріншоти не надіслано.
+     *
+     * @param shots назва файлу і вміст, може бути null
+     */
+    public int submit(String nick, String topic, String text, String contact, boolean withLogs, Instance selected,
+                      Map<String, Object> extraAttrs, List<Map.Entry<String, byte[]>> shots,
+                      java.util.function.Consumer<IOException> shotsFailed) throws IOException {
         selected = real(selected);
         nick = nick.trim();
         contact = contact == null ? "" : contact.trim();
@@ -309,6 +321,7 @@ public class SupportService {
                         st.topic = topic;
                         save(st);
                     }
+                    sendShots(s, c, shots, shotsFailed);
                     log.info("Support: repeated password request for " + forgot + " added to conversation " + c);
                     return c;
                 } catch (IOException e) {
@@ -368,6 +381,7 @@ public class SupportService {
         }
 
         client.sendMessage(sourceId, conv, text.trim());
+        sendShots(sourceId, conv, shots, shotsFailed);
         if (withLogs) {
             try {
                 client.sendFiles(sourceId, conv, "Лог і дані системи (додано автоматично)", logs(selected));
@@ -385,6 +399,17 @@ public class SupportService {
             }
         }
         return conv;
+    }
+
+    private void sendShots(String sourceId, int conv, List<Map.Entry<String, byte[]>> shots,
+                           java.util.function.Consumer<IOException> failed) {
+        if (shots == null || shots.isEmpty()) return;
+        try {
+            client.sendFiles(sourceId, conv, "", shots);
+        } catch (IOException e) {
+            log.log(Level.WARNING, "Support: could not send the screenshots", e);
+            if (failed != null) failed.accept(e);
+        }
     }
 
     /**
@@ -472,6 +497,11 @@ public class SupportService {
     }
 
     public void send(String text) throws IOException {
+        send(text, null);
+    }
+
+    /** Відповідь у розмову; зі скріншотами текст і картинки йдуть одним повідомленням, і текст може бути порожнім. */
+    public void send(String text, List<Map.Entry<String, byte[]>> shots) throws IOException {
         String s;
         int c;
         synchronized (this) {
@@ -480,7 +510,8 @@ public class SupportService {
             c = state.conversationId;
         }
         if (s == null || c <= 0) throw new IOException("no conversation");
-        client.sendMessage(s, c, text.trim());
+        if (shots == null || shots.isEmpty()) client.sendMessage(s, c, text.trim());
+        else client.sendFiles(s, c, text.trim(), shots);
     }
 
     /** Скільки відповідей адміна гравець ще не бачив (для позначки на кнопці при старті). */

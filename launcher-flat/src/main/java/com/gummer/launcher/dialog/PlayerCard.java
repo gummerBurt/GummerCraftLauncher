@@ -22,7 +22,7 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
 /**
  * 18.12.2026: картка гравця (клік по ніку в чаті чи в списку онлайн): голова скіна, статус («Грає на Main», «Хоче
  * грати разом», «У лаунчері»), з якого часу акаунт, скільки писав у чаті за 2 тижні; кнопки «Додати до друзів» (чи
- * «Прийняти заявку»), «Написати» (лише друзям: особисті від незнайомців вимкнені, це головний захист дітей),
+ * «Прийняти заявку»), «Написати» (друзям і модераторам: особисті від незнайомців вимкнені, це головний захист дітей),
  * «Поскаржитись», «Приховати» і для модераторів «Замутити».
  */
 final class PlayerCard {
@@ -30,6 +30,8 @@ final class PlayerCard {
     /** Чи я модератор чату (відповідь {@code chat_me}, береться при першому відкритті картки чи меню). */
     private static volatile Boolean mod;
     private static volatile String modFor;
+    /** Кому сказати, коли стане відомо, чи я модератор (лише у вікні Swing). */
+    private static final java.util.List<Runnable> MOD_KNOWN = new java.util.ArrayList<Runnable>();
 
     private PlayerCard() {
     }
@@ -39,9 +41,13 @@ final class PlayerCard {
         if (l == null) return false;
         if (!l.nick.equalsIgnoreCase(modFor)) {
             modFor = l.nick;
-            mod = Boolean.FALSE;
-            CommunityDock.background(Community::me, me -> mod = me.mod, ex -> {
-            });
+            mod = null; // ще невідомо
+            CommunityDock.background(Community::me, me -> {
+                mod = me.mod;
+                java.util.List<Runnable> now = new java.util.ArrayList<Runnable>(MOD_KNOWN);
+                MOD_KNOWN.clear();
+                for (Runnable r : now) r.run();
+            }, ex -> modFor = null); // не вийшло (немає мережі): спитати наступного разу, а не до перезапуску ніколи
         }
         return Boolean.TRUE.equals(mod);
     }
@@ -141,24 +147,61 @@ final class PlayerCard {
         private void player(Community.Player pl, boolean online, boolean used) {
             LookTheme.Palette p = LookTheme.palette();
             head.setIcon(new AccountUi.Avatar(nick, 68, null, false, pl.uuid, pl.avatar));
-            Color own = Trinkets.nick(Cosmetics.of(nick, Cosmetics.NICK));
-            name.setForeground(own != null ? own : ProfileBadges.nickColor(pl.badges, p.text));
-            String worn = Cosmetics.of(nick, Cosmetics.CAPE);
-            boolean has = worn != null && Trinkets.known(worn);
-            cape.setVisible(has);
-            cape.setIcon(has ? Trinkets.cape(worn, 64) : null);
-            cape.setToolTipText(has ? tr("cos.capeOn", tr("cos.item." + worn)) : null);
-            fitName(w - head.getIcon().getIconWidth() - 14 - (has ? cape.getIcon().getIconWidth() + 14 : 0));
+            look(pl);
             boolean want = online && pl.wantUntil * 1000 > System.currentTimeMillis();
             String st = want ? FriendNotices.wantWhere(pl.wantWhere) : !used ? tr("community.card.noLauncher")
                     : pl.status ? CommunityDock.statusText(pl, online) : tr("community.loading");
             status(st, online ? AccountUi.ONLINE : AccountUi.OFFLINE, want ? p.accentText : p.text2);
+            chips(pl);
+            isTester = pl.badges.contains("tester");
+        }
+
+        private void chips(Community.Player pl) {
             chips.removeAll();
-            JComponent c = ProfileBadges.chips(pl.badges, this.own ? this::awards : null);
-            if (c != null) chips.add(ProfileBadges.fit(c, w - head.getIcon().getIconWidth() - 14 - (has ? cape.getIcon().getIconWidth() + 14 : 0)), BorderLayout.CENTER);
+            JComponent c = ProfileBadges.chips(pl.badges, own ? this::awards : null);
+            if (c != null) chips.add(ProfileBadges.fit(c, room()), BorderLayout.CENTER);
             chips.revalidate();
             chips.repaint();
-            isTester = pl.badges.contains("tester");
+        }
+
+        private int room() {
+            return w - head.getIcon().getIconWidth() - 14 - (cape.isVisible() ? cape.getIcon().getIconWidth() + 14 : 0);
+        }
+
+        private String caped = "";
+
+        /** Колір ніку і плащ; true: плащ з'явився чи зник, і місця біля ніку стало інакше. */
+        private JButton write;
+
+        /** Друзям, модераторам, а модератору будь-кому (24.12.2026). Значки гравця приходять уже після появи кнопок. */
+        private void mayWrite(java.util.List<String> badges) {
+            if (write == null) return;
+            boolean can = CommunityDock.relation(Friends.state(), nick) == CommunityDock.Rel.FRIEND || MessagesPanel.mayWrite(badges);
+            write.setEnabled(can);
+            write.setToolTipText(can ? null : tr("community.card.writeOnlyFriends"));
+        }
+
+        private boolean look(Community.Player pl) {
+            mayWrite(pl.badges);
+            Color own = Trinkets.nick(Cosmetics.of(nick, Cosmetics.NICK));
+            name.setForeground(own != null ? own : ProfileBadges.nickColor(pl.badges, LookTheme.palette().text));
+            String worn = Cosmetics.of(nick, Cosmetics.CAPE);
+            boolean has = worn != null && Trinkets.known(worn), was = cape.isVisible() && cape.getIcon() != null;
+            if (!caped.equals(String.valueOf(worn))) {
+                caped = String.valueOf(worn);
+                cape.setIcon(has ? Trinkets.cape(worn, 64) : null);
+                cape.setToolTipText(has ? tr("cos.capeOn", tr("cos.item." + worn)) : null);
+            }
+            cape.setVisible(has);
+            fitName(room());
+            return has != was;
+        }
+
+        /** 24.12.2026: прикраси змінились (зокрема приміряні): лише нік і плащ, аватарки перемальовують себе самі. */
+        void dress() {
+            Community.Card c = Community.cardNow(nick);
+            Community.Player pl = c != null ? c.player : Community.known(nick);
+            if (look(pl)) chips(pl);
         }
 
         /** Нік видно повністю: довгий (до 16 літер) малюється меншим шрифтом. */
@@ -325,11 +368,7 @@ final class PlayerCard {
             Wardrobe.whenOpen(() -> {
                 bs.remove(awards);
                 bs.add(awards);
-                bs.add(button(FunIcon.Kind.STAR, tr("cos.title"), () -> Wardrobe.open(host.window(), () -> {
-                    Community.Card c = Community.cardNow(nick);
-                    if (c != null) fill(c);
-                    root.getTopLevelAncestor().repaint();
-                })));
+                bs.add(button(FunIcon.Kind.STAR, tr("cos.title"), () -> Wardrobe.open(host.window())));
                 bs.add(button(FunIcon.Kind.SHOP, tr("shop.title"), () -> Shop.open(host.window())), "span, growx"); // 23.12.2026
                 bs.revalidate();
             });
@@ -356,12 +395,12 @@ final class PlayerCard {
                         });
             });
             bs.add(friend);
-            JButton write = button(FunIcon.Kind.MAIL, tr("community.card.write"), () -> {
+            write = button(FunIcon.Kind.MAIL, tr("community.card.write"), () -> {
                 host.close();
                 CommunityDock.openMail(nick);
             });
-            write.setEnabled(rel == CommunityDock.Rel.FRIEND);
-            write.setToolTipText(rel == CommunityDock.Rel.FRIEND ? null : tr("community.card.writeOnlyFriends"));
+            mayWrite(Community.known(nick).badges);
+            if (!isMod() && mod == null) MOD_KNOWN.add(() -> mayWrite(Community.known(nick).badges));
             bs.add(write);
             bs.add(button(FunIcon.Kind.FLAG, tr("community.card.report"), () -> {
                 if (!CommunityDock.needLogin()) return;

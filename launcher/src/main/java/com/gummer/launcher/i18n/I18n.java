@@ -29,7 +29,7 @@ public class I18n {
                     Locale.getDefault(Locale.Category.DISPLAY), Locale.getDefault(Locale.Category.FORMAT), detected.getId()});
         }
         Lang lang = Lang.getFromName(launcher.getConfig().getLang());
-        SharedLocale.loadBundle("com.gummer.launcher.lang.Launcher_" + lang.getId(), Locale.getDefault());
+        SharedLocale.loadBundle("com.gummer.launcher.lang.Launcher_" + lang.getId(), lang.getLocale());
         log.log(Level.INFO, "Loaded locale {0}", lang.getId());
     }
 

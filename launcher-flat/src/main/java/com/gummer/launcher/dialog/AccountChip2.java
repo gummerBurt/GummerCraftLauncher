@@ -144,7 +144,7 @@ final class AccountChip2 extends JPanel {
             final BufferedImage h = head;
             if (h != null) {
                 headUuid = uuid;
-                headIcon = new com.skcraft.launcher.swing.CrispIcon(h, HEAD, HEAD);
+                headIcon = new AccountUi.Avatar(login.nick, HEAD, h); // 24.12.2026: з рамкою і шапкою, як усюди
                 icon.setIcon(headIcon);
             }
         }

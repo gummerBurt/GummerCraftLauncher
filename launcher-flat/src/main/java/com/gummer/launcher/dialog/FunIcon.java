@@ -19,7 +19,7 @@ import java.awt.geom.*;
 public final class FunIcon implements Icon {
 
     public enum Kind {
-        HOUSE, GLOBE, FRIENDS, MIC, PARTY, SHIELD, SEND, COPY, HAND, CONFUSED, PLAY, ESC, CHAT, UNLOCK, BOX, CHECK, NUMBER, BACK,
+        HOUSE, GLOBE, FRIENDS, MIC, PARTY, SHIELD, SEND, COPY, HAND, CONFUSED, PLAY, ESC, CHAT, LOCK, UNLOCK, BOX, CHECK, NUMBER, BACK,
         /** 28.11.2026: опитувальники імпорту, наборів модів і нової збірки */
         ROCKET, MAP, SUN, MUSIC, WRENCH, FOLDER, GRASS,
         /** 28.11.2026: редизайн налаштувань (ФПС, видалення, поділитися, копія) */
@@ -151,6 +151,7 @@ public final class FunIcon implements Icon {
             case PLAY: play(g); break;
             case ESC: esc(g); break;
             case CHAT: chat(g); break;
+            case LOCK: lock(g); break;
             case UNLOCK: unlock(g); break;
             case BOX: box(g); break;
             case CHECK: check(g); break;
@@ -734,6 +735,20 @@ public final class FunIcon implements Icon {
         g.fill(new Ellipse2D.Double(.24, .35, .12, .12));
         g.fill(new Ellipse2D.Double(.44, .35, .12, .12));
         g.fill(new Ellipse2D.Double(.64, .35, .12, .12));
+    }
+
+    /** 24.12.2026: замкнений мод («Не оновлювати цей мод»). */
+    private static void lock(Graphics2D g) {
+        g.setColor(new Color(0x9AA5B1));
+        stroke(g, .1f);
+        g.draw(new Arc2D.Double(.28, .07, .44, .5, 0, 180, Arc2D.OPEN));
+        g.draw(new Line2D.Double(.28, .32, .28, .44));
+        g.draw(new Line2D.Double(.72, .32, .72, .44));
+        g.setColor(new Color(0xFFC53D));
+        g.fill(new RoundRectangle2D.Double(.15, .41, .7, .52, .14, .14));
+        g.setColor(new Color(0xB8860B));
+        g.fill(new Ellipse2D.Double(.43, .55, .14, .14));
+        g.fill(new Rectangle2D.Double(.465, .63, .07, .17));
     }
 
     private static void unlock(Graphics2D g) {

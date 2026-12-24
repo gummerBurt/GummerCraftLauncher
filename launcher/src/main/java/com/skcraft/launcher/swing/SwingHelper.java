@@ -237,6 +237,11 @@ public final class SwingHelper {
         public java.util.function.Consumer<Window> freeSpace;
         /** «Помічник» збірки, вікно помилки закривається. */
         public Runnable helper;
+        /** 24.12.2026: власна головна кнопка (вікно помилки залишається відкритим) і її підпис. */
+        public java.util.function.Consumer<Window> open;
+        public String openText;
+        /** Повідомлення вже пояснює причину і вихід: це його заголовок, а загальна порада «спробуй ще раз» зайва. */
+        public String heading;
     }
 
     /** Те саме вікно помилки, але з кнопками {@code fix} (null: як звичайне вікно помилки). */
@@ -297,6 +302,9 @@ public final class SwingHelper {
                     .append(htmlEscape(whyText)).append("<br><br>")
                     .append("<span style=\"color:#8a8f98\">").append(htmlEscape(tr("errors.technical"))).append(" ")
                     .append(htmlEscape(message)).append("</span>");
+        } else if (fix != null && fix.heading != null) {
+            html.append("<b>").append(htmlEscape(fix.heading)).append("</b><br><br>")
+                    .append(htmlEscape(message).replace("\n", "<br>"));
         } else {
             html.append("<b>").append(htmlEscape(message)).append("</b>");
             if (details != null) {
@@ -425,6 +433,12 @@ public final class SwingHelper {
             clean.addActionListener(e -> fix.freeSpace.accept(SwingUtilities.getWindowAncestor(panel)));
             row.add(clean);
             first = clean;
+        }
+        if (fix.open != null) {
+            JButton open = new JButton(fix.openText);
+            open.addActionListener(e -> fix.open.accept(SwingUtilities.getWindowAncestor(panel)));
+            row.add(open);
+            if (first == null) first = open;
         }
         if (fix.retry != null) {
             JButton retry = new JButton(tr("launcher.updateFailedServer.retry"));
@@ -793,6 +807,12 @@ public final class SwingHelper {
     }
 
     public static void addErrorDialogCallback(final Window owner, ListenableFuture<?> future) {
+        addErrorDialogCallback(owner, future, null);
+    }
+
+    /** {@code own}: true, якщо цю помилку вже показано своїм вікном. Викликається в потоці інтерфейсу. */
+    public static void addErrorDialogCallback(final Window owner, ListenableFuture<?> future,
+                                              final java.util.function.Predicate<Throwable> own) {
         Futures.addCallback(future, new FutureCallback<Object>() {
             @Override
             public void onSuccess(Object result) {
@@ -803,6 +823,7 @@ public final class SwingHelper {
                 if (t instanceof InterruptedException || t instanceof CancellationException) {
                     return;
                 }
+                if (own != null && own.test(t)) return;
 
                 String message;
                 if (t instanceof LauncherException) {

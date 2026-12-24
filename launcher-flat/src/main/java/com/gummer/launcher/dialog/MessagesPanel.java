@@ -398,6 +398,10 @@ final class MessagesPanel extends JPanel {
         keepDraft();
         finding(false);
         current = nick;
+        com.gummer.launcher.account.Community.Player who = com.gummer.launcher.account.Community.known(nick);
+        com.gummer.launcher.account.Community.Card card = com.gummer.launcher.account.Community.cardNow(nick);
+        List<String> marks = card != null ? card.player.badges : who.badges;
+        guest = mayWrite(marks) ? Friend.stranger(nick, who.uuid, who.avatar, marks.contains("mod") || marks.contains("creator")) : null;
         owner = com.gummer.launcher.account.ServerAccount.savedNick();
         session++;
         lastId = lastAt = 0;
@@ -507,12 +511,25 @@ final class MessagesPanel extends JPanel {
         return out;
     }
 
-    /** Друзі та колишні друзі, з якими залишилась переписка (сервер її не видаляє). */
-    private static List<Friend> all(State s) {
+    /** Нова розмова з модератором (чи модератора з гравцем): на сервері її ще немає, доки ніхто не написав. */
+    private Friend guest;
+
+    /** Друзі, модератори, з якими є розмова, та колишні друзі, з якими залишилась переписка (сервер її не видаляє). */
+    private List<Friend> all(State s) {
         if (s == null) return new java.util.ArrayList<Friend>();
         List<Friend> out = new java.util.ArrayList<Friend>(s.friends);
         out.addAll(s.former);
+        if (guest != null && !guest.nick.equalsIgnoreCase(current)) guest = null;
+        if (guest != null) {
+            for (Friend f : out) if (f.nick.equalsIgnoreCase(guest.nick)) return out;
+            out.add(guest);
+        }
         return out;
+    }
+
+    /** Не друг, якому все ж можна написати: він модератор або модератор я. */
+    static boolean mayWrite(List<String> badges) {
+        return badges.contains("mod") || badges.contains("creator") || PlayerCard.isMod();
     }
 
     private void rebuildFriends() {
@@ -524,7 +541,7 @@ final class MessagesPanel extends JPanel {
         for (Friend f : order) {
             boolean t = com.gummer.launcher.account.Plus.isTyping(f.nick);
             typing |= t;
-            k.append(f.nick).append(f.former).append(f.online).append(f.world != null).append(f.unread).append(f.last).append(f.lastText).append(f.lastSeen).append(t)
+            k.append(f.nick).append(f.former).append(f.write).append(f.online).append(f.world != null).append(f.unread).append(f.last).append(f.lastText).append(f.lastSeen).append(t)
                     .append(f.playing == null ? "" : f.playing.title).append(',');
         }
         if (typing && !typingTick.isRunning() && isShowing()) typingTick.start();
@@ -566,14 +583,14 @@ final class MessagesPanel extends JPanel {
             chatNick.setText(currentFriend.nick);
             boolean live = currentFriend.online || currentFriend.world != null;
             boolean writes = com.gummer.launcher.account.Plus.isTyping(currentFriend.nick);
-            boolean past = currentFriend.former;
+            boolean past = currentFriend.former && !currentFriend.write, other = currentFriend.former && currentFriend.write;
             box.setVisible(!past);
             box.picLine.setVisible(!past && !box.pics.isEmpty());
             send.setVisible(!past);
             formerBox.removeAll();
             if (past) formerBox.add(KidUi.text(tr("friends.msg.formerNote", currentFriend.nick), 12.5f, true));
             formerBox.setVisible(past);
-            chatStatus.setText(writes ? tr("friends.msg.typing") : past ? tr("friends.msg.former") : PeopleView.status(s, currentFriend));
+            chatStatus.setText(writes ? tr("friends.msg.typing") : past ? tr("friends.msg.former") : other ? tr(currentFriend.mod ? "friends.msg.mod" : "friends.msg.stranger") : PeopleView.status(s, currentFriend));
             chatStatus.setForeground(writes ? LookTheme.palette().accentText : live ? AccountUi.ONLINE : LookTheme.palette().text3);
         }
         arrange();
@@ -1196,7 +1213,7 @@ final class MessagesPanel extends JPanel {
             if (text.equals(ChatPics.draft("dm." + nick).trim())) ChatPics.draft("dm." + nick, ""); // вже надіслано
             // розмова одразу піднімається вгору списку, не чекаючи наступного оновлення друзів
             State st = Friends.state();
-            if (st != null) for (Friend f : st.friends) if (f.nick.equalsIgnoreCase(nick)) {
+            if (st != null) for (Friend f : all(st)) if (f.nick.equalsIgnoreCase(nick)) {
                 f.last = Math.max(f.last, resp.path("at").asLong(System.currentTimeMillis() / 1000L));
                 f.lastText = text; // 23.12.2026: час у списку був уже новий, а текст ще попереднього повідомлення
                 f.lastPic = false;

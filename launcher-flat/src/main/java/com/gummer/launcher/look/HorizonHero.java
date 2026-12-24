@@ -57,8 +57,8 @@ public final class HorizonHero {
     private static final Map<String, BufferedImage> CACHE = new HashMap<String, BufferedImage>();
 
     /**
-     * Українська мова лаунчера: свій заголовок і опис. За самим перекладом ({@code horizon.hero.lang} у lang-файлі), а не
-     * за мовою Windows: лаунчер вантажить переклад за своєю мовою з config.json, а SharedLocale.getLocale() це мова системи.
+     * Українська мова лаунчера: свій заголовок і опис: за самим перекладом ({@code horizon.hero.lang} у lang-файлі), а не за
+     * мовою Windows.
      */
     private static boolean uk() {
         return "uk".equals(com.skcraft.launcher.util.SharedLocale.tr("horizon.hero.lang"));

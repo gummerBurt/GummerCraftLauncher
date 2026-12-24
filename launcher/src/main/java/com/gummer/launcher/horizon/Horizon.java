@@ -281,7 +281,7 @@ public final class Horizon {
         File dir = new File(root(launcher), "builds/" + sha.substring(0, 16));
         // 15.12.2026 (тікет #430): Windows заблокувала horizon-prepare, тож збірка так і не стала поточною, і кожен запуск
         // качав її ще раз та стирав попередню. Розпаковане повністю береться як є
-        if (complete(dir, sha)) return adopt(launcher, new Build(dir, sha, "?"), have);
+        if (complete(dir, sha)) return adopt(root(launcher), new Build(dir, sha, "?"), have, Horizon::launchApi);
 
         // завантаження архіву
         File tmp = new File(root(launcher), asset + ".part");
@@ -305,7 +305,34 @@ public final class Horizon {
         }
         place(staging, dir);
         Files.write(new File(dir, COMPLETE).toPath(), sha.getBytes(StandardCharsets.UTF_8));
-        return adopt(launcher, new Build(dir, sha, "?"), have);
+        return adopt(root(launcher), new Build(dir, sha, "?"), have, Horizon::launchApi);
+    }
+
+    /**
+     * 24.12.2026: Windows заблокувала поточну збірку (її рішення про файл може змінитись і після встановлення). Інша
+     * повністю розпакована збірка на диску, яку вона пускає і яка для тієї самої версії Minecraft (світи назад не
+     * конвертуються), стає поточною. null: такої немає.
+     */
+    static Build otherAllowed(File root, Build blocked, Api api) throws Exception {
+        File[] dirs = new File(root, "builds").listFiles(File::isDirectory);
+        if (dirs == null) return null;
+        java.util.Arrays.sort(dirs, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+        File mcFile = new File(root, "minecraft.txt");
+        String mc = mcFile.isFile() ? new String(Files.readAllBytes(mcFile.toPath()), StandardCharsets.UTF_8).trim() : DEFAULT_MINECRAFT;
+        for (File dir : dirs) {
+            if (dir.equals(blocked.dir) || !new File(dir, COMPLETE).isFile()) continue;
+            String sha = new String(Files.readAllBytes(new File(dir, COMPLETE).toPath()), StandardCharsets.UTF_8).trim();
+            if (!sha.matches("[0-9a-f]{64}") || !dir.getName().equals(sha.substring(0, 16)) || !complete(dir, sha)) continue;
+            Build b = new Build(dir, sha, "?");
+            try {
+                if (!mc.equals(api.ask(b.exe("horizon-prepare")).path("minecraft").asText(DEFAULT_MINECRAFT))) continue;
+                log.warning("Windows blocked Horizon " + blocked.version + ", trying " + dir.getName());
+                return adopt(root, b, null, blocked.sha256, api);
+            } catch (Blocked | IOException e) {
+                log.info("Horizon build " + dir.getName() + " does not start either: " + e.getMessage());
+            }
+        }
+        return null;
     }
 
     /** Відмітка в теці збірки: архів перевірено і розпаковано повністю (у ній sha256 архіву). */
@@ -357,21 +384,49 @@ public final class Horizon {
         for (File k : kids) copyOver(k, new File(to, k.getName()));
     }
 
-    /** Розпаковану збірку зробити поточною: версії, {@code current.txt}, прибирання старих. */
-    private static Build adopt(Launcher launcher, Build b, Build have) throws Exception {
+    /** {@code --launch-api} програми; окремо, щоб тести не запускали справжній Horizon. */
+    interface Api {
+        JsonNode ask(File exe) throws Exception;
+    }
+
+    /**
+     * Розпаковану збірку зробити поточною: версії, {@code current.txt}, прибирання старих.
+     *
+     * <p>24.12.2026 (тікет #622): Horizon без цифрового підпису, і Windows (Smart App Control) може заблокувати свіжу
+     * щоденну збірку, хоча попередня в гравця йшла. Тоді повертається попередня ({@code have}), поточною лишається вона, а
+     * нову лаунчер спробує ще раз на наступній перевірці. Клієнт питається теж: Windows буває пускає horizon-prepare і
+     * блокує horizon-client (тікет #476), а після {@code current.txt} вертатись було б пізно.
+     */
+    static Build adopt(File root, Build b, Build have, Api api) throws Exception {
+        return adopt(root, b, have, have != null ? have.sha256 : null, api);
+    }
+
+    /** {@code previous}: sha збірки, яку лишити на диску поряд з новою. */
+    private static Build adopt(File root, Build b, Build have, String previous, Api api) throws Exception {
         File dir = b.dir;
         String sha = b.sha256;
         // що вміє збірка (Launch API), версія Horizon і Minecraft
-        JsonNode prep = launchApi(b.exe("horizon-prepare"));
+        JsonNode prep;
+        try {
+            prep = api.ask(b.exe("horizon-prepare"));
+            api.ask(b.exe("horizon-client"));
+        } catch (Blocked e) {
+            if (have == null) throw e;
+            log.warning("Windows blocked the new Horizon build " + dir.getName() + ", staying on " + have.version + " (" + have.dir.getName() + ")");
+            BlockMark.write(root, false, e.sac);
+            // щоденні збірки, які Windows блокує одну за одною, не мають накопичуватись на диску
+            cleanOldBuilds(root, sha, have.sha256);
+            return have;
+        }
         String version = prep.path("horizon").asText("?");
         String mc = prep.path("minecraft").asText(DEFAULT_MINECRAFT);
         Files.write(new File(dir, "horizon-version.txt").toPath(), version.getBytes(StandardCharsets.UTF_8));
-        Files.write(new File(root(launcher), "minecraft.txt").toPath(), mc.getBytes(StandardCharsets.UTF_8));
-        String previous = have != null ? have.sha256 : null;
-        Files.write(new File(root(launcher), "current.txt").toPath(), sha.getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(root, "minecraft.txt").toPath(), mc.getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(root, "current.txt").toPath(), sha.getBytes(StandardCharsets.UTF_8));
+        BlockMark.clear(root);
         log.info("Horizon " + version + " (Minecraft " + mc + ") installed: " + dir);
         // за гайдом: стара збірка лишається, доки нова не стартувала раз; тримаємо дві останні
-        cleanOldBuilds(launcher, sha, previous);
+        cleanOldBuilds(root, sha, previous);
         return new Build(dir, sha, version);
     }
 
@@ -424,8 +479,8 @@ public final class Horizon {
         return null;
     }
 
-    private static void cleanOldBuilds(Launcher launcher, String keep, String previous) {
-        File[] dirs = new File(root(launcher), "builds").listFiles(File::isDirectory);
+    private static void cleanOldBuilds(File root, String keep, String previous) {
+        File[] dirs = new File(root, "builds").listFiles(File::isDirectory);
         if (dirs == null) return;
         for (File d : dirs) {
             String n = d.getName();
@@ -446,9 +501,30 @@ public final class Horizon {
      */
     public static Process start(Launcher launcher, Instance instance, Session session, VersionManifest version,
                                 File javaHome, Consumer<ProgressObservable> progress) throws Exception {
-        Build build = ensureBuild(launcher, progress);
-        Set<String> clientOpts = options(launchApi(build.exe("horizon-client")));
-        JsonNode prepApi = launchApi(build.exe("horizon-prepare"));
+        Build build;
+        Set<String> clientOpts;
+        JsonNode prepApi;
+        try {
+            build = ensureBuild(launcher, progress);
+            try {
+                clientOpts = options(launchApi(build.exe("horizon-client")));
+                prepApi = launchApi(build.exe("horizon-prepare"));
+            } catch (Blocked e) {
+                build = otherAllowed(root(launcher), build, Horizon::launchApi);
+                if (build == null) throw e;
+                clientOpts = options(launchApi(build.exe("horizon-client")));
+                prepApi = launchApi(build.exe("horizon-prepare"));
+            }
+        } catch (Blocked e) {
+            BlockMark.write(root(launcher), true, e.sac);
+            throw e;
+        }
+        BlockMark m = BlockMark.read(root(launcher), () -> true);
+        if (m != null) {
+            // 24.12.2026: з логів #455, #511, #564 не видно, чи гравець вимкнув захист, чи Windows змінила рішення
+            log.info("Windows allows Horizon " + build.version + " after a block, Smart App Control on: " + smartAppControl());
+        }
+        BlockMark.started(root(launcher));
         Set<String> prepOpts = options(prepApi);
         String mc = prepApi.path("minecraft").asText(DEFAULT_MINECRAFT);
         if (!mc.equals(version.getId())) {
@@ -667,6 +743,98 @@ public final class Horizon {
         throw last;
     }
 
+    /** Windows не дала запустити програму Horizon ({@link #blockedByPolicy}). */
+    public static final class Blocked extends LauncherException {
+        public final boolean sac;
+
+        Blocked(IOException cause, boolean sac) {
+            super(cause, blockedText(sac));
+            this.sac = sac;
+        }
+    }
+
+    static String blockedText(boolean sac) {
+        return sac ? tr("horizon.blockedSac") + "\n\n" + tr("horizon.blockedSacWays") : tr("horizon.blocked");
+    }
+
+    /**
+     * Сторінка Smart App Control у «Безпеці Windows» (адреса з довідки Microsoft). Лише відкрити: захист вимикає і вмикає
+     * тільки гравець.
+     */
+    public static boolean openSmartAppControl() {
+        try {
+            java.awt.Desktop.getDesktop().browse(new java.net.URI("windowsdefender://smartapp/"));
+            return true;
+        } catch (Exception e) {
+            log.log(Level.INFO, "Could not open the Smart App Control page", e);
+            return false;
+        }
+    }
+
+    /**
+     * 24.12.2026 (тікет #622: у звіті «Наразі проблем не знайдено», хоча Windows щойно не дала запустити гру): що саме
+     * заблоковано, для Помічника. Файл {@code blocked.txt} у {@link #root}: «game» (гра не запускається) чи «update»
+     * (нова збірка заблокована, гра йде на попередній), далі «sac» чи «policy».
+     */
+    public static final class BlockMark {
+        static final String FILE = "blocked.txt";
+        /** true: гра не запускається; false: заблоковано лише нову збірку. */
+        public final boolean game;
+        public final boolean sac;
+
+        private BlockMark(boolean game, boolean sac) {
+            this.game = game;
+            this.sac = sac;
+        }
+
+        /** Позначка або null. Smart App Control вимкнули після блокування: позначка вже нічого не каже. */
+        public static BlockMark read(File baseDir) {
+            return read(new File(baseDir, "horizon"), Horizon::smartAppControl);
+        }
+
+        static BlockMark read(File root, java.util.function.BooleanSupplier sacOn) {
+            File f = new File(root, FILE);
+            if (!f.isFile()) return null;
+            try {
+                String[] p = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim().split(" ");
+                if (p.length != 2 || !p[0].equals("game") && !p[0].equals("update")) return null;
+                boolean sac = p[1].equals("sac");
+                return sac && !sacOn.getAsBoolean() ? null : new BlockMark(p[0].equals("game"), sac);
+            } catch (IOException e) {
+                log.log(Level.FINE, "Could not read " + f, e);
+                return null;
+            }
+        }
+
+        static void write(File root, boolean game, boolean sac) {
+            try {
+                root.mkdirs();
+                Files.write(new File(root, FILE).toPath(), ((game ? "game" : "update") + " " + (sac ? "sac" : "policy")).getBytes(StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                log.log(Level.WARNING, "Could not write the Horizon block mark", e);
+            }
+        }
+
+        /** Windows пустила програми поточної збірки: «гра не запускається» більше не правда. */
+        static void started(File root) {
+            BlockMark m = read(root, () -> true);
+            if (m != null && m.game) clear(root);
+        }
+
+        static void clear(File root) {
+            try {
+                Files.deleteIfExists(new File(root, FILE).toPath());
+            } catch (IOException e) {
+                log.log(Level.WARNING, "Could not remove the Horizon block mark", e);
+            }
+        }
+
+        /** Текст для Помічника; {@code version}: на якій збірці йде гра. */
+        public String text(String version) {
+            return game ? blockedText(sac) : tr("helper.find.horizonUpdateBlocked", version);
+        }
+    }
+
     /** Windows заборонила запуск файлу: 4551 керування застосунками (Smart App Control, WDAC), 1260 групова політика. */
     static boolean blockedByPolicy(IOException e) {
         String m = String.valueOf(e.getMessage());
@@ -696,7 +864,7 @@ public final class Horizon {
             if (blockedByPolicy(e)) {
                 boolean sac = smartAppControl();
                 log.warning("Windows blocked " + exe.getName() + ", Smart App Control on: " + sac);
-                throw new LauncherException(e, tr(sac ? "horizon.blockedSac" : "horizon.blocked"));
+                throw new Blocked(e, sac);
             }
             throw e;
         }

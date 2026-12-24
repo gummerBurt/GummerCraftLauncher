@@ -4,6 +4,15 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.47.2
+
+- **«Не оновлювати цей мод».** Тепер можна вимкнути оновлення окремого мода з Modrinth, CurseForge чи каталогу Horizon, і «Оновити все» його пропускатиме. Якщо ти повернеш попередню версію мода, вона теж не оновлюватиметься, доки ти не натиснеш «Знову оновлювати».
+- **Vanilla (Rust).** Якщо Windows заблокує нову версію Horizon, збірка запуститься на попередній версії. Якщо заблоковано і її, ти побачиш пояснення та зможеш одразу відкрити потрібні налаштування захисту Windows.
+- **Скріншоти в підтримку.** До звернення та до кожного повідомлення в чаті підтримки тепер можна додати до 4 скріншотів. Їх можна обрати на комп'ютері або серед останніх скріншотів з гри, вставити через Ctrl + V чи перетягнути мишею.
+- **Повідомлення модераторам.** Модератору лаунчера тепер можна написати в особисті, навіть якщо ви не друзі. Кнопку «Написати» ти знайдеш на його публічній сторінці.
+- **Коментарі на стіні.** Під записами на стіні публічної сторінки гравця тепер можна залишати коментарі.
+- **Дрібні виправлення.** Твою рамку та шапку тепер видно і в «Акаунті ГК». Чат, пошук збірок та сповіщення працюють плавніше.
+
 ## 1.47.1
 
 - **Плавність.** Збірки, розділи панелі та вікна відкриваються швидше, списки прокручуються рівніше, а перехід на весь екран і назад більше не смикається.
@@ -918,6 +927,15 @@
 ---
 
 ## English changelog
+
+**1.47.2:**
+
+- **"Do not update this mod".** You can now turn off updates for a single mod from Modrinth, CurseForge or the Horizon registry, and "Update all" will skip it. If you restore the previous version of a mod, it will not be updated either until you click "Update again".
+- **Vanilla (Rust).** If Windows blocks a new version of Horizon, the build starts on the previous version. If that one is blocked too, you see why and can open the right Windows protection settings straight away.
+- **Screenshots for support.** You can now add up to 4 screenshots to a request and to every message in the support chat. Choose them on your PC or among your latest in-game screenshots, paste them with Ctrl + V or drag them in with the mouse.
+- **Messages to moderators.** You can now send a private message to a launcher moderator even if you are not friends. The "Write" button is on their public page.
+- **Comments on the wall.** You can now comment on the posts on a player's public page wall.
+- **Small fixes.** Your frame and hat now show in "GC account" too. Chat, build search and notifications run smoother.
 
 **1.47.1:**
 

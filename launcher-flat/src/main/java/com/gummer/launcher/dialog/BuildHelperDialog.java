@@ -222,7 +222,10 @@ public final class BuildHelperDialog {
             buttons.add(go, "h 34!");
             d.getRootPane().setDefaultButton(go);
         } else {
-            if (r.problems() > 0) body.add(KidUi.tipRow(FunIcon.Kind.HAND, tr("helper.manualOnly")), "wmin 0, gaptop 6");
+            // «натисни кнопку біля неї»: у блокування Windows (#622) кнопки немає, порада вже в самому тексті
+            boolean button = false;
+            for (BuildDoctor.Finding f : r.findings) button |= !f.warning && f.kind != BuildDoctor.Kind.HORIZON_BLOCKED;
+            if (button) body.add(KidUi.tipRow(FunIcon.Kind.HAND, tr("helper.manualOnly")), "wmin 0, gaptop 6");
             JButton close = closeButton("helper.close", "helper.play", true);
             buttons.add(leftButtons(), "h 34!");
             if (TRIAL && !launchMode && r.problems() == 0) {

@@ -156,6 +156,83 @@ public final class Still {
         return !v.contentsLost();
     }
 
+    /** Малювання однієї ділянки зі списку. */
+    interface Piece {
+        void paint(int i, Graphics g);
+    }
+
+    /** Картинки тут у відеопам'яті (Direct3D). */
+    static boolean fast(JComponent c) {
+        GraphicsConfiguration gc = c.getGraphicsConfiguration();
+        return gc != null && gc.getImageCapabilities().isAccelerated();
+    }
+
+    /**
+     * 24.12.2026 ({@link OnePaint}): намалювати ділянки at компонента c у картинку і показати їх на екрані разом. Решта
+     * картинки стара, тож на екран ідуть лише ці ділянки, у цілих пікселях екрана.
+     *
+     * @param f частка пікселя, з якою c малюється наживо
+     * @return false: нічого не показано, малювати як завжди
+     */
+    boolean pieces(JComponent c, double[] f, java.util.List<Rectangle> at, Piece real) {
+        GraphicsConfiguration gc = c.getGraphicsConfiguration();
+        if (gc == null) return false;
+        double sx = gc.getDefaultTransform().getScaleX(), sy = gc.getDefaultTransform().getScaleY();
+        int w = whole(c.getWidth() + 2, sx), h = whole(c.getHeight() + 2, sy);
+        if (img == null || imgW != w || imgH != h || img.validate(gc) == VolatileImage.IMAGE_INCOMPATIBLE) {
+            drop();
+            img = gc.createCompatibleVolatileImage(w, h, Transparency.OPAQUE);
+            imgW = w;
+            imgH = h;
+            img.validate(gc);
+        }
+        offX = f[0];
+        offY = f[1];
+        Rectangle all = new Rectangle((int) Math.floor(c.getWidth() * sx + offX), (int) Math.floor(c.getHeight() * sy + offY));
+        java.awt.geom.Path2D shape = new java.awt.geom.Path2D.Double(java.awt.geom.Path2D.WIND_NON_ZERO);
+        RepaintManager rm = RepaintManager.currentManager(c);
+        boolean buffered = rm.isDoubleBufferingEnabled();
+        Graphics2D b = img.createGraphics();
+        try {
+            rm.setDoubleBufferingEnabled(false);
+            for (int i = 0; i < at.size(); i++) {
+                Rectangle r = at.get(i);
+                int x = (int) Math.floor(r.x * sx + offX), y = (int) Math.floor(r.y * sy + offY);
+                Rectangle d = new Rectangle(x, y, (int) Math.ceil((r.x + r.width) * sx + offX) - x, (int) Math.ceil((r.y + r.height) * sy + offY) - y).intersection(all);
+                if (d.isEmpty()) continue;
+                shape.append(d, false);
+                Graphics2D g = (Graphics2D) b.create();
+                try {
+                    g.setTransform(new AffineTransform());
+                    g.setClip(d);
+                    g.setTransform(new AffineTransform(sx, 0, 0, sy, offX, offY));
+                    g.setFont(c.getFont());
+                    g.setColor(c.getForeground());
+                    real.paint(i, g);
+                } finally {
+                    g.dispose();
+                }
+            }
+        } finally {
+            rm.setDoubleBufferingEnabled(buffered);
+            b.dispose();
+        }
+        if (img.contentsLost()) return false;
+        Graphics2D g = (Graphics2D) c.getGraphics();
+        if (g == null) return false;
+        try {
+            AffineTransform t = g.getTransform();
+            double x = Math.rint(t.getTranslateX() - offX), y = Math.rint(t.getTranslateY() - offY);
+            g.setTransform(AffineTransform.getTranslateInstance(x, y));
+            g.clip(shape);
+            g.setTransform(new AffineTransform(t.getScaleX(), 0, 0, t.getScaleY(), x, y));
+            g.drawImage(img, 0, 0, null);
+        } finally {
+            g.dispose();
+        }
+        return !img.contentsLost();
+    }
+
     /**
      * Частка пікселя, з якою Swing малює компонент, що стоїть на n логічних px. При дробовому масштабі (125%) буфер Swing
      * додатково зсунуто на -0,25 пікселя (заміряно: -1910,25 для x = 1528). Без цього картинка лягала на піксель

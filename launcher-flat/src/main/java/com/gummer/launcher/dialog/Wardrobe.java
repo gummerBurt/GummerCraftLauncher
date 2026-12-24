@@ -15,8 +15,6 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 import static com.skcraft.launcher.util.SharedLocale.tr;
 
@@ -38,8 +36,7 @@ final class Wardrobe {
     /** Приміряне забути, коли закрито і «Прикраси», і «Крамничку». */
     static void forgetTrial(String nick) {
         if (now != null || Shop.isOpen() || Cosmetics.trial().isEmpty()) return;
-        Cosmetics.tryOn(null, null);
-        ProfileWindow.refresh(nick);
+        Cosmetics.tryOn(null, null); // відкрита сторінка гравця почує це сама
     }
 
     /** Приміряні прикраси, які можна купити. */
@@ -62,8 +59,7 @@ final class Wardrobe {
     private final JDialog d;
     private final String nick;
     private final Preview preview = new Preview();
-    private final Map<String, Tile> tiles = new LinkedHashMap<String, Tile>();
-    private final Runnable changed;
+    private final java.util.List<Tile> tiles = new java.util.ArrayList<Tile>();
     private Cosmetics.Mine mine;
     private boolean busy;
 
@@ -117,7 +113,7 @@ final class Wardrobe {
                 trying.add(b, "h 34!");
             }
             trying.add(small(FunIcon.Kind.FRIENDS, tr("cos.try.page"), () -> {
-                if (!ProfileWindow.refresh(nick)) ProfileWindow.open(d, nick);
+                if (!ProfileWindow.front(nick)) ProfileWindow.open(d, nick);
             }), "h 34!");
             trying.add(small(null, tr("cos.try.off"), () -> {
                 Cosmetics.tryOn(null, null);
@@ -125,8 +121,9 @@ final class Wardrobe {
             }), "h 34!");
         }
         d.getRootPane().revalidate();
-        d.repaint();
-        ProfileWindow.refresh(nick);
+        trying.repaint();
+        preview.repaint();
+        for (Tile t : tiles) t.fresh();
     }
 
     private static JButton small(FunIcon.Kind icon, String text, Runnable run) {
@@ -158,17 +155,16 @@ final class Wardrobe {
         });
     }
 
-    static void open(Window owner, Runnable changed) {
+    static void open(Window owner) {
         ServerAccount.Login me = ServerAccount.saved();
         Cosmetics.Mine m = Cosmetics.mineNow();
         if (me == null || m == null || DockUi.raise(tr("cos.title"))) return;
-        new Wardrobe(owner, me.nick, m, changed);
+        new Wardrobe(owner, me.nick, m);
     }
 
-    private Wardrobe(Window owner, String nick, Cosmetics.Mine m, Runnable changed) {
+    private Wardrobe(Window owner, String nick, Cosmetics.Mine m) {
         this.nick = nick;
         this.mine = m;
-        this.changed = changed;
         d = DockUi.dialog(owner, tr("cos.title"), false);
         JPanel root = new JPanel(new MigLayout("insets 18 20 16 20, wrap 1, gap 0 12", "[" + W + "!,fill]", "[][][][grow,fill]"));
         JPanel top = new JPanel(new BorderLayout(12, 0));
@@ -203,10 +199,10 @@ final class Wardrobe {
                 for (Cosmetics.Item i : m.items) {
                     if (!in(group, i) || (i.own ? i.id.equals(now(i.slot)) ? 0 : 1 : 2) != turn) continue;
                     Tile t = new Tile(i.slot, i);
-                    tiles.put(i.id, t);
                     row.add(t);
                 }
             }
+            tiles.addAll(row);
             if (!row.isEmpty()) all.add(new Shelf(group, row), "gaptop 6"); // порожньо: старий сервер
         }
         JScrollPane sp = new JScrollPane(all, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
@@ -265,7 +261,6 @@ final class Wardrobe {
             mine = m;
             Cosmetics.tryOn(slot, null);
             tried();
-            if (changed != null) changed.run();
         }, ex -> {
             busy = false;
             CommunityDock.toastError(ex);
@@ -376,6 +371,17 @@ final class Wardrobe {
             return item == null ? tr("cos.none") : tr("cos.item." + item.id);
         }
 
+        private String was = "";
+
+        private String state() {
+            return on() + "|" + (item != null && item.id.equals(Cosmetics.trial().get(slot)));
+        }
+
+        /** Вдягнуте чи приміряне змінилось: перемалюватись, лише якщо це про цю плитку. */
+        void fresh() {
+            if (!state().equals(was)) repaint();
+        }
+
         private boolean on() {
             String now = now(slot);
             return item == null ? now == null : item.id.equals(now);
@@ -383,6 +389,7 @@ final class Wardrobe {
 
         @Override
         protected void paintComponent(Graphics g0) {
+            was = state();
             Graphics2D g = DockUi.smooth(g0);
             LookTheme.Palette p = LookTheme.palette();
             int w = getWidth(), h = getHeight(), cx = w / 2;
@@ -390,9 +397,7 @@ final class Wardrobe {
             // доступне: яскраве, з помітною рамкою; недоступне: майже без тла, бліде і з замком
             com.gummer.launcher.look.Edge.pill(g, 1, 1, w - 2, h - 2, 16, shut ? hover ? p.surface2 : p.surface : hover ? p.surface3 : p.surface2,
                     on() || test ? p.accentText : shut || item == null ? p.line : p.text3, on() || test ? 2 : 1);
-            if (shut) g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, test || hover ? 1f : .6f));
-            if (item != null) picture(g, slot, item.id, nick, cx, 10, w, shut && !hover ? null : this);
-            g.setComposite(AlphaComposite.SrcOver);
+            if (item != null) faded(g, shut && !test && !hover ? .6f : 1f, w, h, b -> picture(b, slot, item.id, nick, cx, 10, w, shut && !hover ? null : this));
             g.setColor(on() ? p.text : shut ? p.text3 : p.text2);
             g.setFont(UIManager.getFont("Label.font").deriveFont(on() ? Font.BOLD : Font.PLAIN, 11.5f));
             FontMetrics fm = g.getFontMetrics();
@@ -404,7 +409,7 @@ final class Wardrobe {
             }
             String t = HubView.cut(name(), fm, w - 8);
             g.drawString(t, cx - fm.stringWidth(t) / 2, shut && item.price > 0 && item.sale ? h - 21 : h - 12);
-            if (shut && item.price > 0 && item.sale) price(g, cx, h - 7, tr("cos.uah", item.price), p.text2);
+            if (shut && item.price > 0 && item.sale) price(g, cx, h - 7, item.full, item.price, p.text2);
             else if (shut) lock(g, cx, 34);
             else if (on() && item != null) mark(g, w - 13, 13);
             g.dispose();
@@ -412,8 +417,14 @@ final class Wardrobe {
     }
 
     /** Ціна з маленьким замком під назвою недоступної прикраси; саму прикрасу видно повністю. {@code y}: базова лінія. */
-    private static void price(Graphics2D g, int cx, int y, String text, Color c) {
-        g.setFont(UIManager.getFont("Label.font").deriveFont(Font.BOLD, 11.5f));
+    private static void price(Graphics2D g, int cx, int y, int full, int price, Color c) {
+        String text = tr("cos.uah", price);
+        Font f = UIManager.getFont("Label.font").deriveFont(Font.BOLD, 11.5f);
+        if (full > price) { // 24.12.2026: знижка: замість замка стара ціна
+            Sale.prices(g, full, text, cx, y, f, c, Sale.RED_HOVER);
+            return;
+        }
+        g.setFont(f);
         FontMetrics fm = g.getFontMetrics();
         int w = fm.stringWidth(text) + 13, x = cx - w / 2;
         Graphics2D l = (Graphics2D) g.create();
@@ -477,7 +488,7 @@ final class Wardrobe {
         root.add(LookUi.title(tr("cos.item." + i.id), 18f), "gaptop 4");
         root.add(DockUi.plain(tr("cos.slot." + (Scenes.has(i.id) ? WIDE : i.slot)), 12.5f, false, LookTheme.palette().text3), "gaptop -8");
         final boolean sold = com.gummer.launcher.account.ShopCart.sold(i);
-        if (sold) root.add(DockUi.plain(tr("cos.price", i.price), 16f, true, LookTheme.palette().accentText));
+        if (sold) root.add(Sale.price(mine, i.full, i.price, tr("cos.price", i.price), 16f), "al left");
         StringBuilder say = new StringBuilder(tr(sold ? "cos.buy.priced" : i.sale ? "cos.buy.text" : "cos.buy.no"));
         if (i.price > 0 && "patron".equals(i.tier) && mine.patronPrice > 0) say.append("\n\n").append(tr("cos.buy.patron", mine.patronPrice));
         if (sold && com.gummer.launcher.account.ShopCart.part(i) != null && !"patron".equals(i.tier) && mine.setPrice > 0) say.append("\n\n").append(tr("cos.buy.set", mine.setPrice));
@@ -512,6 +523,28 @@ final class Wardrobe {
             root.add(DockUi.buttons(no, go));
         }
         DockUi.show(d, root, owner);
+    }
+
+    /**
+     * Бліда картинка плитки одним шаром. 24.12.2026 (гаммер: «на заблокованих отут шапки напівпрозорі»): блідими були
+     * обличчя і шапка кожне окремо, тож крізь шапку просвічувало обличчя.
+     */
+    static void faded(Graphics2D g, float alpha, int w, int h, java.util.function.Consumer<Graphics2D> paint) {
+        if (alpha >= 1f) {
+            paint.accept(g);
+            return;
+        }
+        double k = Math.max(1, g.getTransform().getScaleX());
+        java.awt.image.BufferedImage im = new java.awt.image.BufferedImage((int) Math.ceil(w * k), (int) Math.ceil(h * k), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D b = DockUi.smooth(im.createGraphics());
+        b.scale(k, k);
+        paint.accept(b);
+        b.dispose();
+        Graphics2D on = (Graphics2D) g.create();
+        on.scale(1 / k, 1 / k);
+        on.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
+        on.drawImage(im, 0, 0, null);
+        on.dispose();
     }
 
     /** Предмет на плитці шириною {@code w}: малюнок 48 точок від {@code y}. {@code c}: де рухоме просить кадри (null: стоїть). */

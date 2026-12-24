@@ -49,34 +49,33 @@ final class UsersParty {
     }
 
     private static void check() {
-        if (wait != null || !due(LauncherUsers.get(), LauncherPrefs.getBoolean(SEEN, false))) return;
+        final boolean test = XmasGift.preview("party");
+        if (wait != null || !test && !due(LauncherUsers.get(), LauncherPrefs.getBoolean(SEEN, false))) return;
         // 3 с спокою: вікно щойно з'явилось, гравець ще роздивляється
         wait = new Timer(3000, e -> {
             if (frame == null || !frame.isShowing() || !frame.isActive()) return;
             wait.stop();
-            LauncherPrefs.set(SEEN, true);
+            if (!test) LauncherPrefs.set(SEEN, true);
             show(frame);
         });
         wait.start();
     }
 
+    /** 24.12.2026 (гаммер: «стандартне вікно лаунчера, для такої події треба щось гарніше»): сцена {@link PartyStage}. */
     static void show(JFrame owner) {
-        Fireworks.party(owner);
-        final JDialog d = new JDialog(owner, tr("party.users.title"), Dialog.ModalityType.APPLICATION_MODAL);
-        d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
-        JPanel p = new JPanel(new MigLayout("insets 24 28 20 28, wrap 1, gap 0 14, fillx", "[grow,center]", ""));
-        p.setOpaque(false);
-        p.add(FunIcon.label(FunIcon.Kind.PARTY, 64));
-        // висота тексту відома одразу (dialogText), тож вікно не міняє розмір після появи
-        p.add(KidUi.dialogText(tr("party.users.text"), 400));
+        final JDialog d = DockUi.dialog(owner, tr("party.users.title"), true);
+        final PartyStage stage = new PartyStage(() -> Fireworks.party(owner, 60000)); // доки вікно відкрите
+        JPanel p = new JPanel(new MigLayout("insets 16 18 18 18, wrap 1, gap 0 16", "[" + PartyStage.W + "!,center]", ""));
+        p.add(stage, "w " + PartyStage.W + "!, h " + PartyStage.H + "!");
+        // висота тексту відома одразу, тож вікно не міняє розмір після появи
+        p.add(XmasGift.center(tr("party.users.text"), PartyStage.W - 50));
         JButton ok = KidUi.iconButton(LookUi.primary(new JButton(tr("party.users.ok"))), FunIcon.Kind.HEART);
-        ok.setHorizontalTextPosition(SwingConstants.LEADING); // «Ок» і сердечко після нього
+        ok.setHorizontalTextPosition(SwingConstants.LEADING); // «Вітаю» і сердечко після нього
         ok.addActionListener(e -> d.dispose());
-        p.add(ok, "h 38!, wmin 120");
-        d.setContentPane(p);
+        p.add(ok, "h 40!, wmin 140");
         d.getRootPane().setDefaultButton(ok);
-        LookUi.decorate(d, owner);
-        KidUi.refit(d);
-        d.setVisible(true);
+        DockUi.show(d, p, owner);
+        stage.stop();
+        Fireworks.party(owner, 4000); // вікно закрито: ще трохи салюту по всьому лаунчеру
     }
 }

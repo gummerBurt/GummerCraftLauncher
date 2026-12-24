@@ -55,12 +55,19 @@ public final class Profile {
         public final long wid, at;
         public final String text;
         public final Hub.By by;
+        /** 24.12.2026: останні коментарі під записом (старі вгорі) і скільки їх усього. */
+        public final List<Hub.Comment> comments;
+        public final int said;
 
         Post(JsonNode n) {
             wid = n.path("wid").asLong(0);
             at = n.path("at").asLong(0);
             text = n.path("text").asText("");
             by = new Hub.By(n.path("by"));
+            List<Hub.Comment> c = new ArrayList<Hub.Comment>();
+            for (JsonNode x : n.path("comments")) c.add(new Hub.Comment(x));
+            comments = Collections.unmodifiableList(c);
+            said = Math.max(c.size(), n.path("cn").asInt(0));
         }
     }
 
@@ -273,6 +280,19 @@ public final class Profile {
 
     public static void write(String nick, String text) throws IOException {
         Friends.ask("prof_wall", "nick", nick, "text", text);
+    }
+
+    /** Коментар під записом на стіні: хто може писати на стіні, той може і коментувати. */
+    public static void comment(long wid, String text) throws IOException {
+        Friends.ask("prof_wall_comment", "wid", String.valueOf(wid), "text", text);
+    }
+
+    public static void deleteComment(long cid) throws IOException {
+        Friends.ask("prof_wall_comment_del", "cid", String.valueOf(cid));
+    }
+
+    public static void reportComment(long cid, String reason) throws IOException {
+        Friends.ask("prof_report", "kind", "wallc", "ref", String.valueOf(cid), "reason", reason);
     }
 
     public static void deletePost(long wid) throws IOException {

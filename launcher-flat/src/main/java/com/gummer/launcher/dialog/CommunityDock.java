@@ -2130,7 +2130,7 @@ public final class CommunityDock extends JPanel {
             List<Friends.Friend> out = new ArrayList<Friends.Friend>();
             Friends.State st = Friends.state();
             if (!game || st == null || ServerAccount.saved() == null) return out;
-            for (Friends.Friend f : st.friends) if (f.unread > 0) out.add(f);
+            for (Friends.Friend f : st.talks()) if (f.unread > 0) out.add(f);
             int fit = Math.max(0, (getHeight() - dmTop() - 4) / DM_H);
             return out.size() > fit ? new ArrayList<Friends.Friend>(out.subList(0, fit)) : out;
         }
@@ -2382,6 +2382,10 @@ public final class CommunityDock extends JPanel {
                     g.drawString(w, cx - lm.stringWidth(w) / 2, ty + is + sp + lm.getAscent() - 2 + k * lh);
                 }
                 int news = news(s);
+                if (s == Section.SHOP && Sale.on()) { // 24.12.2026: різдвяні знижки
+                    String less = Sale.percent(com.gummer.launcher.account.Cosmetics.mineNow());
+                    Sale.tag(g, cx, ty - 9, less, 10f);
+                }
                 if (news > 0) {
                     DockUi.badge(g, news, cx + 24, ty - 4, getFont());
                 } else if (news < 0) {
@@ -4018,6 +4022,9 @@ public final class CommunityDock extends JPanel {
             refresh();
         }
 
+        /** {@code Cosmetics.looks()}, з якими намальовано чат. */
+        private int looksWas;
+
         void refresh() {
             relayoutBottom();
             refreshPin();
@@ -4027,7 +4034,10 @@ public final class CommunityDock extends JPanel {
             int ver = Community.version();
             if (shownVersion == -1 || builtW == 0) builtW = panel.chatW();
             if (last == shownLast && ms.size() == shownCount && ver == shownVersion) {
-                list.repaint(); // голови скінів могли підвантажитись
+                // 24.12.2026: увесь чат малювався на кожну відповідь сервера про друзів. Голови скінів, щойно готові,
+                // перемальовують себе (AccountUi.Avatar), тут лишаються чужі прикраси: колір ніка, рамка, бульбашка
+                if (looksWas != com.gummer.launcher.account.Cosmetics.looks()) list.repaint();
+                looksWas = com.gummer.launcher.account.Cosmetics.looks();
                 if (restorePending && last > 0 && scroll.getViewport().getHeight() > 0) restore();
                 if (!sending) status.setText(Community.chatError() != null ? tr("community.offline") : " ");
                 gate.settle();
@@ -5501,10 +5511,13 @@ public final class CommunityDock extends JPanel {
     }
 
     private final class PlayerRow extends JPanel {
-        /** @param friend друг: поруч ще кнопка «Написати» */
-        PlayerRow(final Community.Player pl, boolean friend) {
+        /** @param isFriend друг: поруч ще кнопка «Написати» */
+        PlayerRow(final Community.Player pl, boolean isFriend) {
             super(new BorderLayout());
             setOpaque(false);
+            // 24.12.2026: модераторам може написати будь-хто, а модератор будь-кому
+            ServerAccount.Login me = ServerAccount.saved();
+            final boolean friend = isFriend || me != null && !me.nick.equalsIgnoreCase(pl.nick) && MessagesPanel.mayWrite(pl.badges);
             LookTheme.Palette p = LookTheme.palette();
             DockUi.Row row = new DockUi.Row(new MigLayout("insets 6 14 6 14, gap 10 0, fillx", "[][0:0:,grow,fill][]", "[]0[]"), () -> PlayerCard.open(frame, pl.nick));
             row.add(new JLabel(new AccountUi.Avatar(pl.nick, 32, null, false, pl.uuid, pl.avatar)), "spany 2");

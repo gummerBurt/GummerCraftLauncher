@@ -1039,7 +1039,7 @@ public final class CrashDialog {
                 try {
                     java.util.List<String> back = com.gummer.launcher.manage.AutoFixLog.rollbackAll(instance);
                     dialog.dispose();
-                    JOptionPane.showMessageDialog(owner, tr("crash.autoFixUndone", String.join(", ", back)), tr("crash.fixedTitle"),
+                    JOptionPane.showMessageDialog(owner, tr("crash.autoFixUndone", String.join(", ", back)) + "\n\n" + tr("mods.lock.auto"), tr("crash.fixedTitle"),
                             JOptionPane.INFORMATION_MESSAGE);
                 } catch (java.io.IOException ex) {
                     SwingHelper.showErrorDialog(dialog, tr("crash.autoFixUndoFailed"), tr("errorTitle"), ex);
@@ -1106,9 +1106,11 @@ public final class CrashDialog {
             back.setToolTipText(tr(many ? "crash.action.modBackManyTip" : "crash.action.modBackTip"));
             back.addActionListener(e -> {
                 try {
-                    java.util.List<String> done = com.gummer.launcher.manage.ModRollback.rollback(backPlan);
+                    java.util.List<String> done = com.gummer.launcher.manage.ModRollback.rollback(backPlan, true);
+                    com.gummer.launcher.manage.UpdateBadges.recheck(instance, null);
                     dialog.dispose();
-                    JOptionPane.showMessageDialog(owner, many ? tr("crash.modBackDoneMany", String.join("\n", done)) : tr("crash.modBackDone", name, ver),
+                    JOptionPane.showMessageDialog(owner, (many ? tr("crash.modBackDoneMany", String.join("\n", done)) : tr("crash.modBackDone", name, ver))
+                                    + "\n\n" + tr("mods.lock.auto"),
                             tr("crash.fixedTitle"), JOptionPane.INFORMATION_MESSAGE);
                 } catch (java.io.IOException ex) {
                     SwingHelper.showErrorDialog(dialog, tr("crash.modBackFailed", name), tr("errorTitle"), ex);

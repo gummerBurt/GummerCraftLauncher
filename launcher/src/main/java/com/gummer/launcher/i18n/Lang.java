@@ -4,6 +4,8 @@
 
 package com.gummer.launcher.i18n;
 
+import java.util.Locale;
+
 public enum Lang {
     UKRAINIAN("\u0423\u043A\u0440\u0430\u0457\u043D\u0441\u044C\u043A\u0430", "uk_ua", ""), // encode ukrainian via unicode
     ENGLISH("English", "en_us", "");
@@ -24,6 +26,14 @@ public enum Lang {
 
     public String getId() {
         return this.id;
+    }
+
+    /**
+     * 24.12.2026: дати та числа мовою лаунчера, а не Windows. Доти {@code SharedLocale.getLocale()} був мовою системи, і в
+     * англійському лаунчері на українській Windows виходило «until грудня 27», а в українському на російській «27 декабря».
+     */
+    public Locale getLocale() {
+        return new Locale(id.substring(0, 2), id.substring(3).toUpperCase(Locale.ROOT));
     }
 
     public String getTranslataor() {

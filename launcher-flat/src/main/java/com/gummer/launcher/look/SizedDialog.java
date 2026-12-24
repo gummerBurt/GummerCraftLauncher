@@ -26,6 +26,14 @@ public class SizedDialog extends JDialog {
         super(owner, title, modality);
     }
 
+    /** 24.12.2026: рухомі плитки за один показ вікна ({@link OnePaint}). */
+    @Override
+    protected JRootPane createRootPane() {
+        JRootPane r = new OnePaint.Root();
+        r.setOpaque(true); // як робить сам JDialog
+        return r;
+    }
+
     // 23.12.2026: найменший розмір для Windows з масштабом (MinTrack)
     @Override
     public Dimension getMinimumSize() {

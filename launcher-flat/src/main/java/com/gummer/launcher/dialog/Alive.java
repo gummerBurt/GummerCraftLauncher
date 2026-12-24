@@ -69,25 +69,20 @@ final class Alive {
             now.put(c, e.getValue());
             i.remove();
         }
-        for (Map.Entry<Component, List<Rectangle>> e : now.entrySet()) paint(e.getKey(), e.getValue());
+        com.gummer.launcher.look.OnePaint all = new com.gummer.launcher.look.OnePaint();
+        for (Map.Entry<Component, List<Rectangle>> e : now.entrySet()) {
+            Component c = e.getKey();
+            // 24.12.2026: усі рухомі рамки, банери і сцени одного вікна за один показ, а не кожна окремо
+            if (c instanceof JComponent && ready((JComponent) c)) for (Rectangle r : e.getValue()) all.add((JComponent) c, r);
+            else for (Rectangle r : e.getValue()) c.repaint(r.x, r.y, r.width, r.height);
+        }
+        all.paint();
         if (ASKED.isEmpty() && now.isEmpty()) TIMER.stop();
     }
 
-    /**
-     * 23.12.2026: Swing зводить кілька шматків одного компонента в один спільний прямокутник, і дві смуги сцени обабіч
-     * сторінки перемальовували все вікно разом зі сторінкою. Далекі шматки малюються кожен окремо.
-     */
-    private static void paint(Component c, List<Rectangle> l) {
-        Rectangle all = new Rectangle(l.get(0));
-        long sum = 0;
-        for (Rectangle r : l) {
-            all.add(r);
-            sum += (long) r.width * r.height;
-        }
-        if (l.size() > 1 && c instanceof JComponent && c.isValid() && (long) all.width * all.height > sum + sum / 4) {
-            for (Rectangle r : l) ((JComponent) c).paintImmediately(r.x, r.y, r.width, r.height);
-        } else {
-            for (Rectangle r : l) c.repaint(r.x, r.y, r.width, r.height);
-        }
+    /** Розкладено, і гравець це зараз бачить: можна малювати одразу. */
+    private static boolean ready(JComponent c) {
+        JRootPane root = SwingUtilities.getRootPane(c);
+        return root != null && root.isValid();
     }
 }

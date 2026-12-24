@@ -233,8 +233,7 @@ final class HomeView extends DockView {
             super(new BorderLayout());
             setOpaque(false);
             DockUi.Box b = box();
-            DockUi.Row r = new DockUi.Row(new MigLayout("insets 9 12 9 12, gap 11 0, fillx", "[][0:0:,grow,fill][]", ""), () -> Wardrobe.open(window(), () -> {
-            }));
+            DockUi.Row r = new DockUi.Row(new MigLayout("insets 9 12 9 12, gap 11 0, fillx", "[][0:0:,grow,fill][]", ""), () -> Wardrobe.open(window()));
             com.gummer.launcher.account.Community.Player me = com.gummer.launcher.account.Community.known(who);
             r.setToolTipText(tr("cos.homeSub"));
             r.add(new JLabel(new AccountUi.Avatar(who, 36, null, false, me.uuid, me.avatar)), "spany 2");
@@ -289,6 +288,8 @@ final class HomeView extends DockView {
         com.gummer.launcher.account.Cosmetics.Goal goal = com.gummer.launcher.account.Cosmetics.goal();
         if (goal != null) k.append(goal.title).append(goal.have).append('/').append(goal.need).append('|');
         for (Instance i : mine) k.append(i.getName()).append(i.getPlaySeconds()).append(i.getLastAccessed() == null ? 0 : i.getLastAccessed().getTime()).append(',');
+        final com.gummer.launcher.account.Cosmetics.Mine sale = Sale.on() ? com.gummer.launcher.account.Cosmetics.mineNow() : null; // 24.12.2026
+        if (sale != null) k.append(sale.off).append('%').append(sale.offUntil).append('|');
         k.append(careOpen);
         for (Instance i : care) {
             UpdateBadges.Info u = UpdateBadges.of(i);
@@ -299,6 +300,7 @@ final class HomeView extends DockView {
         shown = k.toString();
 
         List<Component> rows = new ArrayList<Component>();
+        if (sale != null) rows.add(wide(new Sale.Banner(sale, () -> Shop.open(window())), 4, 10));
         rows.add(DockFlow.full(new Hero(mine.isEmpty() ? null : mine.get(0), game)));
         if (!mine.isEmpty()) rows.add(DockFlow.full(new Recent(mine.subList(1, mine.size()))));
         if (care.size() == 1) {

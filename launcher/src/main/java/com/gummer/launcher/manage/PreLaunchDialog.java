@@ -48,7 +48,7 @@ public final class PreLaunchDialog {
             return; // перевірка не має заважати запуску
         }
         if (issues.isEmpty()) return;
-        try {
+        try (ModLock.Talk t = ModLock.talk()) {
             resolve(instance, issues);
         } finally {
             BuildDoctor.Badges.touched(instance); // 22.12.2026: «Докачати» і «Вимкнути» міняють моди, а «Проблем: 1» у списку залишалось

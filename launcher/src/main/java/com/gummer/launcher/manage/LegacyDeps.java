@@ -215,7 +215,7 @@ public final class LegacyDeps {
     public static String refit(File jar, String game, String[] loaders, String buildTitle) throws InterruptedException {
         if (!applies(game, loaders)) return null;
         DepRanges.Cond c = misfit(jar, game);
-        if (c == null) return null;
+        if (c == null || !ModLock.allow(jar)) return null;
         String mr = refitModrinth(jar, game, loaders, c);
         return mr != null ? mr : refitCurse(jar, game, loaders, c, buildTitle);
     }

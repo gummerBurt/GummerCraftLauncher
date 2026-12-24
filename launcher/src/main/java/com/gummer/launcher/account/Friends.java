@@ -70,6 +70,22 @@ public final class Friends {
         public boolean lastPic, lastMine, lastSeen;
         /** 23.12.2026: вже не друг, але переписка залишилась: лише читання ({@link State#former}). */
         public boolean former;
+        /**
+         * 24.12.2026 (гаммер: «Модератору може написати будь-хто, і модератор теж може написати будь-кому»): не друг, але
+         * писати можна, бо він модератор ({@link #mod}) або модератор я. Такі приходять у {@link State#former}.
+         */
+        public boolean write, mod;
+
+        /** Розмова, якої на сервері ще немає: з модератором або модератора з гравцем. */
+        public static Friend stranger(String nick, String uuid, String avatar, boolean mod) {
+            Friend f = new Friend(nick, false, 0, null);
+            f.former = f.write = true;
+            f.mod = mod;
+            f.avatar = avatar == null ? "" : avatar;
+            f.uuid = uuid == null ? "" : uuid;
+            if (f.uuid.isEmpty()) f.uuid = offline(nick);
+            return f;
+        }
 
         Friend(String nick, boolean online, long seen, World world) {
             this.nick = nick;
@@ -237,7 +253,7 @@ public final class Friends {
          */
         public List<Mine> mineNew = Collections.emptyList();
         public int mineTotal;
-        public long mineTopPub, mineTopShot, mineTopWall;
+        public long mineTopPub, mineTopShot, mineTopWall, mineTopWallSaid;
         public MineLikes mineLikes;
         /** 22.12.2026: нове в збірках і авторів, за якими стежу; хто проситься в мою картку «Шукаю гравців»; її номер (0: немає). */
         public List<Plus.Fresh> followNew = Collections.emptyList();
@@ -270,8 +286,15 @@ public final class Friends {
         /** Усього непрочитаних особистих повідомлень від друзів. */
         public int unreadMessages() {
             int n = 0;
-            for (Friend f : friends) n += f.unread;
+            for (Friend f : talks()) n += f.unread;
             return n;
+        }
+
+        /** Усі, з ким можна листуватись і вже є про що: друзі та розмови з модератором чи модератора. */
+        public List<Friend> talks() {
+            List<Friend> out = new ArrayList<Friend>(friends);
+            for (Friend f : former) if (f.write) out.add(f);
+            return out;
         }
 
         /** Нові запрошення, на які ще не відповіли. */
@@ -396,9 +419,9 @@ public final class Friends {
             // 29.11.2026: у що я граю (друзі бачать «Грає на Main»), якщо гравець не вимкнув це в «Друзях»
             Playing pl = myPlaying;
             String playing = pl != null && showPlaying() ? pl.json() : "-";
-            JsonNode n = w == null ? api.social(l, "state", TIMEOUT_MS, "world", "-", "playing", playing, "party", "1")
+            JsonNode n = w == null ? api.social(l, "state", TIMEOUT_MS, "world", "-", "playing", playing, "party", "1", "wc", "1")
                     : api.social(l, "state", TIMEOUT_MS, "world", w.address, "world_pack", w.pack, "world_mc", w.mc, "playing", playing,
-                    "world_to", worldTo(), "party", "1");
+                    "world_to", worldTo(), "party", "1", "wc", "1");
             byeSent = false;
             State fresh = parse(n);
             set(fresh, null);
@@ -519,13 +542,19 @@ public final class Friends {
             fr.wantUntil = f.path("want").path("until").asLong(0);
             fr.wantWhere = f.path("want").path("where").asText("");
             fr.avatar = f.path("avatar").asText("");
+            fr.write = f.path("write").asBoolean(false);
+            fr.mod = f.path("mod").asBoolean(false);
             // сервер друзів до 30.11 UUID не шле: офлайн-UUID з ніку (так його рахують AuthMe і сервери скінів)
             fr.uuid = f.path("uuid").asText("");
             if (fr.uuid.isEmpty() && !fr.nick.isEmpty()) {
-                fr.uuid = java.util.UUID.nameUUIDFromBytes(("OfflinePlayer:" + fr.nick).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+                fr.uuid = offline(fr.nick);
             }
         }
         return friends;
+    }
+
+    private static String offline(String nick) {
+        return java.util.UUID.nameUUIDFromBytes(("OfflinePlayer:" + nick).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
     }
 
     private static State parseState(JsonNode n) {
@@ -555,6 +584,7 @@ public final class Friends {
         s.mineTopPub = n.path("mine_top").path("c").asLong(0);
         s.mineTopShot = n.path("mine_top").path("s").asLong(0);
         s.mineTopWall = n.path("mine_top").path("w").asLong(0);
+        s.mineTopWallSaid = n.path("mine_top").path("wc").asLong(0);
         s.mineLikes = n.path("mine_likes").isObject() ? new MineLikes(n.path("mine_likes")) : null;
         s.followNew = Plus.fresh(n.path("follow_new"));
         s.lfgAsks = Plus.asks(n.path("lfg_asks"));
@@ -564,7 +594,7 @@ public final class Friends {
         return s;
     }
 
-    /** Нові коментарі до одного мого: публікації ({@code pub}), скріншота ({@code shot}) чи на стіні ({@code wall}). */
+    /** Нові коментарі до одного мого: публікації ({@code pub}), скріншота ({@code shot}), на стіні ({@code wall}) чи під записом на ній ({@code wallc}, {@link #ref}: чия стіна). */
     public static final class Mine {
         public final String kind, ref, title, nick, text;
         /** Скільки нових; {@link #nick} і {@link #text} з останнього. */

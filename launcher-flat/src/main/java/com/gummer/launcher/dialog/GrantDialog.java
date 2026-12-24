@@ -216,10 +216,10 @@ final class GrantDialog {
             boolean on = act == GIVE || until != null && act == KEEP;
             Color line = act == TAKE ? p.danger : on ? p.accentText : p.line;
             com.gummer.launcher.look.Edge.pill(g, 1, 1, w - 2, h - 2, 16, hover ? p.surface3 : p.surface2, line, on || act == TAKE ? 2 : 1);
-            if (act == TAKE) g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, .45f));
-            if (slot.isEmpty()) new FunIcon(FunIcon.Kind.HEART, 44).paintIcon(this, g, cx - 22, 12);
-            else Wardrobe.picture(g, slot, id, nick, cx, 10, w, hover || act == GIVE ? this : null);
-            g.setComposite(AlphaComposite.SrcOver);
+            Wardrobe.faded(g, act == TAKE ? .45f : 1f, w, h, b -> {
+                if (slot.isEmpty()) new FunIcon(FunIcon.Kind.HEART, 44).paintIcon(this, b, cx - 22, 12);
+                else Wardrobe.picture(b, slot, id, nick, cx, 10, w, hover || act == GIVE ? this : null);
+            });
             text(g, name(), 11.5f, p.text, cx, h - 24);
             text(g, state(), 10.5f, act == TAKE ? p.danger : act == GIVE ? p.accentText : p.text3, cx, h - 9);
             g.dispose();

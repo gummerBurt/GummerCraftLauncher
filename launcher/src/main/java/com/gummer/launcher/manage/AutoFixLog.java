@@ -114,6 +114,14 @@ public final class AutoFixLog {
         return false;
     }
 
+    /** 24.12.2026: гравець не дав змінити замкнений мод ({@link ModLock}): перед кожним запуском не питати те саме. */
+    static synchronized void decline(Instance instance, String dep, String need) {
+        if (declined(instance, dep, need)) return;
+        ObjectNode n = read(instance);
+        (n.path("declined").isArray() ? (ArrayNode) n.get("declined") : n.putArray("declined")).add(key(dep, need));
+        write(instance, n);
+    }
+
     /** Гра закрилась без вильоту: автовиправлення спрацювало, запис більше не потрібен. */
     public static synchronized void markOk(Instance instance) {
         try {
@@ -158,7 +166,7 @@ public final class AutoFixLog {
             try {
                 ModRollback.Entry e = ModRollback.recentFor(f.file);
                 if (e == null) continue;
-                ModRollback.rollback(e);
+                ModLock.set(ModRollback.rollback(e), true); // 24.12.2026: гравець повернув стару версію
                 done.add(f.dep + " " + f.to + " → " + f.from);
                 String k = key(f.dep, f.need);
                 boolean seen = false;

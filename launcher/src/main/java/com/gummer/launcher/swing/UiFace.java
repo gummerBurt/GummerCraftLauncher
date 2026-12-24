@@ -32,6 +32,9 @@ public interface UiFace {
     /** 22.12.2026: така кнопка разом з підписом у стільки разів менша (Double), бо сцена вікна нижча за авторську. */
     String ZOOM = "gummer.uiFace.zoom";
 
+    /** 24.12.2026: у кнопки немає звичного тла (своя картинка чи тло прибрано), Boolean.TRUE; снігова шапка на неї не лягає. */
+    String BARE = "gummer.uiFace.bare";
+
     static double zoom(javax.swing.JComponent c) {
         Object z = c.getClientProperty(ZOOM);
         return z instanceof Double ? (Double) z : 1.0;

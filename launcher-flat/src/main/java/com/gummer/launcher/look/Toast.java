@@ -189,9 +189,7 @@ public final class Toast extends JComponent {
 
     /** Розставити всі сповіщення вікна стовпчиком. */
     private static void layoutAll(JRootPane root) {
-        place(root);
-        root.getLayeredPane().revalidate();
-        root.getLayeredPane().repaint();
+        place(root); // кожне сповіщення перемальовує своє старе і нове місце (setBounds), усе вікно не потрібне (24.12.2026)
     }
 
     private static void place(JRootPane root) {

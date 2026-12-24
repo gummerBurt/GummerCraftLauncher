@@ -526,6 +526,7 @@ public class FlatBackgroundPanel extends JPanel {
         if (customBackground != null) background = customBackground;
         currentLayout = layout;
         boolean browser = isBrowserLook(key);
+        String[] said = splashes;
         pickSplashes(packName);
         if (browser) {
             splashes = new String[0];
@@ -538,7 +539,9 @@ public class FlatBackgroundPanel extends JPanel {
         if (user != null && user.length >= 6 && !browser) next.user = com.gummer.launcher.prefs.UiLayout.fullScene(user);
         next.fit = DESKTOP_LOOK.equals(key) ? nextFit : null;
         if (next.looksSame(current)) {
-            repaint();
+            // 24.12.2026 (перевірка зайвих перемальовувань): кожна літера в пошуку збірок знову показує ту саму збірку, і
+            // тут щоразу малювалось усе вікно. Той самий вигляд: новий міг стати лише напис
+            if (!java.util.Arrays.equals(said, splashes)) repaint();
             return;
         }
 

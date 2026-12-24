@@ -460,6 +460,31 @@ public class LaunchSupervisor {
                 t instanceof com.skcraft.launcher.LauncherException && t.getCause() != null ? t.getCause() : t, fix);
     }
 
+    /**
+     * 24.12.2026 (гаммер: «Має бути спосіб ... надто багато людей від цього страждає»): Windows не пускає Horizon. Замість
+     * загальної помилки пояснення, перехід на сторінку захисту і повторний запуск. Захист лаунчер не чіпає.
+     */
+    private void horizonBlocked(final Window window, final Instance instance, final Session session, final LaunchListener listener,
+                                com.gummer.launcher.horizon.Horizon.Blocked t) {
+        log.log(Level.WARNING, "Task failed", t.getCause());
+        SwingHelper.ErrorFix fix = new SwingHelper.ErrorFix();
+        fix.heading = tr("horizon.blockedTitle");
+        if (t.sac) {
+            fix.openText = tr("horizon.blockedOpen");
+            fix.open = w -> {
+                if (!com.gummer.launcher.horizon.Horizon.openSmartAppControl()) {
+                    SwingHelper.showMessageDialog(w, tr("horizon.blockedOpenManual"), tr("errorTitle"), null, javax.swing.JOptionPane.INFORMATION_MESSAGE);
+                }
+            };
+        }
+        fix.retry = () -> {
+            log.info("Horizon was blocked by Windows: launching " + instance.getName() + " again");
+            launchNow(new LaunchOptions.Builder().setWindow(window).setInstance(instance).setSession(session)
+                    .setUpdatePolicy(UpdatePolicy.UPDATE_IF_SESSION_ONLINE).setListener(listener).build());
+        };
+        SwingHelper.showErrorDialog(window, t.getLocalizedMessage(), tr("errorTitle"), t.getCause(), fix);
+    }
+
     private void launch(Window window, Instance instance, Session session, final LaunchListener listener) {
         // 07.12.2026 (тікет #300): перевірка «вже запущено» на початку launch(options) не бачить запуску, який почався вже
         // після неї (поки відкриті вибір акаунта, опитувальник чи «Гра з другом»), і гра стартувала двічі з різницею в
@@ -527,7 +552,11 @@ public class LaunchSupervisor {
                 processFuture, new LaunchProcessHandler(launcher, instance, window,
                         session instanceof com.skcraft.launcher.auth.OfflineSession ? session.getName() : null),
                 launcher.getExecutor());
-        SwingHelper.addErrorDialogCallback(null, future);
+        SwingHelper.addErrorDialogCallback(null, future, t -> {
+            if (!(t instanceof com.gummer.launcher.horizon.Horizon.Blocked)) return false;
+            horizonBlocked(window, instance, session, listener, (com.gummer.launcher.horizon.Horizon.Blocked) t);
+            return true;
+        });
 
         // Clean up at the very end
         future.addListener(() -> {

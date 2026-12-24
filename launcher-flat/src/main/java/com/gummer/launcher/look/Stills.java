@@ -159,6 +159,11 @@ public final class Stills {
         }
     }
 
+    /** Вікно зараз малюється у знімок для скла, а не на екран. */
+    static boolean isAside() {
+        return aside > 0;
+    }
+
     /** real: {@code super.paint} компонента; сам компонент у своєму paint спершу питає {@link #paint}. */
     public Stills(JComponent c, Still.Real real) {
         this.c = c;

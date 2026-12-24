@@ -34,6 +34,7 @@ final class LoaderSwap {
         String game = ModrinthBrowse.gameVersionOf(instance);
         String[] loaders = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, instance);
         if (game == null || loaders == null || loaders.length == 0 || jar == null || !jar.isFile()) return null;
+        if (!ModLock.allow(jar)) return null;
         String project = null;
         try {
             project = ModrinthBrowse.getJson(API + "version_file/" + ModrinthBrowse.sha(jar, "SHA-1") + "?algorithm=sha1")

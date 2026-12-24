@@ -36,6 +36,8 @@ public final class Cosmetics {
         public final boolean own;
         /** 22.12.2026: ціна назавжди в гривнях, 0: сервер її не назвав. */
         public final int price;
+        /** 24.12.2026: ціна без знижки; знижки немає: те саме, що {@link #price}. */
+        public final int full;
         /** 23.12.2026, «Крамничка»: видано саме цей предмет (у творця і мецената {@link #own} true, а це ні). */
         public final boolean got;
         /** До коли видано (с), 0: назавжди або не видано. */
@@ -54,6 +56,7 @@ public final class Cosmetics {
             tier = n.path("tier").asText("");
             own = n.path("own").asBoolean(false);
             price = Math.max(0, n.path("price").asInt(0));
+            full = Math.max(price, n.path("full").asInt(0));
             got = n.path("got").asBoolean(own);
             until = Math.max(0, n.path("until").asLong(0));
             sale = n.path("sale").asBoolean(true);
@@ -73,6 +76,16 @@ public final class Cosmetics {
         public final int patronPrice, setPrice;
         /** 23.12.2026: до коли я меценат (с), 0: назавжди, не меценат або сервер старий. */
         public final long patronUntil;
+        /** 24.12.2026: на мене чекає різдвяний подарунок. */
+        public final boolean gift;
+        /** 24.12.2026: знижка на все, % (0: немає), і до якого часу (с); ціни вже зі знижкою, повні окремо. */
+        public final int off, patronFull, setFull;
+        public final long offUntil;
+
+        /** Знижка діє зараз. Скінчилась, а сервер ще не перепитали: ні. */
+        public boolean onSale() {
+            return off > 0 && offUntil * 1000 > System.currentTimeMillis();
+        }
 
         public boolean patronForever() {
             return patron > 0 && patronUntil == 0;
@@ -80,8 +93,13 @@ public final class Cosmetics {
 
         Mine(JsonNode n) {
             patronUntil = Math.max(0, n.path("patron_until").asLong(0));
+            gift = n.path("gift").asBoolean(false);
             patronPrice = Math.max(0, n.path("price_patron").asInt(0));
             setPrice = Math.max(0, n.path("price_set").asInt(0));
+            off = Math.max(0, Math.min(99, n.path("sale_off").asInt(0)));
+            offUntil = Math.max(0, n.path("sale_until").asLong(0));
+            patronFull = Math.max(patronPrice, n.path("full_patron").asInt(0));
+            setFull = Math.max(setPrice, n.path("full_set").asInt(0));
             open = n.path("open").asBoolean(false);
             patron = n.path("patron").asLong(0);
             List<Item> l = new ArrayList<Item>();
@@ -163,9 +181,16 @@ public final class Cosmetics {
             for (Map.Entry<String, String> e : m.on.entrySet()) badges.add("c:" + e.getKey() + ":" + e.getValue());
         }
         Map<String, String> w = parse(badges);
-        if (w.isEmpty()) SEEN.remove(k);
-        else SEEN.put(k, w);
+        Map<String, String> was = w.isEmpty() ? SEEN.remove(k) : SEEN.put(k, w);
+        if (!w.equals(was == null ? Collections.<String, String>emptyMap() : was)) LOOKS.incrementAndGet();
         return badges;
+    }
+
+    private static final java.util.concurrent.atomic.AtomicInteger LOOKS = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** Інше число: чиясь прикраса змінилась, і намальоване з ними варто оновити. */
+    public static int looks() {
+        return LOOKS.get();
     }
 
     private static Map<String, String> parse(List<String> badges) {
@@ -207,7 +232,11 @@ public final class Cosmetics {
         String t = trial.isEmpty() ? null : trial.get(slot);
         if (t != null && mineFor.equals(key(nick))) return t;
         Map<String, String> w = SEEN.isEmpty() ? null : SEEN.get(key(nick));
-        return w == null ? null : w.get(slot);
+        if (w == null) { // 24.12.2026: про себе знаю і з гардеробу, хоч би сервер ще нічого зі значками не надіслав
+            Mine m = mine;
+            return m != null && mineFor.equals(key(nick)) ? m.on.get(slot) : null;
+        }
+        return w.get(slot);
     }
 
     /** Те саме з уже наявних значків. */
@@ -236,6 +265,15 @@ public final class Cosmetics {
     /** Вдягнути ({@code item} порожній: зняти). */
     public static Mine wear(String slot, String item) throws IOException {
         return take(Friends.ask("cos_wear", "slot", slot, "item", item == null ? "" : item));
+    }
+
+    /** 24.12.2026: відкрити різдвяний подарунок. Назва прикраси, яка випала; вона вже моя назавжди. */
+    public static String openGift() throws IOException {
+        JsonNode n = Friends.ask("cos_gift");
+        String id = n.path("given").asText("");
+        if (id.isEmpty()) throw new IOException("no gift in the answer");
+        take(n);
+        return id;
     }
 
     public static Given given(String nick) throws IOException {
@@ -275,6 +313,7 @@ public final class Cosmetics {
     }
 
     private static void changed() {
+        LOOKS.incrementAndGet();
         for (Runnable r : LISTENERS) r.run();
     }
 }

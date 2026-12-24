@@ -23,11 +23,16 @@ final class ProfileWindow implements ProfilePage.Host {
     private static ProfileWindow now;
 
     static {
-        // гравець змінив свій фон, доки його сторінка відкрита: ширина вікна за новим фоном
+        // гравець змінив чи приміряв прикрасу, доки його сторінка відкрита. 24.12.2026 (гаммер: «Достатньо ж щоб перемалювався
+        // лише елемент котрий я міняю»): раніше сторінка збиралась з нуля, з крапками завантаження і прокруткою нагору
         com.gummer.launcher.account.Cosmetics.addListener(() -> SwingUtilities.invokeLater(() -> {
             if (now == null || !now.d.isShowing() || now.gate.held()) return;
-            now.resize();
-            now.d.repaint();
+            now.page.dress();
+            String back = now.page.back();
+            if (java.util.Objects.equals(back, now.backWas)) return;
+            now.backWas = back;
+            now.resize(); // ширина вікна за новим фоном
+            now.d.getContentPane().repaint();
         }));
     }
 
@@ -41,6 +46,8 @@ final class ProfileWindow implements ProfilePage.Host {
     private final JPanel bar = new JPanel(new BorderLayout());
     private final DotsGate gate = new DotsGate(sp);
     private ProfilePage page;
+    /** Фон, з яким сторінку намальовано. */
+    private String backWas;
     /** Відкрито з «Акаунта ГК». */
     private boolean account;
 
@@ -186,10 +193,9 @@ final class ProfileWindow implements ProfilePage.Host {
     }
 
     /** Показати гравця в цьому вікні. */
-    /** 22.12.2026: сторінка цього гравця відкрита: намалювати її заново (приміряне змінилось). */
-    static boolean refresh(String nick) {
+    /** Сторінка цього гравця відкрита: вивести її вперед. */
+    static boolean front(String nick) {
         if (now == null || !now.d.isShowing() || !now.page.nick.equalsIgnoreCase(nick)) return false;
-        now.put(now.page.nick);
         now.d.toFront();
         return true;
     }
@@ -208,6 +214,8 @@ final class ProfileWindow implements ProfilePage.Host {
         gate.hold(() -> {
             if (!page.ready()) return false;
             resize(); // який у гравця фон, могла сказати лише відповідь сервера
+            backWas = page.back();
+            page.dress();
             return true;
         });
         resize();

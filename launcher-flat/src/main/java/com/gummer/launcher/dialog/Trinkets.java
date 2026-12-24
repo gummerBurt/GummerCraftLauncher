@@ -143,6 +143,21 @@ final class Trinkets {
                 || LIVE.contains(id) || Scenes.has(id);
     }
 
+    /** Усі прикраси, які вміє малювати цей лаунчер. */
+    static List<String> all() {
+        java.util.TreeSet<String> s = new java.util.TreeSet<String>(HATS.keySet());
+        for (Map<String, ?> m : java.util.Arrays.<Map<String, ?>>asList(FRAMES, NICKS, BUBBLES, BACKS, CAPES)) s.addAll(m.keySet());
+        s.addAll(LIVE);
+        s.addAll(Scenes.ids());
+        return new java.util.ArrayList<String>(s);
+    }
+
+    /** Місце прикраси за її назвою (сервер каже те саме). */
+    static String slot(String id) {
+        return HATS.containsKey(id) ? Cosmetics.HAT : NICKS.containsKey(id) ? Cosmetics.NICK : BUBBLES.containsKey(id) ? Cosmetics.BUBBLE : CAPES.containsKey(id) ? Cosmetics.CAPE
+                : BACKS.containsKey(id) || Scenes.has(id) ? Cosmetics.BG : Cosmetics.FRAME;
+    }
+
     private static void pixels(Graphics2D g0, String[] rows, double x, double y, double unit) {
         Graphics2D g = (Graphics2D) g0.create();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);

@@ -123,7 +123,7 @@ public final class FriendPromo {
 
         private void setHover(boolean on) {
             angle = on ? HOVER : REST;
-            scale = on ? 1.08 : 1;
+            scale = !on ? 1 : XmasGift.decorated() ? 1.04 : 1.08; // з шапкою на куточку місця менше
             repaint();
         }
 
@@ -140,7 +140,7 @@ public final class FriendPromo {
                 body(g);
                 return;
             }
-            String key = w + "x" + h + "@" + ds + ":" + angle + ":" + scale + ":" + none + version + tr("friend.sticker.top") + UIManager.getFont("Label.font");
+            String key = w + "x" + h + "@" + ds + ":" + angle + ":" + scale + ":" + none + version + XmasGift.decorated() + tr("friend.sticker.top") + UIManager.getFont("Label.font");
             if (!key.equals(madeKey)) {
                 java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB_PRE);
                 Graphics2D m = img.createGraphics();
@@ -164,6 +164,19 @@ public final class FriendPromo {
             g2.scale(k * scale, k * scale);
             g2.rotate(Math.toRadians(angle));
             paintBody(g2);
+            if (XmasGift.decorated()) { // 24.12.2026: шапка Санти на куточку, нахиляється разом з наклейкою
+                g2.rotate(Math.toRadians(-24), -34, -44);
+                // під мишею наклейка більша і нахилена в інший бік: шапка вилазила за лівий край на 7 точок і обрізалась
+                java.awt.geom.AffineTransform put = g2.getTransform();
+                java.awt.geom.Rectangle2D b = XmasArt.hatBounds(put, -55, -65, 2.5), in = ((Graphics2D) g).getTransform().createTransformedShape(new Rectangle(0, 0, getWidth(), getHeight())).getBounds2D();
+                double dx = Math.max(0, in.getX() - b.getX()), dy = Math.max(0, in.getY() - b.getY());
+                if (dx > 0 || dy > 0) {
+                    java.awt.geom.AffineTransform t = java.awt.geom.AffineTransform.getTranslateInstance(dx, dy);
+                    t.concatenate(put);
+                    g2.setTransform(t);
+                }
+                XmasArt.hat(g2, -55, -65, 2.5);
+            }
             g2.dispose();
         }
 

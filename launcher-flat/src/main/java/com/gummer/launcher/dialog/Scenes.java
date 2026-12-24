@@ -26,9 +26,13 @@ final class Scenes {
 
     /** Стільки точок екрана в одному пікселі сцени. */
     static final int U = 3;
-    static final List<String> ALL = Arrays.asList("wd_forest", "wd_nether", "wd_deep", "wd_end");
+    static final List<String> ALL = Arrays.asList("wd_forest", "wd_nether", "wd_deep", "wd_end", "wd_xmas");
 
     private Scenes() {
+    }
+
+    static List<String> ids() {
+        return ALL;
     }
 
     static boolean has(String id) {
@@ -116,6 +120,7 @@ final class Scenes {
         if (id.equals("wd_forest")) forest(p, s, r);
         else if (id.equals("wd_nether")) nether(p, s, r);
         else if (id.equals("wd_deep")) deep(p, s, r);
+        else if (id.equals("wd_xmas")) xmas(p, s, r);
         else end(p, s, r);
     }
 
@@ -123,6 +128,7 @@ final class Scenes {
         if (id.equals("wd_forest")) forestMove(p, s, t);
         else if (id.equals("wd_nether")) netherMove(p, s, t);
         else if (id.equals("wd_deep")) deepMove(p, s, t);
+        else if (id.equals("wd_xmas")) xmasMove(p, s, t);
         else endMove(p, s, t);
     }
 
@@ -627,5 +633,175 @@ final class Scenes {
         double b = .6 + .4 * Math.sin(t * 2.6); // очі ендермена
         p.mix((int) (s * .66), h - 26, 0xFF8BF0, b);
         p.mix((int) (s * .66) + 3, h - 26, 0xFF8BF0, b);
+    }
+
+    // ------------------------------------------------------------------ різдвяна ніч (24.12.2026)
+
+    private static final String[] DEER = {"0.0......", ".00......", "100......", ".0000000.", "..000000.", "..2.2.2.2"};
+    private static final String[] SLEIGH = {".....RR..", "....RRWR.", "Y...rRR.B", "YRRRRRRBB", ".RYRYRYRR", ".rrrrrrr.", "y.y...y..", "yyyyyyyyy"};
+    /** Кольори вогників на ялинці, по черзі. */
+    private static final int[] BULBS = {0xFF5A4E, 0xFFD35A, 0x62D66B, 0x6CB8FF, 0xFF8BE0};
+
+    private static int drift(int x, int h) {
+        return h - 15 - (int) (hills(x, 30, 101) * 10);
+    }
+
+    private static int treeX(int s) {
+        return (int) (s * .5);
+    }
+
+    private static int treeH(int s, int h) {
+        return (int) Math.min(h * .46, s * 1.5);
+    }
+
+    private static double treeHalf(int s, int h) {
+        return Math.min(Math.max(8, s * .36), treeH(s, h) * .36);
+    }
+
+    private static int houseW(int s) {
+        return Math.max(16, Math.min(44, (int) (s * .62)));
+    }
+
+    private static int houseX(int w, int s) {
+        return (int) (w - s * .52) - houseW(s) / 2;
+    }
+
+    private static int houseY(int w, int h, int s) {
+        return drift(houseX(w, s) + houseW(s) / 2, h) - 3 - houseW(s) / 2;
+    }
+
+    private static void xmas(Px p, int s, Random r) {
+        int w = p.w, h = p.h;
+        p.sky(0x050A22, 0x0B1740, 0x1B2F66, 0x3D5590);
+        for (int i = 0; i < w * h / 210; i++) p.mix(r.nextInt(w), (int) (r.nextDouble() * r.nextDouble() * h * .7), 0xE6EEFF, .25 + r.nextDouble() * .7);
+        double mx = s * .42, my = Math.max(20, h * .12), mr = Math.min(12, Math.max(5, s * .2));
+        p.glow(mx, my, mr * 3.4, 0xC9DAFF, .55);
+        p.disc(mx, my, mr, 0xFBF6E0);
+        p.disc(mx - mr * .35, my - mr * .2, mr * .24, 0xE2DCC0);
+        p.disc(mx + mr * .35, my + mr * .35, mr * .28, 0xE6E0C6);
+        for (int row = 0; row < 2; row++) { // далекі гори зі снігом
+            for (int x = 0; x < w; x++) {
+                double k = hills(x, row == 0 ? 34 : 22, 103 + row) + hills(x, 7, 105 + row) * .18;
+                int top = (int) (h * (row == 0 ? .66 : .76) - k * h * .16);
+                for (int y = top; y < h; y++) {
+                    boolean cap = y - top < 4 + noise(x / 2, 1, 107 + row) * 7;
+                    p.dot(x, y, cap ? row == 0 ? 0x8FA6D6 : 0xA9BEE6 : row == 0 ? 0x2B4079 : 0x243566);
+                }
+            }
+        }
+        for (int x = -4; x < w + 6; x += 7) { // темний ліс на обрії
+            int th = (int) (h * (.05 + .06 * noise(x, 2, 109))), base = drift(x, h) + 4;
+            for (int y = 0; y < th; y++) {
+                int half = (int) (y / (double) th * 4 + (y % 4) * .4);
+                for (int i = -half; i <= half; i++) p.dot(x + i, base - th + y, y % 4 == 0 || y < 2 ? 0x7F97C4 : 0x18284F);
+            }
+        }
+        snowPine(p, (int) (s * .08), drift((int) (s * .08), h) + 4, (int) (h * .3), Math.max(6, s * .22));
+        snowPine(p, (int) (w - s * .06), drift((int) (w - s * .06), h) + 4, (int) (h * .4), Math.max(7, s * .26));
+        snowPine(p, (int) (w - s * .95), drift((int) (w - s * .95), h) + 4, (int) (h * .24), Math.max(5, s * .17));
+        house(p, houseX(w, s), houseY(w, h, s), houseW(s));
+        for (int x = 0; x < w; x++) {
+            int top = drift(x, h);
+            for (int y = top; y < h; y++) p.dot(x, y, y == top ? 0xFFFFFF : lerp(pick(noise(x / 2, y / 2, 111), 0xE3ECFB, 0xD6E2F6, 0xECF3FE), 0x9FB4DC, (y - top) / 40.0));
+        }
+        int tx = treeX(s), base = drift(tx, h) + 3, th = treeH(s, h);
+        snowPine(p, tx, base, th, treeHalf(s, h));
+        int[] gift = {0xE2453B, 0x3F7FD6, 0x4FA04A};
+        for (int i = 0; i < 3; i++) { // подарунки під ялинкою
+            int gw = 6 + i % 2 * 2, gx = tx + (i == 0 ? -11 : i == 1 ? 4 : 12), gy = base - gw + 3 + i % 2;
+            p.rect(gx, gy, gw, gw, gift[i]);
+            p.rect(gx, gy, gw, 1, lerp(gift[i], 0xFFFFFF, .35));
+            p.rect(gx + gw / 2 - 1, gy, 2, gw, 0xFFE27A);
+            p.rect(gx + gw / 2 - 2, gy - 1, 4, 1, 0xFFE27A);
+        }
+    }
+
+    private static void snowPine(Px p, int x, int base, int height, double half) {
+        half = Math.min(half, height * .36);
+        p.rect(x - 1, base - height / 6, 3, height / 6 + 2, 0x3A271B);
+        int layers = Math.max(4, height / 18);
+        double lh = height * .92 / layers;
+        for (int y = 0; y < height * .92; y++) {
+            double in = y % lh / lh, hw = half * ((double) y / height * .74 + in * .28) + .6;
+            for (int i = (int) -hw; i <= hw; i++) {
+                double n = noise(x + i, y, 113), edge = Math.abs(i) / (hw + .01);
+                if (in > .9 && ((x + i) & 1) == 0) continue;
+                boolean snow = in < .2 && edge > .15 && n > .2 || edge > .8 && in > .45 && in < .85 && n > .35;
+                p.dot(x + i, base - height + y, snow ? pick(n, 0xD5E3F8, 0xF3F8FF) : in > .8 ? 0x113A2E : pick(n, 0x1D5B42, 0x184D39, 0x23694B));
+            }
+        }
+    }
+
+    private static void house(Px p, int x, int y, int hw) {
+        int hh = hw / 2 + 8, roof = hw / 2;
+        p.rect(x + hw - hw / 4 - 2, y - roof + 1, Math.max(4, hw / 8), roof, 0x7A3B30); // димар
+        p.rect(x + hw - hw / 4 - 3, y - roof, Math.max(4, hw / 8) + 2, 2, 0xF3F8FF);
+        for (int j = 0; j < hh; j++) for (int i = 0; i < hw; i++) p.dot(x + i, y + j, j % 4 == 3 ? 0x4A2D1C : pick(noise((x + i) / 3, y + j / 4, 115), 0x7E5232, 0x8A5B38, 0x74492C));
+        for (int j = 0; j < roof; j++) { // дах під снігом
+            int over = (int) ((double) j / roof * (hw / 2 + 4));
+            for (int i = -over; i <= over; i++) p.dot(x + hw / 2 + i, y - roof + j + 1, over - Math.abs(i) < 4 || j > roof - 4 ? pick(noise(x + i, j, 116), 0xF3F8FF, 0xDCE8FA) : 0x8E2F2A);
+        }
+        for (int i = -3; i < hw + 4; i += 3) p.rect(x + i, y + 1, 1, 1 + (int) (noise(i, x, 117) * 4), 0xCFE4FF); // бурульки
+        int q = Math.max(4, hw / 6), wy = y + hh / 3;
+        for (int k = 0; k < 2; k++) {
+            int wx = k == 0 ? x + hw / 6 - 1 : x + hw - hw / 6 - q + 1;
+            p.rect(wx - 1, wy - 1, q + 2, q + 2, 0x3A2316);
+            p.rect(wx, wy, q, q, 0xFFD479);
+            p.rect(wx + q / 2, wy, 1, q, 0x9A6B42);
+            p.rect(wx, wy + q / 2, q, 1, 0x9A6B42);
+        }
+        int dw = Math.max(4, hw / 6), dx = x + hw / 2 - dw / 2, dy = y + hh / 3;
+        p.rect(dx, dy, dw, hh - hh / 3, 0x5A2018);
+        p.disc(dx + dw / 2.0 - .5, dy + 3, 1.9, 0x3E8F4B); // вінок
+        p.dot(dx + dw / 2, dy + 5, 0xE2453B);
+    }
+
+    private static void xmasMove(Px p, int s, double t) {
+        int w = p.w, h = p.h;
+        for (int i = 0; i < 14; i++) p.mix((int) (noise(i, 2, 121) * w), (int) (noise(i, 3, 121) * h * .35), 0xFFFFFF, .5 + .5 * Math.sin(t * (.8 + noise(i, 1, 121)) + i));
+        // сани з оленями летять справа наліво
+        double q = (t * 11) % (w + 150);
+        int sx = (int) (w + 20 - q);
+        double sy = h * .24 + Math.sin(t * .6) * 5;
+        for (int k = 0; k < 3; k++) p.sprite(DEER, sx + k * 13, (int) (sy + Math.sin(t * 3 + k) * 1.4), false, 0xC98E58, 0xFF5A4E, 0x8E5F38);
+        for (int i = 9; i < 42; i++) p.mix(sx + i, (int) sy + 4, 0xD9A520, .6);
+        p.sprite(SLEIGH, sx + 41, (int) sy - 1, false);
+        for (int i = 0; i < 16; i++) p.mix(sx + 51 + i * 2, (int) (sy + 5 + Math.sin(t * 3 + i) * 2), 0xFFE9A8, (1 - i / 16.0) * (.5 + .4 * Math.sin(t * 2.4 + i * 2)));
+        // вогники плавно міняють яскравість, без різкого блимання
+        int tx = treeX(s), th = treeH(s, h), top = drift(tx, h) + 3 - th;
+        double half = treeHalf(s, h);
+        int n = Math.max(14, th / 3);
+        for (int i = 0; i < n; i++) {
+            double y = th * (.12 + .76 * i / n), hw = half * (y / th * .74 + .06), x = Math.sin(i * 2.4) * hw, k = .55 + .45 * Math.sin(t * 1.6 + i * 1.9);
+            int c = BULBS[i % BULBS.length];
+            p.glow(tx + x + .5, top + y + .5, 5, c, .35 + .5 * k);
+            p.rect((int) (tx + x), (int) (top + y), 2, 2, lerp(c, 0xFFFFFF, .35 * k));
+        }
+        double star = .8 + .2 * Math.sin(t * 1.5);
+        p.glow(tx, top - 2, 11, 0xFFD96A, .6 * star);
+        p.rect(tx - 3, top - 2, 7, 1, 0xFFE27A);
+        p.rect(tx, top - 5, 1, 7, 0xFFE27A);
+        p.rect(tx - 1, top - 3, 3, 3, 0xFFF4C2);
+        // хатинка: тепле світло у вікнах і дим
+        int hw = houseW(s), hx = houseX(w, s), hy = houseY(w, h, s);
+        double warm = .32 + .06 * Math.sin(t * 1.9) + .04 * Math.sin(t * 4.3);
+        p.glow(hx + hw * .24, hy + hw * .28, hw * .42, 0xFFC25A, warm);
+        p.glow(hx + hw * .78, hy + hw * .28, hw * .42, 0xFFC25A, warm);
+        for (int i = 0; i < 9; i++) {
+            double u = (t * .11 + i / 9.0) % 1;
+            p.glow(hx + hw - hw / 4.0 + Math.sin(t * .5 + u * 5) * 4 * u + u * 9, hy - hw / 2.0 - 2 - u * h * .15, 2 + u * 5, 0xC9D3EA, .5 * (1 - u));
+        }
+        for (int i = 0; i < Math.max(60, s * h / 170); i++) { // сніг обабіч: ближчі сніжинки більші і швидші
+            boolean near = i % 4 == 0;
+            double v = near ? .11 : .06, u = (t * (v + .03 * noise(i, 1, 123)) + noise(i, 2, 123)) % 1;
+            int x = (int) (noise(i, 3, 123) * (s + 8) + Math.sin(t * .7 + i) * (near ? 5 : 3)) - 4, y = (int) (u * (h + 6)) - 3;
+            if (i % 2 == 1) x = w - x;
+            p.mix(x, y, 0xFFFFFF, near ? .95 : .6);
+            if (near) {
+                p.mix(x + 1, y, 0xFFFFFF, .8);
+                p.mix(x, y + 1, 0xE8F0FF, .8);
+                p.mix(x + 1, y + 1, 0xE8F0FF, .6);
+            }
+        }
     }
 }

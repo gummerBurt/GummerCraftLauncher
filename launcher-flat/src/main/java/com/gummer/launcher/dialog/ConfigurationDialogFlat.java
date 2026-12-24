@@ -194,6 +194,29 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
     /** 22.11.2026: пам'ять до відкриття вікна; змінена гравцем стає точною для всіх збірок (Configuration.memoryChosen). */
     private int initialMaxMemory;
 
+    /** 24.12.2026: «Зняти різдвяні прикраси»; без ялинки в куточку невідкритий подарунок чекає тут. */
+    private JComponent xmasRow() {
+        JPanel all = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 6, fillx, hidemode 3", "[0:0:,grow,fill]", ""));
+        all.setOpaque(false);
+        final JCheckBox plain = new JCheckBox();
+        plain.setSelected(XmasGift.plain());
+        final JButton gift = KidUi.iconButton(LookUi.secondary(new JButton(SharedLocale.tr("xmas.open"))), FunIcon.Kind.HEART);
+        gift.setVisible(XmasGift.plain() && XmasGift.waits());
+        gift.addActionListener(e -> {
+            java.awt.Window w = CommunityDock.mainWindow();
+            dispose();
+            if (w instanceof javax.swing.JFrame) SwingUtilities.invokeLater(() -> XmasGift.open((javax.swing.JFrame) w));
+        });
+        plain.addActionListener(e -> {
+            XmasGift.plain(plain.isSelected());
+            gift.setVisible(plain.isSelected() && XmasGift.waits());
+            all.revalidate();
+        });
+        all.add(KidUi.toggleRow(FunIcon.Kind.STAR, SharedLocale.tr("settings.xmas.off"), SharedLocale.tr("settings.xmas.offSub"), null, plain));
+        all.add(gift, "h 34!, growx 0");
+        return all;
+    }
+
     /**
      * 16.11.2026: нова розкладка. Раніше вкладки (на малому екрані і з масштабом Windows переносились у два ряди)
      * у вікні 400x560 без прокрутки, текст обрізався. Тепер навігація ліворуч, розділи картками з прокруткою,
@@ -215,6 +238,7 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
             darkBox.addActionListener(e -> LookTheme.dark(darkBox.isSelected()));
             lookCard.add(KidUi.toggleRow(FunIcon.Kind.PALETTE, SharedLocale.tr("settings.look.dark"), SharedLocale.tr("settings.look.darkSub"), null, darkBox), "gaptop 8, wmin 0, growx");
         }
+        if (XmasGift.offered()) lookCard.add(xmasRow(), "gaptop 8, wmin 0, growx");
         general.add(lookCard);
         general.add(createUiEditCard()); // 16.12.2026: редактор інтерфейсу гравця
 

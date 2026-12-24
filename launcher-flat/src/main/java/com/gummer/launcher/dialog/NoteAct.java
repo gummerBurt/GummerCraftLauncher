@@ -96,7 +96,7 @@ final class NoteAct {
                 CommunityDock.openChat();
                 break;
             case "cos":
-                Wardrobe.open(CommunityDock.mainWindow(), null);
+                Wardrobe.open(CommunityDock.mainWindow());
                 break;
             case "awards":
                 AwardsWindow.open(CommunityDock.mainWindow(), null);

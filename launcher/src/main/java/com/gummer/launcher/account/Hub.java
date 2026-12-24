@@ -350,8 +350,8 @@ public final class Hub {
     }
 
     /** Автор побачив сповіщення про коментарі до цих номерів; {@code likes}: і підсумок вподобайок. */
-    public static void seen(long pubs, long shots, long wall, boolean likes) throws IOException {
-        Friends.ask("pub_seen", "c", String.valueOf(pubs), "s", String.valueOf(shots), "w", String.valueOf(wall), "l", likes ? "1" : "0");
+    public static void seen(long pubs, long shots, long wall, long wallSaid, boolean likes) throws IOException {
+        Friends.ask("pub_seen", "c", String.valueOf(pubs), "s", String.valueOf(shots), "w", String.valueOf(wall), "wc", String.valueOf(wallSaid), "l", likes ? "1" : "0");
     }
 
     public static Mine mine() throws IOException {

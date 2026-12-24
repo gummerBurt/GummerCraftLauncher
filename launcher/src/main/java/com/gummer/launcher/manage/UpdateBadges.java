@@ -220,6 +220,7 @@ public final class UpdateBadges {
                 for (InstanceMods.Mod m : InstanceMods.list(i)) {
                     if (m.source != InstanceMods.Source.OWN) continue;
                     if (pack.contains(("mods/" + m.name).toLowerCase(Locale.ROOT))) continue;
+                    if (ModLock.locked(m.file)) continue; // «Не оновлювати цей мод»
                     own.add(m.file);
                 }
                 if (!own.isEmpty()) mods = ModUpdates.check(own, game, loaders).size();

@@ -78,6 +78,8 @@ public final class BuildDoctor {
         HORIZON_NEEDS,
         /** 16.12.2026: моди «Vanilla (Rust)», які встановлена версія Horizon не завантажить (лише показати). */
         HORIZON_OLD,
+        /** 24.12.2026 (тікет #622): Windows блокує програми Horizon (лише показати, лаунчер цього не змінить). */
+        HORIZON_BLOCKED,
         /** Останній запуск закінчився вильотом (розбір вильоту, кнопка відкрити помічника вильотів). */
         LAST_CRASH,
         /** 01.12.2026: конфіги, схоже, від модів, яких у збірці вже немає (лише показати, не прибирати). */
@@ -501,6 +503,8 @@ public final class BuildDoctor {
         java.util.Map<String, JsonNode> have = com.gummer.launcher.horizon.HorizonMods.installed(game);
         r.horizon = com.gummer.launcher.horizon.HorizonCompat.version(base);
         r.horizonMods = have.size();
+        com.gummer.launcher.horizon.Horizon.BlockMark mark = com.gummer.launcher.horizon.Horizon.BlockMark.read(base);
+        if (mark != null) r.findings.add(new Finding(Kind.HORIZON_BLOCKED, mark.text(r.horizon), false, !mark.game));
         r.horizonBlocked = com.gummer.launcher.horizon.HorizonMods.blocked(base, game, com.gummer.launcher.horizon.Horizon.minecraft(launcher));
         for (java.util.Map.Entry<String, String> e : r.horizonBlocked.entrySet()) {
             r.findings.add(new Finding(Kind.HORIZON_NEEDS, tr("helper.find.horizonNeeds", have.get(e.getKey()).path("name").asText(e.getKey()), e.getValue()), true, false));
@@ -794,6 +798,12 @@ public final class BuildDoctor {
      * (новий затер би його, і «Повернути як було» повертало б лише до проміжного стану), зроблене дописується до нього.
      */
     public static Result fix(Launcher launcher, Instance instance, Report before, Consumer<String> progress, boolean again) throws InterruptedException {
+        try (ModLock.Talk t = ModLock.talk()) { // про замкнений мод питати раз на все лагодження
+            return fixAll(launcher, instance, before, progress, again);
+        }
+    }
+
+    private static Result fixAll(Launcher launcher, Instance instance, Report before, Consumer<String> progress, boolean again) throws InterruptedException {
         Result res = new Result();
         Consumer<String> say = progress != null ? progress : s -> { };
         say.accept(tr("helper.step.snapshot"));

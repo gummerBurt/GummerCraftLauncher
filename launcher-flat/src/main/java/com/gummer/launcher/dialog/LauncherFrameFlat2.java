@@ -404,6 +404,7 @@ public class LauncherFrameFlat2 extends JFrame {
         if (vote != null) railBottom.add(vote, "h " + DesignVote.HEIGHT + "!, gaptop 12");
         // 13.12.2026 (гаммер: «кнопочка котрою гравці його зможуть відкрити завжди»): «Що нового в X»
         UsersParty.watch(this, launcher); // 23.12.2026: салют на 10 000 гравців
+        XmasGift.watch(this, launchButton, launchButton, () -> uiPlace != null && uiPlace.isEditing()); // 24.12.2026: ялинка з подарунком і гірлянди на Різдво
         railBottom.add(WhatsNew.link(this, launcher, Ui.TEXT_2, Ui.TEXT), "gaptop 12");
         JComponent sourceLink = createSourceLink();
         if (sourceLink != null) {
@@ -2308,6 +2309,7 @@ public class LauncherFrameFlat2 extends JFrame {
                         () -> openManage(selected, InstanceManageDialog.IMPEX), this::friendSwitch));
                 popup.add(menuItem);
                 HubPublish.lobbyMenu(this, popup, selected, widgetIcon); // 22.12.2026: «Створити лоббі»
+                ServerMakeDialog.menu(this, launcher, popup, selected, widgetIcon); // 24.12.2026: «Зробити сервер зі збірки»
             }
 
             if (selected.isLoaderPack()) {

@@ -296,7 +296,7 @@ final class QuickFind {
         }
         if (com.gummer.launcher.account.Cosmetics.mineNow() != null) { // 23.12.2026
             if (has(tr("shop.title"), q)) out.add(new Item(new FunIcon(FunIcon.Kind.SHOP, 26), tr("shop.title"), tr("quick.section"), () -> Shop.open(owner())));
-            if (has(tr("cos.title"), q)) out.add(new Item(new FunIcon(FunIcon.Kind.STAR, 26), tr("cos.title"), tr("quick.section"), () -> Wardrobe.open(owner(), null)));
+            if (has(tr("cos.title"), q)) out.add(new Item(new FunIcon(FunIcon.Kind.STAR, 26), tr("cos.title"), tr("quick.section"), () -> Wardrobe.open(owner())));
         }
         if (farFor.equalsIgnoreCase(q)) out.addAll(far);
         Item was = list.getSelectedValue();

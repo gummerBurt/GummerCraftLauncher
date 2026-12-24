@@ -455,6 +455,7 @@ public class LauncherFrameFlat extends JFrame {
         // 13.12.2026 (гаммер: «кнопочка котрою гравці його зможуть відкрити завжди»): «Що нового в X»
         sidebarButtonsPanel.add(Box.createVerticalStrut(9));
         UsersParty.watch(this, launcher); // 23.12.2026: салют на 10 000 гравців
+        XmasGift.watch(this, launchButton, launchButton, () -> uiPlace != null && uiPlace.isEditing()); // 24.12.2026: ялинка з подарунком і гірлянди на Різдво
         sidebarButtonsPanel.add(WhatsNew.link(this, launcher, new Color(0xB8BDC6), Color.WHITE));
         JComponent sourceLink = createSourceLink();
         sourceLinkRef = sourceLink;
@@ -1965,6 +1966,7 @@ public class LauncherFrameFlat extends JFrame {
                         () -> openManage(selected, InstanceManageDialog.IMPEX), this::friendSwitch));
                 popup.add(menuItem);
                 HubPublish.lobbyMenu(this, popup, selected, widgetIcon); // 22.12.2026: «Створити лоббі»
+                ServerMakeDialog.menu(this, launcher, popup, selected, widgetIcon); // 24.12.2026: «Зробити сервер зі збірки»
             }
 
             if (selected.isLoaderPack()) {

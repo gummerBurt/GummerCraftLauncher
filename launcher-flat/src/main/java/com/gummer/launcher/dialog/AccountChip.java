@@ -35,7 +35,7 @@ final class AccountChip extends JPanel {
     private int refreshId;
     /** Голова останнього завантаженого скіна: refresh() викликається на кожне відкриття вікна акаунта, і без цього
      *  голова на секунду мінялась на значок, поки скін качався знову (власник 13.11). */
-    private String headUuid;
+    private String headUuid, headNick = "";
     private Icon headIcon;
     /** 17.11.2026: розгорнуте скло (setZoom): голова, значок і шрифти більші. */
     private double zoom = 1.0;
@@ -106,7 +106,7 @@ final class AccountChip extends JPanel {
         lay.setComponentConstraints(icon, "w " + head + "!, h " + head + "!");
         text.setFont(textFont.deriveFont((float) (textFont.getSize2D() * z)));
         caption.setFont(captionFont.deriveFont((float) (captionFont.getSize2D() * z)));
-        if (headSmall != null) headIcon = new com.skcraft.launcher.swing.CrispIcon(headSmall, head, head); // 20.11.2026: у фізичних пікселях
+        if (headSmall != null) headIcon = new AccountUi.Avatar(headNick, head, headSmall);
         Icon user = new com.gummer.launcher.look.UserIcon(head - (int) Math.round(6 * z));
         icon.setIcon(headSmall != null && headIcon != null ? headIcon : user);
         revalidate();
@@ -176,7 +176,8 @@ final class AccountChip extends JPanel {
             if (h != null) {
                 headUuid = uuid;
                 headSmall = h;
-                headIcon = new com.skcraft.launcher.swing.CrispIcon(h, (int) Math.round(HEAD * zoom), (int) Math.round(HEAD * zoom)); // 20.11.2026: у фізичних пікселях
+                headNick = login.nick;
+                headIcon = new AccountUi.Avatar(headNick, (int) Math.round(HEAD * zoom), h); // 24.12.2026: з рамкою і шапкою, як усюди
                 icon.setIcon(headIcon);
             }
         }

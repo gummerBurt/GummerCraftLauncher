@@ -59,6 +59,8 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
     private final JButton sendButton = new JButton(tr("support.send"));
     private final JButton toChatButton = new JButton();
 
+    private final SupportShots formShots = new SupportShots(this, () -> grown(true)), chatShots = new SupportShots(this, () -> grown(false));
+
     // чат
     /** 20.11.2026: «адміністрація вже відповіла» над чатом, коли звіт з вікна вильоту чекає, а відповідь не прочитана. */
     private final JTextArea chatBanner = KidUi.text("", 13f, false);
@@ -265,6 +267,8 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
         chatLoaded = false;
         talk.removeAll();
         replyArea.setText("");
+        chatShots.clear();
+        formShots.clear();
         if (service.hasConversation()) showChat();
         else showForm();
     }
@@ -340,7 +344,9 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
 
         p.add(label("support.text"), "gapbottom 6");
         writable(textArea, nickField.getFont());
-        p.add(new JScrollPane(textArea), "h " + UIScale.scale(104) + ":" + UIScale.scale(150) + ":, grow, pushy, gapbottom 12");
+        p.add(new JScrollPane(textArea), "h " + UIScale.scale(104) + ":" + UIScale.scale(150) + ":, grow, pushy, gapbottom 6");
+        formShots.accept(textArea);
+        p.add(formShots, "wmin 0, gapbottom 12");
 
         p.add(label("support.contact"), "gapbottom 6");
         p.add(AccountUi.field(contactField, tr("support.contactHint")), "hmin 38, gapbottom 12");
@@ -391,6 +397,12 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
         formStatus.setText(status == null ? " " : status);
         formStatus.setVisible(status != null);
         if (isShowing() && form.isShowing()) fit(form, false);
+    }
+
+    /** Скріншот додано чи прибрано: вікно підростає, щоб рядок з ним було видно. */
+    private void grown(boolean inForm) {
+        JPanel page = inForm ? form : chat;
+        if (isShowing() && page.isShowing()) fit(page, false);
     }
 
     /**
@@ -480,6 +492,7 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
         final boolean logs = logsCheck.isSelected();
         final Instance selected = pendingInstance != null ? pendingInstance : selectedInstance.get();
         final boolean password = SupportService.isPasswordText(text);
+        final List<java.io.File> shots = formShots.files();
         // 21.12.2026 (гаммер: «Перед тікетом лаунчер показує схожі вирішені теми»): раз на текст звернення спершу «Допомога»
         // форуму; знайшлось вирішене: гравець може відкрити тему або все одно написати. Форум не відповів: пишемо як раніше
         if (!password && !text.trim().equals(similarFor)) {
@@ -520,9 +533,13 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
         final String forgotNick = password ? SupportService.passwordNick(text) : null;
         say(null, tr(password ? "support.passwordChecking" : "support.sending"));
         sendButton.setEnabled(false);
+        formShots.setEnabled(false);
+        final Exception[] shotsFailed = {null};
         new SwingWorker<Integer, Void>() {
             @Override
             protected Integer doInBackground() throws Exception {
+                // спершу прочитати файли: не прочитається котрийсь, звернення ще не створено, і гравець його прибере
+                List<java.util.Map.Entry<String, byte[]>> pics = SupportShots.read(shots);
                 java.util.Map<String, Object> extra = null;
                 if (forgotNick != null) {
                     // 06.12.2026 (гаммер, тікети «забув пароль»): спершу сервер акаунтів. Ніка немає: звернення не треба,
@@ -538,12 +555,13 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
                         log.log(Level.INFO, "Support: forgot check failed, sending as before: " + e);
                     }
                 }
-                return service.submit(nick, topic, text, contact, logs, selected, extra);
+                return service.submit(nick, topic, text, contact, logs, selected, extra, pics, e -> shotsFailed[0] = e);
             }
 
             @Override
             protected void done() {
                 sendButton.setEnabled(true);
+                formShots.setEnabled(true);
                 try {
                     int conv = get();
                     if (conv == NO_ACCOUNT) {
@@ -564,6 +582,13 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
                     usual();
                     if (sent != null) sent.run();
                     shownMaxId = -1;
+                    formShots.clear();
+                    shotsNote = null;
+                    if (shotsFailed[0] != null) {
+                        // звернення дійшло, картинки ні: вони чекають біля поля відповіді
+                        chatShots.set(shots);
+                        shotsNote = tr("support.shotsFailed", tr("support.reply"));
+                    }
                     showChat();
                 } catch (InterruptedException | ExecutionException e) {
                     log.log(Level.WARNING, "Support: submit failed", e);
@@ -579,6 +604,7 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
      */
     static String failText(Exception e) {
         Throwable c = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
+        if (c instanceof SupportShots.Unreadable) return c.getMessage();
         if (c instanceof com.gummer.launcher.support.SupportClient.SupportException) {
             return tr("support.sendFailedServer", ((com.gummer.launcher.support.SupportClient.SupportException) c).code);
         }
@@ -608,6 +634,8 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
         writable(replyArea, UIManager.getFont("Label.font").deriveFont(14f));
         replyArea.getAccessibleContext().setAccessibleName(tr("support.replyHint"));
         bottom.add(new JScrollPane(replyArea), "h " + UIScale.scale(68) + "!");
+        chatShots.accept(replyArea);
+        bottom.add(chatShots, "wmin 0");
         chatError.setForeground(pal.danger);
         chatError.setVisible(false);
         bottom.add(chatError, "wmin 0");
@@ -619,6 +647,9 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
         bottom.add(buttons(newButton, replyButton));
         return page(p, bottom);
     }
+
+    /** Звернення дійшло без скріншотів: попередження, доки їх не надішлють або не приберуть (оновлення чату його не стирає). */
+    private String shotsNote;
 
     private void showChat() {
         chatSay(null);
@@ -633,6 +664,8 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
 
     /** Не вдалось (null: прибрати попередження і стан). */
     private void chatSay(String error) {
+        if (chatShots.files().isEmpty()) shotsNote = null;
+        if (error == null) error = shotsNote;
         chatStatus.setText(" ");
         chatStatus.setVisible(error == null);
         chatError.setText(error == null ? "" : error);
@@ -771,7 +804,9 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
         }
         int n = 1;
         for (final String url : m.attachments) {
-            JButton f = LookUi.secondary(new JButton(tr("support.attachment", n++), new FunIcon(FunIcon.Kind.FOLDER, 16)));
+            boolean pic = SupportShots.picture(url);
+            JButton f = LookUi.secondary(new JButton(tr(pic ? "support.attachmentShot" : "support.attachment", n++),
+                    new FunIcon(pic ? FunIcon.Kind.CAMERA : FunIcon.Kind.FOLDER, 16)));
             f.addActionListener(e -> SwingHelper.openURL(url, this));
             b.add(f, "hmin 30");
         }
@@ -785,23 +820,28 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
 
     private void reply() {
         final String text = replyArea.getText().trim();
-        if (text.isEmpty()) return;
+        final List<java.io.File> shots = chatShots.files();
+        if (text.isEmpty() && shots.isEmpty()) return;
         replyButton.setEnabled(false);
+        chatShots.setEnabled(false);
+        shotsNote = null;
         chatSay(null);
         chatStatus.setText(tr("support.sending"));
         new SwingWorker<Void, Void>() {
             @Override
             protected Void doInBackground() throws Exception {
-                service.send(text);
+                service.send(text, SupportShots.read(shots));
                 return null;
             }
 
             @Override
             protected void done() {
                 replyButton.setEnabled(true);
+                chatShots.setEnabled(true);
                 try {
                     get();
                     replyArea.setText("");
+                    chatShots.clear();
                     chatSay(null);
                     refreshChat();
                 } catch (InterruptedException | ExecutionException e) {

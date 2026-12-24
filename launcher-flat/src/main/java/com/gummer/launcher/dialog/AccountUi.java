@@ -74,16 +74,47 @@ final class AccountUi {
         /** 30.11.2026: для голови скіна друга ({@link com.gummer.launcher.account.FriendHeads}); null: лише літера. */
         private final String uuid, choice;
         /** Де чекають на голову: перемалювати, щойно вона завантажиться (слабкі посилання, без витоку). */
-        private static final java.util.Set<Component> waiting = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<Component, Boolean>());
+        private static final java.util.Map<Component, java.util.Set<String>> waiting = new java.util.WeakHashMap<Component, java.util.Set<String>>();
+        /** Мої шапка і рамка, з якими аватарки намальовано. */
+        private static String mine = "";
 
         static {
             com.gummer.launcher.account.FriendHeads.addListener(() -> SwingUtilities.invokeLater(() -> {
                 List<Component> all;
                 synchronized (waiting) {
-                    all = new ArrayList<Component>(waiting);
+                    all = new ArrayList<Component>(waiting.keySet());
                 }
                 for (Component c : all) c.repaint();
             }));
+            com.gummer.launcher.account.Cosmetics.addListener(() -> SwingUtilities.invokeLater(Avatar::dressed));
+        }
+
+        /**
+         * 24.12.2026 (гаммер: «Коли я в прикрасах змінюю шапку, перемальовується вся публічна сторінка. Для чого?»): моя шапка
+         * чи рамка змінилась: перемалювати лише мої аватарки, у якому б вікні вони не були.
+         */
+        private static void dressed() {
+            com.gummer.launcher.account.ServerAccount.Login me = com.gummer.launcher.account.ServerAccount.saved();
+            if (me == null) return;
+            String now = com.gummer.launcher.account.Cosmetics.of(me.nick, com.gummer.launcher.account.Cosmetics.HAT) + "|"
+                    + com.gummer.launcher.account.Cosmetics.of(me.nick, com.gummer.launcher.account.Cosmetics.FRAME);
+            if (now.equals(mine)) return;
+            mine = now;
+            List<Component> all = new ArrayList<Component>();
+            synchronized (waiting) {
+                for (java.util.Map.Entry<Component, java.util.Set<String>> e : waiting.entrySet()) {
+                    if (e.getKey() != null && e.getValue().contains(me.nick.toLowerCase(java.util.Locale.ROOT))) all.add(e.getKey());
+                }
+            }
+            for (Component c : all) c.repaint();
+        }
+
+        /** Уже відоме обличчя ({@code own}: 8 на 8 пікселів), з шапкою і рамкою гравця. */
+        private java.awt.image.BufferedImage own;
+
+        Avatar(String nick, int size, java.awt.image.BufferedImage own) {
+            this(nick, size, null, false, null, null);
+            this.own = own;
         }
 
         Avatar(String nick, int size, Boolean online, boolean dim) {
@@ -120,13 +151,15 @@ final class AccountUi {
             String frame = com.gummer.launcher.account.Cosmetics.of(nick, com.gummer.launcher.account.Cosmetics.FRAME);
             java.awt.geom.Rectangle2D.Double at = Trinkets.face(hat, frame, x, y, d);
             Trinkets.frame(g, hat, frame, x, y, d, c);
-            java.awt.image.BufferedImage face = uuid == null ? null : com.gummer.launcher.account.FriendHeads.face(nick, uuid, choice);
+            java.awt.image.BufferedImage face = own != null ? own : uuid == null ? null : com.gummer.launcher.account.FriendHeads.face(nick, uuid, choice);
             if (face == null && uuid != null && !com.gummer.launcher.account.FriendHeads.known(uuid, choice)) {
                 Loads.pending(() -> com.gummer.launcher.account.FriendHeads.known(uuid, choice));
             }
-            if (uuid != null && c != null) {
-                synchronized (waiting) {
-                    waiting.add(c); // і після першої голови: друг може змінити аватарку
+            if (c != null) {
+                synchronized (waiting) { // і після першої голови: друг може змінити аватарку
+                    java.util.Set<String> who = waiting.get(c);
+                    if (who == null) waiting.put(c, who = new java.util.HashSet<String>(2));
+                    who.add(nick.toLowerCase(java.util.Locale.ROOT));
                 }
             }
             if (face != null) {

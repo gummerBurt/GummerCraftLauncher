@@ -2424,6 +2424,11 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
 
     /** Чи перевіряти оновлення мода: лише свої моди гравця, не з модпака. */
     private static boolean updatable(InstanceMods.Mod m, java.util.Set<String> packMods) {
+        return lockable(m, packMods) && !com.gummer.launcher.manage.ModLock.locked(m.file);
+    }
+
+    /** 24.12.2026: мод, який лаунчер уміє оновлювати, тобто йому можна сказати «Не оновлювати цей мод». */
+    private static boolean lockable(InstanceMods.Mod m, java.util.Set<String> packMods) {
         return m.source == InstanceMods.Source.OWN && !packMods.contains(("mods/" + m.name).toLowerCase(Locale.ROOT));
     }
 
@@ -2451,6 +2456,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             for (int k = at[0]; k < to; k++) {
                 Object[] r = rows.get(k);
                 ModRow row = new ModRow((InstanceMods.Mod) r[0], (com.gummer.launcher.manage.ModInfo) r[1], (Image) r[2]);
+                if (game != null && loaders != null && lockable(row.mod, packMods)) row.offerLock();
                 if (game != null && loaders != null && updatable(row.mod, packMods)) {
                     com.gummer.launcher.manage.ModUpdates.Update u = com.gummer.launcher.manage.ModUpdates.peek(row.mod.file, game, loaders);
                     if (u != null) {
@@ -2516,12 +2522,14 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         }
         String text = tr("manage.mods.backConfirm", list.toString().trim())
                 + (plan.entries.size() > roots.size() ? "\n\n" + tr("manage.mods.backWith") : "")
-                + (plan.blocked.isEmpty() ? "" : "\n\n" + tr("manage.mods.backSkipped", com.gummer.launcher.crash.CrashDialog.skippedText(plan)));
+                + (plan.blocked.isEmpty() ? "" : "\n\n" + tr("manage.mods.backSkipped", com.gummer.launcher.crash.CrashDialog.skippedText(plan)))
+                + (wholeBatch ? "" : "\n\n" + tr("mods.lock.auto"));
         if (JOptionPane.showConfirmDialog(this, text, tr("manage.mods.backTitle"), JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.QUESTION_MESSAGE) != JOptionPane.OK_OPTION) return;
         try {
-            java.util.List<String> done = com.gummer.launcher.manage.ModRollback.rollback(plan);
+            java.util.List<String> done = com.gummer.launcher.manage.ModRollback.rollback(plan, !wholeBatch);
             if (wholeBatch) com.gummer.launcher.manage.ModRollback.batchDone(instance);
+            com.gummer.launcher.manage.UpdateBadges.recheck(instance, null);
             changed = true;
             fillMods();
             refreshBatchBack();
@@ -2673,7 +2681,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                     boolean changed = false;
                     for (ModRow r : rows) {
                         if (!modRows.contains(r)) continue;
-                        com.gummer.launcher.manage.ModUpdates.Update u = m.get(r.mod.file);
+                        com.gummer.launcher.manage.ModUpdates.Update u = com.gummer.launcher.manage.ModLock.locked(r.mod.file) ? null : m.get(r.mod.file); // замкнули, поки перевірялось
                         if (u == null) {
                             // 01.12.2026: позначене з кешу оновлення вже поставлено чи відкликано: позначку прибрати
                             if (pendingUpdates.remove(r) != null) changed |= r.clearUpdate();
@@ -3117,6 +3125,64 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
 
         private JLabel update;
 
+        /** 24.12.2026: «Не оновлювати цей мод» / «Знову оновлювати» і позначка із замочком біля назви ({@link com.gummer.launcher.manage.ModLock}). */
+        private JLabel lockLink, lockTag;
+
+        void offerLock() {
+            lockLink = new JLabel();
+            lockLink.setFont(lockLink.getFont().deriveFont(12f));
+            lockLink.setForeground(pal.accent);
+            lockLink.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            lockLink.addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseClicked(MouseEvent e) {
+                    toggleLock();
+                }
+            });
+            meta.add(lockLink, meta.getComponentCount() - 1); // перед «Видалити»
+            paintLock(com.gummer.launcher.manage.ModLock.locked(mod.file));
+        }
+
+        private void paintLock(boolean on) {
+            lockLink.setText(tr(on ? "mods.lock.undo" : "mods.lock.set"));
+            lockLink.setToolTipText(tr(on ? "mods.lock.undoTip" : "mods.lock.setTip"));
+            if (on && lockTag == null) {
+                lockTag = tag(tr("mods.lock.tag"), pal.text2);
+                lockTag.setIcon(new FunIcon(FunIcon.Kind.LOCK, 12));
+                lockTag.setIconTextGap(4);
+                lockTag.setToolTipText(tr("mods.lock.tagTip"));
+                sideLine.add(lockTag);
+            } else if (!on && lockTag != null) {
+                sideLine.remove(lockTag);
+                lockTag = null;
+            }
+            revalidate();
+            repaint();
+        }
+
+        private void toggleLock() {
+            final boolean on = !com.gummer.launcher.manage.ModLock.locked(mod.file);
+            try {
+                com.gummer.launcher.manage.ModLock.set(mod.file, on);
+            } catch (IOException ex) {
+                SwingHelper.showErrorDialog(InstanceManageDialog.this, tr("mods.lock.failed", String.valueOf(ex.getMessage())), tr("errorTitle"), ex);
+                return;
+            }
+            changed = true;
+            paintLock(on);
+            if (on) {
+                if (pendingUpdates.remove(this) != null) {
+                    clearUpdate();
+                    showUpdateAll();
+                }
+                if (modsUpdatesOnly()) filterMods();
+            } else {
+                loadUpdates(); // нова версія мода з'явиться одразу, якщо вона є
+            }
+            com.gummer.launcher.manage.UpdateBadges.recheck(instance, null);
+            toast(tr(on ? "mods.lock.done" : "mods.lock.undone", info.name));
+        }
+
         /** 01.12.2026: свіжа перевірка не підтвердила оновлення, позначене з кешу. true, якщо рядок змінився. */
         boolean clearUpdate() {
             if (update == null) return false;
@@ -3270,6 +3336,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                     JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return;
             try {
                 boolean trash = false;
+                com.gummer.launcher.manage.ModLock.forget(mod.file);
                 try {
                     if (Desktop.isDesktopSupported()) {
                         Object ok = Desktop.class.getMethod("moveToTrash", java.io.File.class).invoke(Desktop.getDesktop(), mod.file);

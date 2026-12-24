@@ -738,6 +738,7 @@ public final class UiPlace {
             f.setFace(st == null ? com.gummer.launcher.swing.UiFace.Face.PLAIN : new com.gummer.launcher.swing.UiFace.Face(
                     faceImage(st.img), !whole && !st.noText, !whole && !st.noFrame, !whole && !st.noBack, st.tx, st.ty, st.ts, st.tc, st.tf, st.backAlpha()));
             if (f instanceof JComponent) {
+                ((JComponent) f).putClientProperty(com.gummer.launcher.swing.UiFace.BARE, st != null && (st.img != null || st.noBack || st.backAlpha() < .6f) ? Boolean.TRUE : null);
                 ((JComponent) f).putClientProperty(com.gummer.launcher.swing.UiFace.KIND, b == null || "launch".equals(s.id) ? null
                         : glass ? com.gummer.launcher.swing.UiFace.SLOT : com.gummer.launcher.swing.UiFace.FLAT);
                 double z = b == null ? 1.0 : host.zoomOf(s.id);

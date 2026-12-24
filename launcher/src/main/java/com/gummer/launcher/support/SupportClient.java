@@ -33,6 +33,8 @@ import java.util.UUID;
 public class SupportClient {
 
     private static final int TIMEOUT_MS = 20000;
+    /** Відповідь на файли: сервер зберігає їх до того, як відповість. */
+    private static final int FILES_TIMEOUT_MS = 90000;
 
     private final String base;
     private final ObjectMapper mapper = Json.newMapper();
@@ -81,16 +83,16 @@ public class SupportClient {
         json("POST", messagesPath(sourceId, conversationId), body);
     }
 
-    /** Повідомлення з файлами (лог). Кожен файл: ім'я -> вміст. */
+    /** Повідомлення з файлами (лог, 24.12.2026: і скріншоти). Кожен файл: ім'я -> вміст; {@code content} може бути порожнім. */
     public void sendFiles(String sourceId, int conversationId, String content, List<Map.Entry<String, byte[]>> files) throws IOException {
         String boundary = "----GummerCraft" + UUID.randomUUID().toString().replace("-", "");
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        part(out, boundary, "content", null, content.getBytes(StandardCharsets.UTF_8));
+        if (!content.isEmpty()) part(out, boundary, "content", null, content.getBytes(StandardCharsets.UTF_8));
         for (Map.Entry<String, byte[]> f : files) {
             part(out, boundary, "attachments[]", f.getKey(), f.getValue());
         }
         out.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
-        request("POST", messagesPath(sourceId, conversationId), out.toByteArray(), "multipart/form-data; boundary=" + boundary);
+        request("POST", messagesPath(sourceId, conversationId), out.toByteArray(), "multipart/form-data; boundary=" + boundary, FILES_TIMEOUT_MS);
     }
 
     /** Останні повідомлення розмови (гравця і адмінів, без нотаток), від старих до нових. */
@@ -149,11 +151,15 @@ public class SupportClient {
     }
 
     private byte[] request(String method, String path, byte[] body, String contentType) throws IOException {
+        return request(method, path, body, contentType, TIMEOUT_MS);
+    }
+
+    private byte[] request(String method, String path, byte[] body, String contentType, int readTimeout) throws IOException {
         TrustedTls.install();
         HttpURLConnection conn = (HttpURLConnection) new URL(base + path).openConnection();
         try {
             conn.setConnectTimeout(TIMEOUT_MS);
-            conn.setReadTimeout(TIMEOUT_MS);
+            conn.setReadTimeout(readTimeout);
             conn.setUseCaches(false);
             conn.setRequestProperty("User-Agent", LauncherUa.USER_AGENT);
             conn.setRequestProperty("Accept", "application/json");
@@ -188,13 +194,34 @@ public class SupportClient {
         StringBuilder h = new StringBuilder("--").append(boundary).append("\r\n")
                 .append("Content-Disposition: form-data; name=\"").append(name).append('"');
         if (filename != null) {
-            h.append("; filename=\"").append(filename.replace("\"", "")).append('"').append("\r\n")
-                    .append("Content-Type: text/plain; charset=utf-8");
+            String image = imageType(data);
+            h.append("; filename=\"").append(filename.replaceAll("[\"\\\\\\p{Cntrl}]", "")).append('"').append("\r\n")
+                    .append("Content-Type: ").append(image != null ? image : "text/plain; charset=utf-8");
         }
         h.append("\r\n\r\n");
         out.write(h.toString().getBytes(StandardCharsets.UTF_8));
         out.write(data);
         out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * 24.12.2026: тип картинки за першими байтами (назва буває не тією) або null. Chatwoot показує картинку в розмові лише з
+     * правильним типом, інакше це файл для завантаження.
+     */
+    public static String imageType(byte[] b) {
+        if (starts(b, 0, 0x89, 'P', 'N', 'G')) return "image/png";
+        if (starts(b, 0, 0xFF, 0xD8, 0xFF)) return "image/jpeg";
+        if (starts(b, 0, 'R', 'I', 'F', 'F') && starts(b, 8, 'W', 'E', 'B', 'P')) return "image/webp";
+        if (starts(b, 0, 'G', 'I', 'F', '8')) return "image/gif";
+        // «BM» буває і на початку тексту: ще розмір заголовка (4 байти з 14-го, перший з них 12..124)
+        if (starts(b, 0, 'B', 'M') && b.length > 18 && b[14] >= 12 && b[15] == 0 && b[16] == 0 && b[17] == 0) return "image/bmp";
+        return null;
+    }
+
+    private static boolean starts(byte[] b, int at, int... want) {
+        if (b == null || b.length < at + want.length) return false;
+        for (int i = 0; i < want.length; i++) if ((b[at + i] & 0xFF) != want[i]) return false;
+        return true;
     }
 
     private static byte[] readAll(InputStream in) throws IOException {

@@ -593,8 +593,23 @@ public final class HorizonMods {
         JsonNode rec = installed.get(p.id);
         if (rec == null) return v == null || c.revoked(p.id, v.sha256) != null ? State.REVOKED : State.INSTALL;
         if (c.revoked(p.id, rec.path("sha256").asText()) != null) return State.REVOKED;
+        if (locked(rec)) return State.INSTALLED;
         if (v != null && !v.sha256.equals(rec.path("sha256").asText()) && c.revoked(p.id, v.sha256) == null) return State.UPDATE;
         return State.INSTALLED;
+    }
+
+    /** 24.12.2026: «Не оновлювати цей мод»: ні «Оновити все», ні оновлення перед запуском його не чіпають. */
+    public static boolean locked(JsonNode rec) {
+        return rec != null && rec.path("locked").asBoolean(false);
+    }
+
+    public static synchronized void lock(File game, String id, boolean on) throws IOException {
+        JsonNode rec = installed(game).get(id);
+        if (!(rec instanceof ObjectNode)) return;
+        if (on) ((ObjectNode) rec).put("locked", true);
+        else ((ObjectNode) rec).remove("locked");
+        writeRecord(game, id, rec);
+        log.info("Horizon mods: " + id + (on ? " locked" : " unlocked") + " for updates");
     }
 
     /**
@@ -647,6 +662,7 @@ public final class HorizonMods {
             rec.put("sha256", v.sha256);
             rec.put("file", name);
             rec.put("signed", p.signed());
+            if (locked(old)) rec.put("locked", true);
             writeRecord(game, p.id, rec);
             log.info("Horizon mods: " + p.id + " " + v.version + " installed into " + target + (p.signed() ? " (author's signature OK)" : " (unsigned)"));
             return v;

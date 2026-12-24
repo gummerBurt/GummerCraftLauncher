@@ -157,7 +157,12 @@ public final class Pacer {
                     if (canvas.isShowing() && canvas.getWidth() > 0 && canvas.getHeight() > 0) {
                         long p0 = System.nanoTime();
                         final java.awt.Rectangle r = area != null ? area.get() : new java.awt.Rectangle(0, 0, canvas.getWidth(), canvas.getHeight());
-                        Stills.frame(() -> canvas.paintImmediately(r));
+                        javax.swing.JRootPane root = SwingUtilities.getRootPane(canvas);
+                        if (root != null && canvas != root.getLayeredPane() && canvas != root && !SwingUtilities.isDescendingFrom(canvas, root.getContentPane())) {
+                            Ahead.over(canvas, () -> Stills.frame(() -> canvas.paintImmediately(r)));
+                        } else {
+                            Stills.frame(() -> canvas.paintImmediately(r));
+                        }
                         long d = System.nanoTime() - p0;
                         paint[0] += d;
                         paint[1] = Math.max(paint[1], d);

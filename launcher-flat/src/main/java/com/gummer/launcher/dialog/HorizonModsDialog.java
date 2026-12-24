@@ -499,7 +499,8 @@ public final class HorizonModsDialog {
         JLabel m = new JLabel(meta.toString());
         m.setFont(m.getFont().deriveFont(12f));
         m.setForeground(revoked != null ? new Color(0xEF5A50) : pal.text3);
-        card.add(m, "wmin 0");
+        if (rec == null || revoked != null) card.add(m, "wmin 0");
+        else card.add(withLock(m, p, rec), "wmin 0");
         // 14.12.2026: гра відхилила мод на останньому запуску (старий API модів Horizon); причину англійською видно в підказці
         // 16.12.2026 (тікет #453): і те саме наперед, без запуску гри, для всіх модів каталогу
         if (p.kind == HorizonMods.Kind.MOD) {
@@ -509,6 +510,40 @@ public final class HorizonModsDialog {
             note(r, p);
         }
         return card;
+    }
+
+    /** 24.12.2026: «Не оновлювати цей мод» / «Знову оновлювати» у встановленого, замкнений із замочком. */
+    private JPanel withLock(JLabel m, final HorizonMods.Project p, JsonNode rec) {
+        final boolean on = HorizonMods.locked(rec);
+        JPanel line = new JPanel(new MigLayout("insets 0, gap 10", "[]", "[]"));
+        line.setOpaque(false);
+        if (on) {
+            m.setIcon(new FunIcon(FunIcon.Kind.LOCK, 13));
+            m.setIconTextGap(5);
+            m.setToolTipText(tr("mods.lock.tagTip"));
+        }
+        line.add(m, "wmin 0");
+        final JLabel link = hand(new JLabel(tr(on ? "mods.lock.undo" : "hmods.lock." + p.kind.name().toLowerCase(Locale.ROOT))));
+        link.setFont(link.getFont().deriveFont(12f));
+        link.setForeground(LookTheme.palette().accent);
+        link.setToolTipText(tr(on ? "mods.lock.undoTip" : "hmods.lock.tip"));
+        link.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (busy) return;
+                try {
+                    HorizonMods.lock(game, p.id, !on);
+                    installed = HorizonMods.installed(game);
+                    fill();
+                    status.setText(tr(on ? "mods.lock.undone" : "mods.lock.done", p.name));
+                } catch (IOException ex) {
+                    log.log(Level.INFO, "Horizon mods: lock " + p.id, ex);
+                    JOptionPane.showMessageDialog(d, tr("mods.lock.failed", ex.getMessage()), tr("hmods.windowTitle"), JOptionPane.WARNING_MESSAGE);
+                }
+            }
+        });
+        line.add(link);
+        return line;
     }
 
     /** 14.12.2026 (гаммер: «стрілочка не стає пальчиком коли наводиш на кнопки»): курсор-палець на кнопках вікна. */

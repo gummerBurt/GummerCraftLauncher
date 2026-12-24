@@ -161,6 +161,7 @@ public final class ModRollback {
             e.put("time", System.currentTimeMillis());
             if (projectId != null) e.put("project", projectId);
             write(modsDir, a);
+            ModLock.renamed(modsDir, old.getName(), newName);
             return true;
         } catch (IOException | RuntimeException e) {
             log.info("Mod rollback: could not keep " + old.getName() + ": " + e);
@@ -239,6 +240,7 @@ public final class ModRollback {
         Files.move(en.prev.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
         if (!target.equals(en.current)) Files.deleteIfExists(en.current.toPath());
         write(modsDir, a);
+        ModLock.renamed(modsDir, en.current.getName(), prevName);
         if (en.projectId != null) ModrinthBrowse.record(modsDir, en.projectId, prevName);
         log.info("Mod rolled back: " + en.current.getName() + " -> " + target.getName());
         return target;
@@ -381,13 +383,23 @@ public final class ModRollback {
 
     /** Відкотити все з плану. Повертає «Sodium 0.9.4 → 0.9.2» по кожному; що не вдалось, у журналі. */
     public static List<String> rollback(Plan plan) throws IOException {
+        return rollback(plan, false);
+    }
+
+    /**
+     * 24.12.2026: {@code lock}: гравець повернув саме ці моди, тож далі їх не оновлювати ({@link ModLock}), інакше наступне
+     * «Оновити все» затерло б повернуте. Набір після «Оновити все» повертається без замків: винний мод там невідомий, і
+     * замок на всіх лишив би збірку без оновлень.
+     */
+    public static List<String> rollback(Plan plan, boolean lock) throws IOException {
         List<String> done = new ArrayList<String>();
         IOException first = null;
         for (Entry e : plan.entries) {
             String now = ModInfo.of(e.current).version;
             String title = e.title();
             try {
-                rollback(e);
+                File back = rollback(e);
+                if (lock) ModLock.set(back, true);
                 done.add(title.replaceFirst(" [^ ]+$", "") + " " + (now != null ? now : "?") + " → " + e.shownVersion());
             } catch (IOException ex) {
                 log.info("Mod rollback failed: " + e.current.getName() + ": " + ex);

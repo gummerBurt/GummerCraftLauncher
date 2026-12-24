@@ -250,12 +250,12 @@ public final class FriendNotices {
         final boolean said = !s.mineNew.isEmpty(), likes = s.mineLikes != null && s.mineLikes.count > 0;
         if (!said && !likes) return;
         String who = s.me.toLowerCase() + "/";
-        boolean fresh = said && mineShown.add(who + s.mineTopPub + "/" + s.mineTopShot + "/" + s.mineTopWall);
+        boolean fresh = said && mineShown.add(who + s.mineTopPub + "/" + s.mineTopShot + "/" + s.mineTopWall + "/" + s.mineTopWallSaid);
         boolean sum = likes && mineShown.add(who + "likes/" + s.now / 43200);
         if (!fresh && !sum) return;
         if (fresh && NotifyPrefs.on(NotifyPrefs.COMMENTS)) {
             for (final Friends.Mine m : s.mineNew) {
-                String head = "pub".equals(m.kind) ? tr("notify.commentPub", m.title) : tr("shot".equals(m.kind) ? "notify.commentShot" : "notify.commentWall");
+                String head = "pub".equals(m.kind) ? tr("notify.commentPub", m.title) : "wallc".equals(m.kind) ? tr("notify.commentWallPost", m.title) : tr("shot".equals(m.kind) ? "notify.commentShot" : "notify.commentWall");
                 String text = m.nick + ": " + (m.text.length() > 140 ? m.text.substring(0, 140) + "…" : m.text);
                 ChatNotices.show(FunIcon.Kind.CHAT, head, m.count > 1 ? text + " " + tr("notify.commentMore", m.count - 1) : text, mineAct(m.kind, m.ref, s.me));
             }
@@ -266,14 +266,14 @@ public final class FriendNotices {
             Toasts.news(FunIcon.Kind.HEART, tr("notify.likesTitle"), text, "likes:" + mineAct(l.kind, l.ref, s.me));
         }
         CommunityDock.background(() -> {
-            com.gummer.launcher.account.Hub.seen(fresh ? s.mineTopPub : 0, fresh ? s.mineTopShot : 0, fresh ? s.mineTopWall : 0, sum);
+            com.gummer.launcher.account.Hub.seen(fresh ? s.mineTopPub : 0, fresh ? s.mineTopShot : 0, fresh ? s.mineTopWall : 0, fresh ? s.mineTopWallSaid : 0, sum);
             return null;
         }, r -> {
         }, ex -> log.log(Level.FINE, "Could not mark comments as seen", ex));
     }
 
     private static String mineAct(String kind, String ref, String me) {
-        return "pub".equals(kind) ? "pub:" + ref : "shot".equals(kind) ? "shot:" + ref : "wall:" + me;
+        return "pub".equals(kind) ? "pub:" + ref : "shot".equals(kind) ? "shot:" + ref : "wall:" + ("wallc".equals(kind) && !ref.isEmpty() ? ref : me);
     }
 
     /** Запрошення в паті, для яких картку вже показано (id паті і час запрошення -> картка). */
@@ -303,6 +303,12 @@ public final class FriendNotices {
         }
     }
 
+    private static void said(Friend f) {
+        if (!NotifyPrefs.on(NotifyPrefs.MESSAGE) || CommunityDock.reading(f.nick)) return;
+        String text = f.lastText.isEmpty() || f.lastMine ? tr("notify.message", f.unread) : BuildShare.plain(f.lastText);
+        ChatNotices.show(FunIcon.Kind.CHAT, tr("notify.messageTitle", f.nick), text.length() > 140 ? text.substring(0, 140) + "…" : text, "dm:" + f.nick);
+    }
+
     private static void diff(State old, State s) {
         forum(old, s);
         // автор картки «Шукаю гравців» пустив мене: я вже в його паті, хоч у паті ніхто не кликав
@@ -324,15 +330,19 @@ public final class FriendNotices {
         }
         Map<String, Friend> before = new HashMap<String, Friend>();
         for (Friend f : old.friends) before.put(f.nick.toLowerCase(), f);
+        // 24.12.2026: розмова з модератором чи модератора: не друг, тож попереднього стану може не бути зовсім
+        Map<String, Integer> read = new HashMap<String, Integer>();
+        for (Friend f : old.former) read.put(f.nick.toLowerCase(), f.unread);
+        for (Friend f : s.former) {
+            Integer b = read.get(f.nick.toLowerCase());
+            if (f.write && f.unread > (b == null ? 0 : b)) said(f);
+        }
         for (Friend f : s.friends) {
             Friend b = before.get(f.nick.toLowerCase());
             if (b == null) continue;
             // 18.12.2026: лаунчер згорнутий чи йде гра: сповіщення Windows (ChatNotices), інакше картка як раніше
             // 22.12.2026: у картці одразу текст, а не лише «1 повідомлення»; розмова, що зараз на екрані, без сповіщення
-            if (f.unread > b.unread && NotifyPrefs.on(NotifyPrefs.MESSAGE) && !CommunityDock.reading(f.nick)) {
-                String text = f.lastText.isEmpty() || f.lastMine ? tr("notify.message", f.unread) : BuildShare.plain(f.lastText);
-                ChatNotices.show(FunIcon.Kind.CHAT, tr("notify.messageTitle", f.nick), text.length() > 140 ? text.substring(0, 140) + "…" : text, "dm:" + f.nick);
-            }
+            if (f.unread > b.unread) said(f);
             if (f.world != null && b.world == null && NotifyPrefs.on(NotifyPrefs.WORLD) && !FriendWait.watching(f.nick) && !asked(s, f.nick)) {
                 // 30.11.2026 (власник: «адреса другу може надсилатись автоматично?»): якщо ця збірка друга в мене вже є
                 // (з минулого запрошення), клік по картці одразу запускає гру і заходить у світ, без вкладки «Друзі»
@@ -368,7 +378,7 @@ public final class FriendNotices {
         StringBuilder now = new StringBuilder(me).append('|');
         for (Request r : s.incoming) now.append("r:").append(r.nick.toLowerCase()).append(',');
         for (Invite i : s.invitesIn) if (!i.accepted()) now.append("i:").append(i.id).append(',');
-        for (Friend f : s.friends) if (f.unread > 0) now.append("m:").append(f.nick.toLowerCase()).append(':').append(f.unread).append(',');
+        for (Friend f : s.talks()) if (f.unread > 0) now.append("m:").append(f.nick.toLowerCase()).append(':').append(f.unread).append(',');
         String saved = com.gummer.launcher.prefs.LauncherPrefs.getString(AWAY_SEEN, "");
         if (!now.toString().equals(saved)) com.gummer.launcher.prefs.LauncherPrefs.set(AWAY_SEEN, now.toString());
         if (!first || !NotifyPrefs.on(NotifyPrefs.AWAY)) return;
@@ -392,7 +402,7 @@ public final class FriendNotices {
         if (NotifyPrefs.on(NotifyPrefs.REQUEST)) for (Request r : s.incoming) if (!seen.contains("r:" + r.nick.toLowerCase())) req++;
         if (NotifyPrefs.on(NotifyPrefs.INVITE)) for (Invite i : s.invitesIn) if (!i.accepted() && !seen.contains("i:" + i.id)) inv++;
         if (NotifyPrefs.on(NotifyPrefs.MESSAGE)) {
-            for (Friend f : s.friends) {
+            for (Friend f : s.talks()) {
                 Integer was = seenUnread.get(f.nick.toLowerCase());
                 msg += Math.max(0, f.unread - (was == null ? 0 : was));
             }

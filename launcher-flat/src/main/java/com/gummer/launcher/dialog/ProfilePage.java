@@ -136,8 +136,13 @@ final class ProfilePage extends JPanel {
         repaint();
     }
 
-    private String back() {
+    String back() {
         return com.gummer.launcher.account.Cosmetics.of(nick, com.gummer.launcher.account.Cosmetics.BG);
+    }
+
+    /** Прикраси гравця змінились: картка міняє лише те, що стало іншим. */
+    void dress() {
+        card.dress();
     }
 
     /** У гравця є фон сторінки (Cosmetics). */
@@ -704,6 +709,11 @@ final class ProfilePage extends JPanel {
     private JPanel posts;
     private String wallWhy;
     private final java.util.Map<Long, JPanel> rows = new java.util.HashMap<Long, JPanel>();
+    /** Під якими записами поле коментаря відкрите (недописане лишається) і де показано всі коментарі. */
+    private final java.util.Map<Long, ChatInput> replies = new java.util.HashMap<Long, ChatInput>();
+    private final java.util.Set<Long> unfolded = new java.util.HashSet<Long>();
+    /** Скільки останніх коментарів видно одразу. */
+    private static final int SAID = 3;
 
     /** Поле вводу і вже показані записи залишаються на місці, додаються чи зникають лише самі записи. */
     private void wall() {
@@ -739,11 +749,17 @@ final class ProfilePage extends JPanel {
             Profile.Post p = info.wall.get(n);
             live.add(p.wid);
             JPanel row = rows.get(p.wid);
-            if (row == null) rows.put(p.wid, row = post(p));
-            else ((JLabel) row.getClientProperty("gc.when")).setText(FriendsPanel.ago(Math.max(0, info.now - p.at)));
+            // 24.12.2026: інші коментарі, інакше право писати чи відкрите поле: цей запис складається заново, решта лишається
+            StringBuilder k = new StringBuilder().append(why == null).append(replies.containsKey(p.wid)).append(unfolded.contains(p.wid)).append(p.said);
+            for (Hub.Comment c : p.comments) k.append('|').append(c.cid).append(FriendsPanel.ago(Math.max(0, info.now - c.at)));
+            if (row == null || !k.toString().equals(row.getClientProperty("gc.said"))) {
+                rows.put(p.wid, row = post(p));
+                row.putClientProperty("gc.said", k.toString());
+            } else ((JLabel) row.getClientProperty("gc.when")).setText(FriendsPanel.ago(Math.max(0, info.now - p.at)));
             posts.add(row, "wmin 0");
         }
         rows.keySet().retainAll(live);
+        replies.keySet().retainAll(live);
         if (info.wallMore) posts.add(note(tr("profile.wall.more"), ww - 28), "wmin 0");
         wallBox.revalidate();
         wallBox.repaint();
@@ -774,7 +790,9 @@ final class ProfilePage extends JPanel {
         row.putClientProperty("gc.when", when);
         head.add(when);
         row.add(head, "wrap, wmin 0");
-        row.add(body(p.text, ww - 28 - 20 - 44), "wmin 0");
+        row.add(body(p.text, ww - 28 - 20 - 44), "wrap, wmin 0");
+        JComponent talk = talk(p, ww - 28 - 20 - 44);
+        if (talk != null) row.add(talk, "skip 1, wmin 0, gaptop 4");
         final JPopupMenu m = postMenu(p);
         if (m.getComponentCount() > 0) {
             MouseAdapter ma = new MouseAdapter() {
@@ -784,9 +802,113 @@ final class ProfilePage extends JPanel {
                 }
             };
             row.addMouseListener(ma);
-            for (Component x : row.getComponents()) x.addMouseListener(ma);
+            for (Component x : row.getComponents()) if (x != talk) x.addMouseListener(ma);
         }
         return row;
+    }
+
+    /** 24.12.2026 (гаммер: «додай коментарі до написів на стінах»): останні коментарі, кнопка і поле вводу під записом. */
+    private JComponent talk(final Profile.Post p, int w) {
+        final boolean may = wallWhy == null;
+        if (p.comments.isEmpty() && !may) return null;
+        JPanel c = new JPanel(new MigLayout("insets 0, wrap 1, fillx, gap 0 5", "[0:0:,grow,fill]", ""));
+        c.setOpaque(false);
+        int from = unfolded.contains(p.wid) ? 0 : Math.max(0, p.comments.size() - SAID);
+        if (from > 0) {
+            c.add(small(tr("profile.wall.allComments", p.said), () -> {
+                unfolded.add(p.wid);
+                wall();
+            }), "growx 0, wmin 0");
+        }
+        for (Hub.Comment x : p.comments.subList(from, p.comments.size())) c.add(said(x, w), "wmin 0");
+        if (!may) return c;
+        final ChatInput in = replies.get(p.wid);
+        if (in == null) {
+            c.add(small(tr("profile.wall.comment"), () -> {
+                final ChatInput fresh = new ChatInput(tr("community.hub.commentHint"), Profile.WALL, () -> reply(p.wid));
+                replies.put(p.wid, fresh);
+                wall();
+                SwingUtilities.invokeLater(() -> {
+                    fresh.area.requestFocusInWindow();
+                    fresh.scrollRectToVisible(new Rectangle(0, 0, fresh.getWidth(), fresh.getHeight() + 12));
+                });
+            }), "growx 0, wmin 0");
+        } else {
+            JPanel say = new JPanel(new BorderLayout(6, 0));
+            say.setOpaque(false);
+            say.add(in, BorderLayout.CENTER);
+            JPanel low = new JPanel(new BorderLayout());
+            low.setOpaque(false);
+            low.add(new DockUi.Round(new FunIcon(FunIcon.Kind.SEND, 16), 34, LookTheme.palette().accent, tr("community.send"), null, () -> reply(p.wid)), BorderLayout.SOUTH);
+            say.add(low, BorderLayout.EAST);
+            c.add(say, "wmin 0");
+        }
+        return c;
+    }
+
+    private static JButton small(String text, final Runnable r) {
+        JButton b = CommunityDock.flat(new JButton(text));
+        b.setFont(b.getFont().deriveFont(Font.BOLD, 12f));
+        b.setForeground(LookTheme.palette().accentText);
+        b.setMargin(new Insets(1, 0, 1, 0));
+        b.setHorizontalAlignment(SwingConstants.LEFT);
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.addActionListener(e -> r.run());
+        return b;
+    }
+
+    /** Коментар під записом: кошик (свій, на своїй стіні, модератор) або прапорець для скарги. */
+    private JPanel said(final Hub.Comment x, int w) {
+        JPanel r = new JPanel(new MigLayout("insets 0, gap 8 0, fillx", "[][0:0:,grow,fill][pref!]", "[]0[]"));
+        r.setOpaque(false);
+        AccountUi.Face face = new AccountUi.Face(new AccountUi.Avatar(x.by.nick, 24, null, false, x.by.uuid, x.by.avatar), () -> host.open(x.by.nick));
+        r.add(face, "spany 2, aligny top, gaptop 2, " + face.at());
+        JPanel head = new JPanel(new MigLayout("insets 0, gap 8 0", "[][grow]", "[]"));
+        head.setOpaque(false);
+        JLabel who = DockUi.plain(x.by.nick, 12.5f, true, ProfileBadges.nickColor(x.by.badges, LookTheme.palette().text));
+        click(who, () -> host.open(x.by.nick));
+        head.add(who);
+        head.add(DockUi.plain(FriendsPanel.ago(Math.max(0, info.now - x.at)), 11f, false, LookTheme.palette().text3));
+        r.add(head, "wmin 0");
+        final boolean may = x.by.mine() || own || PlayerCard.isMod();
+        JButton b = CommunityDock.flat(new JButton(new FunIcon(may ? FunIcon.Kind.TRASH : FunIcon.Kind.FLAG, 14)));
+        b.setMargin(new Insets(0, 2, 0, 2));
+        b.setToolTipText(tr(may ? "community.hub.commentDelete" : "community.menu.report"));
+        b.addActionListener(e -> {
+            if (!CommunityDock.needLogin()) return;
+            if (!may) {
+                report(tr("community.report.titleMsg", x.by.nick), why -> Profile.reportComment(x.cid, why));
+                return;
+            }
+            if (JOptionPane.showConfirmDialog(host.window(), tr("community.hub.commentDeleteAsk"), tr("community.hub.commentDelete"),
+                    JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE) != JOptionPane.YES_OPTION) return;
+            CommunityDock.background(() -> {
+                Profile.deleteComment(x.cid);
+                return null;
+            }, v -> load(), CommunityDock::toastError);
+        });
+        r.add(b, "wrap");
+        r.add(DockUi.fixed(KidUi.said(x.text, 13f, false), w - 32), "spanx 2, wmin 0");
+        return r;
+    }
+
+    private void reply(final long wid) {
+        final ChatInput in = replies.get(wid);
+        if (sending || in == null) return;
+        final String text = in.area.getText().trim();
+        if (text.isEmpty()) return;
+        sending = true;
+        CommunityDock.background(() -> {
+            Profile.comment(wid, text);
+            return null;
+        }, r -> {
+            sending = false;
+            replies.remove(wid);
+            load();
+        }, ex -> {
+            sending = false;
+            CommunityDock.toastError(ex);
+        });
     }
 
     private JPopupMenu postMenu(final Profile.Post p) {

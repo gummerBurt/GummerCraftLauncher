@@ -94,6 +94,16 @@ public final class ScreenGuard {
         });
     }
 
+    /** Вікно зараз переходить на інший монітор: нічого нового у відеопам'яті не створювати. */
+    static boolean moving() {
+        return !away.isEmpty();
+    }
+
+    /** Чи виводить Java вікна через Direct3D насправді (властивість d3d.onscreen=false ставить FlatLaf запізно і ні на що не впливає). */
+    static String state() {
+        return unsafe == null || base == null ? "?" : String.valueOf(onScreen());
+    }
+
     private static boolean onScreen() {
         return unsafe.getBooleanVolatile(base, offset);
     }

@@ -19,7 +19,7 @@ import java.util.List;
  * продовжується те, що робить анімація Windows (вона теж розтягує старий кадр), і замість стрибка вигляд перетікає.
  * Малі зміни (перетягування краю) без цього. Миша проходить крізь шар (у нього немає слухачів).</p>
  */
-public class MorphRootPane extends JRootPane {
+public class MorphRootPane extends JRootPane implements OnePaint.Live {
 
     private static final int MS = 220;
     private static final double BIG = 0.08;
@@ -125,6 +125,7 @@ public class MorphRootPane extends JRootPane {
      */
     @Override
     public void paint(Graphics g) {
+        live = OnePaint.fraction(this, g, live);
         Window w = SwingUtilities.getWindowAncestor(this);
         if (w instanceof RootPaneContainer && w.isShowing() && ((RootPaneContainer) w).getRootPane() == this) {
             Insets in = w.getInsets();
@@ -148,6 +149,14 @@ public class MorphRootPane extends JRootPane {
         }
         super.paint(g);
     }
+
+    /** Частка пікселя, з якою Swing малює це вікно; null: ще не малював. */
+    @Override
+    public double[] fraction() {
+        return live;
+    }
+
+    private double[] live;
 
     @Override
     public void doLayout() {

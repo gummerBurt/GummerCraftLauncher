@@ -208,6 +208,10 @@ public final class ModVersionFix {
                     continue;
                 }
             }
+            if (!ModLock.allow(p.file)) {
+                if (!force) AutoFixLog.decline(instance, p.dep, p.need);
+                continue;
+            }
             try {
                 List<String> missing = new ArrayList<String>(), conflicts = new ArrayList<String>();
                 File nf = ModUpdates.apply(u, game, loaders, missing, conflicts, p.need);

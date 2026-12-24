@@ -36,6 +36,25 @@ public abstract class Ahead {
     private Object key;
     private final Timer idle = new Timer(IDLE_MS, e -> prepare());
 
+    /** Те, що зараз малює само себе в шарі над вікном ({@link #over}). */
+    private static JComponent upper;
+
+    /**
+     * 24.12.2026 (гаммер: «лаунчер почав трохи лагати після різдвяних прикрас»): Swing малює сніжинку разом з усім, що під
+     * нею, і готові знімки вважали вікно зміненим: повне зняття кілька разів на секунду, а на клік знімка однаково не
+     * було. Під тим, що рухається в шарі над вікном, нічого не змінилось. {@code run} малює {@code c} одразу
+     * (paintImmediately); справжні зміни вікна Swing домалює сам і вже без цієї позначки.
+     */
+    public static void over(JComponent c, Runnable run) {
+        JComponent was = upper;
+        upper = c;
+        try {
+            run.run();
+        } finally {
+            upper = was;
+        }
+    }
+
     protected Ahead(JComponent c) {
         this.c = c;
         idle.setRepeats(false);
@@ -59,6 +78,7 @@ public abstract class Ahead {
 
     /** Компонент щойно малювався наживо. */
     public void painted(Graphics g) {
+        if (upper != null && upper != c && !SwingUtilities.isDescendingFrom(upper, c)) return;
         Rectangle r = g.getClipBounds();
         Rectangle whole = new Rectangle(0, 0, c.getWidth(), c.getHeight());
         r = r == null ? whole : r.intersection(whole);
@@ -86,12 +106,28 @@ public abstract class Ahead {
             }
         }
         dirty.add(r);
-        if (dirty.size() > 12) {
-            Rectangle u = new Rectangle(dirty.get(0));
-            for (Rectangle k : dirty) u.add(k);
-            dirty.clear();
-            dirty.add(u);
+        if (dirty.size() > 12) few(dirty);
+    }
+
+    /**
+     * 24.12.2026: забагато шматків: злити ті два, від яких найменше зайвого. Раніше тринадцятий шматок робив з усіх один
+     * спільний прямокутник, і дрібні зміни в різних кутах вікна означали «змінилось усе».
+     */
+    static void few(List<Rectangle> l) {
+        int a = 0, b = 1;
+        long best = Long.MAX_VALUE;
+        for (int i = 0; i < l.size(); i++) {
+            for (int j = i + 1; j < l.size(); j++) {
+                Rectangle p = l.get(i), q = l.get(j), u = p.union(q);
+                long more = (long) u.width * u.height - (long) p.width * p.height - (long) q.width * q.height;
+                if (more >= best) continue;
+                best = more;
+                a = i;
+                b = j;
+            }
         }
+        Rectangle q = l.remove(b);
+        l.set(a, l.get(a).union(q));
     }
 
     /** Картинка вже не та: зняти наново, коли все стихне. */

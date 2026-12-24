@@ -164,6 +164,9 @@ public final class CompatFix {
         if (byV != null && byPid != null) {
             for (JsonNode v : listed(byPid, game, loaders, byV, false)) cands.add(new Cand(v, true));
         }
+        // 24.12.2026: спершу інші версії мода, який гравець не замикав ({@link ModLock})
+        final boolean byLocked = ModLock.locked(by.file), tLocked = ModLock.locked(target.file);
+        if (byLocked != tLocked) cands.sort((x, y) -> Boolean.compare(x.replaceBy == byLocked, y.replaceBy == byLocked));
         LoaderVersion have = LoaderVersion.ofModsDir(dir);
         ModInfo byInfo = ModInfo.of(by.file), tInfo = ModInfo.of(target.file);
         Set<String> tried = new HashSet<String>();
@@ -200,6 +203,7 @@ public final class CompatFix {
                     log.info("Compat fix: " + c.version.path("version_number").asText("?") + " does not fit: " + why);
                     continue;
                 }
+                if (!ModLock.allow(old.file)) continue;
                 String pid = c.replaceBy ? byPid : tPid;
                 String oldVersion = (c.replaceBy ? byV : tV) != null ? (c.replaceBy ? byV : tV).path("version_number").asText("") : "";
                 String fileName = primary.path("filename").asText("");
@@ -285,6 +289,8 @@ public final class CompatFix {
             log.info("Compat fix: CurseForge files unavailable: " + e.getMessage());
             return null;
         }
+        final boolean byLocked = ModLock.locked(by.file), tLocked = ModLock.locked(target.file);
+        if (byLocked != tLocked) cands.sort((x, y) -> Boolean.compare((Boolean) x[2] == byLocked, (Boolean) y[2] == byLocked));
         File dir = by.file.getParentFile();
         LoaderVersion have = LoaderVersion.ofModsDir(dir);
         ModInfo byInfo = ModInfo.of(by.file), tInfo = ModInfo.of(target.file);
@@ -309,6 +315,7 @@ public final class CompatFix {
                     log.info("Compat fix: CurseForge " + fileName + " does not fit: " + why);
                     continue;
                 }
+                if (!ModLock.allow(old.file)) continue;
                 String oldVersion = oldInfo.version != null ? oldInfo.version : "";
                 File dest = new File(dir, fileName);
                 if (!dest.equals(old.file) && dest.exists()) {

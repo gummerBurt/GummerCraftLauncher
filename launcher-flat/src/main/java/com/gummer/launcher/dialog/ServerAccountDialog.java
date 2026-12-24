@@ -97,6 +97,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
      */
     private final Runnable cacheListener = () -> SwingUtilities.invokeLater(this::fromCache);
     private JLabel headLabel;
+    private String headNick;
     private JLabel figureLabel;
     private JPanel cabinetBody;
     /** 18.12.2026: «Мій профіль» зверху кабінету, одна на вхід (кабінет перебудовується, вона лишається). */
@@ -581,6 +582,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         shell.setOpaque(false);
         JLabel head = new JLabel(new AccountUi.Avatar(login.nick, 52, null, false));
         headLabel = head;
+        headNick = login.nick;
         shownOwn = null;
         shownProfile = null;
         cabinetFailed = false;
@@ -600,7 +602,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         invite.addActionListener(e -> PeopleView.codeDialog(this)); // тут і свій код, і поле для коду друга
         // 22.12.2026 (гаммер: «Кнопка "Прикраси" мала б бути ... в аккаунт гк справа від запросити друга»)
         final JButton looks = KidUi.iconButton(LookUi.secondary(new JButton(tr("cos.title"))), FunIcon.Kind.STAR);
-        looks.addActionListener(e -> Wardrobe.open(this, this::repaint));
+        looks.addActionListener(e -> Wardrobe.open(this));
         looks.setVisible(false);
         final JButton shop = KidUi.iconButton(LookUi.secondary(new JButton(tr("shop.title"))), FunIcon.Kind.SHOP); // 23.12.2026
         shop.addActionListener(e -> Shop.open(this));
@@ -793,7 +795,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         java.awt.image.BufferedImage img = AccountCache.ownSkin();
         if (img != null && img != shownOwn) {
             shownOwn = img;
-            headLabel.setIcon(new ImageIcon(SkinRender.face(img, UIScale.scale(52))));
+            headLabel.setIcon(new AccountUi.Avatar(headNick, 52, SkinRender.face(img, 8))); // 24.12.2026: з рамкою і шапкою, як усюди
             figureLabel.setIcon(new ImageIcon(SkinRender.front(img, SkinRender.looksSlim(img), Math.max(4, UIScale.scale(5)))));
             figureLabel.setText(null);
         }
