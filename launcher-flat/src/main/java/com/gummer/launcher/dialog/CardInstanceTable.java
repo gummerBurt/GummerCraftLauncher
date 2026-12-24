@@ -85,6 +85,11 @@ public class CardInstanceTable extends InstanceTable {
                 };
         private com.gummer.launcher.swing.RowText row;
 
+        /** 23.12.2026: дітей немає, розкладати нічого, а Swing після validate кожної комірки питає у Windows, де миша (2-3 мс на кадр). */
+        @Override
+        public void validate() {
+        }
+
         @Override
         public Component getTableCellRendererComponent(JTable table, Object value, boolean sel, boolean focus, int r, int c) {
             setFont(table.getFont());

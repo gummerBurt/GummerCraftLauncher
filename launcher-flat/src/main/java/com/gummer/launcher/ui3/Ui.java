@@ -115,8 +115,13 @@ public final class Ui {
         if (text == null) return "";
         if (fm.stringWidth(text) <= width) return text;
         String dots = "…";
-        int end = text.length();
-        while (end > 0 && fm.stringWidth(text.substring(0, end) + dots) > width) end--;
+        int end = 0, over = text.length(); // 24.12.2026: поділом навпіл, а не по літері з кінця: довгі тексти у списках
+        while (over - end > 1) {
+            int mid = (end + over) >>> 1;
+            if (fm.stringWidth(text.substring(0, mid) + dots) > width) over = mid;
+            else end = mid;
+        }
+        if (end > 0 && Character.isHighSurrogate(text.charAt(end - 1))) end--; // не лишати пів емодзі
         return text.substring(0, end).trim() + dots;
     }
 }

@@ -42,7 +42,7 @@ public final class FriendPlayDialog {
      * @param switchTo вибрати іншу збірку в головному вікні (після копії на Fabric), або null
      */
     public static void open(Window owner, Launcher launcher, Instance instance, Runnable share, Consumer<String> switchTo) {
-        final JDialog d = new JDialog(owner, SharedLocale.tr("friend.title"), Dialog.ModalityType.DOCUMENT_MODAL);
+        final JDialog d = new com.gummer.launcher.look.SizedDialog(owner, SharedLocale.tr("friend.title"), Dialog.ModalityType.DOCUMENT_MODAL);
         final LookTheme.Palette pal = LookTheme.palette();
         final CardLayout cards = new CardLayout();
         final JPanel root = new JPanel(cards);

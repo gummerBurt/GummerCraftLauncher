@@ -307,7 +307,52 @@ public final class UiPlace {
     private UiLayout.Style styleOf(Slot s) {
         if (s == null || !active || s.block.getParent() != overlay) return null;
         UiLayout.Style st = now().styles.get(s.id);
-        return st == null || st.isPlain() ? null : st;
+        if (st == null || st.isPlain()) return null;
+        if (squeeze >= 1 || editing) return st;
+        return new UiLayout.Style(st.scale * squeeze, st.angle, st.color, st.w, st.h, st.img, st.noText, st.noFrame, st.noBack,
+                st.tx, st.ty, st.ts, st.tc, st.tf, st.ba);
+    }
+
+    /**
+     * 24.12.2026: у скільки разів меншають кнопки гравця, щоб усі влізли в це вікно. Їхні місця задано частками сцени, а
+     * розмір ні, тож у найменшому вікні автомати «Неонової аркади» налазили: один вискакував над рядом, «Запуск» лягав на
+     * логотип. У редакторі завжди справжній розмір.
+     */
+    private double squeeze = 1.0;
+    private static final double SQUEEZE_MIN = 0.6;
+
+    private void squeeze(Rectangle area, List<Rectangle> home) {
+        double was = squeeze;
+        squeeze = 1.0;
+        if (!editing && anyStyled()) {
+            boolean free = false;
+            for (double k = 1.0; !free && k > SQUEEZE_MIN - 0.01; k -= 0.05) {
+                squeeze = k;
+                free = !crowded(area, home);
+            }
+            if (!free) squeeze = 1.0; // не допомогло: розсуває avoid, як раніше
+        }
+        if (squeeze != was) overlay.repaint();
+    }
+
+    /** Чи налазять кнопки одна на одну, коли кожна стоїть рівно на своєму місці. */
+    private boolean crowded(Rectangle area, List<Rectangle> home) {
+        List<Rectangle> taken = new ArrayList<Rectangle>(home);
+        for (Slot s : slots) {
+            UiLayout.Spot sp = s.block.getParent() == overlay ? now().blocks.get(s.id) : null;
+            if (sp == null) continue;
+            boolean styled = styleOf(s) != null;
+            Rectangle at = styled ? UiLayout.placeFree(sp, natural(s), area, host.zoomOf(s.id)) : UiLayout.place(sp, natural(s), area, host.zoomOf(s.id));
+            if (!s.block.getSize().equals(at.getSize())) {
+                s.block.setSize(at.getSize());
+                s.block.validate();
+            }
+            Rectangle f = used(s, styled ? keepIn(s, at, area) : UiLayout.clamp(at, area));
+            if (f == null) continue;
+            if (UiLayout.hits(f, taken, 0)) return true;
+            taken.add(f);
+        }
+        return false;
     }
 
     /**
@@ -1525,6 +1570,7 @@ public final class UiPlace {
                 if (r != null) taken.add(r);
             }
         }
+        squeeze(area, taken);
         for (Slot s : slots) {
             if (s.block.getParent() != overlay) continue;
             UiLayout.Spot sp = now().blocks.get(s.id);
@@ -1568,6 +1614,37 @@ public final class UiPlace {
             s.block.setBounds(r);
             Rectangle u = used(s, r);
             if (u != null) taken.add(u);
+        }
+        partSmall(area);
+    }
+
+    /**
+     * 24.12.2026: велика кнопка не знайшла вільного місця (найменше вікно, «Зіллєварня»: котел «Запуск») і лишилась на
+     * сусідній. Тоді відходить менша: для неї місце ще є. Поки щось тягнуть у редакторі, сусіди стоять на місці.
+     */
+    private void partSmall(Rectangle area) {
+        List<Slot> own = new ArrayList<Slot>();
+        for (Slot s : slots) {
+            if (s.drag != null) return;
+            if (s.block.getParent() == overlay && used(s) != null) own.add(s);
+        }
+        own.sort(java.util.Comparator.comparingInt(s -> {
+            Rectangle u = used(s);
+            return u.width * u.height;
+        }));
+        for (Slot s : own) {
+            Rectangle u = used(s);
+            List<Rectangle> rest = new ArrayList<Rectangle>();
+            for (Slot o : slots) {
+                Rectangle v = o == s ? null : used(o);
+                if (v != null) rest.add(v);
+            }
+            if (!UiLayout.hits(u, rest, 0)) continue;
+            Rectangle to = UiLayout.avoid(u, area, rest, now().blocks.get(s.id), 0);
+            if (to.equals(u)) continue;
+            Rectangle b = s.block.getBounds();
+            b.translate(to.x - u.x, to.y - u.y);
+            s.block.setBounds(b);
         }
     }
 

@@ -74,6 +74,7 @@ public class FancyLauncher {
                 Class.forName("com.skcraft.launcher.persistence.Persistence");
                 // 28.11.2026: JNA (dwmapi, user32) для першого вікна теж у фоні
                 com.gummer.launcher.look.WinAnim.warmUp();
+                com.gummer.launcher.look.Still.warm();
             } catch (Throwable ignored) {
                 // не біда: завантажаться там, де потрібні
             }
@@ -540,6 +541,11 @@ public class FancyLauncher {
     public static void enforceUIManagerDefaults() {
         com.gummer.launcher.look.TextAA.install(); // 22.12.2026: Mac: без LCD, яке Java малює зламаним
         UIManager.getDefaults().put("SplitPane.border", BorderFactory.createEmptyBorder());
+        final java.awt.Font words = UIManager.getFont("Label.font");
+        Thread letters = new Thread(() -> com.gummer.launcher.look.TextFit.warm(words), "GummerCraft letters");
+        letters.setDaemon(true);
+        letters.setPriority(Thread.MIN_PRIORITY);
+        letters.start();
         com.gummer.launcher.look.TextFit.install(); // 22.11.2026: написи не обрізаються з масштабом Windows 125-150%
         // 19.12.2026 (тест 1.46, 61, гаммер: підказки «працює лише коли лаунчер в фокусі. Якщо в фокусі скажімо браузер -
         // не працює»): FlatLaf ставить ToolTipManager.enableToolTipMode = activeApplication, і Swing показує підказки лише

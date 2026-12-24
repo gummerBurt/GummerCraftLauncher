@@ -770,6 +770,12 @@ public final class LauncherImport implements ProgressObservable {
             // 05.12.2026 (тікет #248): json збірки TLauncher без inheritsFrom, і версією гри ставала назва «Veriti»
             // (у лозі «forge Veriti-47.4.28»). Версія з бібліотек певніша за id, що не схожий на версію гри
             if (f.libMc != null && (f.mc == null || !looksLikeGame(f.mc))) f.mc = f.libMc;
+            // 23.12.2026 (тікет #547, збірка «d8» з TLauncher): у Fabric для Minecraft 26.x бібліотеки intermediary вже немає,
+            // і версією гри знову ставала назва збірки. Точна версія записана в самому jar гри
+            if (f.mc == null || !looksLikeGame(f.mc)) {
+                String jar = jarVersion(dot, p[1]);
+                if (jar != null) f.mc = jar;
+            }
             if (f.mc == null) parseVersionId(f, p[1]);
             shared.add(f);
             out.add(finish(f));
@@ -937,6 +943,59 @@ public final class LauncherImport implements ProgressObservable {
         }
     }
 
+    /** Версія гри з {@code version.json} усередині {@code versions/<id>/<id>.jar} (є з 1.14), або null. */
+    static String jarVersion(File dot, String id) {
+        File versions = new File(dot, "versions");
+        List<String> names = new ArrayList<String>();
+        names.add(id);
+        try {
+            File j = new File(new File(versions, id), id + ".json");
+            String jar = j.isFile() ? MAPPER.readTree(j).path("jar").asText("") : "";
+            if (!jar.isEmpty()) names.add(jar);
+        } catch (IOException e) {
+            log.info("Unreadable json of " + id + ": " + e);
+        }
+        for (String n : names) {
+            File jar = new File(new File(versions, n), n + ".jar");
+            if (!jar.isFile()) continue;
+            try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(jar)) {
+                java.util.zip.ZipEntry e = z.getEntry("version.json");
+                if (e == null) continue;
+                try (java.io.InputStream in = z.getInputStream(e)) {
+                    String v = MAPPER.readTree(in).path("id").asText("").split(" ")[0]; // 1.14: «1.14 / 5dac5567e13e46bdb0c1d90aa8d8b3f7»
+                    if (looksLikeGame(v)) return v;
+                }
+            } catch (IOException e) {
+                log.info("Unreadable " + jar + ": " + e);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 23.12.2026 (тікет #547): збірку перенесли раніше, і версією гри в ній записано назву. Поки оригінал на місці,
+     * версія береться з нього і записується в збірку. Повертає версію або null.
+     */
+    public static String healVersion(com.skcraft.launcher.Instance instance) {
+        JsonNode n = MrpackPacks.info(instance);
+        if (n == null || !n.hasNonNull("importedPath") || looksLikeGame(n.path("mc").asText(""))) return null;
+        File dir = new File(n.path("importedPath").asText()), versions = dir.getParentFile();
+        if (versions == null || !"versions".equals(versions.getName()) || versions.getParentFile() == null) return null;
+        String v = jarVersion(versions.getParentFile(), dir.getName());
+        if (v == null) return null;
+        try {
+            ObjectNode o = n.deepCopy();
+            o.put("mc", v);
+            MAPPER.writerWithDefaultPrettyPrinter().writeValue(new File(instance.getDir(), MrpackPacks.INFO), o);
+            MrpackPacks.forgetInfo(instance.getDir());
+        } catch (IOException e) {
+            log.warning("Could not save the game version of " + instance.getName() + ": " + e);
+            return null;
+        }
+        log.info("Game version of " + instance.getName() + ": " + n.path("mc").asText("") + " -> " + v);
+        return v;
+    }
+
     private static final Pattern FABRIC_ID = Pattern.compile("(fabric|quilt)-loader-([0-9A-Za-z.+_-]+?)-([0-9][0-9A-Za-z.\\-]*)");
     private static final Pattern FORGE_ID = Pattern.compile("([0-9][0-9.]*)-forge-?([0-9][0-9A-Za-z.\\-]*)");
     private static final Pattern NEO_ID = Pattern.compile("neoforge-([0-9]+\\.[0-9]+\\.[0-9A-Za-z.\\-]+)");
@@ -967,7 +1026,7 @@ public final class LauncherImport implements ProgressObservable {
     }
 
     /** Схоже на версію гри: 1.20.1, 26.3, 26.3-snapshot-9, b1.7.3, a1.0.4, 23w13a. */
-    static boolean looksLikeGame(String v) {
+    public static boolean looksLikeGame(String v) {
         return v != null && v.matches("(?:[ab]?[0-9]+\\.[0-9]+(?:\\.[0-9]+)?(?:[-_][0-9A-Za-z.\\-]+)?|[0-9]{2}w[0-9]{2}[a-z])");
     }
 

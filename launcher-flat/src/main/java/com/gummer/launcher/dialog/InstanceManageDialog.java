@@ -46,7 +46,7 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  * Розділи: Загальне (назва, копія, теки, Java і пам'ять), Продуктивність (FPS: пресети і відеокарта, 24.11.2026), Імпорт/Експорт (19.11.2026: файл збірки .mrpack чи .zip,
  * імпорт з інших лаунчерів), Моди (вкл/викл, необов'язкові моди модпаку), Ресурспаки, Шейдери, Світи, Скріншоти. Файли можна перетягнути у вікно: вони копіюються в теку відкритого розділу.
  */
-public class InstanceManageDialog extends JDialog {
+public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
 
     public static final int GENERAL = 0, MODS = 1, RESOURCEPACKS = 2, SHADERS = 3, WORLDS = 4, SCREENSHOTS = 5;
     /** 19.11.2026 (власник: «Збірка - під загальне зроби вкладку "Імпорт/Експорт" і туди перенеси все з
@@ -405,6 +405,7 @@ public class InstanceManageDialog extends JDialog {
                 close.requestFocusInWindow();
                 show(current);
                 prefetchMods(); // 24.11.2026: «Моди» потім показуються одразу
+                buildAhead();
             }
         });
 
@@ -565,9 +566,37 @@ public class InstanceManageDialog extends JDialog {
         return true;
     }
 
+    /** Розділи, побудовані наперед і ще не показані: при показі картки розкладаються ще раз, як щойно побудовані. */
+    private final java.util.Set<Integer> ahead = new java.util.HashSet<Integer>();
+
+    /**
+     * 23.12.2026 (гаммер: «плавність айфона з коробки»): решта розділів будується по одному в паузах, поки вікно відкрите, і клік по
+     * розділу лише показує готове (раніше перший клік по кожному тримав 20-60 мс). «Версії» питають мережу, тож як раніше,
+     * коли відкриють.
+     */
+    private void buildAhead() {
+        final Timer t = new Timer(180, null);
+        t.addActionListener(e -> {
+            if (!isDisplayable()) {
+                t.stop();
+                return;
+            }
+            if (!isShowing() || com.gummer.launcher.look.PackPrewarm.idleMs() < 250) return;
+            for (int p : navPages) {
+                if (p == VERSIONS || pageHolders[p].getComponentCount() > 0) continue;
+                ensurePage(p);
+                ahead.add(p);
+                pageHost.validate();
+                return;
+            }
+            t.stop();
+        });
+        t.start();
+    }
+
     private void show(int page) {
         current = page;
-        boolean fresh = ensurePage(page);
+        boolean fresh = ensurePage(page) | ahead.remove(page);
         pages.show(pageHost, String.valueOf(page));
         // сторінка завжди з початку (інакше фокус у полі назви прокручував «Загальне» донизу)
         Component sp = pageHolders[page].getComponent(0);
@@ -3094,6 +3123,7 @@ public class InstanceManageDialog extends JDialog {
             sideLine.remove(update);
             update = null;
             sideLine.revalidate();
+            sideLine.repaint();
             return true;
         }
 
@@ -4826,7 +4856,8 @@ public class InstanceManageDialog extends JDialog {
         final JButton backups = LookUi.secondary(new JButton(tr("manage.worlds.backups")));
         // 16.12.2026 (гаммер: «забекапив світ, а де він - хз»): вікно всіх бекапів (цієї збірки зверху) замість меню
         backups.addActionListener(e -> WorldImportDialog.showBackups(this, launcher, instance, null, this::fillWorlds));
-        head.setLayout(new MigLayout("insets 0, gap 8, fillx", "[grow][][][][]", "[]"));
+        // 24.12.2026: на 125% ряд був на 3 px ширший за картку, і «Відкрити теку» різало справа
+        head.setLayout(new MigLayout("insets 0, gap 6, fillx", "[grow][][][][]", "[]"));
         if (host != null && !InstanceMods.packModsLocked(instance)) {
             final JButton find = LookUi.primary(new JButton(tr("manage.worlds.findMaps")));
             find.putClientProperty("FlatLaf.styleClass", null);
@@ -5143,6 +5174,7 @@ public class InstanceManageDialog extends JDialog {
         if (files == null || files.length == 0) {
             shotsGrid.add(small(tr("manage.shots.empty")), "span 3, wmin 0");
             shotsGrid.revalidate();
+            shotsGrid.repaint();
             return;
         }
         Arrays.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));

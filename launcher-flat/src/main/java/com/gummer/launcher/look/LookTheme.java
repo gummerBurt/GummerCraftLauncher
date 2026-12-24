@@ -297,10 +297,8 @@ public final class LookTheme {
     /** Розмір вікна, що влазить у робочу область екрана (без панелі задач) з полями 5%. */
     public static Dimension fitToScreen(Window w, int prefW, int prefH, int minW, int minH) {
         GraphicsConfiguration gc = w.getGraphicsConfiguration();
-        if (gc == null) gc = GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
-        Rectangle b = gc.getBounds();
-        Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
-        int aw = (int) ((b.width - in.left - in.right) * 0.95), ah = (int) ((b.height - in.top - in.bottom) * 0.92);
+        Rectangle b = LookUi.work(gc);
+        int aw = (int) (b.width * 0.95), ah = (int) (b.height * 0.92);
         return new Dimension(Math.max(Math.min(minW, aw), Math.min(prefW, aw)), Math.max(Math.min(minH, ah), Math.min(prefH, ah)));
     }
 }

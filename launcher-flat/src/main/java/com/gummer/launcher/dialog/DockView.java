@@ -156,8 +156,13 @@ abstract class DockView extends JPanel {
         Graphics2D g = DockUi.smooth(g0);
         Insets in = c.getInsets();
         com.gummer.launcher.look.LookTheme.Palette p = com.gummer.launcher.look.LookTheme.palette();
-        g.setColor(p.glass() ? DockUi.alpha(p.bg, 226) : p.bg);
-        g.fillRoundRect(in.left, in.top, c.getWidth() - in.left - in.right, c.getHeight() - in.top - in.bottom, 18, 18);
+        // 23.12.2026: готовою картинкою зі склом або прямими заливками, а не маскою згладжування на всю панель: до
+        // третини кожного кадру прокрутки
+        Color fill = p.glass() ? DockUi.alpha(p.bg, 226) : p.bg;
+        if (!p.glass() || !CommunityDock.sheet(c, g, fill)) {
+            g.translate(in.left, in.top);
+            com.gummer.launcher.look.RoundBg.paint(g, c.getWidth() - in.left - in.right, c.getHeight() - in.top - in.bottom, 18, fill, null, 0);
+        }
         g.dispose();
     }
 

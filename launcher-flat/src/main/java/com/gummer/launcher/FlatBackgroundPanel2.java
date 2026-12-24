@@ -111,7 +111,6 @@ public class FlatBackgroundPanel2 extends JPanel {
 
     /** Вже перевірені файли: шлях -> зображення (null - файлу нема). */
     private final Map<String, Properties> layouts = new HashMap<>();
-    private final Map<Image, Rectangle> logoBounds = new HashMap<>();
 
     // редактор
     private File editDir;
@@ -211,11 +210,14 @@ public class FlatBackgroundPanel2 extends JPanel {
             return;
         }
         // кадр, який зараз на екрані (з урахуванням недограного переходу), і кадр нової збірки
-        BufferedImage shown = fromFrame != null ? blend(fromFrame, toFrame, ease(fade)) : renderFrame(current);
+        // 24.12.2026: змінюється вся сторінка (клік по збірці): вікно «як було» вже знято (freezePage), окремі кадри сцени
+        // не потрібні. Їх малювало двічі, і перший крок переходу стояв на третину довше
+        BufferedImage shown = stills.frozen() ? null
+                : fromFrame == null ? renderFrame(current) : toFrame == null ? fromFrame : blend(fromFrame, toFrame, ease(fade));
         current = next;
         fromFrame = shown;
-        toBackground = frameBackground(next);
-        toFrame = renderFrame(next);
+        toBackground = frameBackground(next); // якісний фон рахується у фоні
+        toFrame = null; // 23.12.2026: складеться, коли фон і тло готові (fadeStep), а не посеред кліку
         stills.next();
         fadeNew = true;
         fade = 0.0F;
@@ -397,7 +399,7 @@ public class FlatBackgroundPanel2 extends JPanel {
     private Rectangle logoRect(Rectangle scene, Scene s) {
         Image image = s.logo;
         if (image == null) return null;
-        Rectangle r = logoBounds.computeIfAbsent(image, FlatBackgroundPanel2::opaqueBounds);
+        Rectangle r = com.gummer.launcher.look.Opaque.of(image);
         if (r.width <= 0 || r.height <= 0) return null;
         int maxW = Math.min(LOGO_MAX_W, scene.width - 2 * com.gummer.launcher.ui2.Ui.S6);
         int maxH = Math.min(LOGO_MAX_H, scene.height / 4);
@@ -453,14 +455,16 @@ public class FlatBackgroundPanel2 extends JPanel {
     private boolean fadeStep() {
         if (fadeNew) {
             // якісний фон, якщо його ще немає, рахується у фоні 20-40 мс: перехід починається вже з ним
-            if (com.gummer.launcher.look.DevicePixels.waiting(this) && System.currentTimeMillis() - fadeStart < 200) {
+            // 23.12.2026: і готового тла сцени та меж логотипа, інакше обидва знімки переходу малювали б градієнти наживо
+            if ((com.gummer.launcher.look.DevicePixels.waiting(this) | !com.gummer.launcher.look.Opaque.ready(current.logo) || !groundReady(current))
+                    && System.currentTimeMillis() - fadeStart < 200) {
                 com.gummer.launcher.look.Pacer.same();
                 return true;
             }
-            if (toFrame != null && frameBackground(current) != toBackground) {
+            if (fromFrame != null) {
                 toFrame = renderFrame(current);
-                toBackground = frameBackground(current);
             }
+            toBackground = frameBackground(current);
             pageMoved = stills.frozen();
             fadeNew = false; // 19.12.2026: картинки «як було» і «як буде» з кнопками і чатом, далі відлік часу
             final float[] now = {0.0F};
@@ -476,9 +480,9 @@ public class FlatBackgroundPanel2 extends JPanel {
             stills.end();
             fromFrame = null;
             toFrame = null;
-        } else if (toFrame != null && frameBackground(current) != toBackground) {
+        } else if (toBackground != null && frameBackground(current) != toBackground) {
             // якісний фон уже готовий: взяти його в перехід, а не підміняти аж після останнього кадру
-            toFrame = renderFrame(current);
+            if (toFrame != null) toFrame = renderFrame(current);
             toBackground = frameBackground(current);
             stills.refresh();
         }
@@ -510,12 +514,17 @@ public class FlatBackgroundPanel2 extends JPanel {
             g2.clipRect(scene.x, scene.y, scene.width, scene.height);
             g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-            if (fromFrame != null && toFrame != null) {
+            if (fromFrame != null) {
                 // кадри вже у фізичних пікселях: копіюються 1:1, без масштабування на кожному кроці (16.11.2026)
                 Rectangle area = bleed(scene);
-                com.gummer.launcher.look.DevicePixels.draw(g2, fromFrame, area.x, area.y, area.width, area.height);
-                g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, ease(fade)));
-                com.gummer.launcher.look.DevicePixels.draw(g2, toFrame, area.x, area.y, area.width, area.height);
+                boolean over = toFrame != null && fade >= 1.0F; // нового під собою не видно
+                if (!over) com.gummer.launcher.look.DevicePixels.draw(g2, fromFrame, area.x, area.y, area.width, area.height);
+                if (over) {
+                    com.gummer.launcher.look.DevicePixels.draw(g2, toFrame, area.x, area.y, area.width, area.height);
+                } else if (toFrame != null) {
+                    g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, ease(fade)));
+                    com.gummer.launcher.look.DevicePixels.draw(g2, toFrame, area.x, area.y, area.width, area.height);
+                }
             } else {
                 snap(g2, bleed(scene));
                 paintContent(g2, scene, current, deviceScale(g2));
@@ -538,15 +547,44 @@ public class FlatBackgroundPanel2 extends JPanel {
         repaint();
     }
 
+    /** 23.12.2026: фон і затемнення сцени без переходу однією готовою картинкою (look.Ground). */
+    private final com.gummer.launcher.look.Ground ground = new com.gummer.launcher.look.Ground();
+
+    private boolean paintGround(Graphics2D g2, final Rectangle scene, final Scene s) {
+        if (s.background == null) return false;
+        final Rectangle b = bgRect(scene, s);
+        return ground.draw(g2, this, bleed(scene), java.util.Arrays.<Object>asList(s.background, b, s.fit), groundLayers(scene, s, b, deviceScale(g2)));
+    }
+
+    private boolean groundReady(Scene s) {
+        if (s.background == null) return true;
+        Rectangle scene = sceneRect(), b = bgRect(scene, s);
+        return ground.ready(deviceScale(), bleed(scene), java.util.Arrays.<Object>asList(s.background, b, s.fit), groundLayers(scene, s, b, deviceScale()));
+    }
+
+    private java.util.function.Supplier<java.util.function.Consumer<Graphics2D>> groundLayers(final Rectangle scene, final Scene s, final Rectangle b, final double ds) {
+        return () -> {
+            final BufferedImage dev = scaledBackground(s.background, b.width, b.height, ds);
+            if (dev.getWidth() != Math.max(1, (int) Math.round(b.width * ds)) || dev.getHeight() != Math.max(1, (int) Math.round(b.height * ds))) return null;
+            final boolean gaps = s.fit != null && !b.contains(bleed(scene));
+            return g -> paintBack(g, scene, b, dev, gaps);
+        };
+    }
+
     /** Фон, затемнення під текстом і логотип однієї збірки. */
     private void paintContent(Graphics2D g2, Rectangle scene, Scene s, double ds) {
         Rectangle b = bgRect(scene, s);
-        if (s.fit != null && !b.contains(bleed(scene))) {
+        if (!paintGround(g2, scene, s)) paintBack(g2, scene, b, s.background == null ? null : scaledBackground(s.background, b.width, b.height, ds), s.fit != null && !b.contains(bleed(scene)));
+        paintFront(g2, scene, s, ds);
+    }
+
+    private static void paintBack(Graphics2D g2, Rectangle scene, Rectangle b, BufferedImage bg, boolean gaps) {
+        if (gaps) {
             g2.setColor(new Color(12, 13, 16)); // «Вписати», «По центру»: поля темні
             g2.fill(bleed(scene));
         }
-        if (s.background != null) {
-            com.gummer.launcher.look.DevicePixels.draw(g2, scaledBackground(s.background, b.width, b.height, ds), b.x, b.y, b.width, b.height);
+        if (bg != null) {
+            com.gummer.launcher.look.DevicePixels.draw(g2, bg, b.x, b.y, b.width, b.height);
         } else {
             g2.setColor(com.gummer.launcher.ui2.Ui.SURFACE);
             g2.fill(bleed(scene));
@@ -557,7 +595,9 @@ public class FlatBackgroundPanel2 extends JPanel {
         int bottom = scene.y + scene.height;
         g2.setPaint(new GradientPaint(0, bottom - 200, new Color(0, 0, 0, 0), 0, bottom, new Color(15, 16, 19, 220)));
         g2.fillRect(scene.x - BLEED, bottom - 200, scene.width + 2 * BLEED, 200 + BLEED);
+    }
 
+    private void paintFront(Graphics2D g2, Rectangle scene, Scene s, double ds) {
         if (s.hero) {
             // 14.12.2026: напис Horizon ліворуч угорі сцени, цілим кроком пікселя (різкий на будь-якому масштабі)
             int left = scene.x + 40, top = scene.y + 60; // 23.12.2026: нижче палітри в куті
@@ -573,7 +613,7 @@ public class FlatBackgroundPanel2 extends JPanel {
         Rectangle l = s.logoHidden() ? null : logoRect(scene, s); // 16.12.2026: логотип можна прибрати в редакторі
         if (l != null) {
             // 16.11.2026: логотип масштабується один раз під розмір і масштаб екрана, кадр переходу лише копіює пікселі
-            Rectangle r = logoBounds.get(s.logo);
+            Rectangle r = com.gummer.launcher.look.Opaque.of(s.logo);
             int lw = com.gummer.launcher.look.DevicePixels.px(l.width, ds), lh = com.gummer.launcher.look.DevicePixels.px(l.height, ds);
             BufferedImage li = com.gummer.launcher.look.DevicePixels.cached(s.logo, r.x, r.y, r.width, r.height, lw, lh, true);
             Graphics2D lg = (Graphics2D) g2.create();
@@ -642,26 +682,6 @@ public class FlatBackgroundPanel2 extends JPanel {
     private static float ease(float t) {
         t = Math.max(0F, Math.min(1F, t));
         return t < 0.5F ? 4F * t * t * t : 1F - (float) Math.pow(-2F * t + 2F, 3) / 2F;
-    }
-
-    /** Межі непрозорих пікселів картинки (логотипи лежать по центру великого прозорого полотна). */
-    private static Rectangle opaqueBounds(Image image) {
-        int w = image.getWidth(null), h = image.getHeight(null);
-        if (!(image instanceof BufferedImage)) return new Rectangle(0, 0, w, h);
-        BufferedImage b = (BufferedImage) image;
-        if (!b.getColorModel().hasAlpha()) return new Rectangle(0, 0, w, h);
-        int minX = w, minY = h, maxX = -1, maxY = -1;
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                if ((b.getRGB(x, y) >>> 24) > 24) {
-                    if (x < minX) minX = x;
-                    if (x > maxX) maxX = x;
-                    if (y < minY) minY = y;
-                    if (y > maxY) maxY = y;
-                }
-            }
-        }
-        return maxX < 0 ? new Rectangle(0, 0, w, h) : new Rectangle(minX, minY, maxX - minX + 1, maxY - minY + 1);
     }
 
     // ------------------------------------------------------------------ редактор розкладки (код ↑↑↓↓←→←→BA)
@@ -908,7 +928,7 @@ public class FlatBackgroundPanel2 extends JPanel {
     }
 
     private void stopFade() {
-        if (fromFrame != null) {
+        if (fromFrame != null || fade < 1.0F) {
             fadeTimer.stop();
             com.gummer.launcher.look.Pacer.stop(this);
             stills.end();

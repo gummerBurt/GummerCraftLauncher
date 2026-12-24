@@ -157,6 +157,7 @@ final class PlayerCard {
             JComponent c = ProfileBadges.chips(pl.badges, this.own ? this::awards : null);
             if (c != null) chips.add(ProfileBadges.fit(c, w - head.getIcon().getIconWidth() - 14 - (has ? cape.getIcon().getIconWidth() + 14 : 0)), BorderLayout.CENTER);
             chips.revalidate();
+            chips.repaint();
             isTester = pl.badges.contains("tester");
         }
 

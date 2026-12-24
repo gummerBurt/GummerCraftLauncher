@@ -4,6 +4,17 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.47.1
+
+- **Плавність.** Збірки, розділи панелі та вікна відкриваються швидше, списки прокручуються рівніше, а перехід на весь екран і назад більше не смикається.
+- **Вікна на невеликих екранах.** «Опублікувати збірку», «Нова тема» та інші вікна лаунчера тепер вміщаються на екран, навіть якщо в Windows увімкнено масштаб 125%. Якщо місця бракує, вміст можна прокрутити, а кнопки залишаються внизу.
+- **«Акаунт на ГаммерКрафті».** Кнопки «Скіни», «Друзі», «Повідомлення» та інші стоять в один рядок, а низ вікна більше не обрізається.
+- **Панель «соцмережі».** Кнопка «Опублікувати» більше не зникає, коли відкриваєш «Спільноту», а під назвою розділу не видно кнопок з попереднього. У широкій панелі статуси друзів та ніки в лоббі видно повністю.
+- **Розмір лаунчера.** Вікно більше не миготить і не обрізається, коли тягнеш його за край. На екрані 1280x720 воно тепер повністю вміщається над панеллю завдань, а логотип збірки не заходить на кнопки вибору мови.
+- **Інтерфейси збірок.** У невеликому вікні кнопки твого інтерфейсу або інтерфейсу зі «Спільноти» більше не налазять одна на одну, а зменшуються разом з вікном.
+- **Імпорт збірок з TLauncher.** Збірки на Fabric для Minecraft 26.x більше не пишуть «Необхідне оновлення» замість запуску.
+- **Вимкнення комп'ютера під час гри.** Якщо гру закрила Windows, Помічник більше не вважає це вильотом.
+
 ## 1.47
 
 - **Панель «соцмережі» лаунчера.** У версії 1.46 тут жив лише чат та онлайн, та вам настільки сподобалась ця ідея, що ми вирішили розширити її. Тепер в цій панелі ти знайдеш десять нових розділів, швидкий пошук (Ctrl + K) та дзвіночок з історією сповіщень. Панель можна збільшити аж до середини вікна, і більшість вкладок до цього пристосовуються та діляться на два вікна.
@@ -907,6 +918,17 @@
 ---
 
 ## English changelog
+
+**1.47.1:**
+
+- **Smoothness.** Builds, panel sections and windows open faster, lists scroll more evenly, and switching to full screen and back no longer stutters.
+- **Windows on small screens.** "Publish a build", "New topic" and the other launcher windows now fit the screen, even with 125% scaling in Windows. If there is not enough room, the content scrolls and the buttons stay at the bottom.
+- **"GummerCraft account".** "Skins", "Friends", "Messages" and the other buttons are in one row, and the bottom of the window is no longer cut off.
+- **Social panel.** The "Publish" button no longer disappears when you open "Community", and buttons of the previous section no longer show through under the section title. In a wide panel, friends' statuses and lobby hosts' names are shown in full.
+- **Launcher size.** The window no longer flickers or gets cut off when you drag its edge. On a 1280x720 screen it now fits fully above the taskbar, and the build logo no longer covers the language buttons.
+- **Build interfaces.** In a small window, buttons of your own interface or one from the "Community" no longer overlap. They shrink together with the window.
+- **Importing builds from TLauncher.** Fabric builds for Minecraft 26.x no longer say "Update required" instead of starting.
+- **Shutting the computer down during a game.** When Windows closes the game, the helper no longer counts it as a crash.
 
 **1.47:**
 

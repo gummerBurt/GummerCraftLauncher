@@ -79,7 +79,7 @@ final class WaitWindow {
     private boolean closed;
 
     WaitWindow(Window owner, FunIcon.Kind icon, String title, String sub) {
-        dialog = new JDialog(owner, title, Dialog.ModalityType.MODELESS);
+        dialog = new com.gummer.launcher.look.SizedDialog(owner, title, Dialog.ModalityType.MODELESS);
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         JPanel p = column();
         p.add(header(icon, title, sub));

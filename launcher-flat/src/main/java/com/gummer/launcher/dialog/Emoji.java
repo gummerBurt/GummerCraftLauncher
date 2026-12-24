@@ -301,6 +301,11 @@ public final class Emoji {
                 return Math.max(14, Math.round(font.getSize2D() * 1.25f));
             }
 
+            @Override
+            public FontMetrics getFontMetrics(Font f) {
+                return com.gummer.launcher.look.ScreenMetrics.of(f, super.getFontMetrics(f), getGraphicsConfiguration());
+            }
+
             /** Малює (g != null) або лише міряє текст від x; повертає кінець. */
             private int run(Graphics2D g, String s, int base) {
                 FontMetrics fm = getFontMetrics(font);
@@ -312,7 +317,8 @@ public final class Emoji {
                     if (cp < 0 || name != null) {
                         if (word.length() > 0) {
                             if (g != null) g.drawString(word.toString(), x, base);
-                            x += fm.stringWidth(word.toString());
+                            // 24.12.2026: за 150-200% емодзі прилипало до слова або відлітало від нього: ширина така, як намальовано
+                            x += g != null ? (int) Math.ceil(font.getStringBounds(word.toString(), g.getFontRenderContext()).getWidth()) : fm.stringWidth(word.toString());
                             word.setLength(0);
                         }
                         if (cp < 0) break;

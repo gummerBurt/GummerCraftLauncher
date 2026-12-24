@@ -127,8 +127,33 @@ public final class FriendPromo {
             repaint();
         }
 
+        private java.awt.image.BufferedImage made;
+        private String madeKey = "";
+
+        /** 23.12.2026: наклейка готовою картинкою: тінь, контури і повернутий текст коштували 2-3 мс кожного кадру вікна. */
         @Override
         protected void paintComponent(Graphics g) {
+            double ds = com.gummer.launcher.look.DevicePixels.scale((Graphics2D) g);
+            int w = com.gummer.launcher.look.DevicePixels.px(getWidth(), ds), h = com.gummer.launcher.look.DevicePixels.px(getHeight(), ds);
+            if (w <= 0 || h <= 0) return;
+            if (ds < 1) { // зменшений знімок вікна під скло
+                body(g);
+                return;
+            }
+            String key = w + "x" + h + "@" + ds + ":" + angle + ":" + scale + ":" + none + version + tr("friend.sticker.top") + UIManager.getFont("Label.font");
+            if (!key.equals(madeKey)) {
+                java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB_PRE);
+                Graphics2D m = img.createGraphics();
+                m.scale(ds, ds);
+                body(m);
+                m.dispose();
+                made = img;
+                madeKey = key;
+            }
+            com.gummer.launcher.look.DevicePixels.draw((Graphics2D) g, made, 0, 0, getWidth(), getHeight());
+        }
+
+        private void body(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);

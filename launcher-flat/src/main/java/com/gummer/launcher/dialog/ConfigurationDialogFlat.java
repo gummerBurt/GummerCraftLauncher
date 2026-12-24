@@ -45,7 +45,7 @@ import static com.gummer.launcher.util.FlatClientProperties.TABBED_PANE_TAB_WIDT
 /**
  * A dialog to modify configuration options.
  */
-public class ConfigurationDialogFlat extends JDialog {
+public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialog {
 
     private final Launcher launcher;
 

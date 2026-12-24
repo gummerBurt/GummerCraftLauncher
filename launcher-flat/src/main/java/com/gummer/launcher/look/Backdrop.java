@@ -9,8 +9,6 @@ import java.awt.*;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.image.BufferedImage;
-import java.awt.image.ConvolveOp;
-import java.awt.image.Kernel;
 
 /**
  * 16.11.2026: «скло» для вікон у вигляді Liquid Glass. Знімок головного вікна в момент відкриття діалогу,
@@ -122,7 +120,12 @@ public final class Backdrop extends JPanel {
 
     /** 22.12.2026: перемкнули світлу чи темну тему: нове скло всім вікнам {@code w} і панелі в ту ж мить. Потік Swing. */
     static void themeChanged(Window w) {
-        if (LookTheme.LITE) return;
+        refreshNow(w);
+    }
+
+    /** Те саме після зміни розміру вікна (look.MorphRootPane): скло під новий вигляд до того, як його побачать. */
+    static void refreshNow(Window w) {
+        if (LookTheme.LITE || w == null) return;
         ownerVersion++;
         instant = true;
         try {
@@ -155,7 +158,12 @@ public final class Backdrop extends JPanel {
         root.putClientProperty("gc.glassWatch", Boolean.TRUE);
         // поки край вікна тягнуть, скло оновлюється раз на 80 мс, а після зупинки ще раз (фон під новий розмір
         // масштабується у фоновому потоці)
-        final Timer soon = new Timer(80, e -> ownerChanged(root, false));
+        final Timer[] self = new Timer[1];
+        final Timer soon = new Timer(80, e -> {
+            if (MorphRootPane.fading(root)) self[0].restart(); // вікно ще перетікає в новий розмір: після нього
+            else ownerChanged(root, false);
+        });
+        self[0] = soon;
         soon.setRepeats(false);
         root.addComponentListener(new ComponentAdapter() {
             private Dimension was = root.getSize();
@@ -194,19 +202,30 @@ public final class Backdrop extends JPanel {
      * поверх головного вікна). Готова картинка у фізичних пікселях або null.
      */
     public static BufferedImage glass(JComponent content, Rectangle area, double ds) {
+        java.util.function.Supplier<BufferedImage> rest = glassParts(content, area, ds);
+        return rest == null ? null : rest.get();
+    }
+
+    /**
+     * 23.12.2026: те саме у два кроки: знімок вікна тут (потік Swing), а розтягування і затемнення (дві третини часу)
+     * робить {@link java.util.function.Supplier#get}, його можна кликати з фонового потоку.
+     */
+    public static java.util.function.Supplier<BufferedImage> glassParts(JComponent content, final Rectangle area, final double ds) {
         if (LookTheme.LITE || area.width <= 0 || area.height <= 0 || content.getWidth() <= 0 || content.getHeight() <= 0) return null;
         // 19.12.2026: малюється і розмивається лише потрібна смуга (з запасом на розмиття), а не все вікно: скло панелі
         // чатів знімається на кожному переході фону. Клітинки ті самі, що в повному знімку, тож картинка та сама
         int cells = content.getWidth() / SCALE, rows = content.getHeight() / SCALE;
         int cx = Math.max(0, Math.min(cells - 1, area.x / SCALE - 2)), cy = Math.max(0, Math.min(rows - 1, area.y / SCALE - 2));
         int cw = Math.max(1, Math.min(cells, (area.x + area.width) / SCALE + 3) - cx), ch = Math.max(1, Math.min(rows, (area.y + area.height) / SCALE + 3) - cy);
-        BufferedImage b = snapshot(content, cx, cy, cw, ch);
-        BufferedImage out = new BufferedImage(DevicePixels.px(area.width, ds), DevicePixels.px(area.height, ds), BufferedImage.TYPE_INT_RGB);
-        DevicePixels.strips(out, g -> {
-            g.scale(ds, ds);
-            tint(g, b, cx * SCALE - area.x, cy * SCALE - area.y, area.width, area.height);
-        });
-        return out;
+        final BufferedImage b = snapshot(content, cx, cy, cw, ch);
+        return () -> {
+            BufferedImage out = new BufferedImage(DevicePixels.px(area.width, ds), DevicePixels.px(area.height, ds), BufferedImage.TYPE_INT_RGB);
+            DevicePixels.strips(out, g -> {
+                g.scale(ds, ds);
+                tint(g, b, cx * SCALE - area.x, cy * SCALE - area.y, area.width, area.height);
+            });
+            return out;
+        };
     }
 
     private void refresh(boolean fade) {
@@ -293,12 +312,57 @@ public final class Backdrop extends JPanel {
         g.scale(1.0 / SCALE, 1.0 / SCALE);
         Stills.real(() -> root.paint(g)); // 19.12.2026: посеред переходу сторінки теж справжнє вікно, а не його картинка
         g.dispose();
-        BufferedImage out = small;
-        float[] k = new float[25];
-        java.util.Arrays.fill(k, 1f / 25f);
-        ConvolveOp op = new ConvolveOp(new Kernel(5, 5, k), ConvolveOp.EDGE_NO_OP, null);
-        for (int i = 0; i < 3; i++) out = op.filter(out, null);
-        return out.getSubimage(pad, pad, w, h);
+        blur(small);
+        return small.getSubimage(pad, pad, w, h);
+    }
+
+    /**
+     * Тричі середнє з 5 x 5. 23.12.2026: сумою, що ковзає, а не ConvolveOp: той множив 25 клітинок на кожну і займав
+     * третину відкриття будь-якого вікна (10-14 мс у потоці Swing), а різниця не більша за 1 з 255.
+     */
+    static void blur(BufferedImage img) {
+        final int w = img.getWidth(), h = img.getHeight(), n = 5, half = n / 2;
+        if (w < n || h < n) return;
+        int[] px = ((java.awt.image.DataBufferInt) img.getRaster().getDataBuffer()).getData();
+        int[] out = new int[px.length], cr = new int[w], cg = new int[w], cb = new int[w];
+        for (int pass = 0; pass < 3; pass++) {
+            System.arraycopy(px, 0, out, 0, px.length); // дві клітинки по краях лишаються, як були
+            java.util.Arrays.fill(cr, 0);
+            java.util.Arrays.fill(cg, 0);
+            java.util.Arrays.fill(cb, 0);
+            for (int y = 0; y < h; y++) {
+                for (int x = 0, add = y * w, sub = (y - n) * w; x < w; x++) {
+                    int p = px[add + x];
+                    cr[x] += p >> 16 & 255;
+                    cg[x] += p >> 8 & 255;
+                    cb[x] += p & 255;
+                    if (y >= n) {
+                        p = px[sub + x];
+                        cr[x] -= p >> 16 & 255;
+                        cg[x] -= p >> 8 & 255;
+                        cb[x] -= p & 255;
+                    }
+                }
+                if (y < n - 1) continue;
+                int r = 0, g = 0, b = 0, at = (y - half) * w - half;
+                for (int x = 0; x < w; x++) {
+                    r += cr[x];
+                    g += cg[x];
+                    b += cb[x];
+                    if (x >= n) {
+                        r -= cr[x - n];
+                        g -= cg[x - n];
+                        b -= cb[x - n];
+                    }
+                    if (x >= n - 1) out[at + x] = r / 25 << 16 | g / 25 << 8 | b / 25;
+                }
+            }
+            int[] t = px;
+            px = out;
+            out = t;
+        }
+        // непарна кількість проходів: готове лежить у другому масиві
+        System.arraycopy(px, 0, out, 0, px.length);
     }
 
     /**

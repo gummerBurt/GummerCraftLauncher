@@ -641,7 +641,7 @@ final class DockUi {
     /** Вікно в стилі лаунчера: Esc закриває, скло під ним ставить {@link #show}. */
     static JDialog dialog(Window owner, String title, boolean modal) {
         owner = GameOverlay.owner(owner); // поверх гри вікна спільноти належать оверлею, а не схованому лаунчеру
-        final JDialog d = new JDialog(owner, title, modal ? Dialog.ModalityType.DOCUMENT_MODAL : Dialog.ModalityType.MODELESS);
+        final JDialog d = new com.gummer.launcher.look.SizedDialog(owner, title, modal ? Dialog.ModalityType.DOCUMENT_MODAL : Dialog.ModalityType.MODELESS);
         d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         d.getRootPane().registerKeyboardAction(e -> {
             // 21.12.2026: Esc при відкритому меню закривав і меню, і все вікно разом з написаною темою
@@ -709,8 +709,69 @@ final class DockUi {
     static JPanel buttons(JButton... bs) {
         JPanel p = new JPanel(new MigLayout("insets 4 0 0 0, gap 8 0, alignx right", "", ""));
         p.setOpaque(false);
+        p.putClientProperty(BUTTONS, Boolean.TRUE);
         for (JButton b : bs) p.add(b, "h 34!");
         return p;
+    }
+
+    private static final String BUTTONS = "gc.dockButtons", CONTENT = "gc.dockContent";
+
+    /**
+     * 23.12.2026 (гравець з екраном 1280x720, «Нова тема»): вікно обрізалось до висоти екрана, а вміст ні, тож
+     * «Опублікувати» лишалось за нижнім краєм. Коли і стиснутий список не рятує, вміст гортається, а кнопки завжди внизу.
+     */
+    private static void cap(JDialog d, GraphicsConfiguration gc) {
+        if (gc == null) return;
+        int most = LookUi.workHeight(d);
+        if (d.getHeight() <= most) return;
+        Object o = d.getRootPane().getClientProperty(CONTENT);
+        if (o instanceof JPanel) {
+            JPanel c = (JPanel) o;
+            if (!(c.getParent() instanceof JViewport) && least(c) + d.getHeight() - c.getHeight() > most) {
+                scrolled(c);
+                d.pack();
+            }
+        }
+        d.setSize(d.getWidth(), Math.min(d.getHeight(), most));
+    }
+
+    /** Найменша висота, за якої видно все, крім частини списків, що гортаються самі. */
+    private static int least(JPanel c) {
+        int h = c.getMinimumSize().height;
+        for (Component k : c.getComponents()) {
+            if (k.isVisible() && !hasScroll(k)) h += Math.max(0, k.getPreferredSize().height - k.getMinimumSize().height);
+        }
+        return h;
+    }
+
+    private static boolean hasScroll(Component c) {
+        if (c instanceof JScrollPane) return true;
+        if (c instanceof Container) for (Component k : ((Container) c).getComponents()) if (hasScroll(k)) return true;
+        return false;
+    }
+
+    private static void scrolled(JPanel c) {
+        Container up = c.getParent();
+        JPanel foot = null;
+        for (Component k : c.getComponents()) {
+            if (k instanceof JPanel && Boolean.TRUE.equals(((JPanel) k).getClientProperty(BUTTONS))) foot = (JPanel) k;
+        }
+        JPanel all = new JPanel(new BorderLayout());
+        all.setOpaque(false);
+        up.remove(c);
+        if (foot != null) {
+            c.remove(foot);
+            foot.setBorder(new EmptyBorder(6, 20, 14, 20));
+            all.add(foot, BorderLayout.SOUTH);
+        }
+        final JScrollPane sp = new JScrollPane(c, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        sp.setBorder(BorderFactory.createEmptyBorder());
+        sp.setOpaque(false);
+        sp.getViewport().setOpaque(false);
+        sp.getVerticalScrollBar().setUnitIncrement(24);
+        all.add(sp, BorderLayout.CENTER);
+        up.add(all, BorderLayout.CENTER);
+        SwingUtilities.invokeLater(() -> sp.getViewport().setViewPosition(new Point(0, 0)));
     }
 
     /** 22.12.2026: вікно змінило висоту: підігнати і не дати йому вийти за край екрана. */
@@ -719,6 +780,7 @@ final class DockUi {
         Rectangle was = d.getBounds();
         d.pack();
         GraphicsConfiguration gc = d.getGraphicsConfiguration();
+        cap(d, gc);
         Rectangle s = gc.getBounds();
         Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
         int top = s.y + in.top, max = s.y + s.height - in.bottom - d.getHeight();
@@ -726,17 +788,16 @@ final class DockUi {
     }
 
     static void show(JDialog d, JPanel content, Window owner) {
-        d.setContentPane(content);
+        d.setContentPane(new JPanel(new BorderLayout())); // вміст завжди всередині: його може знадобитись гортати (cap)
+        d.getContentPane().add(content, BorderLayout.CENTER);
+        d.getRootPane().putClientProperty(CONTENT, content);
+        content.setOpaque(false); // тло дає decorate
         LookUi.decorate(d, owner);
         d.pack();
         d.pack(); // 23.12.2026: висота рядка кнопок залежить від ширини, а її видно лише тепер (внизу лишалась порожня смуга)
         // 23.12.2026: великий масштаб Windows чи малий екран: вікно не вище екрана, список у ньому стає нижчим
         GraphicsConfiguration gc = owner != null ? owner.getGraphicsConfiguration() : d.getGraphicsConfiguration();
-        if (gc != null) {
-            Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
-            int most = gc.getBounds().height - in.top - in.bottom;
-            if (d.getHeight() > most) d.setSize(d.getWidth(), most);
-        }
+        cap(d, gc);
         d.setResizable(false);
         LookUi.center(d, owner);
         d.setVisible(true);

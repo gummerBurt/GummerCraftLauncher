@@ -60,8 +60,43 @@ public final class Still {
         return img != null;
     }
 
-    public void drop() {
+    /** Помінятись картинками ({@link Ahead}). */
+    void swap(Still o) {
+        VolatileImage v = img;
+        int w = imgW, h = imgH;
+        double x = offX, y = offY;
+        img = o.img;
+        imgW = o.imgW;
+        imgH = o.imgH;
+        offX = o.offX;
+        offY = o.offY;
+        o.img = v;
+        o.imgW = w;
+        o.imgH = h;
+        o.offX = x;
+        o.offY = y;
+        forgetPixels();
+        o.forgetPixels();
+    }
+
+    private void forgetPixels() {
+        give(pixelsImg);
         pixels = null;
+        pixelsImg = null;
+    }
+
+    /** Картинка того розміру, який зараз у компонента. */
+    boolean fits(JComponent c) {
+        GraphicsConfiguration gc = c.getGraphicsConfiguration();
+        return gc != null && img != null && imgW == whole(c.getWidth() + 2, gc.getDefaultTransform().getScaleX())
+                && imgH == whole(c.getHeight() + 2, gc.getDefaultTransform().getScaleY()) && img.validate(gc) == VolatileImage.IMAGE_OK;
+    }
+
+    public void drop() {
+        give(pixelsImg);
+        give(mix);
+        pixels = null;
+        pixelsImg = null;
         mix = null;
         if (img != null) {
             img.flush();
@@ -189,7 +224,78 @@ public final class Still {
      * змішування рахується на всіх ядрах, а на екран лягає вже готова непрозора картинка.
      */
     private int[] pixels;
-    private BufferedImage mix;
+    private BufferedImage mix, pixelsImg;
+
+    /*
+     * 23.12.2026: великі картинки змішування (по 14 МБ на вікно 2560 x 1440) беруться з минулого переходу, а не новими:
+     * три нові на кожне перемикання збірки змушували Java збирати сміття посеред руху. М'які посилання: бракує пам'яті,
+     * то вони зникають самі.
+     */
+    private static final java.util.ArrayDeque<java.lang.ref.SoftReference<BufferedImage>> SPARE = new java.util.ArrayDeque<java.lang.ref.SoftReference<BufferedImage>>();
+
+    private static void give(BufferedImage b) {
+        if (b == null) return;
+        SPARE.addLast(new java.lang.ref.SoftReference<BufferedImage>(b));
+        while (SPARE.size() > 3) SPARE.removeFirst();
+    }
+
+    /** Картинка w x h; у старій лишається минулий вміст. */
+    private static BufferedImage spare(int w, int h) {
+        for (java.util.Iterator<java.lang.ref.SoftReference<BufferedImage>> it = SPARE.iterator(); it.hasNext(); ) {
+            BufferedImage b = it.next().get();
+            if (b != null && (b.getWidth() != w || b.getHeight() != h)) continue;
+            it.remove();
+            if (b != null) return b;
+        }
+        return new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+    }
+
+    static void forget() {
+        SPARE.clear();
+    }
+
+    /**
+     * 24.12.2026: три картинки під розмір компонента наперед, у фоні. Після запуску чи зміни розміру їх виділяло перше
+     * перемикання збірки, і перший крок переходу стояв на 25-50 мс довше. З Direct3D вони не потрібні.
+     */
+    static void prepare(JComponent c) {
+        GraphicsConfiguration gc = c.getGraphicsConfiguration();
+        if (gc == null || !c.isShowing() || c.getWidth() <= 0 || c.getHeight() <= 0) return;
+        VolatileImage probe = gc.createCompatibleVolatileImage(1, 1, Transparency.OPAQUE);
+        boolean fast = probe.getCapabilities(gc).isAccelerated();
+        probe.flush();
+        if (fast) return;
+        double sx = gc.getDefaultTransform().getScaleX(), sy = gc.getDefaultTransform().getScaleY();
+        final int w = (int) Math.round(whole(c.getWidth() + 2, sx) * sx), h = (int) Math.round(whole(c.getHeight() + 2, sy) * sy);
+        int have = 0;
+        for (java.lang.ref.SoftReference<BufferedImage> s : SPARE) {
+            BufferedImage b = s.get();
+            if (b != null && b.getWidth() == w && b.getHeight() == h) have++;
+        }
+        final int need = 3 - have;
+        if (need <= 0) return;
+        Thread t = new Thread(() -> {
+            for (int i = 0; i < need; i++) {
+                final BufferedImage b = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+                SwingUtilities.invokeLater(() -> give(b));
+            }
+        }, "GummerCraft stills");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+    }
+
+    private int[] read(int w, int h) {
+        if (pixels == null) {
+            give(pixelsImg);
+            pixelsImg = spare(w, h);
+            Graphics2D g = pixelsImg.createGraphics();
+            g.drawImage(img, 0, 0, w, h, null);
+            g.dispose();
+            pixels = ((java.awt.image.DataBufferInt) pixelsImg.getRaster().getDataBuffer()).getData();
+        }
+        return pixels;
+    }
 
     /** Ця картинка і поверх неї over з прозорістю alpha (обидві того самого компонента). */
     public boolean drawWith(Still over, Graphics g0, Component c, float alpha) {
@@ -206,10 +312,13 @@ public final class Still {
             g.clipRect(0, 0, c.getWidth(), c.getHeight());
             AffineTransform t = g.getTransform();
             int w = (int) Math.round(imgW * t.getScaleX()), h = (int) Math.round(imgH * t.getScaleY());
-            if (pixels == null) pixels = read(v, w, h);
-            if (over.pixels == null) over.pixels = read(o, w, h);
+            read(w, h);
+            over.read(w, h);
             if (pixels.length != w * h || over.pixels.length != w * h) return draw(g0, c, 1f) && over.draw(g0, c, alpha);
-            if (mix == null || mix.getWidth() != w || mix.getHeight() != h) mix = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+            if (mix == null || mix.getWidth() != w || mix.getHeight() != h) {
+                give(mix);
+                mix = spare(w, h);
+            }
             g.setTransform(AffineTransform.getTranslateInstance(Math.rint(t.getTranslateX() - offX), Math.rint(t.getTranslateY() - offY)));
             Rectangle r = g.getClipBounds();
             r = r == null ? new Rectangle(w, h) : r.intersection(new Rectangle(w, h));
@@ -223,12 +332,17 @@ public final class Still {
         }
     }
 
-    private static int[] read(VolatileImage v, int w, int h) {
-        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = out.createGraphics();
-        g.drawImage(v, 0, 0, w, h, null);
-        g.dispose();
-        return ((java.awt.image.DataBufferInt) out.getRaster().getDataBuffer()).getData();
+    /**
+     * 23.12.2026: розігнати змішування і розмиття у фоні на старті. Java виконує новий код повільно, доки не скомпілює, і
+     * перше перемикання збірки стояло на місці 90 мс (далі 5-6), а перше вікно відкривалось на 8 мс довше.
+     */
+    public static void warm() {
+        int w = 640, h = 360;
+        int[] a = new int[w * h], b = new int[w * h], out = new int[w * h];
+        for (int i = 0; i < b.length; i += 3) b[i] = 0x808080; // і однакові пікселі, і різні: інакше Java скомпілює лише одну гілку
+        for (int i = 0; i < 12; i++) blend(a, b, out, w, new Rectangle(w, h), 100);
+        for (int i = 0; i < 1500; i++) blend(a, b, out, w, new Rectangle(0, i % h, w, 1), 1 + i % 255);
+        for (int i = 0; i < 12; i++) Backdrop.blur(new BufferedImage(w / 2, h / 2, BufferedImage.TYPE_INT_RGB));
     }
 
     /** out = a * (256 - k) / 256 + b * k / 256 у прямокутнику r, рядки розкладено по ядрах. */

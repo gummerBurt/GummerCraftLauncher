@@ -259,6 +259,7 @@ final class ShotPage extends JPanel {
         }
         body.tail(south, true);
         south.revalidate();
+        south.repaint();
         likes();
     }
 

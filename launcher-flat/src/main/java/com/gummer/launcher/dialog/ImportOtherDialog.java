@@ -60,8 +60,16 @@ public final class ImportOtherDialog {
      * ньому з написом «Шукаю...», розміри дописуються пізніше, помилки в лог.</p>
      */
     public static void show(Window owner, Launcher launcher, Consumer<String> onImported) {
-        open(owner, launcher, onImported);
+        if (opening) return; // другий клік, поки шукає
+        opening = true;
+        try {
+            open(owner, launcher, onImported);
+        } finally {
+            opening = false;
+        }
     }
+
+    private static boolean opening;
 
     /** Розміри знайдених збірок у фоні, підпис рядка оновлюється, коли розмір готовий. */
     private static void sizesLater(Launcher launcher, List<LauncherImport.Found> found, Map<LauncherImport.Found, JLabel> subs,
@@ -207,7 +215,7 @@ public final class ImportOtherDialog {
      * абзацу пояснення одне речення. Логіка пошуку і переносу ({@link LauncherImport}) та сама.
      */
     private static void open(Window owner, Launcher launcher, Consumer<String> onImported) {
-        final JDialog d = new JDialog(owner, SharedLocale.tr("import.title"), Dialog.ModalityType.DOCUMENT_MODAL);
+        final JDialog d = new com.gummer.launcher.look.SizedDialog(owner, SharedLocale.tr("import.title"), Dialog.ModalityType.DOCUMENT_MODAL);
         final LookTheme.Palette pal = LookTheme.palette();
         final JPanel root = KidUi.column();
         root.add(KidUi.header(FunIcon.Kind.BOX, SharedLocale.tr("import.kid.title"), SharedLocale.tr("import.kid.sub")));
@@ -392,8 +400,7 @@ public final class ImportOtherDialog {
         scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         root.add(tools, "wmin 0, hidemode 3, gaptop 2");
         // межа списку: пів екрана (не менше 300 пікселів), далі прокрутка; решта вікна завжди видна
-        int screenH = owner != null && owner.getGraphicsConfiguration() != null ? owner.getGraphicsConfiguration().getBounds().height
-                : Toolkit.getDefaultToolkit().getScreenSize().height;
+        int screenH = LookUi.workHeight(owner);
         final int listCap = Math.max(300, screenH / 2);
         root.add(scroll, "hmin 70, hmax " + listCap + ", growy, pushy, wmin 0"); // фільтр звузив список: кнопки лишаються внизу
         // 16.12.2026 (гаммер: «коли я тисну збірку, "перенести світи" наполовину закриває одну зі збірок»): MigLayout
@@ -525,8 +532,25 @@ public final class ImportOtherDialog {
         // мілісекунди, тож вікно чекає його до 400 мс і відкривається одразу зі списком і потрібного розміру, а не
         // з «Шукаю...» з подальшим ростом. Довший пошук (сотні збірок, повільний диск): як раніше, вікно росте потім
         List<LauncherImport.Found> early = null;
+        // 23.12.2026: чекає вкладеним циклом подій, а не стоячи: вікно лаунчера тим часом живе (раніше завмирало до 400 мс)
+        if (SwingUtilities.isEventDispatchThread() && !scan.isDone()) {
+            final java.awt.SecondaryLoop loop = Toolkit.getDefaultToolkit().getSystemEventQueue().createSecondaryLoop();
+            final Timer enough = new Timer(400, e -> loop.exit());
+            enough.setRepeats(false);
+            enough.start();
+            launcher.getExecutor().submit(() -> {
+                try {
+                    scan.get();
+                } catch (Exception ex) {
+                    // нижче
+                }
+                SwingUtilities.invokeLater(loop::exit);
+            });
+            loop.enter();
+            enough.stop();
+        }
         try {
-            early = scan.get(400, java.util.concurrent.TimeUnit.MILLISECONDS);
+            early = scan.get(0, java.util.concurrent.TimeUnit.MILLISECONDS);
         } catch (java.util.concurrent.TimeoutException | java.util.concurrent.ExecutionException ex) {
             // ще шукає (або впав: тоді порожній список нижче)
         } catch (InterruptedException ex) {
@@ -623,10 +647,7 @@ public final class ImportOtherDialog {
     private static Rectangle workArea(Window d, Window owner) {
         GraphicsConfiguration gc = d.getGraphicsConfiguration() != null ? d.getGraphicsConfiguration()
                 : owner != null ? owner.getGraphicsConfiguration() : null;
-        if (gc == null) return GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-        Rectangle r = gc.getBounds();
-        Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
-        return new Rectangle(r.x + in.left, r.y + in.top, r.width - in.left - in.right, r.height - in.top - in.bottom);
+        return LookUi.work(gc);
     }
 
     private static void growTo(JDialog d) {

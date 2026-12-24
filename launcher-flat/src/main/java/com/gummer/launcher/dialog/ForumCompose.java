@@ -278,7 +278,7 @@ final class ForumCompose {
         }
         p.setVisible(!list.isEmpty());
         p.revalidate();
-        d.pack();
+        DockUi.refit(d); // 23.12.2026: не вище екрана
     }
 
     /** Правка свого допису ({@code title} не null: це перший допис, і назву теми теж можна змінити). */

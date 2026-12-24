@@ -35,7 +35,7 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  * а форма прокручується, лише якщо не влазить на екран. Розмова бульбашками, як в особистих повідомленнях.
  */
 @Log
-public class SupportDialog extends JDialog {
+public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
 
     private static final int POLL_MS = 5000;
     /** 19.12.2026: з живим Push нова відповідь приходить підказкою, а розмова перечитується лише про всяк раз на 2 хв. */
@@ -402,9 +402,7 @@ public class SupportDialog extends JDialog {
             root.removeAll();
             root.add(page);
         }
-        GraphicsConfiguration gc = getGraphicsConfiguration();
-        Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
-        int most = (int) ((gc.getBounds().height - in.top - in.bottom) * 0.92) - UIScale.scale(32);
+        int most = (int) (com.gummer.launcher.look.LookUi.workHeight(this) * 0.92) - UIScale.scale(32);
         setMinimumSize(null);
         page.setPreferredSize(null);
         Dimension want = page.getPreferredSize();

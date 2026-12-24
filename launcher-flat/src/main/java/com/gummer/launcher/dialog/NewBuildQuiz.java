@@ -423,7 +423,7 @@ final class NewBuildQuiz {
 
     /** Після встановлення гри: поставити вибране, показати результат, «Граємо!» (чи «Готово» без гри). */
     private static void apply(Window owner, Instance instance, Set<String> chosen, Runnable then, boolean playAfter) {
-        final JDialog d = new JDialog(owner, tr("quiz.window"), Dialog.ModalityType.DOCUMENT_MODAL);
+        final JDialog d = new com.gummer.launcher.look.SizedDialog(owner, tr("quiz.window"), Dialog.ModalityType.DOCUMENT_MODAL);
         d.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         final JPanel root = new JPanel(new BorderLayout());
         root.setOpaque(false);

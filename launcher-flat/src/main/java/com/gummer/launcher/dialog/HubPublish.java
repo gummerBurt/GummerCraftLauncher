@@ -515,7 +515,11 @@ final class HubPublish {
             LookTheme.Palette p = LookTheme.palette();
             // 22.12.2026: інтерфейс вибирають з мініатюр, тож вікно у дві колонки (ліворуч вони, праворуч решта форми): в одну
             // воно не вмістилось би за висотою вже на Full HD з масштабом 125%
-            final int wide = look && old == null ? W * 2 + 24 : W;
+            // 24.12.2026 (тікети #620 і #621): ноутбук 1920x1080 зі 125% це 816 точок заввишки, а формі треба до 970: у нього
+            // зникали категорії і весь нижній ряд з «Опублікувати». На невисокому екрані решта форм теж у дві колонки
+            final int height = LookUi.workHeight(owner != null ? owner : d);
+            final boolean twin = !look && height < 980;
+            final int wide = twin || look && old == null ? W * 2 + 24 : W;
             final JPanel all = DockUi.column(wide);
             JPanel c = all;
             c.add(DockUi.head(schem ? FunIcon.Kind.BLUEPRINT : look ? FunIcon.Kind.PALETTE : FunIcon.Kind.BOX, name, old != null ? null : tr(schem ? "community.schem.sub" : look ? "community.pub.subLook" : "community.pub.subBuild"), wide));
@@ -526,29 +530,29 @@ final class HubPublish {
             List<Instance> from = schem ? new ArrayList<Instance>() : choices(look);
             if (look) from = withLook(from);
             // вікно без прокрутки має влізти і на ноутбук 1366x768
-            boolean low = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().height < 800;
+            boolean low = height < (twin ? 720 : 800);
             Instance first = place != null ? place.ownBuild() : null;
             if (kept != null) for (Instance in : from) if (in.getName().equals(kept.build)) first = in;
             if (given != null) first = given;
             build = old != null || schem ? null : box(from, first);
             looks = build == null || !look ? null : new LookPick(build, W, low ? 3 : 4);
             pick = old != null || !schem ? null : new SchemUi.Pick(W, kept == null ? null : kept.build, this::picked, () -> SwingUtilities.invokeLater(() -> DockUi.refit(d)));
+            JPanel side = null; // права колонка: категорії та скріншоти
+            if (twin) {
+                c = half();
+                side = half();
+                all.add(halves(c, side));
+            }
             if (pick != null) {
                 c.add(label("community.schem.one"));
                 c.add(pick);
             }
             if (looks != null) {
-                JPanel left = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 10", "[" + W + "!,fill]", ""));
-                left.setOpaque(false);
+                JPanel left = half();
                 left.add(label("community.pub.build"));
                 left.add(looks);
-                c = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 10", "[" + W + "!,fill]", ""));
-                c.setOpaque(false);
-                JPanel two = new JPanel(new MigLayout("insets 0, gap 24 0", "[" + W + "!,fill][" + W + "!,fill]", "[top]"));
-                two.setOpaque(false);
-                two.add(left);
-                two.add(c);
-                all.add(two);
+                c = half();
+                all.add(halves(left, c));
             } else if (build != null) {
                 c.add(label("community.pub.build"));
                 c.add(build, "h 36!");
@@ -572,14 +576,15 @@ final class HubPublish {
             about.setFocusTraversalKeys(KeyboardFocusManager.BACKWARD_TRAVERSAL_KEYS, null);
             c.add(new JScrollPane(about), "h " + (low ? 62 : 110) + "!");
             tags = look ? null : new HubFilters.TagPick(W, kind, old == null ? java.util.Collections.<String>emptyList() : old.tags);
+            if (side == null) side = c;
             if (tags != null) {
-                c.add(label("community.pub.tags"));
-                c.add(tags);
+                side.add(label("community.pub.tags"));
+                side.add(tags);
             }
             utags = HubFilters.tagField(old == null ? java.util.Collections.<String>emptyList() : old.utags, schem);
             c.add(label("community.utag.label"));
             c.add(utags, "h 36!");
-            if (!look) c.add(label("community.pub.shots"));
+            if (!look) side.add(label("community.pub.shots"));
             JPanel grid = new JPanel(look ? new GridLayout(1, 1) : new GridLayout(2, 3, 8, 8));
             grid.setOpaque(false);
             ShotTile.Host host = new ShotTile.Host() {
@@ -616,11 +621,11 @@ final class HubPublish {
                 }
             };
             for (int i = 0; i < shots.length; i++) grid.add(shots[i] = look ? new ShotTile(host, i, tr("community.pub.lookWait")).fixed() : new ShotTile(host, i, "+"));
-            if (!look) c.add(grid, "h 176!");
+            if (!look) side.add(grid, "h 176!");
             else if (old == null) { // у зміні назви й опису знімок не потрібен: його оновлює «Оновити»
                 c.add(label("community.pub.lookShot"));
                 // 1920x1080 з масштабом 125% це лише 816 точок заввишки
-                int ph = low ? 176 : GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().height < 900 ? 220 : W * 9 / 16;
+                int ph = low ? 176 : height < 900 ? 220 : W * 9 / 16;
                 c.add(grid, "w " + Math.min(W, ph * 16 / 9) + "!, h " + ph + "!");
                 moving.setFont(moving.getFont().deriveFont(12f));
                 moving.setForeground(LookTheme.palette().text2);
@@ -672,6 +677,21 @@ final class HubPublish {
         }
 
         private final JPanel content;
+
+        /** Колонка форми завширшки W. */
+        private static JPanel half() {
+            JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 10", "[" + W + "!,fill]", ""));
+            p.setOpaque(false);
+            return p;
+        }
+
+        private static JPanel halves(JPanel left, JPanel right) {
+            JPanel two = new JPanel(new MigLayout("insets 0, gap 24 0", "[" + W + "!,fill][" + W + "!,fill]", "[top]"));
+            two.setOpaque(false);
+            two.add(left);
+            two.add(right);
+            return two;
+        }
 
         /** Обрано схематику: її назва і малюнок одразу у формі, своє гравець не втрачає. */
         private void picked(com.gummer.launcher.schem.SchemFiles.Found f, com.gummer.launcher.schem.Schem s, BufferedImage img) {

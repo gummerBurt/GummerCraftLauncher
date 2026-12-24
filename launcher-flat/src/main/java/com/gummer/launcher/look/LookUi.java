@@ -30,13 +30,47 @@ public final class LookUi {
     public static void center(Window d, Window owner) {
         d.setLocationRelativeTo(owner);
         if (owner == null || !owner.isShowing()) return;
-        GraphicsConfiguration gc = owner.getGraphicsConfiguration();
-        if (gc == null) return;
-        Rectangle s = gc.getBounds(), o = owner.getBounds();
-        Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
+        if (owner.getGraphicsConfiguration() == null) return;
+        Rectangle s = work(owner.getGraphicsConfiguration()), o = owner.getBounds();
         int x = o.x + (o.width - d.getWidth()) / 2, y = o.y + (o.height - d.getHeight()) / 2;
-        d.setLocation(Math.max(s.x + in.left, Math.min(x, s.x + s.width - in.right - d.getWidth())),
-                Math.max(s.y + in.top, Math.min(y, s.y + s.height - in.bottom - d.getHeight())));
+        d.setLocation(Math.max(s.x, Math.min(x, s.x + s.width - d.getWidth())), Math.max(s.y, Math.min(y, s.y + s.height - d.getHeight())));
+    }
+
+    /**
+     * Найменший розмір головного вікна. 23.12.2026 (гравець з екраном 1280x720): 725 точок вище за місце над панеллю
+     * завдань, тож вікно не можна було ні вмістити, ні зменшити.
+     */
+    public static Dimension leastMain(Window w) {
+        return new Dimension(1194, Math.max(600, Math.min(725, workHeight(w))));
+    }
+
+    /** Головне вікно не вище робочої області і не заходить під панель завдань. */
+    public static void intoWork(Window w) {
+        GraphicsConfiguration gc = w.getGraphicsConfiguration();
+        if (gc == null) return;
+        Rectangle s = gc.getBounds();
+        Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
+        int most = workHeight(w);
+        if (w.getHeight() > most) w.setSize(w.getWidth(), Math.max(most, w.getMinimumSize().height));
+        int y = Math.max(s.y + in.top, Math.min(w.getY(), s.y + in.top + most - w.getHeight()));
+        if (y != w.getY()) w.setLocation(w.getX(), y);
+    }
+
+    /** Найбільша висота вікна: екран без панелі завдань. */
+    public static int workHeight(Window w) {
+        return work(w == null ? null : w.getGraphicsConfiguration()).height;
+    }
+
+    /** 24.12.2026: екран без панелі завдань, логічні точки. Один розрахунок на всі вікна; gc null: головний екран. */
+    public static Rectangle work(GraphicsConfiguration gc) {
+        if (gc == null) gc = GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
+        Rectangle b = gc.getBounds();
+        Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
+        Rectangle r = new Rectangle(b.x + in.left, b.y + in.top, b.width - in.left - in.right, b.height - in.top - in.bottom);
+        // перевірка малих екранів на великому моніторі
+        r.width = Math.min(r.width, Integer.getInteger("gc.probeWidth", r.width));
+        r.height = Math.min(r.height, Integer.getInteger("gc.probeHeight", r.height));
+        return r;
     }
 
     /** Оформити діалог під поточний вигляд: у Liquid Glass скляне тло з головного вікна. Викликати в кінці конструктора. */

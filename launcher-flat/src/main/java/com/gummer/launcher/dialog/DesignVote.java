@@ -451,7 +451,7 @@ public final class DesignVote extends JPanel {
 
     // ------------------------------------------------------------------ вікно фідбеку
 
-    private static final class FeedbackDialog extends JDialog {
+    private static final class FeedbackDialog extends com.gummer.launcher.look.SizedDialog {
         private static FeedbackDialog shown;
         private final JTextArea text = new JTextArea(7, 40);
         private final JTextField nick = new JTextField();

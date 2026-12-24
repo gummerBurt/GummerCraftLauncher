@@ -35,7 +35,56 @@ final class KidUi {
         // висота тексту кеш не скидає, тож скидаємо його самі для всього дерева.
         invalidateAll(d.getContentPane());
         d.pack();
+        low(d);
         LookUi.center(d, d.getOwner());
+    }
+
+    /**
+     * 24.12.2026 (тікет #620): вікно вище за екран (Full HD з масштабом 125-150% це 675-816 точок). Вміст гортається, а
+     * нижній рядок з кнопками завжди на місці.
+     */
+    private static void low(JDialog d) {
+        int most = LookUi.workHeight(d);
+        if (d.getHeight() <= most) return;
+        Container cp = d.getContentPane();
+        if (cp instanceof com.gummer.launcher.look.Backdrop && cp.getComponentCount() == 1 && cp.getComponent(0) instanceof Container) cp = (Container) cp.getComponent(0);
+        if (cp instanceof JPanel && !Boolean.TRUE.equals(((JPanel) cp).getClientProperty("gc.low")) && cp.getParent() != null) {
+            final JPanel body = (JPanel) cp;
+            Container up = body.getParent();
+            JPanel all = new JPanel(new BorderLayout());
+            all.putClientProperty("gc.low", Boolean.TRUE);
+            all.setOpaque(body.isOpaque());
+            all.setBackground(body.getBackground());
+            JPanel foot = null;
+            for (Component k : body.getComponents()) if (k.isVisible()) foot = k instanceof JPanel && buttonsOnly((JPanel) k) ? (JPanel) k : null;
+            Insets in = body.getInsets();
+            if (body.getLayout() instanceof MigLayout && in.left == 0) in = new Insets(0, 22, 18, 22); // поля колонки задає розкладка
+            final JScrollPane sp = new JScrollPane(body, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+            sp.setBorder(BorderFactory.createEmptyBorder());
+            sp.setOpaque(false);
+            sp.getViewport().setOpaque(false);
+            sp.getVerticalScrollBar().setUnitIncrement(24);
+            all.add(sp, BorderLayout.CENTER);
+            if (foot != null) {
+                body.remove(foot);
+                foot.setBorder(BorderFactory.createEmptyBorder(8, in.left, in.bottom, in.right));
+                all.add(foot, BorderLayout.SOUTH);
+            }
+            if (d.getContentPane() == up || up instanceof com.gummer.launcher.look.Backdrop) up.add(all, BorderLayout.CENTER);
+            else d.setContentPane(all);
+            d.pack();
+            SwingUtilities.invokeLater(() -> sp.getViewport().setViewPosition(new Point(0, 0)));
+        }
+        d.setSize(d.getWidth(), Math.min(d.getHeight(), most));
+    }
+
+    private static boolean buttonsOnly(JPanel p) {
+        boolean any = false;
+        for (Component k : p.getComponents()) {
+            if (k instanceof JButton) any = true;
+            else if (!(k instanceof JLabel) && k.isVisible() && !(k instanceof Box.Filler)) return false;
+        }
+        return any;
     }
 
     static void invalidateAll(Component c) {

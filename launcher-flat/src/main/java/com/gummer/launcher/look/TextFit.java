@@ -44,6 +44,21 @@ public final class TextFit {
 
     private static final java.util.concurrent.ConcurrentHashMap<String, Integer> CACHE = new java.util.concurrent.ConcurrentHashMap<String, Integer>();
 
+    /**
+     * 23.12.2026: літери шрифту, розміри яких треба для {@link #widest}, читаються з файла і растеризуються наперед, у фоні.
+     * Раніше це робила перша розкладка кожного нового вікна: 5-10 мс затримки на кожен новий розмір шрифту.
+     */
+    public static void warm(Font base) {
+        if (base == null) return;
+        StringBuilder b = new StringBuilder(" 0123456789.,:;!?()«»+-/%…·");
+        for (char c = 'a'; c <= 'z'; c++) b.append(c).append(Character.toUpperCase(c));
+        for (char c = 'а'; c <= 'я'; c++) b.append(c).append(Character.toUpperCase(c));
+        String all = b.append("іїєґІЇЄҐ'").toString();
+        for (float size : new float[]{13, 12, 14, 13.5f, 15, 12.5f, 11.5f, 11, 16, 18, 20}) {
+            for (int style : new int[]{Font.PLAIN, Font.BOLD}) measure(base.deriveFont(style, size), all);
+        }
+    }
+
     private static int measure(Font f, String s) {
         double w = 0;
         for (double sc : SCALES) {

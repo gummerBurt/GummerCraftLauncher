@@ -121,6 +121,14 @@ final class DockFlow extends CommunityDock.Rows {
         return c;
     }
 
+    private static final String ROOMY = "gc.flowRoomy";
+
+    /** 23.12.2026: у групі з такою карткою колонки не вужчі за {@code least}: у двох вузьких «Світ відкритий: адреса» обрізалось. */
+    static <T extends JComponent> T roomy(T c, int least) {
+        c.putClientProperty(ROOMY, least);
+        return c;
+    }
+
     private final int cell, gap, side;
 
     /** {@code cell}: найвужча картка, {@code gap}: між картками, {@code side}: поля зліва і справа. */
@@ -238,7 +246,7 @@ final class DockFlow extends CommunityDock.Rows {
     void warm() {
         if (gated() || getComponentCount() == 0 || getComponent(0) instanceof DockUi.Dots) return;
         port().validate();
-        if (getWidth() > 0) Loads.of(this::rehearse);
+        if (getWidth() > 0) Loads.patiently(this::rehearse);
     }
 
     private Container port() {
@@ -283,9 +291,11 @@ final class DockFlow extends CommunityDock.Rows {
         if (waits != null && seenW == getWidth()) for (BooleanSupplier b : waits) if (!b.getAsBoolean()) return;
         // усе попереднє прийшло (або ще не дивились): ще раз намалювати, чи не просить хтось нового
         seenW = getWidth();
-        waits = Loads.of(this::rehearse);
+        waits = Loads.patiently(this::rehearse);
         if (waits.isEmpty()) open();
     }
+
+    private static java.lang.ref.SoftReference<java.awt.image.BufferedImage> unseen = new java.lang.ref.SoftReference<java.awt.image.BufferedImage>(null);
 
     /** Картки, які влізуть на екран, у невидиму картинку того ж масштабу. */
     private void rehearse() {
@@ -293,7 +303,13 @@ final class DockFlow extends CommunityDock.Rows {
         int w = getWidth(), h = port instanceof JViewport ? port.getHeight() : getHeight();
         if (w <= 0 || h <= 0) return;
         double ds = getGraphicsConfiguration() == null ? 1 : getGraphicsConfiguration().getDefaultTransform().getScaleX();
-        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage((int) Math.ceil(w * ds), (int) Math.ceil(h * ds), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        // 23.12.2026: картинку ніхто не бачить, тож одна на всі розділи (нова на 10+ МБ кожного разу це 5-17 мс)
+        int pw = (int) Math.ceil(w * ds), ph = (int) Math.ceil(h * ds);
+        java.awt.image.BufferedImage img = unseen.get();
+        if (img == null || img.getWidth() < pw || img.getHeight() < ph) {
+            img = new java.awt.image.BufferedImage(pw, ph, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            unseen = new java.lang.ref.SoftReference<java.awt.image.BufferedImage>(img);
+        }
         Graphics2D g = img.createGraphics();
         try {
             g.scale(ds, ds);
@@ -380,9 +396,13 @@ final class DockFlow extends CommunityDock.Rows {
                     cw = (in - gap * (cols - 1)) / cols;
                 } else if (!full && first) { // нова група: скільки в ній карток
                     gap = DockFlow.this.gap;
-                    int n = 0;
-                    for (int k = i; k < cs.length && !has(cs[k], FULL); k++) if (cs[k].isVisible()) n++;
+                    int n = 0, least = 0;
+                    for (int k = i; k < cs.length && !has(cs[k], FULL); k++) if (cs[k].isVisible()) {
+                        n++;
+                        if (has(cs[k], ROOMY)) least = Math.max(least, (Integer) ((JComponent) cs[k]).getClientProperty(ROOMY));
+                    }
                     cols = has(c, FEW) ? Math.min(fit, Math.max(2, n)) : fit;
+                    if (least > 0) cols = Math.max(1, Math.min(cols, (in + gap) / (least + gap)));
                     cw = (in - gap * (cols - 1)) / cols;
                 }
                 first = full;

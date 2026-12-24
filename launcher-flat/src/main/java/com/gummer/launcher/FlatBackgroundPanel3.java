@@ -118,7 +118,9 @@ public class FlatBackgroundPanel3 extends JPanel {
                 paintScene(k, current, 1.0F);
                 k.dispose();
             }
-            if (com.gummer.launcher.look.DevicePixels.waiting(this) && System.currentTimeMillis() - fadeStart < 200) {
+            // 23.12.2026: і готового тла та меж логотипа, інакше обидва знімки переходу малювали б градієнти наживо
+            if ((com.gummer.launcher.look.DevicePixels.waiting(this) | !com.gummer.launcher.look.Opaque.ready(current.logo) || !groundReady())
+                    && System.currentTimeMillis() - fadeStart < 200) {
                 com.gummer.launcher.look.Pacer.same();
                 return true;
             }
@@ -291,7 +293,6 @@ public class FlatBackgroundPanel3 extends JPanel {
 
     /** Масштабовані фони під розмір панелі: картинка -> готове зображення. */
     private final Map<Image, java.awt.image.BufferedImage> scaled = new HashMap<>();
-    private final Map<Image, Rectangle> logoBounds = new HashMap<>();
     private Dimension scaledFor;
     private Rectangle logoSlot;
 
@@ -352,7 +353,7 @@ public class FlatBackgroundPanel3 extends JPanel {
     /** Де видно логотип сцени (без повороту), або null. */
     private Rectangle logoRect(Scene s) {
         if (s.logo == null || s.logo == FlatBackgroundPanel.NO_LOGO || s.logoHidden() || s.hero || !whole && logoSlot == null) return null;
-        Rectangle r = logoBounds.computeIfAbsent(s.logo, FlatBackgroundPanel3::opaqueBounds);
+        Rectangle r = com.gummer.launcher.look.Opaque.of(s.logo);
         if (r.width <= 0 || r.height <= 0) return null;
         int W = getWidth(), H = Math.max(1, getHeight() - com.gummer.launcher.ui3.Ui.SHELF_H);
         if (whole) {
@@ -456,44 +457,90 @@ public class FlatBackgroundPanel3 extends JPanel {
             }
             g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-            if (previous != null) paintScene(g2, previous, 1.0F);
-            paintScene(g2, current, previous != null ? fade : 1.0F);
+            if (!paintGround(g2, W, H)) {
+                if (previous != null) paintScene(g2, previous, 1.0F);
+                paintScene(g2, current, previous != null ? fade : 1.0F);
 
-            g2.setComposite(AlphaComposite.SrcOver);
-            int shelfTop = H - com.gummer.launcher.ui3.Ui.SHELF_H;
-            Color bg = com.gummer.launcher.ui3.Ui.BG;
-            // згори: під верхню панель
-            g2.setPaint(new GradientPaint(0, 0, new Color(0, 0, 0, 170), 0, 150, new Color(0, 0, 0, 0)));
-            g2.fillRect(0, 0, W, 150);
-            if (whole) {
-                g2.setColor(bg);
-                g2.fillRect(0, shelfTop, W, H - shelfTop);
-                if (shelf != null) {
-                    g2.setColor(shelf);
-                    g2.fillRect(0, shelfTop, W, H - shelfTop);
-                }
-                if (previous != null) paintLogo3(g2, previous, 1.0F - fade);
-                paintLogo3(g2, current, previous != null ? fade : 1.0F);
-                paintDecor(g2);
-                return;
+                g2.setComposite(AlphaComposite.SrcOver);
+                paintShades(g2, W, H, whole, shelf);
             }
-            // ліворуч: під текст героя
-            int heroW = (int) (W * 0.68);
-            g2.setPaint(new GradientPaint(0, 0, new Color(0, 0, 0, 190), heroW, 0, new Color(0, 0, 0, 0)));
-            g2.fillRect(0, 0, heroW, shelfTop);
-            // знизу: плавно в суцільну смугу полиці
-            g2.setPaint(new GradientPaint(0, shelfTop - 190, new Color(bg.getRed(), bg.getGreen(), bg.getBlue(), 0), 0, shelfTop,
-                    new Color(bg.getRed(), bg.getGreen(), bg.getBlue(), 250)));
-            g2.fillRect(0, shelfTop - 190, W, 190);
-            g2.setColor(bg);
-            g2.fillRect(0, shelfTop, W, H - shelfTop);
-
             if (previous != null) paintLogo3(g2, previous, 1.0F - fade);
             paintLogo3(g2, current, previous != null ? fade : 1.0F);
             paintDecor(g2);
         } finally {
             g2.dispose();
         }
+    }
+
+    /** 23.12.2026: фон, затемнення і полиця без переходу однією готовою картинкою (look.Ground). */
+    private final com.gummer.launcher.look.Ground ground = new com.gummer.launcher.look.Ground();
+
+    private boolean paintGround(Graphics2D g2, final int W, final int H) {
+        Scene s = previous == null ? current : fade <= 0.0F ? previous : null; // fade 0: знімок «як було»
+        if (s == null || noImage(s.background)) return false;
+        return ground.draw(g2, this, new Rectangle(0, 0, W, H), groundKey(s, W), groundLayers(s, W, H, g2.getTransform().getScaleX()));
+    }
+
+    private boolean groundReady() {
+        if (noImage(current.background) || getGraphicsConfiguration() == null) return true;
+        double ds = getGraphicsConfiguration().getDefaultTransform().getScaleX();
+        return ground.ready(ds, new Rectangle(0, 0, getWidth(), getHeight()), groundKey(current, getWidth()), groundLayers(current, getWidth(), getHeight(), ds));
+    }
+
+    private static boolean noImage(Image i) {
+        return i == null || i.getWidth(null) <= 0 || i.getHeight(null) <= 0;
+    }
+
+    private java.util.List<Object> groundKey(Scene s, int W) {
+        return java.util.Arrays.<Object>asList(s.background, bgRect(s, W, sceneHeight(), 1, 1), whole, shelf);
+    }
+
+    private java.util.function.Supplier<java.util.function.Consumer<Graphics2D>> groundLayers(Scene s, final int W, final int H, final double ds) {
+        final Image image = s.background;
+        final boolean desk = whole;
+        final Color strip = shelf;
+        final Rectangle at = bgRect(s, (int) Math.round(W * ds), (int) Math.round(sceneHeight() * ds), ds, ds);
+        return () -> {
+            final java.awt.image.BufferedImage img = com.gummer.launcher.look.DevicePixels.cachedQuick(image, at.width, at.height, false, com.gummer.launcher.look.DevicePixels.target(this, ds));
+            if (img.getWidth() != at.width || img.getHeight() != at.height) return null; // якісна ще рахується
+            return g -> {
+                g.setColor(com.gummer.launcher.ui3.Ui.BG);
+                g.fillRect(0, 0, W, H);
+                java.awt.geom.AffineTransform t = g.getTransform();
+                g.setTransform(new java.awt.geom.AffineTransform());
+                g.drawImage(img, at.x, at.y, null);
+                g.setTransform(t);
+                paintShades(g, W, H, desk, strip);
+            };
+        };
+    }
+
+    /** Затемнення над фоном і смуга полиці. */
+    private static void paintShades(Graphics2D g2, int W, int H, boolean whole, Color shelf) {
+        int shelfTop = H - com.gummer.launcher.ui3.Ui.SHELF_H;
+        Color bg = com.gummer.launcher.ui3.Ui.BG;
+        // згори: під верхню панель
+        g2.setPaint(new GradientPaint(0, 0, new Color(0, 0, 0, 170), 0, 150, new Color(0, 0, 0, 0)));
+        g2.fillRect(0, 0, W, 150);
+        if (whole) {
+            g2.setColor(bg);
+            g2.fillRect(0, shelfTop, W, H - shelfTop);
+            if (shelf != null) {
+                g2.setColor(shelf);
+                g2.fillRect(0, shelfTop, W, H - shelfTop);
+            }
+            return;
+        }
+        // ліворуч: під текст героя
+        int heroW = (int) (W * 0.68);
+        g2.setPaint(new GradientPaint(0, 0, new Color(0, 0, 0, 190), heroW, 0, new Color(0, 0, 0, 0)));
+        g2.fillRect(0, 0, heroW, shelfTop);
+        // знизу: плавно в суцільну смугу полиці
+        g2.setPaint(new GradientPaint(0, shelfTop - 190, new Color(bg.getRed(), bg.getGreen(), bg.getBlue(), 0), 0, shelfTop,
+                new Color(bg.getRed(), bg.getGreen(), bg.getBlue(), 250)));
+        g2.fillRect(0, shelfTop - 190, W, 190);
+        g2.setColor(bg);
+        g2.fillRect(0, shelfTop, W, H - shelfTop);
     }
 
     private void paintScene(Graphics2D g2, Scene s, float alpha) {
@@ -568,7 +615,7 @@ public class FlatBackgroundPanel3 extends JPanel {
             com.gummer.launcher.look.DevicePixels.draw(g2, hero, whole ? (getWidth() - hw) / 2 : slot.x, whole ? sceneTop + 16 : slot.y + slot.height - hh, hw, hh);
             return;
         }
-        Rectangle r = logoBounds.computeIfAbsent(image, FlatBackgroundPanel3::opaqueBounds);
+        Rectangle r = com.gummer.launcher.look.Opaque.of(image);
         if (r.width <= 0 || r.height <= 0) return;
         int x = at.x, y = at.y, w = at.width, h = at.height;
         if (s.logoAngle() != 0) {
@@ -581,26 +628,6 @@ public class FlatBackgroundPanel3 extends JPanel {
         int pw = com.gummer.launcher.look.DevicePixels.px(w, ds), ph = com.gummer.launcher.look.DevicePixels.px(h, ds);
         java.awt.image.BufferedImage li = com.gummer.launcher.look.DevicePixels.cached(image, r.x, r.y, r.width, r.height, pw, ph, true);
         com.gummer.launcher.look.DevicePixels.draw(g2, li, x, y, w, h);
-    }
-
-    /** Межі непрозорих пікселів картинки (логотипи лежать по центру великого прозорого полотна). */
-    private static Rectangle opaqueBounds(Image image) {
-        int w = image.getWidth(null), h = image.getHeight(null);
-        if (!(image instanceof java.awt.image.BufferedImage)) return new Rectangle(0, 0, w, h);
-        java.awt.image.BufferedImage b = (java.awt.image.BufferedImage) image;
-        if (!b.getColorModel().hasAlpha()) return new Rectangle(0, 0, w, h);
-        int minX = w, minY = h, maxX = -1, maxY = -1;
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                if ((b.getRGB(x, y) >>> 24) > 24) {
-                    if (x < minX) minX = x;
-                    if (x > maxX) maxX = x;
-                    if (y < minY) minY = y;
-                    if (y > maxY) maxY = y;
-                }
-            }
-        }
-        return maxX < 0 ? new Rectangle(0, 0, w, h) : new Rectangle(minX, minY, maxX - minX + 1, maxY - minY + 1);
     }
 
     // ------------------------------------------------------------------ ключ вигляду і мініатюри (для полиці)

@@ -959,6 +959,7 @@ public final class CommunityDock extends JPanel {
             if (grow > 0) {
                 frame.setSize(w + grow, frame.getHeight());
                 frame.setLocationRelativeTo(null);
+                LookUi.intoWork(frame);
             }
             if (LauncherPrefs.getBoolean(PREF_OPEN, true)) {
                 d.open = true;
@@ -1769,6 +1770,9 @@ public final class CommunityDock extends JPanel {
     /** Рух скінчився: усе, що чекало. */
     private void settled() {
         moving = false;
+        // 23.12.2026 (знімок гравця: шматок старого ніка між «Онлайн» і аватаркою): число онлайн прийшло посеред руху,
+        // шапка переставилась, а на екрані лишилась картинка зі старою розкладкою. Після руху панель малюється вся
+        if (!peeking) panel.repaint();
         if (!peeking) panel.dropShot(); // поки панель лише визирає, картинка та сама, що в русі: без стрибка на піксель
         if (beneath != null) {
             com.gummer.launcher.look.Stills s = beneath;
@@ -2811,6 +2815,9 @@ public final class CommunityDock extends JPanel {
                 heads.removeAll();
                 heads.add(want);
                 heads.revalidate();
+                // 23.12.2026 (знімки гравців: під «Спільнота» видно старі «Чат» і «Онлайн»): шапка поверталась з тим самим
+                // розміром, тож Swing малював лише її написи, а між ними лишалась попередня. removeAll сам не перемальовує
+                heads.repaint();
             }
             pages.show(sections, section.name());
             counts();
@@ -2908,6 +2915,7 @@ public final class CommunityDock extends JPanel {
         }
 
         /** Ширина змінилась: рядки під нову ширину, коли рух миші вщухне. */
+        private final Runnable underOld = () -> widthNow();
         private final Timer widthTimer = new Timer(120, e -> widthNow());
 
         /** Чат побудовано під іншу ширину або колонка праворуч їй не відповідає (панель одразу відкрилась широкою). */
@@ -2916,6 +2924,7 @@ public final class CommunityDock extends JPanel {
         }
 
         void widthLater() {
+            if (!moving && com.gummer.launcher.look.MorphRootPane.underOldLook(this, underOld)) return; // вікно на весь екран чи назад
             widthTimer.setRepeats(false);
             widthTimer.restart();
         }
@@ -3020,6 +3029,65 @@ public final class CommunityDock extends JPanel {
             com.gummer.launcher.look.Stills s = open && overlay && !moving ? com.gummer.launcher.look.Stills.of(frame.getContentPane()) : null;
             if (s != null && s.coming()) return;
             if (overlay && !moving) glassTimer.restart(); // посеред руху ні: settled() покличе сам
+            // 23.12.2026: панель згорнута: скло під новий фон готується, поки вікно стоїть, а не під мишею на смузі чи в
+            // першому кадрі руху (там воно коштувало 25-40 мс ривка)
+            if (!overlay && !game) idleGlass.restart();
+        }
+
+        private final Timer idleGlass = new Timer(600, e -> glassAhead());
+        private int glassGen;
+
+        {
+            idleGlass.setRepeats(false);
+        }
+
+        private void glassAhead() {
+            Container c = frame.getContentPane();
+            if (!glassOld || overlay || moving || getParent() == null || !frame.isShowing() || !LookTheme.palette().glass() || LookTheme.LITE
+                    || !(c instanceof JComponent) || c.getWidth() <= pw()) return;
+            com.gummer.launcher.look.Stills s = com.gummer.launcher.look.Stills.of(c);
+            if (s != null && (s.on() || s.frozen() || s.coming())) {
+                idleGlass.restart();
+                return;
+            }
+            final int w = pw(), h = c.getHeight(), gen = ++glassGen;
+            final double ds = frame.getGraphicsConfiguration().getDefaultTransform().getScaleX();
+            final java.util.function.Supplier<BufferedImage> rest = Backdrop.glassParts((JComponent) c, new Rectangle(Math.max(0, c.getWidth() - STRIP_W - w), 0, w, h), ds);
+            if (rest == null) return;
+            background(rest::get, img -> {
+                // поки складалось, фон міг змінитись чи панель відкрили: тоді готове вже не те
+                if (gen != glassGen || !glassOld || overlay || c.getHeight() != h) return;
+                glass = img;
+                glassH = h;
+                glassW = w;
+                glassOld = false;
+            }, x -> log.log(Level.FINE, "Dock glass not prepared", x));
+        }
+
+        /** Рівне тло розділу разом зі склом під ним, готовою картинкою; false: скла немає або воно не того розміру. */
+        private BufferedImage sheet;
+        private java.util.List<Object> sheetKey;
+
+        private boolean sheet(JComponent c, Graphics2D g, Color fill) {
+            Insets in = c.getInsets();
+            int w = c.getWidth() - in.left - in.right, h = c.getHeight() - in.top - in.bottom;
+            double ds = DevicePixels.scale(g);
+            if (glass == null || glassW < getWidth() || w <= 0 || h <= 0 || ds < 1 || glass.getWidth() != DevicePixels.px(glassW, ds)
+                    || glass.getHeight() != DevicePixels.px(getHeight(), ds)) return false;
+            Point at = SwingUtilities.convertPoint(c, in.left, in.top, this);
+            java.util.List<Object> key = java.util.Arrays.<Object>asList(glass, at, w, h, getWidth(), ds, fill);
+            if (!key.equals(sheetKey)) {
+                BufferedImage img = new BufferedImage(DevicePixels.px(w, ds), DevicePixels.px(h, ds), BufferedImage.TYPE_INT_RGB);
+                Graphics2D m = img.createGraphics();
+                m.drawImage(glass, -(int) Math.round((at.x + glassW - getWidth()) * ds), -(int) Math.round(at.y * ds), null);
+                m.scale(ds, ds);
+                com.gummer.launcher.look.RoundBg.paint(m, w, h, 18, fill, null, 0);
+                m.dispose();
+                sheet = img;
+                sheetKey = key;
+            }
+            DevicePixels.draw(g, sheet, in.left, in.top, w, h);
+            return true;
         }
 
         void makeGlass() {
@@ -3027,6 +3095,8 @@ public final class CommunityDock extends JPanel {
         }
 
         void makeGlass(int w) {
+            glassGen++;
+            idleGlass.stop();
             Container c = frame.getContentPane();
             if (game || !LookTheme.palette().glass() || LookTheme.LITE || !(c instanceof JComponent) || c.getWidth() <= w || !frame.isShowing() && !preparing) {
                 if (overlay && !frame.isShowing()) return; // ще до показу вікна: placeOverlay покличе після розкладки
@@ -5302,6 +5372,7 @@ public final class CommunityDock extends JPanel {
                     list.removeAll();
                     list.add(DockFlow.full(note(tr("community.offline"))));
                     list.revalidate();
+                    list.repaint();
                 }
             });
         }
@@ -5444,7 +5515,7 @@ public final class CommunityDock extends JPanel {
             row.add(nameRow, friend ? "wmin 0" : "wrap, wmin 0");
             if (friend) row.add(new DockUi.Round(new FunIcon(FunIcon.Kind.CHAT, 17), 28, null, tr("friends.msg.write"), null, () -> openMail(pl.nick)), "spany 2, aligny center, wrap");
             String what = statusText(pl, true);
-            row.add(AccountUi.status(what, !what.equals(tr("community.inLauncher"))), "wmin 0");
+            row.add(PeopleView.statusLabel(what, !what.equals(tr("community.inLauncher"))), "wmin 0"); // вужче: без версії, а не «(Neo...»
             add(row);
         }
     }
@@ -5808,6 +5879,13 @@ public final class CommunityDock extends JPanel {
             Runnable r = UiHooks.openAccount;
             if (r != null) r.run();
         });
+        return false;
+    }
+
+    /** 23.12.2026: тло розділу поверх скла панелі однією картинкою (DockView.paintSheet): напівпрозора заливка на всю панель
+     * коштувала 3-4 мс кожного кадру без відеокарти. */
+    static boolean sheet(JComponent c, Graphics2D g, Color fill) {
+        for (Container k = c.getParent(); k != null; k = k.getParent()) if (k instanceof Panel) return ((Panel) k).sheet(c, g, fill);
         return false;
     }
 

@@ -240,7 +240,7 @@ final class Trinkets {
     private static long ringsHave;
 
     private static void keep(String key, java.awt.image.BufferedImage img) {
-        RINGS.put(key, img);
+        if (RINGS.put(key, img) != null) return;
         ringsHave += (long) img.getWidth() * img.getHeight();
         for (java.util.Iterator<java.awt.image.BufferedImage> i = RINGS.values().iterator(); ringsHave > RINGS_MAX && i.hasNext(); ) {
             java.awt.image.BufferedImage old = i.next();
@@ -252,10 +252,51 @@ final class Trinkets {
 
     /** Кадр {@code k} рухомої рамки: колір за кутом навколо середини, рівно по колу за {@link #STEPS} кадрів. */
     private static java.awt.image.BufferedImage ring(String id, int px, int k) {
-        String key = id + px + ':' + k;
-        java.awt.image.BufferedImage img = RINGS.get(key);
-        if (img != null) return img;
-        img = new java.awt.image.BufferedImage(px, px, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        synchronized (RINGS) {
+            java.awt.image.BufferedImage img = RINGS.get(id + px + ':' + k);
+            if (img != null) return img;
+            /*
+             * 23.12.2026: решта кола рахується у фоні, а поки стоїть останній готовий кадр. Раніше кожен новий кадр кожної рамки
+             * рахувався посеред малювання (три мільйони кутів на коло): «Крамничка» і гардероб першу секунду смикались.
+             */
+            if (TURNING.add(id + px)) TURN.execute(() -> {
+                try {
+                    for (int i = 0; i < STEPS; i++) {
+                        String key = id + px + ':' + i;
+                        synchronized (RINGS) {
+                            if (RINGS.containsKey(key)) continue;
+                        }
+                        java.awt.image.BufferedImage made = turn(id, px, i);
+                        synchronized (RINGS) {
+                            keep(key, made);
+                        }
+                    }
+                } finally {
+                    synchronized (RINGS) {
+                        TURNING.remove(id + px);
+                    }
+                }
+            });
+            for (int i = 1; i < STEPS; i++) {
+                img = RINGS.get(id + px + ':' + (k + STEPS - i) % STEPS);
+                if (img != null) return img;
+            }
+            img = turn(id, px, k);
+            keep(id + px + ':' + k, img);
+            return img;
+        }
+    }
+
+    private static final java.util.Set<String> TURNING = new java.util.HashSet<String>();
+    private static final java.util.concurrent.ExecutorService TURN = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "GummerCraft trinkets");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY + 1);
+        return t;
+    });
+
+    private static java.awt.image.BufferedImage turn(String id, int px, int k) {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(px, px, java.awt.image.BufferedImage.TYPE_INT_ARGB);
         double turn = 2 * Math.PI * k / STEPS, in = px * .16;
         for (int y = 0; y < px; y++) {
             for (int x = 0; x < px; x++) {
@@ -295,7 +336,6 @@ final class Trinkets {
         g.setComposite(AlphaComposite.SrcIn);
         g.drawImage(img, 0, 0, null);
         g.dispose();
-        keep(key, out);
         return out;
     }
 

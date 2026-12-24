@@ -672,6 +672,20 @@ public final class CrashAnalyzer {
         return after.split("\n", -1).length <= 40 && !ERROR_AFTER.matcher(after).find();
     }
 
+    /** Код, з яким Windows закриває програми, коли комп'ютер вимикається чи гравець виходить з Windows (0x40010004). */
+    public static final int WINDOWS_CLOSED = 0x40010004;
+
+    /**
+     * 23.12.2026 (тікет #560, «світло виключили»): ноутбук вимкнувся посеред гри, а після запуску «Помічник» казав, що гра
+     * вилетіла, і причину не знайдено. Звіту про збій і hs_err немає: гру закрила Windows.
+     */
+    public static boolean closedByWindows(Instance instance, long startedAt, int exitCode) {
+        if (exitCode != WINDOWS_CLOSED) return false;
+        File dir = instance.getContentDir();
+        return newestCrash(dir, startedAt, false) == null && newestCrash(dir, startedAt, true) == null
+                && newest(dir, "hs_err_pid", ".log", startedAt) == null;
+    }
+
     /** Гра вже у світі чи на сервері: зависання сталося під час гри, а не під час завантаження. */
     private static final Pattern IN_WORLD = Pattern.compile(
             "logged in with entity id|Preparing spawn area|Started serving on|Connecting to [^\\r\\n]*?, ?\\d+|joined the game|Loaded \\d+ advancements");

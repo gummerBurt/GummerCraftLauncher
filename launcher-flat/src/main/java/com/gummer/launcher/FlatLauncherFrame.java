@@ -199,6 +199,7 @@ public class FlatLauncherFrame extends LauncherFrameFlat {
     @Override
     protected JPanel createContainerPanel() {
         backgroundPanel = new FlatBackgroundPanel();
+        backgroundPanel.setLogoLimit(this::logoLimit);
         return backgroundPanel;
     }
 

@@ -19,6 +19,26 @@ final class Loads {
     private Loads() {
     }
 
+    private static boolean patient;
+
+    /**
+     * 23.12.2026: малюється ще до показу (під трьома крапками чи наперед), тож важкі картинки можна складати у фоні: список
+     * дочекається їх. Показаному списку ні: на місці картинки мигнула б порожнеча.
+     */
+    static boolean patient() {
+        return to != null && patient;
+    }
+
+    static List<BooleanSupplier> patiently(Runnable paint) {
+        boolean was = patient;
+        patient = true;
+        try {
+            return of(paint);
+        } finally {
+            patient = was;
+        }
+    }
+
     /** Картинки ще немає; {@code done}: вже прийшла або не прийде. Поза збиранням нічого не робить. */
     static void pending(BooleanSupplier done) {
         if (to != null) to.add(done);

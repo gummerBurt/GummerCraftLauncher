@@ -140,6 +140,7 @@ final class ModSetsPage extends JPanel {
             head.add(LookUi.body(text, true), "wmin 0");
             p.add(head, "wmin 0");
         }
+        if (body instanceof SetCard) ((SetCard) body).fill();
         p.add(body, "wmin 0");
         swap(p);
     }
@@ -337,6 +338,29 @@ final class ModSetsPage extends JPanel {
 
         void show(ModSets.Plan p) {
             plan = p;
+            filled = false;
+            boolean added = !ModSets.added(instance, id).isEmpty();
+            remove.setVisible(added);
+            // стан на плитці сітки
+            int can = p.count(ModSets.State.READY) + (ModSets.SHADERS.equals(id) && p.pack != null ? 1 : 0);
+            if (added && can == 0) tile.setStatus(tr("sets.kid.installed"), true);
+            else if (can > 0) tile.setStatus(tr("sets.kid.can", can), true);
+            else if (p.count(ModSets.State.NONE) == p.groups.size()) tile.setStatus(tr("sets.kid.none"), false);
+            else tile.setStatus(tr("sets.kid.allHave"), false);
+            if (getParent() != null) fill();
+        }
+
+        /** Рядки набору вже відповідають {@link #plan}. */
+        private boolean filled;
+
+        /**
+         * 23.12.2026: рядки набору (прапорці з HTML) будуються, коли його відкривають. Раніше всі набори одразу, хоч видно
+         * лише плитки: третина затримки кожного відкриття розділу «Моди».
+         */
+        void fill() {
+            final ModSets.Plan p = plan;
+            if (p == null || filled) return;
+            filled = true;
             rows.removeAll();
             boxes.clear();
             String game = ModrinthBrowse.gameVersionOf(instance);
@@ -377,14 +401,6 @@ final class ModSetsPage extends JPanel {
             }
             status.setText(note == null ? "" : note);
             status.setVisible(note != null);
-            boolean added = !ModSets.added(instance, id).isEmpty();
-            remove.setVisible(added);
-            // стан на плитці сітки
-            int can = p.count(ModSets.State.READY) + (packBox != null ? 1 : 0);
-            if (added && can == 0) tile.setStatus(tr("sets.kid.installed"), true);
-            else if (can > 0) tile.setStatus(tr("sets.kid.can", can), true);
-            else if (p.count(ModSets.State.NONE) == p.groups.size()) tile.setStatus(tr("sets.kid.none"), false);
-            else tile.setStatus(tr("sets.kid.allHave"), false);
             updateInstall();
             revalidate();
             repaint();

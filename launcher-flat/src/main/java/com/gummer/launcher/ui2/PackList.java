@@ -116,6 +116,11 @@ public final class PackList {
         private Row row;
         private boolean selected, hovered, focused, clear;
 
+        /** 23.12.2026: дітей немає, розкладати нічого, а Swing після validate кожної комірки питає у Windows, де миша (2-3 мс на кадр). */
+        @Override
+        public void validate() {
+        }
+
         @Override
         public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int r, int column) {
             row = rows.apply(r);

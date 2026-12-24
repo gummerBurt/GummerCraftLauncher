@@ -99,7 +99,7 @@ final class LobbyForm extends JPanel {
         add(label("community.lobby.nameLabel"));
         add(name, "h 34!");
         add(label("community.lobby.about"));
-        boolean low = Toolkit.getDefaultToolkit().getScreenSize().height < 850;
+        boolean low = LookUi.work(null).height < 900; // 24.12.2026: і Full HD зі 125% (816 точок)
         add(new JScrollPane(about), "h " + (low ? 48 : 62) + "!");
         add(label("community.lobby.pics"));
         add(pics, "h " + (low ? 72 : w * 2 / 5 * 9 / 16) + "!");

@@ -403,6 +403,17 @@ final class ModPage {
                 }
             };
             table = new JTable(model);
+            // 24.12.2026: довгий текст скорочується за справжньою шириною на екрані (на 125-150% його кінець різав край)
+            table.setDefaultRenderer(Object.class, new javax.swing.table.DefaultTableCellRenderer() {
+                @Override
+                public Component getTableCellRendererComponent(JTable t, Object v, boolean sel, boolean focus, int row, int col) {
+                    super.getTableCellRendererComponent(t, v, sel, focus, row, col);
+                    Insets in = getInsets();
+                    int w = t.getColumnModel().getColumn(col).getWidth() - t.getIntercellSpacing().width - in.left - in.right - 2;
+                    setText(com.gummer.launcher.ui2.Ui.fit(getText().replaceAll("\\s+", " "), DockUi.metrics(getFont()), w));
+                    return this;
+                }
+            });
             table.setRowHeight(28);
             table.setAutoCreateRowSorter(true);
             table.setFillsViewportHeight(true);

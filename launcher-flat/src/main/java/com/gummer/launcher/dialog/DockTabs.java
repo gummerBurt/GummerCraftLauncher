@@ -182,7 +182,8 @@ final class DockTabs extends JPanel {
 
     /** Ширина напису з запасом: на екрані з масштабом (125%) літери ширші, ніж каже FontMetrics компонента. */
     static int wide(FontMetrics fm, String s) {
-        return (int) Math.ceil(fm.stringWidth(s) * 1.06) + 2;
+        // 23.12.2026: за 100% «Активність друзів» виходила ще ширшою і обрізалась: міряти і так, як напис намалюють
+        return Math.max((int) Math.ceil(fm.stringWidth(s) * 1.06), DockUi.metrics(fm.getFont()).stringWidth(s)) + 2;
     }
 
     private static Font font(float size, boolean bold) {

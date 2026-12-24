@@ -50,6 +50,24 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
 @Log
 public class LauncherFrameFlat extends JFrame {
 
+    // 23.12.2026: найменший розмір для Windows з масштабом (MinTrack)
+    @Override
+    public Dimension getMinimumSize() {
+        return com.gummer.launcher.look.MinTrack.of(this, super.getMinimumSize());
+    }
+
+    @Override
+    public void setMinimumSize(Dimension d) {
+        super.setMinimumSize(d);
+        com.gummer.launcher.look.MinTrack.tell(this, () -> super.setMinimumSize(d));
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        com.gummer.launcher.look.MinTrack.shown(this);
+    }
+
     /** 17.11.2026: розгорнуте вікно до показу розкладається з тими ж рамками, що й після (див. Zoom.settledInsets). */
     @Override
     public Insets getInsets() {
@@ -316,13 +334,14 @@ public class LauncherFrameFlat extends JFrame {
 
         // configure main windowFrame
         setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
-        setMinimumSize(new Dimension(1194, 725));
+        setMinimumSize(com.gummer.launcher.look.LookUi.leastMain(this)); // 23.12.2026: на екрані 1280x720 нижче
         // 17.11.2026 (власник: «хочу щоб лаунчер можна було відкрити на весь екран - дуже бракує»): вікно розгортається
         // і тягнеться; менше за 1194 x 725 не стискається
         setResizable(true);
         initComponents();
         pack();
         setLocationRelativeTo(null);
+        com.gummer.launcher.look.LookUi.intoWork(this);
         addComponentListener(new java.awt.event.ComponentAdapter() {
             @Override
             public void componentResized(java.awt.event.ComponentEvent e) {
@@ -2567,6 +2586,14 @@ public class LauncherFrameFlat extends JFrame {
     }
     private JPanel topArea;
     private JPanel accountBoxRef;
+
+    /** Де починається колонка «Акаунт», «Скіни», мова (координати вікна з фоном): правіше логотип збірки не заходить. */
+    protected int logoLimit() {
+        if (langFlagsRef == null || langFlagsRef.getParent() != accountBoxRef || !langFlagsRef.isShowing() || langFlagsRef.getWidth() <= 0) return Integer.MAX_VALUE;
+        Component back = langFlagsRef;
+        while (back != null && !(back instanceof com.gummer.launcher.FlatBackgroundPanel)) back = back.getParent();
+        return back == null ? Integer.MAX_VALUE : SwingUtilities.convertPoint(langFlagsRef, 0, 0, back).x;
+    }
     private JPanel friendStickerRow;
 
     /** Плашки акаунта, скіна і прапорців справа вгорі: жовтий напис біля лого на них не заходить (20.11.2026). */

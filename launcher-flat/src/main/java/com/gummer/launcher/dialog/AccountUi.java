@@ -164,9 +164,44 @@ final class AccountUi {
         private static void letter(Graphics2D g, String nick, java.awt.geom.Rectangle2D.Double at, boolean dim) {
             Color base = new Color(AVATAR[Math.abs(nick.toLowerCase(java.util.Locale.ROOT).hashCode()) % AVATAR.length]);
             if (dim) base = KidUi.blend(base, LookTheme.palette().surface, .55f);
+            String letter = nick.substring(0, nick.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT);
+            java.awt.geom.AffineTransform t = g.getTransform();
+            double ds = t.getScaleX();
+            if (t.getShearX() != 0 || t.getShearY() != 0 || ds <= 0 || ds != t.getScaleY() || at.width * ds > 200) {
+                letter(g, letter, at, base);
+                return;
+            }
+            // 23.12.2026: готова картинка для того самого місця на пікселі: коло, градієнт і літера щокадру це чверть прокрутки «Гравців»
+            double px = at.x * ds + t.getTranslateX(), py = at.y * ds + t.getTranslateY();
+            int ox = (int) Math.floor(px + 1e-6), oy = (int) Math.floor(py + 1e-6), fx = (int) Math.round((px - ox) * 8), fy = (int) Math.round((py - oy) * 8);
+            String key = letter + '|' + base.getRGB() + '|' + at.width * ds + '|' + at.height * ds + '|' + fx + '|' + fy;
+            java.awt.image.BufferedImage img = LETTERS.get(key);
+            if (img == null) {
+                img = new java.awt.image.BufferedImage((int) Math.ceil(at.width * ds) + 3, (int) Math.ceil(at.height * ds) + 3, java.awt.image.BufferedImage.TYPE_INT_ARGB_PRE);
+                Graphics2D b = img.createGraphics();
+                b.setRenderingHints(g.getRenderingHints());
+                b.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                b.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON); // на прозорому LCD немає
+                b.scale(ds, ds);
+                letter(b, letter, new java.awt.geom.Rectangle2D.Double((1 + fx / 8.0) / ds, (1 + fy / 8.0) / ds, at.width, at.height), base);
+                b.dispose();
+                LETTERS.put(key, img);
+            }
+            g.setTransform(new java.awt.geom.AffineTransform());
+            g.drawImage(img, ox - 1, oy - 1, null);
+            g.setTransform(t);
+        }
+
+        private static final java.util.Map<String, java.awt.image.BufferedImage> LETTERS = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<String, java.awt.image.BufferedImage>(64, .75f, true) {
+            @Override
+            protected boolean removeEldestEntry(java.util.Map.Entry<String, java.awt.image.BufferedImage> e) {
+                return size() > 300;
+            }
+        });
+
+        private static void letter(Graphics2D g, String letter, java.awt.geom.Rectangle2D.Double at, Color base) {
             g.setPaint(new GradientPaint((float) at.x, (float) at.y, LookTheme.lighter(base, 28), (float) at.x, (float) at.getMaxY(), base));
             g.fill(new java.awt.geom.Ellipse2D.Double(at.x, at.y, at.width, at.height));
-            String letter = nick.substring(0, nick.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT);
             g.setColor(Color.WHITE);
             FunIcon.centerText(g, UIManager.getFont("Label.font").deriveFont(Font.BOLD, (float) (at.width * .46)), letter, at.getCenterX(), at.getCenterY());
         }

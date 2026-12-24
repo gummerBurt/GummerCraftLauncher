@@ -119,22 +119,11 @@ public final class WhatsNew {
     public static void show(Window owner, Launcher launcher, boolean afterUpdate) {
         List<Entry> entries = read("en".equals(tr("whatsNew.part")));
         final JDialog d = new JDialog(owner, tr("whatsNew.title"), Dialog.ModalityType.APPLICATION_MODAL);
-        JEditorPane pane = new JEditorPane("text/html", "");
-        com.gummer.launcher.look.MacHtml.prepare(pane); // до setText
-        pane.setText(html(entries, launcher.getVersion(), afterUpdate));
-        pane.setEditable(false);
-        pane.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
-        pane.setFont(UIManager.getFont("Label.font"));
-        pane.setBorder(BorderFactory.createEmptyBorder(14, 18, 14, 18));
-        pane.addHyperlinkListener(e -> {
-            if (e.getEventType() == HyperlinkEvent.EventType.ACTIVATED && e.getURL() != null) {
-                SwingHelper.openURL(e.getURL(), d);
-            }
-        });
-        pane.setCaretPosition(0);
-        JScrollPane scroll = new JScrollPane(pane);
+        final Pages pages = new Pages(entries, launcher.getVersion(), afterUpdate, d);
+        final JScrollPane scroll = new JScrollPane(pages);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getVerticalScrollBar().setUnitIncrement(16);
+        scroll.getViewport().addChangeListener(e -> pages.more());
 
         JButton close = new JButton(tr("whatsNew.close"));
         close.addActionListener(e -> d.dispose());
@@ -159,6 +148,128 @@ public final class WhatsNew {
         d.setVisible(true);
     }
 
+    /**
+     * 23.12.2026: журнал шматками по {@link #PART} пунктів, кожен окремим текстом, і будується, коли до нього лишився екран
+     * прокрутки. Одним текстом шість версій розкладались 350 мс у потоці Swing: на стільки завмирав лаунчер.
+     */
+    private static final class Pages extends JPanel implements Scrollable {
+        private static final int PART = 4;
+        /** Ще не показані шматки, готовий HTML. */
+        private final java.util.ArrayDeque<String> left = new java.util.ArrayDeque<String>();
+        private final Window window;
+        private boolean busy, guessed;
+
+        Pages(List<Entry> entries, String version, boolean afterUpdate, Window window) {
+            super(null);
+            this.window = window;
+            setOpaque(true);
+            setBackground(UIManager.getColor("EditorPane.background"));
+            if (afterUpdate || entries.isEmpty()) left.add(html(new ArrayList<Entry>(), version, afterUpdate));
+            for (Entry e : entries) {
+                for (int i = 0; i == 0 || i < e.items.size(); i += PART) left.add(part(e, i, Math.min(e.items.size(), i + PART)));
+            }
+            add(text(left.remove()));
+        }
+
+        private static String part(Entry e, int from, int to) {
+            StringBuilder b = new StringBuilder("<html><body style='margin:0'>");
+            if (from == 0) b.append("<h3 style='margin-top:14px;margin-bottom:4px'>").append(e.title).append("</h3>");
+            b.append("<ul style='margin-top:0").append(to < e.items.size() ? ";margin-bottom:0" : "").append("'>");
+            for (String it : e.items.subList(from, to)) b.append("<li style='margin-bottom:5px'>").append(it).append("</li>");
+            return b.append("</ul></body></html>").toString();
+        }
+
+        private JEditorPane text(String html) {
+            JEditorPane pane = new JEditorPane("text/html", "");
+            com.gummer.launcher.look.MacHtml.prepare(pane); // до setText
+            // 24.12.2026: курсор нового шматка не прокручує до себе (вікно відкривалось унизу, на старих версіях)
+            javax.swing.text.DefaultCaret still = new javax.swing.text.DefaultCaret() {
+                @Override
+                protected void adjustVisibility(Rectangle r) {
+                }
+            };
+            still.setUpdatePolicy(javax.swing.text.DefaultCaret.NEVER_UPDATE);
+            pane.setCaret(still);
+            pane.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
+            pane.setFont(UIManager.getFont("Label.font"));
+            pane.setText(html);
+            pane.setEditable(false);
+            pane.setOpaque(false);
+            pane.setBorder(BorderFactory.createEmptyBorder(0, 18, 0, 18));
+            pane.addHyperlinkListener(e -> {
+                if (e.getEventType() == HyperlinkEvent.EventType.ACTIVATED && e.getURL() != null) {
+                    SwingHelper.openURL(e.getURL(), window);
+                }
+            });
+            return pane;
+        }
+
+        /** Нижній край близько: наступний шматок. */
+        void more() {
+            if (busy || left.isEmpty() || !(getParent() instanceof JViewport)) return;
+            Rectangle seen = ((JViewport) getParent()).getViewRect();
+            if (seen.width <= 0 || getHeight() - seen.y - seen.height > seen.height * 3 / 2) return;
+            busy = true;
+            SwingUtilities.invokeLater(() -> {
+                busy = false;
+                if (left.isEmpty()) return;
+                add(text(left.remove()));
+                revalidate();
+            });
+        }
+
+        private int place(int w, boolean set) {
+            int y = 14;
+            for (Component c : getComponents()) {
+                if (c.getWidth() != w) c.setSize(w, Short.MAX_VALUE);
+                int h = c.getPreferredSize().height;
+                if (set) c.setBounds(0, y, w, h);
+                y += h;
+            }
+            return y + 14;
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            int w = getParent() instanceof JViewport ? getParent().getWidth() : 0;
+            guessed = w <= 0;
+            if (guessed) return new Dimension(600, 10000); // ширини ще немає: не розкладати двічі
+            return new Dimension(w, place(w, false));
+        }
+
+        @Override
+        public void doLayout() {
+            place(getWidth(), true);
+            if (guessed) SwingUtilities.invokeLater(this::revalidate);
+            more();
+        }
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle r, int o, int d) {
+            return 16;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle r, int o, int d) {
+            return Math.max(16, r.height - 32);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return getParent() instanceof JViewport && getParent().getHeight() > getPreferredSize().height;
+        }
+    }
+
     private static float scale() {
         Font f = UIManager.getFont("Label.font");
         return f != null ? Math.max(1f, f.getSize2D() / 12f) : 1f;
@@ -169,7 +280,7 @@ public final class WhatsNew {
         if (afterUpdate) {
             b.append("<p style='font-size:1.15em'><b>").append(SwingHelper.htmlEscape(tr("whatsNew.updated", version))).append("</b></p>");
         }
-        if (entries.isEmpty()) {
+        if (entries.isEmpty() && !afterUpdate) {
             b.append("<p>").append(SwingHelper.htmlEscape(tr("whatsNew.empty"))).append("</p>");
         }
         for (Entry e : entries) {

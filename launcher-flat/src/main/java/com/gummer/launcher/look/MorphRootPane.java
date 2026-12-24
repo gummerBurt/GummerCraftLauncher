@@ -7,6 +7,8 @@ package com.gummer.launcher.look;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.image.VolatileImage;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 17.11.2026 (власник: «коли ти перемикаєш з віконного в повноекранний, воно взагалі скаче. Має бути плавно, як в
@@ -31,6 +33,83 @@ public class MorphRootPane extends JRootPane {
     public MorphRootPane(Runnable beforeLayout) {
         this.beforeLayout = beforeLayout;
         setOpaque(true);
+    }
+
+    /*
+     * 23.12.2026 (гаммер: «плавність айфона з коробки»): перетікання двох готових картинок. Раніше кожен його кадр малював усе
+     * вікно наживо і ще розтягував старий вигляд (без відеокарти 40-60 мс на кадр), а посеред руху приходили чіткий
+     * фон, скло і перебудований чат. Тепер старий вигляд стоїть, поки новий не готовий увесь, і лише тоді тане.
+     */
+    private final Still was = new Still(), will = new Still();
+    private boolean waiting;
+
+    /** Поки перетікає, малюється лише звідси: інакше Swing малював би шари вікна наживо повз картинки. */
+    @Override
+    protected boolean isPaintingOrigin() {
+        return overlay != null && overlay.image != null;
+    }
+
+    private void prepare(double[] f, int tries) {
+        if (overlay.image == null || !isShowing()) {
+            finish();
+            return;
+        }
+        Point at = new Point(0, 0);
+        if (f != null) {
+            was.fraction(f[0], f[1]);
+            will.fraction(f[0], f[1]);
+        }
+        if (tries == 0) {
+            if (!was.take(this, at, g -> overlay.paintAt(g, 1f))) {
+                fade(); // без картинок: наживо, як раніше
+                return;
+            }
+            waiting = true;
+            runHeld();
+            if (overlay.image == null) return;
+            validate();
+            shoot(at); // просить фон і скло нового розміру
+        }
+        if ((DevicePixels.busy() || com.gummer.launcher.FlatBackgroundPanel.glassBusy()) && tries < 25) {
+            Timer t = new Timer(8, e -> prepare(f, tries + 1));
+            t.setRepeats(false);
+            t.start();
+            return;
+        }
+        Backdrop.refreshNow(SwingUtilities.getWindowAncestor(this));
+        shoot(at);
+        waiting = false;
+        fade();
+    }
+
+    private void shoot(Point at) {
+        overlay.off = true;
+        try {
+            will.take(this, at, g -> super.paint(g));
+        } finally {
+            overlay.off = false;
+        }
+    }
+
+    private void fade() {
+        Pacer.startOn("morph", overlay, () -> {
+            if (overlay.step()) return true;
+            finish();
+            return false;
+        }, this, null);
+    }
+
+    private void finish() {
+        waiting = false;
+        was.drop();
+        will.drop();
+        overlay.stop();
+        runHeld(); // перетікання не відбулось
+    }
+
+    /** Старий вигляд ще перетікає в новий. */
+    static boolean fading(Component c) {
+        return c instanceof MorphRootPane && ((MorphRootPane) c).overlay.image != null;
     }
 
     private static final boolean DEBUG = Boolean.getBoolean("gummer.morphDebug");
@@ -60,8 +139,12 @@ public class MorphRootPane extends JRootPane {
         if (overlay.holding) {
             overlay.holding = false;
             overlay.paintAt(g, 1.0F);
-            repaint();
+            double[] f = Still.fractionOf(g);
+            SwingUtilities.invokeLater(() -> prepare(f, 0));
             return;
+        }
+        if (was.ready() && (waiting || will.ready())) {
+            if (waiting ? was.draw(g, this, 1f) : was.drawWith(will, g, this, 1f - overlay.fadeNow())) return;
         }
         super.paint(g);
     }
@@ -71,7 +154,8 @@ public class MorphRootPane extends JRootPane {
         Dimension now = getSize();
         if (DEBUG) log("doLayout " + laidOut + " -> " + now + " showing=" + isShowing());
         boolean otherScreen = movedToOtherScreen();
-        if (otherScreen) overlay.stop(); // знімок лежить у пам'яті попереднього монітора
+        if (otherScreen) finish(); // знімок лежить у пам'яті попереднього монітора
+        if (big(laidOut == null ? now : laidOut, now)) finish(); // розмір змінився посеред попереднього перетікання
         if (!otherScreen && !LookTheme.LITE && laidOut != null && now.width > 0 && now.height > 0 && isShowing() && big(laidOut, now)) {
             overlay.start(snapshot(laidOut));
             log("snapshot done");
@@ -91,6 +175,28 @@ public class MorphRootPane extends JRootPane {
      * на 2-5 перенесенні щоразу. Тому перша розкладка на іншому моніторі без перетікання, далі як завжди. Це лише
      * найчастіший поштовх: повністю вада зникає з {@code JavaSecurity.launcherD3dForScreens} (з другого запуску).
      */
+    /**
+     * 23.12.2026: повільна перебудова під нову ширину (чат, колонка онлайну). Коли вікно саме міняє розмір, вона робиться після
+     * першого кадру зі старим розтягнутим виглядом і до знімка нового: ні затримки перед кадром, ні стрибка посеред перетікання.
+     *
+     * @return false: вікно не перетікає, перебудовувати як завжди
+     */
+    public static boolean underOldLook(Component c, Runnable rebuild) {
+        JRootPane r = SwingUtilities.getRootPane(c);
+        if (!(r instanceof MorphRootPane) || !((MorphRootPane) r).overlay.holding) return false;
+        List<Runnable> held = ((MorphRootPane) r).held;
+        if (!held.contains(rebuild)) held.add(rebuild);
+        return true;
+    }
+
+    private final List<Runnable> held = new ArrayList<Runnable>();
+
+    private void runHeld() {
+        List<Runnable> now = new ArrayList<Runnable>(held);
+        held.clear();
+        for (Runnable r : now) r.run();
+    }
+
     private boolean movedToOtherScreen() {
         GraphicsConfiguration gc = getGraphicsConfiguration();
         GraphicsDevice now = gc == null ? null : gc.getDevice(), was = screen;
@@ -129,7 +235,8 @@ public class MorphRootPane extends JRootPane {
     private static final class Overlay extends JComponent {
         private VolatileImage image;
         private long start;
-        private final Timer timer = new Timer(15, e -> tick());
+        /** Вікно саме знімається в картинку нового вигляду: себе не малювати. */
+        private boolean off;
         boolean holding;
 
         Overlay() {
@@ -143,21 +250,28 @@ public class MorphRootPane extends JRootPane {
             start = 0; // відлік з першого кадру зі справжнім вмістом
             holding = true;
             setVisible(true);
-            timer.restart();
             repaint();
         }
 
         private void stop() {
-            timer.stop();
+            Pacer.stop(this);
             if (image != null) image.flush();
             image = null;
             holding = false;
             setVisible(false);
         }
 
-        private void tick() {
-            if (start != 0 && alpha() <= 0) stop();
-            repaint();
+        private boolean step() {
+            if (image == null) return false;
+            if (start == 0 || alpha() > 0) return true;
+            stop();
+            return false;
+        }
+
+        /** Частка старого вигляду в цьому кадрі; перший кадр починає відлік. */
+        private float fadeNow() {
+            if (start == 0) start = System.nanoTime();
+            return alpha();
         }
 
         private float alpha() {
@@ -169,8 +283,8 @@ public class MorphRootPane extends JRootPane {
 
         @Override
         protected void paintComponent(Graphics g) {
-            if (start == 0 && image != null) start = System.nanoTime();
-            paintAt(g, alpha());
+            if (off || image == null) return;
+            paintAt(g, fadeNow());
         }
 
         /** Старий вигляд, розтягнутий на весь шар (як розтягує Windows), з прозорістю a. */

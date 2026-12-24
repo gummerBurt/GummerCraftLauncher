@@ -218,11 +218,18 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
             log.info("Game exited with code " + exit + " after a normal quit (Stopping!), no crash report: not a crash");
             exit = 0;
         }
+        // 23.12.2026 (тікет #560): комп'ютер вимикався, і гру закрила Windows. Це не виліт і не чисте закриття
+        final int realExit = exit;
+        final boolean byWindows = instance != null && com.gummer.launcher.crash.CrashAnalyzer.closedByWindows(instance, startedAt, exit);
+        if (byWindows) {
+            log.info("Windows closed the game (shutdown or sign-out, code " + exit + "): not a crash");
+            exit = 0;
+        }
         final int exitCode = exit;
         // 25.11.2026 (тікет #111): гра, що падає до старту свого логу (код 1, без logs/latest.log і crash-report),
         // лишала звернення без тексту помилки: він був лише у вікні «Консоль». Хвіст консолі цього запуску кладемо в теку
         // збірки, SupportService додає його до звернення як game-console.log.
-        saveConsole(console, exitCode);
+        saveConsole(console, realExit);
         // 25.11.2026: збірка закрилась без помилки: моди, що з'являться після цього, вважатимуться новими (RecentMods)
         com.gummer.launcher.crash.CrashAnalyzer.Diagnosis diagnosis = closedByPlayer
                 ? com.gummer.launcher.crash.CrashAnalyzer.closedWhileLoading(instance, startedAt) : null;
@@ -246,7 +253,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                 log.log(Level.WARNING, "Crash analysis of the mod loading error screen failed", e);
             }
         }
-        if (exitCode == 0 && instance != null && diagnosis == null && !modFail) com.gummer.launcher.crash.RecentMods.markOk(instance, startedAt);
+        if (exitCode == 0 && instance != null && diagnosis == null && !modFail && !byWindows) com.gummer.launcher.crash.RecentMods.markOk(instance, startedAt);
         if (exitCode != 0 && instance != null) {
             try {
                 diagnosis = com.gummer.launcher.crash.CrashAnalyzer.analyze(instance, startedAt, console, exitCode);
@@ -262,7 +269,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         final boolean exitHang = com.gummer.launcher.crash.CrashAnalyzer.onExit(crash); // 23.12.2026 (тікет #600): і виліт уже на виході
         if (exitHang) com.gummer.launcher.crash.RecentMods.markOk(instance, startedAt);
         // 01.12.2026: відмітка вильоту для «Помічника» («Проблем: N», рядок про останній виліт); чисте закриття прибирає
-        if (instance != null) com.gummer.launcher.manage.BuildDoctor.gameEnded(instance, startedAt, exitHang ? 0 : modFail ? 1 : exitCode,
+        if (instance != null && !byWindows) com.gummer.launcher.manage.BuildDoctor.gameEnded(instance, startedAt, exitHang ? 0 : modFail ? 1 : exitCode,
                 crash != null ? crash.key : modFail ? "modfail" : null);
         // 02.12.2026: анонімна статистика «що казала перевірка перед запуском і чим скінчилась гра» (HelperStats)
         com.gummer.launcher.stats.HelperStats.gameEnded(launcher, instance, startedAt, exitCode, console, crash);

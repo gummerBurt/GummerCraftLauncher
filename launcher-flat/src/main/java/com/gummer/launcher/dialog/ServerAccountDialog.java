@@ -53,7 +53,7 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  * <p>Мережа: {@link ServerAccount}. Пароль не зберігається, лише токен.</p>
  */
 @Log
-public class ServerAccountDialog extends JDialog {
+public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
 
     private static final String HELP_BOT = "https://t.me/gummerCraft_help_bot";
     /** Як allowedNicknameCharacters і довжина ніка в AuthMe StalDayZ. */
@@ -605,12 +605,15 @@ public class ServerAccountDialog extends JDialog {
         final JButton shop = KidUi.iconButton(LookUi.secondary(new JButton(tr("shop.title"))), FunIcon.Kind.SHOP); // 23.12.2026
         shop.addActionListener(e -> Shop.open(this));
         shop.setVisible(false);
-        final JPanel acts = new AdaptRow(null, 36, skins, toFriends, toMail, invite, looks, shop).even();
+        final JPanel acts = new Tiles(new FunIcon.Kind[]{FunIcon.Kind.PALETTE, FunIcon.Kind.FRIENDS, FunIcon.Kind.MAIL,
+                FunIcon.Kind.LINK, FunIcon.Kind.STAR, FunIcon.Kind.SHOP}, skins, toFriends, toMail, invite, looks, shop);
         shell.add(acts, "growx, wmin 0");
         Wardrobe.whenOpen(() -> {
             looks.setVisible(true);
             shop.setVisible(true);
             acts.revalidate();
+            // 23.12.2026 (гаммер: «обрубало низ»): кнопки з'являлись, коли розмір вікна вже пораховано
+            if (!onSkins && headLabel == head) fitContent();
         });
         shell.add(buildCabinet(login, new JLabel()), "grow, pushy, gaptop 2");
         JButton close = LookUi.secondary(new JButton(tr("serverAccount.close")));
@@ -661,7 +664,7 @@ public class ServerAccountDialog extends JDialog {
             skins.add(c, "aligny top");
         }
         // 29.11.2026 (власник: «вікно варто зменшити до активної частини»): картки по висоті вмісту, вікно під них
-        p.add(skins, "growx, aligny top, gaptop 2");
+        p.add(tall(skins), "growx, pushy, aligny top, gaptop 2");
         p.add(AccountUi.tip(FunIcon.Kind.GLOBE, tr("serverAccount.skinHint")), "wmin 0");
 
         JButton back = KidUi.iconButton(LookUi.secondary(new JButton(tr("serverAccount.cabinetBack"))), FunIcon.Kind.BACK);
@@ -750,7 +753,7 @@ public class ServerAccountDialog extends JDialog {
         JButton everywhere = AccountUi.link(tr("serverAccount.logoutAll"));
         everywhere.addActionListener(e -> logoutEverywhere());
         me.add(everywhere, "growx 0, alignx center");
-        p.add(me);
+        p.add(tall(me), "growy");
 
         JPanel body = new JPanel(new MigLayout("insets 0 0 4 0, wrap 1, fillx, gap 0 8", "[0:0:,grow,fill]", ""));
         body.setOpaque(false);
@@ -1259,10 +1262,11 @@ public class ServerAccountDialog extends JDialog {
             validate();
             int extra = getHeight() - accountCard.getHeight();
             int h = skinsPage.getPreferredSize().height + extra;
-            Rectangle screen = getGraphicsConfiguration() != null ? getGraphicsConfiguration().getBounds() : new Rectangle(Toolkit.getDefaultToolkit().getScreenSize());
-            h = Math.min(h, screen.height - 60);
+            h = Math.min(h, LookUi.workHeight(this) - 8);
             if (h != getHeight()) setSize(getWidth(), h);
         }
+        Rectangle s = getGraphicsConfiguration().getBounds();
+        if (getY() + getHeight() > s.y + LookUi.workHeight(this)) LookUi.center(this, getOwner());
     }
 
     /** 23.12.2026: стан під скіном у два рядки (помилка, довга назва файлу) виштовхував кнопки за нижній край. Лише росте, щоб не смикалось. */
@@ -1287,7 +1291,7 @@ public class ServerAccountDialog extends JDialog {
         Dimension base = baseSize != null ? baseSize : getSize();
         Rectangle screen = getGraphicsConfiguration() != null ? getGraphicsConfiguration().getBounds() : new Rectangle(Toolkit.getDefaultToolkit().getScreenSize());
         int w = Math.min(Math.max(base.width, pref.width), screen.width - 40);
-        int h = Math.min(Math.max(base.height, pref.height), screen.height - 60);
+        int h = Math.min(Math.max(base.height, pref.height), LookUi.workHeight(this) - 8);
         if (w != getWidth() || h != getHeight()) {
             setSize(w, h);
             LookUi.center(this, getOwner());
@@ -1546,6 +1550,97 @@ public class ServerAccountDialog extends JDialog {
     }
 
     /** Кнопка до розділу панелі з лічильником нового; вікно залишається відкритим поруч. */
+    /** 23.12.2026: на низькому екрані гортається, а де місце є, виглядає як без прокрутки. Вужче за вміст не стає. */
+    private static JComponent tall(final JComponent c) {
+        JPanel in = new ProfileWindow.Body();
+        in.setLayout(new MigLayout("insets 0, fillx", "[grow,fill]", "[top]"));
+        in.add(c);
+        JScrollPane sp = new JScrollPane(in, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER) {
+            private int bar() {
+                return getVerticalScrollBar().isVisible() ? getVerticalScrollBar().getPreferredSize().width : 0;
+            }
+
+            @Override
+            public Dimension getPreferredSize() {
+                Dimension d = c.getPreferredSize();
+                return new Dimension(d.width + bar(), d.height);
+            }
+
+            @Override
+            public Dimension getMinimumSize() {
+                return new Dimension(c.getMinimumSize().width + bar(), Math.min(140, c.getPreferredSize().height));
+            }
+        };
+        sp.setBorder(BorderFactory.createEmptyBorder());
+        sp.setOpaque(false);
+        sp.getViewport().setOpaque(false);
+        sp.getVerticalScrollBar().setUnitIncrement(24);
+        return sp;
+    }
+
+    /**
+     * 23.12.2026 (гаммер про шість кнопок у два стовпчики: «жахливі»): плитки в один рядок, іконка над написом. Не влазять
+     * усі, то по три в рядку.
+     */
+    private static final class Tiles extends JPanel {
+        private static final int GAP = 8;
+
+        Tiles(FunIcon.Kind[] icons, JButton... bs) {
+            super(null);
+            setOpaque(false);
+            for (int i = 0; i < bs.length; i++) {
+                JButton b = bs[i];
+                b.setIcon(new FunIcon(icons[i], 24));
+                b.setVerticalTextPosition(SwingConstants.BOTTOM);
+                b.setHorizontalTextPosition(SwingConstants.CENTER);
+                b.setIconTextGap(4);
+                b.setMargin(new Insets(6, 4, 6, 4));
+                add(b);
+            }
+            addComponentListener(new java.awt.event.ComponentAdapter() {
+                @Override
+                public void componentResized(java.awt.event.ComponentEvent e) {
+                    if (run(getWidth(), false) != getHeight()) SwingUtilities.invokeLater(Tiles.this::revalidate);
+                }
+            });
+        }
+
+        private int run(int width, boolean place) {
+            List<Component> on = new ArrayList<Component>();
+            int w = 0, h = 60;
+            for (Component c : getComponents()) {
+                if (!c.isVisible()) continue;
+                on.add(c);
+                Dimension d = c.getPreferredSize();
+                w = Math.max(w, d.width);
+                h = Math.max(h, d.height);
+            }
+            if (on.isEmpty()) return 0;
+            int cols = width >= (w + GAP) * on.size() - GAP ? on.size() : Math.min(on.size(), width >= (w + GAP) * 3 - GAP ? 3 : 2);
+            for (int i = 0; place && i < on.size(); i++) {
+                int col = i % cols, x = (width + GAP) * col / cols, next = (width + GAP) * (col + 1) / cols;
+                on.get(i).setBounds(x, i / cols * (h + GAP), next - x - GAP, h);
+            }
+            int rows = (on.size() + cols - 1) / cols;
+            return rows * (h + GAP) - GAP;
+        }
+
+        @Override
+        public void doLayout() {
+            run(getWidth(), true);
+        }
+
+        @Override
+        public Dimension getMinimumSize() {
+            return new Dimension(0, getPreferredSize().height);
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            return new Dimension(400, run(getWidth() > 0 ? getWidth() : 800, false));
+        }
+    }
+
     private JButton link(FunIcon.Kind icon, String text, final java.util.function.IntSupplier news, final Runnable go) {
         JButton b = new JButton(text) {
             @Override

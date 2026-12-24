@@ -55,6 +55,24 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
 @Log
 public class LauncherFrameFlat3 extends JFrame {
 
+    // 23.12.2026: найменший розмір для Windows з масштабом (MinTrack)
+    @Override
+    public Dimension getMinimumSize() {
+        return com.gummer.launcher.look.MinTrack.of(this, super.getMinimumSize());
+    }
+
+    @Override
+    public void setMinimumSize(Dimension d) {
+        super.setMinimumSize(d);
+        com.gummer.launcher.look.MinTrack.tell(this, () -> super.setMinimumSize(d));
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        com.gummer.launcher.look.MinTrack.shown(this);
+    }
+
     /** 17.11.2026: розгорнуте вікно до показу розкладається з тими ж рамками, що й після (див. Zoom.settledInsets). */
     @Override
     public Insets getInsets() {
@@ -199,7 +217,7 @@ public class LauncherFrameFlat3 extends JFrame {
 
         // configure main windowFrame
         setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
-        setMinimumSize(new Dimension(1194, 725));
+        setMinimumSize(com.gummer.launcher.look.LookUi.leastMain(this)); // 23.12.2026: на екрані 1280x720 нижче
         // 17.11.2026 (власник: «хочу щоб лаунчер можна було відкрити на весь екран - дуже бракує»): вікно розгортається
         // і тягнеться; менше за 1194 x 725 не стискається
         setResizable(true);
@@ -209,6 +227,7 @@ public class LauncherFrameFlat3 extends JFrame {
         initComponents();
         pack();
         setLocationRelativeTo(null);
+        com.gummer.launcher.look.LookUi.intoWork(this);
 
         SwingHelper.setFrameIcon(this, Launcher.class, "icon.png");
 

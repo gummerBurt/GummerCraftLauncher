@@ -1287,9 +1287,31 @@ final class HubView extends DockView {
             double sc = DevicePixels.scale(g);
             String key = w + "x" + ph + "@" + sc + (item.hidden() ? "h" : "");
             Top t = Top.READY.get(this);
-            if (t != null && t.key.equals(key) && t.done) return t.img;
+            if (t != null && t.done && (t.key.equals(key) || sc < 1 && t.key.startsWith(w + "x" + ph + "@"))) return t.img; // sc < 1: знімок під скло
             BufferedImage src = item.shots.length == 0 ? null : Pics.get(item, item.shots[0], true, this);
             if (t != null && t.key.equals(key) && src == null) return t.img;
+            if (src != null && Loads.patient()) {
+                // до показу: у фоні, список під крапками дочекається (раніше всі плитки сторінки разом: до 25 мс одним шматком)
+                if (!key.equals(making)) {
+                    making = key;
+                    CommunityDock.background(() -> compose(src, w, ph, sc), img -> {
+                        making = null;
+                        Top.READY.put(this, new Top(img, key, true));
+                        repaint();
+                    }, x -> making = null);
+                }
+                Loads.pending(() -> making == null);
+                return src;
+            }
+            BufferedImage img = compose(src, w, ph, sc);
+            Top.READY.put(this, new Top(img, key, src != null || item.shots.length == 0));
+            return img;
+        }
+
+        /** Ключ картинки, яка саме складається у фоні. */
+        private String making;
+
+        private BufferedImage compose(BufferedImage src, int w, int ph, double sc) {
             int dw = DevicePixels.px(w, sc), dh = DevicePixels.px(ph, sc);
             BufferedImage img = new BufferedImage(Math.max(1, dw), Math.max(1, dh), BufferedImage.TYPE_INT_ARGB);
             Graphics2D c = DockUi.smooth(img.createGraphics());
@@ -1304,7 +1326,6 @@ final class HubView extends DockView {
                 if (w > 125) FunIcon.centerText(c, getFontBold(w < 200 ? 11f : 13f), tr("community.hub.hidden"), w / 2.0, ph / 2.0);
             }
             c.dispose();
-            Top.READY.put(this, new Top(img, key, src != null || item.shots.length == 0));
             return img;
         }
     }
@@ -1416,7 +1437,7 @@ final class HubView extends DockView {
             double sc = DevicePixels.scale(g);
             String key = w + "x" + ph + "@" + sc;
             Top t = Top.READY.get(this);
-            if (t != null && t.key.equals(key)) return t.img;
+            if (t != null && (t.key.equals(key) || sc < 1 && t.key.startsWith(w + "x" + ph + "@"))) return t.img;
             BufferedImage src = ShotPage.Pics.get(shot.sid, true, this);
             int dw = DevicePixels.px(w, sc), dh = DevicePixels.px(ph, sc);
             BufferedImage img = new BufferedImage(Math.max(1, dw), Math.max(1, dh), BufferedImage.TYPE_INT_ARGB);
@@ -1486,6 +1507,14 @@ final class HubView extends DockView {
 
     private static void put(Graphics2D g, BufferedImage what, BufferedImage of, double k, int x, int y, int w, int h) {
         double dw = of.getWidth() * k, dh = of.getHeight() * k;
+        if (DevicePixels.plain(g.getTransform())) { // 23.12.2026: на кількох ядрах, 1-2 мс замість 5-7 на картинку
+            double sx = g.getTransform().getScaleX(), sy = g.getTransform().getScaleY();
+            int pw = Math.max(1, (int) Math.ceil(dw * sx)), ph = Math.max(1, (int) Math.ceil(dh * sy));
+            if ((long) pw * ph <= 16_000_000L) {
+                DevicePixels.draw(g, DevicePixels.resize(what, pw, ph, what.getColorModel().hasAlpha()), x + (w - dw) / 2, y + (h - dh) / 2, (int) Math.round(dw), (int) Math.round(dh));
+                return;
+            }
+        }
         java.awt.geom.AffineTransform t = java.awt.geom.AffineTransform.getTranslateInstance(x + (w - dw) / 2, y + (h - dh) / 2);
         t.scale(dw / what.getWidth(), dh / what.getHeight());
         g.drawImage(what, t, null);

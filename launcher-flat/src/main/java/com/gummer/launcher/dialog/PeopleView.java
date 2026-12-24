@@ -306,7 +306,7 @@ final class PeopleView extends DockView {
                 if (g != at) rows.add(DockFlow.full(FriendsPanel.groupLine(g, groups.get(g))));
                 at = g;
                 // «Грає в ...» довге, а друзів у групі часто один-два; один займає весь ряд (23.12.2026: поруч порожньо, а назву обрізано)
-                rows.add(groups.get(g) == 1 ? DockFlow.full(new FriendRow(s, f)) : DockFlow.few(new FriendRow(s, f)));
+                rows.add(groups.get(g) == 1 ? DockFlow.full(new FriendRow(s, f)) : DockFlow.roomy(DockFlow.few(new FriendRow(s, f)), 480));
             }
             // нікого в мережі немає: список одразу відкритий, інакше розділ порожній
             fold(rows, tr("friends.offline"), off.size(), PREF_OFF, on.isEmpty(), () -> {

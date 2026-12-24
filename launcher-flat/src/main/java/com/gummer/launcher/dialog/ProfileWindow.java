@@ -148,9 +148,7 @@ final class ProfileWindow implements ProfilePage.Host {
         LookUi.decorate(d, owner);
         GraphicsConfiguration gc = owner != null ? owner.getGraphicsConfiguration()
                 : GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
-        Rectangle screen = gc.getBounds();
-        Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
-        int height = Math.min(860, (screen.height - in.top - in.bottom) * 88 / 100);
+        int height = Math.min(860, LookUi.work(gc).height * 88 / 100);
         d.setMinimumSize(new Dimension(520, 360));
         wide = page.wide();
         d.setSize(width(gc), height);
@@ -168,8 +166,7 @@ final class ProfileWindow implements ProfilePage.Host {
     private int width(GraphicsConfiguration gc) {
         int w = page.windowWidth() + sp.getVerticalScrollBar().getPreferredSize().width + 4 + d.getInsets().left + d.getInsets().right;
         if (!wide) return w;
-        Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
-        int side = Math.min(SIDE, (gc.getBounds().width - in.left - in.right - 40 - w) / 2);
+        int side = Math.min(SIDE, (LookUi.work(gc).width - 40 - w) / 2);
         return side < SIDE_MIN ? w : w + 2 * side;
     }
 

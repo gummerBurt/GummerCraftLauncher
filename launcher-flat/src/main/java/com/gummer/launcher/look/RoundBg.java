@@ -66,6 +66,7 @@ public final class RoundBg {
                     d.drawImage(p, dx[i], dy[j], dx[i + 1], dy[j + 1], sx[i], sx[j], sx[i + 1], sx[j + 1], null);
                 }
             }
+            d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON); // пікселі цілі, країв не видно, а напівпрозоре Java так заливає вдвічі-вчетверо швидше (заміряно)
             // 23.12.2026: краї і середина це суцільні смуги, тож звичайна заливка. Раніше вони розтягувались з одного
             // пікселя, а без відеокарти Java рахує таке по пікселю: третина всього часу прокрутки сторінки гравця
             for (int k = 0; k < s; ) {

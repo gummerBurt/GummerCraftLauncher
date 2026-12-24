@@ -115,6 +115,7 @@ public class Updater extends BaseUpdater implements Callable<Instance>, Progress
         // версією з mrpack.json. Якщо на той момент список версій не завантажився чи версії в ньому не знайшлось, запуск
         // падав з «update information ... is no longer available» на кожну спробу. Тепер ще раз тут, зі свіжим списком
         if (updateDesired && !updateCapable && (instance.isMrpack() || instance.isCopy())) {
+            com.gummer.launcher.manage.LauncherImport.healVersion(instance); // тікет #547: замість версії записано назву збірки
             String mc = com.gummer.launcher.manage.InstanceCopies.minecraftVersionOf(instance);
             if (mc != null) {
                 for (com.gummer.launcher.vanilla.VanillaVersions.Release r : com.gummer.launcher.vanilla.VanillaVersions.releases(launcher)) {
@@ -128,6 +129,7 @@ public class Updater extends BaseUpdater implements Callable<Instance>, Progress
             if (!updateCapable && updateRequired) {
                 log.info("Update required for " + instance.getTitle() + " but its Minecraft version is unknown: " + mc);
                 throw new LauncherException("No Minecraft version for " + instance.getName(), mc == null
+                        || instance.isMrpack() && !com.gummer.launcher.manage.LauncherImport.looksLikeGame(mc)
                         ? SharedLocale.tr("updater.buildNoVersion") : SharedLocale.tr("updater.buildVersionUnknown", mc));
             }
         }

@@ -27,7 +27,7 @@ import java.awt.*;
 import static com.gummer.launcher.popup.ShowNotification.showNotification;
 
 @Log
-public class InstanceSettingsDialogFlat extends JDialog {
+public class InstanceSettingsDialogFlat extends com.gummer.launcher.look.SizedDialog {
 
     private final InstanceSettings settings;
 

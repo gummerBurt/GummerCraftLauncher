@@ -316,7 +316,7 @@ final class HomeView extends DockView {
                 rows.add(wide(t, -4, 10));
             }
             int n = Math.min(FRIENDS, on.size());
-            for (Friends.Friend f : on.subList(0, n)) rows.add(friend(s, f));
+            for (Friends.Friend f : on.subList(0, n)) rows.add(DockFlow.roomy(friend(s, f), 460));
             rows.add(n % 2 == 1 ? acts() : wide(acts(), 0, 0)); // непарно: дії займають вільне місце поруч з останнім
             if (dressing) rows.add(wide(new Dress(), 8, 0));
         }
@@ -714,6 +714,8 @@ final class HomeView extends DockView {
             BufferedImage src = in == null ? null : Scenes.of(in);
             String key = w + "x" + h + "@" + sc + ":" + System.identityHashCode(src);
             if (key.equals(madeKey)) return made;
+            // зменшений знімок вікна під скло: готова картинка, а не друга поверх неї (потім малювалась би ще раз велика)
+            if (sc < 1 && made != null && madeKey.startsWith(w + "x" + h + "@")) return made;
             int dw = Math.max(1, DevicePixels.px(w, sc)), dh = Math.max(1, DevicePixels.px(h, sc));
             BufferedImage img = new BufferedImage(dw, dh, BufferedImage.TYPE_INT_ARGB);
             Graphics2D c = DockUi.smooth(img.createGraphics());
@@ -730,8 +732,7 @@ final class HomeView extends DockView {
             } else {
                 double k = Math.max(dw / (double) src.getWidth(), dh / (double) src.getHeight());
                 int iw = (int) Math.ceil(src.getWidth() * k), ih = (int) Math.ceil(src.getHeight() * k);
-                c.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-                c.drawImage(src, (dw - iw) / 2, (dh - ih) * 2 / 5, iw, ih, null);
+                c.drawImage(DevicePixels.cached(src, iw, ih, false), (dw - iw) / 2, (dh - ih) * 2 / 5, null); // на кількох ядрах
                 c.setPaint(new GradientPaint(0, dh * .15f, new Color(0, 0, 0, w < 452 ? 125 : 70), 0, dh, new Color(0, 0, 0, 215)));
                 c.fillRect(0, 0, dw, dh);
                 c.setPaint(new GradientPaint(0, 0, new Color(0, 0, 0, 165), w < 452 ? dw * 1.3f : dw * .6f, 0, new Color(0, 0, 0, 0)));

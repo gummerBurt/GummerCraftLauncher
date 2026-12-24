@@ -226,6 +226,11 @@ public final class DevicePixels {
         }
     }
 
+    /** Якась якісна картинка ще рахується (чия завгодно). */
+    static synchronized boolean busy() {
+        return !WAITING.isEmpty();
+    }
+
     /** Для c ще рахується якісна картинка: перехід (look.Stills) чекає на неї, щоб не знімати себе двічі. */
     public static synchronized boolean waiting(Component c) {
         return WAITING.containsKey(c);

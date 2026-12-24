@@ -364,7 +364,7 @@ final class LobbyView extends DockView {
             by.setOpaque(false);
             by.add(DockUi.plain(w.mine ? tr(w.all ? "community.lobby.modeAll" : "community.lobby.modeFriends") : w.by.nick, 12.5f, true, w.mine ? p.text2 : ProfileBadges.nickColor(w.by.badges, p.text2)));
             if (!w.mine) ProfileBadges.addIcons(by, w.by.badges, 13);
-            by.add(DockUi.plain("  " + about(w), 12f, false, p.text3));
+            by.add(NameFlow.first(DockUi.plain("  " + about(w), 12f, false, p.text3)));
             r.add(by, "wmin 0, wrap");
             // прохання першим: у кінці рядка його ніхто не бачив, він там обрізається
             StringBuilder st = new StringBuilder(status(w));

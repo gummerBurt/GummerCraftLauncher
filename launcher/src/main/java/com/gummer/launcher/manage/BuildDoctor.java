@@ -726,6 +726,8 @@ public final class BuildDoctor {
             // лаунчер тоді був закритий і не записав. Файли двох ігор змішувались, і помічник казав «драйвер». Є новіший
             // звіт про збій: розбирати лише його, без файлів і консолі попередньої гри
             long ended = n.path("ended").asLong(0);
+            // тікет #560: позначка від вимкнення комп'ютера, записана до 1.47.1
+            if (CrashAnalyzer.closedByWindows(instance, started, exit)) return null;
             if (ended > 0 && CrashAnalyzer.crashedAfter(instance, ended + NEXT_GAME_MS)) {
                 return unlessOff(instance, ended + NEXT_GAME_MS, CrashAnalyzer.analyze(instance, ended + NEXT_GAME_MS, "", 1));
             }

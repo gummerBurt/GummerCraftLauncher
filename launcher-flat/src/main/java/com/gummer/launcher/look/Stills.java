@@ -83,6 +83,60 @@ public final class Stills {
         else s.fraction(Double.NaN, Double.NaN);
         return s;
     }
+    /** 24.12.2026: знімок вікна, готовий ще до кліку. */
+    private final Ahead ahead;
+
+    private Point place() {
+        return SwingUtilities.convertPoint(c, 0, 0, SwingUtilities.getRootPane(c));
+    }
+
+    private Ahead ahead() {
+        return new Ahead(c) {
+            @Override
+            protected boolean take(Still s) {
+                long t0 = System.nanoTime();
+                taking = true;
+                try {
+                    return fresh(s, place()).take(c, place(), real);
+                } finally {
+                    taking = false;
+                    if (LOG) log.info("Motion picture of " + c.getClass().getSimpleName() + " ahead in " + (System.nanoTime() - t0) / 1000000L + " ms");
+                }
+            }
+
+            @Override
+            protected boolean patch(Still s, Rectangle r) {
+                taking = true;
+                try {
+                    return s.patch(c, place(), real, r);
+                } finally {
+                    taking = false;
+                }
+            }
+
+            @Override
+            protected void check(Still s) {
+                if (!PROBE) return;
+                taking = true;
+                try {
+                    log.info("Ahead probe: " + Still.compare(c, place(), real, g -> s.draw(g, c, 1f), java.util.Collections.<Rectangle>emptyList()));
+                } finally {
+                    taking = false;
+                }
+            }
+
+            @Override
+            protected Object key() {
+                return place() + " " + (liveFrac == null ? "" : liveFrac[0] + " " + liveFrac[1]);
+            }
+
+            @Override
+            protected boolean calm() {
+                return !on && !frozen && !taking && !expecting();
+            }
+        };
+    }
+
     private int retakes;
     private float alpha;
     private Runnable before, after, restore;
@@ -109,7 +163,24 @@ public final class Stills {
     public Stills(JComponent c, Still.Real real) {
         this.c = c;
         this.real = real;
+        ahead = ahead();
         c.putClientProperty(KEY, this);
+        final Timer settled = new Timer(350, e -> Still.prepare(c));
+        settled.setRepeats(false);
+        c.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                settled.restart(); // розмір устоявся: буфери переходу наперед
+            }
+        });
+    }
+
+    /** Почалась гра: готові знімки вікон прибрати. */
+    static void forget() {
+        for (Window w : Window.getWindows()) {
+            Stills s = w instanceof RootPaneContainer ? of(((RootPaneContainer) w).getContentPane()) : null;
+            if (s != null) s.ahead.drop();
+        }
     }
 
     /** Картинки першого компонента з ними всередині root, або null. */
@@ -158,9 +229,11 @@ public final class Stills {
                 else if (!all && above != null) above.paint(g);
             }));
         } else {
+            ok = ahead.give(now);
             taking = true;
             try {
-                ok = fresh(now, at).take(c, at, this::whole);
+                if (!ok) ok = fresh(now, at).take(c, at, this::whole);
+                else if (above != null) ok = now.patch(c, at, above, new Rectangle(0, 0, c.getWidth(), c.getHeight()));
             } finally {
                 taking = false;
             }
@@ -332,11 +405,11 @@ public final class Stills {
     private boolean takeBoth() {
         long t0 = System.nanoTime();
         Point at = SwingUtilities.convertPoint(c, 0, 0, SwingUtilities.getRootPane(c));
-        boolean ok;
+        boolean ok, given = holding && ahead.give(a);
         taking = true;
         try {
             if (before != null) before.run();
-            ok = swap ? a.ready() : fresh(a, at).take(c, at, real);
+            ok = given || (swap ? a.ready() : fresh(a, at).take(c, at, real));
             if (hosts && guest() != null && !(swap && retakes > 0)) guest().take(false);
             if (after != null && ok) {
                 after.run();
@@ -353,7 +426,7 @@ public final class Stills {
             a.drop();
             b.drop();
         }
-        if (LOG) log.info("Motion picture of " + c.getClass().getSimpleName() + (swap ? " (page)" : "") + ": " + ok + " in " + (System.nanoTime() - t0) / 1000000L
+        if (LOG) log.info("Motion picture of " + c.getClass().getSimpleName() + (given ? " (ready)" : "") + (swap ? " (page)" : "") + ": " + ok + " in " + (System.nanoTime() - t0) / 1000000L
                 + " ms" + (retakes > 0 ? ", again " + retakes : "") + ", live " + live);
         return ok;
     }
@@ -445,6 +518,7 @@ public final class Stills {
         on = frozen = swap = holding = false;
         if (thaw != null) thaw.stop();
         stale = false;
+        if (was) ahead.back(a);
         a.drop();
         b.drop();
         before = after = restore = null;
@@ -465,6 +539,10 @@ public final class Stills {
             }
         }
         if (taking || aside > 0) return false;
+        if (!on && !frozen) {
+            ahead.painted(g);
+            return false;
+        }
         if (frozen) {
             if (a.draw(g, c, 1f)) return true;
             end();

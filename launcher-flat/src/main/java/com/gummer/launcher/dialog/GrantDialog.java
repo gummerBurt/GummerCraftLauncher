@@ -29,15 +29,18 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
 final class GrantDialog {
 
     private static final int W = 660, TILE_W = 86, TILE_H = 104;
-    /** Дні; 0: назавжди. */
-    private static final int[] DAYS = {30, 90, 365, 0};
+    /**
+     * Дні; 0: назавжди. 23.12.2026 (гаммер: «Чому 30 днів?»): стояло 30 на все, а «Крамничка» обіцяє прикраси назавжди.
+     * Тепер прикраси типово назавжди, а «Меценат» має свій строк, типово місяць.
+     */
+    private static final int[] DAYS = {0, 30, 90, 365}, PATRON_DAYS = {30, 90, 365, 0};
     private static final int KEEP = 0, GIVE = 1, TAKE = 2;
 
     private final JDialog d;
     private final String nick;
     private final Runnable after;
     private final List<Tile> tiles = new ArrayList<Tile>();
-    private final JToggleButton[] term = new JToggleButton[DAYS.length];
+    private final JToggleButton[] term = new JToggleButton[DAYS.length], patronTerm = new JToggleButton[PATRON_DAYS.length];
     private final JButton save = LookUi.primary(new JButton(tr("cos.grant.save")));
 
     static void open(final Component parent, final String nick, final Runnable after) {
@@ -52,17 +55,7 @@ final class GrantDialog {
         LookTheme.Palette p = LookTheme.palette();
         JPanel root = new JPanel(new MigLayout("insets 18 20 16 20, wrap 1, gap 0 12", "[" + W + "!,fill]", "[][][grow,fill][]"));
         root.add(DockUi.head(FunIcon.Kind.STAR, tr("cos.grant.title", nick), tr("cos.grant.sub"), W));
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 6 0, fillx", "[grow,fill][grow,fill][grow,fill][grow,fill]", ""));
-        row.setOpaque(false);
-        ButtonGroup tg = new ButtonGroup();
-        for (int i = 0; i < DAYS.length; i++) {
-            term[i] = ModTools.pill(p, DAYS[i] == 0 ? tr("community.mod.term.forever") : tr("community.modpage.nDays", DAYS[i]), null);
-            term[i].addActionListener(e -> d.repaint());
-            tg.add(term[i]);
-            row.add(term[i], "h 34!");
-        }
-        term[0].setSelected(true);
-        root.add(row);
+        root.add(terms(p, term, DAYS));
 
         JPanel all = new ProfileWindow.Body();
         all.setLayout(new MigLayout("insets 0 0 4 0, wrap 1, gap 0 6, fillx", "[0:0:,grow,fill]", ""));
@@ -72,6 +65,7 @@ final class GrantDialog {
         pr.add(tile(g, "", "patron"));
         pr.add(KidUi.text(tr("cos.grant.patronText"), 13f, true), "wmin 0");
         all.add(pr);
+        all.add(terms(p, patronTerm, PATRON_DAYS));
         for (String slot : Wardrobe.GROUPS) {
             JPanel r = new JPanel(new MigLayout("insets 0, gap 7 8, wrap 7", "", ""));
             r.setOpaque(false);
@@ -101,24 +95,46 @@ final class GrantDialog {
         return t;
     }
 
-    private int days() {
-        for (int i = 0; i < term.length; i++) if (term[i].isSelected()) return DAYS[i];
-        return DAYS[0];
+    private JPanel terms(LookTheme.Palette p, JToggleButton[] to, int[] days) {
+        JPanel row = new JPanel(new MigLayout("insets 0, gap 6 0, fillx", "[grow,fill][grow,fill][grow,fill][grow,fill]", ""));
+        row.setOpaque(false);
+        ButtonGroup g = new ButtonGroup();
+        for (int i = 0; i < days.length; i++) {
+            to[i] = ModTools.pill(p, days[i] == 0 ? tr("community.mod.term.forever") : tr("community.modpage.nDays", days[i]), null);
+            to[i].addActionListener(e -> d.repaint());
+            g.add(to[i]);
+            row.add(to[i], "h 34!");
+        }
+        to[0].setSelected(true);
+        return row;
+    }
+
+    private int days(boolean patron) {
+        JToggleButton[] at = patron ? patronTerm : term;
+        int[] days = patron ? PATRON_DAYS : DAYS;
+        for (int i = 0; i < at.length; i++) if (at[i].isSelected()) return days[i];
+        return days[0];
     }
 
     private String ids(int what) {
+        String a = ids(what, false), b = ids(what, true);
+        return a + (a.isEmpty() || b.isEmpty() ? "" : ",") + b;
+    }
+
+    private String ids(int what, boolean patron) {
         StringBuilder b = new StringBuilder();
-        for (Tile t : tiles) if (t.act == what) b.append(b.length() == 0 ? "" : ",").append(t.id);
+        for (Tile t : tiles) if (t.act == what && patron == "patron".equals(t.id)) b.append(b.length() == 0 ? "" : ",").append(t.id);
         return b.toString();
     }
 
     private void save() {
-        final String give = ids(GIVE), take = ids(TAKE);
-        final int days = days();
+        final String give = ids(GIVE), take = ids(TAKE), items = ids(GIVE, false), patron = ids(GIVE, true);
+        final int days = days(false), patronDays = days(true);
         save.setEnabled(false);
         CommunityDock.background(() -> {
             if (!take.isEmpty()) Cosmetics.grant(nick, take, -1);
-            if (!give.isEmpty()) Cosmetics.grant(nick, give, days);
+            if (!items.isEmpty()) Cosmetics.grant(nick, items, days);
+            if (!patron.isEmpty()) Cosmetics.grant(nick, patron, patronDays);
             return null;
         }, r -> {
             d.dispose();
@@ -184,10 +200,11 @@ final class GrantDialog {
         private String state() {
             if (act == TAKE) return tr("cos.grant.take");
             // 23.12.2026: чинний «Меценат» продовжується від свого кінця, а не від сьогодні
-            if (act == GIVE && days() > 0 && slot.isEmpty() && until != null && until > 0) {
-                return tr("cos.grant.till", new SimpleDateFormat("dd.MM.yy").format(new Date((until + days() * 86400L) * 1000)));
+            int days = days(slot.isEmpty());
+            if (act == GIVE && days > 0 && slot.isEmpty() && until != null && until > 0) {
+                return tr("cos.grant.till", new SimpleDateFormat("dd.MM.yy").format(new Date((until + days * 86400L) * 1000)));
             }
-            if (act == GIVE) return days() == 0 ? tr("community.mod.term.forever") : tr("community.modpage.nDays", days());
+            if (act == GIVE) return days == 0 ? tr("community.mod.term.forever") : tr("community.modpage.nDays", days);
             return until == null ? "" : until == 0 ? tr("community.mod.term.forever") : tr("cos.grant.till", new SimpleDateFormat("dd.MM.yy").format(new Date(until * 1000)));
         }
 

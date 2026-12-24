@@ -50,7 +50,7 @@ public final class CurseBlockedDialog {
         Window owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
         final boolean map = files.size() == 1 && files.get(0).map;
         final String title = SharedLocale.tr(map ? "curseforge.blocked.titleMap" : "curseforge.blocked.title");
-        final JDialog d = new JDialog(owner, title, Dialog.ModalityType.APPLICATION_MODAL);
+        final JDialog d = new com.gummer.launcher.look.SizedDialog(owner, title, Dialog.ModalityType.APPLICATION_MODAL);
         d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         LookTheme.Palette pal = LookTheme.palette();
         JPanel root = new JPanel(new MigLayout("insets 18 20 16 20, wrap 1, gap 0 8, fill", "[grow,fill]", "[][][grow,fill][][]"));

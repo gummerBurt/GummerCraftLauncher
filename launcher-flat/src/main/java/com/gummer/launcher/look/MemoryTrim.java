@@ -28,6 +28,9 @@ public final class MemoryTrim {
             DevicePixels.clear();
             com.gummer.launcher.swing.MovingImage.trim();
             com.gummer.launcher.FlatBackgroundPanel.clearGlassCache();
+            Ground.clear();
+            Still.forget();
+            Stills.forget();
         };
         if (SwingUtilities.isEventDispatchThread()) clear.run();
         else SwingUtilities.invokeLater(clear);

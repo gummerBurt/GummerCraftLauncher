@@ -118,7 +118,7 @@ final class ScreenshotViewer {
         this.thumbs = sids == null ? thumbs : i -> ShotPage.Pics.get(sids.get(i), true, view);
         this.own = own;
         // з коментарями не модальне: звідси відкриваються вхід в акаунт, скарга і сторінка гравця
-        this.d = new JDialog(owner, tr(sids == null ? "manage.shots.title" : "community.hub.shots"),
+        this.d = new com.gummer.launcher.look.SizedDialog(owner, tr(sids == null ? "manage.shots.title" : "community.hub.shots"),
                 sids == null ? Dialog.ModalityType.DOCUMENT_MODAL : Dialog.ModalityType.MODELESS);
         GraphicsConfiguration gc = owner != null ? owner.getGraphicsConfiguration()
                 : GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
@@ -138,12 +138,12 @@ final class ScreenshotViewer {
         d.setContentPane(root);
         keys(root);
 
-        Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
-        int w = screen.width - in.left - in.right, h = screen.height - in.top - in.bottom;
+        Rectangle work = LookUi.work(gc);
+        int w = work.width, h = work.height;
         d.setMinimumSize(new Dimension(Math.min(sids == null ? 640 : 900, w), Math.min(440, h)));
         LookUi.decorate(d, owner);
         d.setSize(Math.min(1500, w * 88 / 100), Math.min(940, h * 88 / 100));
-        d.setLocation(screen.x + in.left + (w - d.getWidth()) / 2, screen.y + in.top + (h - d.getHeight()) / 2);
+        d.setLocation(work.x + (w - d.getWidth()) / 2, work.y + (h - d.getHeight()) / 2);
         d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         d.addWindowListener(new java.awt.event.WindowAdapter() {
             @Override
