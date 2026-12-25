@@ -81,16 +81,24 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.48
+## What's new in 1.48.1
 
-- **A skin catalog right in the launcher.** In "GC account", the "Skins" window now lets you pick a ready-made skin from the open MineSkin gallery. Search for skins or browse them by category. You can turn the selected skin around, wear it right away, edit it or save it to your PC.
-- **Skin painter.** You can now paint your own skin in the launcher with a brush, right on the figure. It has an eraser, fill, a color picker, the top clothing layer and mirrored painting. An unfinished drawing is kept as a draft, and the skin goes to the server only after you click "Apply".
-- **Skin history.** The "Skins" window keeps up to 20 of your latest skins, separately for StalDayZ and GummerCraft. You can wear or edit any of them again, and if you do not like the new skin, one button brings the previous one back.
-- **Snow without white trails.** On PCs with an NVIDIA graphics card and 125% or 175% display scaling, snowflakes no longer leave white streaks behind them.
-- **Worlds that load forever.** If a world cannot load because of a mod error, the launcher tells you while the game is still running and offers to update or turn off that mod. The Helper now also finds mods made for a different Minecraft version that it used to miss.
-- **Window size on Mac and Linux.** On Retina displays and on Linux with increased scaling, the launcher window no longer opens larger than the screen.
-- **Builds in messages.** The card of a build someone sent you no longer runs past the edge of a narrow panel, and the "Install" button is fully visible.
-- **New tips.** The launcher recognizes a graphics driver failure that closes the game before its window appears. It also tells you what to do if the server does not let you back in right after the connection drops.
+- **"Home" is the big signpost of the launcher.** "Home" has a new section, "Add to the game". It brings together everything the launcher can do with your builds: the "Maps", "Mods", "Modpacks", "Shaders", "Resource packs" and "Schematics" buttons open the right catalog straight away. Below them you will find changing your skin, playing with a friend and moving builds from another launcher. Ctrl+K finds all of these too, so you do not have to look for a feature all over the launcher.
+- **New build wizard.** The "New build" button on "Home" takes you through four simple steps: pick a mod loader, a Minecraft version, mod sets and a name for the build, and the launcher installs everything automatically. Every step already has the choice that suits a beginner best for a quick start.
+- **Shaders and resource packs in "Add +".** You can now search for them on Modrinth and CurseForge next to mods, and then install them into your build or make a new one for what you picked. If the build has no shader mod, the launcher offers to install it too. Maps can now be opened on the Modrinth page as well.
+- **Chat and discussions in your language.** The community chat, discussions, publications, comments and player walls are now translated automatically. You see them in Ukrainian in the Ukrainian launcher and in English in the English one, publication names included. Mod names stay as they are. You can always view the original separately, and chat translation can be turned off in the settings.
+- **Smoother when the launcher stays open for a long time.** The launcher no longer takes up more and more memory when you often open and close windows and sections, and text is drawn without stutters.
+- **Capes in the "Skins" window.** All capes are now right below your skins. You can wear or take off your own cape and try the others on your skin. The figure is shown from both sides, so you see the cape before you start the game.
+- **Notifications you have already seen.** The number on the "Alerts" button goes away once you have seen what it was about - for example, when you accept a friend request or read a message.
+- **Removing a friend.** A friend's page now has a "Remove friend" button, and you can cancel a request you sent by mistake there too. If a friend opens their world several times in a row, you get only one notification.
+- **More accurate crash causes.** The launcher now recognizes a mod that needs a newer graphics card, and a mod that one of the players in your world does not have. Before, it blamed the graphics driver or a mob in the world. There is also a tip for Vanilla (Rust) when the graphics driver does not answer. If the game cannot load because a mod has a file with a forbidden name, the launcher shows that mod and what to turn off. If a game file is in use by another program, the launcher says so on old Minecraft versions too instead of telling you to reinstall the game.
+- **False warnings from the Helper.** It no longer reports gummer-hashes.json files in shaders as damaged, no longer asks you to update a mod that is already newer than needed, and ignores Fabric mods in Forge builds.
+- **A nickname with different capital letters.** If you registered on our servers as steve but join as Steve, the launcher notices it when you connect and offers to rename the account.
+- **A hint in "Play with a friend".** If your friend is already playing but their world is not open to friends, the launcher tells you what to do.
+- **Minecraft 1.7.10 builds with Not Enough Items.** Some of them did not start if the antivirus was checking the game files while they loaded. The launcher turns off the unneeded file writing that made the game close.
+- **Notification cards.** Buttons are no longer cut off with a large font, and the white corners on Linux are gone.
+- **Launcher window size.** The window no longer grows past the edge of the screen after the display turns off or after you move it to another monitor.
+- **Publishing a big build.** If a build is over 50 MB, the launcher shows how much space it takes up and which folders are the heaviest (builds this big cannot be published yet).
 
 The full list of changes is in the [CHANGELOG](CHANGELOG.md#english-changelog).
 
