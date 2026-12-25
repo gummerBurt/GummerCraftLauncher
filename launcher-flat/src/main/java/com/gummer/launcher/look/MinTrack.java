@@ -17,6 +17,11 @@ import java.awt.geom.AffineTransform;
  * <p>24.12.2026 (тікет #632 і відео з Mac): лише Windows. Mac і Linux рахують найменший розмір логічними пікселями, тож
  * з масштабом 2 (кожен екран Retina) вікно з 1.47.1 не бувало меншим за 2560x1450 і вилазило за екран.</p>
  *
+ * <p>25.12.2026 (гаммер: «лаунчер рандомно збільшується в 1,5 раза вправо, урізається низ»): поки екран гасне чи вікно їде
+ * на монітор з меншим масштабом, Windows зменшує вікно в пікселях, а помножений мінімум цього не дає (1600 лишається 1600).
+ * Масштаб повертається, і Windows множить уже завелике: 1600x906 ставало 2000x1134. Тому {@link Keep} після зміни масштабу
+ * повертає розмір, який був до неї.</p>
+ *
  * <p>Якщо Java колись виправить це сама, число помножиться двічі: після зміни її версії перевірити пробою wsz.py.</p>
  */
 public final class MinTrack {
@@ -65,6 +70,7 @@ public final class MinTrack {
         if (r.getClientProperty(SEEN) != null) return;
         r.putClientProperty(SEEN, true);
         w.addPropertyChangeListener("graphicsConfiguration", e -> SwingUtilities.invokeLater(() -> again(w)));
+        new Keep(w);
         // Java передає своє число ще й на кожен показ (WWindowPeer.show)
         w.addComponentListener(new java.awt.event.ComponentAdapter() {
             @Override
@@ -76,5 +82,74 @@ public final class MinTrack {
 
     private static void again(Window w) {
         if (w.isMinimumSizeSet()) w.setMinimumSize(w.getMinimumSize());
+    }
+
+    /** Розмір вікна (логічний) однаковий до і після зміни масштабу екрана. */
+    static class Keep extends java.awt.event.ComponentAdapter {
+        /** Зміна масштабу приходить кількома подіями в довільному порядку: розмір дивимось, коли вони скінчились. */
+        private static final int SETTLE_MS = 300;
+
+        private final Window w;
+        private final Timer settle = new Timer(SETTLE_MS, e -> settled());
+        private Dimension size;
+        private double scale;
+        private boolean changed;
+
+        Keep(Window w) {
+            this.w = w;
+            settle.setRepeats(false);
+            scale = scale();
+            w.addPropertyChangeListener("graphicsConfiguration", e -> SwingUtilities.invokeLater(this::moved));
+            w.addComponentListener(this);
+        }
+
+        private double scale() {
+            GraphicsConfiguration gc = w.getGraphicsConfiguration();
+            return gc == null ? scale : gc.getDefaultTransform().getScaleX();
+        }
+
+        void moved() {
+            double now = scale();
+            if (now == scale) return;
+            scale = now;
+            changed = true;
+            settle.restart();
+        }
+
+        void settled() {
+            boolean back = changed;
+            changed = false;
+            // розгорнутому і згорнутому розмір дає Windows
+            if (w instanceof Frame && (((Frame) w).getExtendedState() & (Frame.MAXIMIZED_BOTH | Frame.ICONIFIED)) != 0) return;
+            if (back && size != null && !size.equals(w.getSize())) resize(size);
+            else size = w.getSize();
+        }
+
+        /** Напряму у Windows: {@code setSize} ще й пересуває вікно, бо координати в Java лишились від старого масштабу. */
+        void resize(Dimension d) {
+            try {
+                com.sun.jna.platform.win32.WinDef.HWND h = new com.sun.jna.platform.win32.WinDef.HWND(com.sun.jna.Native.getComponentPointer(w));
+                if (com.sun.jna.platform.win32.User32.INSTANCE.SetWindowPos(h, null, 0, 0, (int) Math.round(d.width * scale),
+                        (int) Math.round(d.height * scale), 0x2 | 0x4 | 0x10)) return; // SWP_NOMOVE, SWP_NOZORDER, SWP_NOACTIVATE
+            } catch (Throwable ignored) {
+                // нижче: як уміє Java
+            }
+            w.setSize(d);
+        }
+
+        @Override
+        public void componentShown(java.awt.event.ComponentEvent e) {
+            settle.restart();
+        }
+
+        @Override
+        public void componentMoved(java.awt.event.ComponentEvent e) {
+            settle.restart();
+        }
+
+        @Override
+        public void componentResized(java.awt.event.ComponentEvent e) {
+            settle.restart();
+        }
     }
 }

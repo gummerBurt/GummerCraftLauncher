@@ -1,5 +1,6 @@
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookUi;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.swing.SwingHelper;
@@ -60,7 +61,7 @@ public final class WhatsNew {
     /** Посилання «Що нового» для бічної панелі, у стилі посилання на код лаунчера. */
     public static JComponent link(final Window owner, final Launcher launcher, final Color normal, final Color hover) {
         final JLabel link = new JLabel(tr("whatsNew.link", launcher.getVersion()));
-        link.setFont(link.getFont().deriveFont(Font.BOLD, 12f));
+        link.setFont(Fonts.derive(link.getFont(), Font.BOLD, 12f));
         link.setForeground(normal);
         link.setToolTipText(tr("whatsNew.linkTip"));
         link.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -119,6 +120,7 @@ public final class WhatsNew {
     public static void show(Window owner, Launcher launcher, boolean afterUpdate) {
         List<Entry> entries = read("en".equals(tr("whatsNew.part")));
         final JDialog d = new JDialog(owner, tr("whatsNew.title"), Dialog.ModalityType.APPLICATION_MODAL);
+        d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE); // 25.12.2026: хрестик лише ховав вікно, і кожне відкриття лишало його в пам'яті
         final Pages pages = new Pages(entries, launcher.getVersion(), afterUpdate, d);
         final JScrollPane scroll = new JScrollPane(pages);
         scroll.setBorder(BorderFactory.createEmptyBorder());

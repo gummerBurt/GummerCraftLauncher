@@ -31,6 +31,7 @@ public class I18n {
         Lang lang = Lang.getFromName(launcher.getConfig().getLang());
         SharedLocale.loadBundle("com.gummer.launcher.lang.Launcher_" + lang.getId(), lang.getLocale());
         log.log(Level.INFO, "Loaded locale {0}", lang.getId());
+        if (launcher.getBaseDir() != null) launcher.useTranslator(); // не на старті: мову перемкнули у відкритому лаунчері
     }
 
     /**

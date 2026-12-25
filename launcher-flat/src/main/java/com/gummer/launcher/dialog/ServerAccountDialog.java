@@ -1,5 +1,6 @@
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.AccountCache;
 import com.gummer.launcher.account.ServerAccount;
 import com.gummer.launcher.look.LookTheme;
@@ -74,6 +75,22 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     private final JPanel accountCard = new JPanel(inner);
     /** Панелі скінів поточного входу: перед закриттям питаємо про вибраний, але не завантажений скін. */
     private final List<SkinPanel> skinPanels = new ArrayList<SkinPanel>();
+    /** 24.12.2026: ряд плащів під скінами або null, доки сторінки скінів немає. */
+    private CapeShelf capes;
+    private JPanel capesCard;
+
+    static {
+        com.gummer.launcher.account.Cosmetics.addListener(() -> SwingUtilities.invokeLater(() -> {
+            if (open != null) open.fillCapes();
+        }));
+    }
+
+    /** Прикраси змінились (купив, вдягнув у «Прикрасах», відповів сервер). */
+    private void fillCapes() {
+        if (capes == null || !capes.fill(com.gummer.launcher.account.Cosmetics.mineNow())) return;
+        capesCard.setVisible(capes.isVisible());
+        SwingUtilities.invokeLater(this::growSkins);
+    }
     private boolean openSkins;
     /** 29.11.2026: сторінка скінів показана; розмір вікна кабінету до переходу на неї (повертається «Назад»). */
     private boolean onSkins;
@@ -315,7 +332,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         p.add(AccountUi.label(tr("serverAccount.password")), "gaptop 6");
         p.add(AccountUi.field(loginPass, null), "h 38!");
         p.add(KidUi.iconButton(LookUi.primary(loginButton), FunIcon.Kind.PLAY), "h 42!, gaptop 12");
-        loginStatus.setFont(loginStatus.getFont().deriveFont(Font.BOLD, 12.5f));
+        loginStatus.setFont(Fonts.derive(loginStatus.getFont(), Font.BOLD, 12.5f));
         // 05.12.2026 (власник: «менші відстані між кнопками»): порожній рядок стану не займає місця
         p.add(loginStatus, "wmin 0, gaptop 2, hidemode 3");
         loginStatus.setVisible(!loginStatus.getText().trim().isEmpty());
@@ -354,7 +371,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         p.add(AccountUi.label(tr("serverAccount.password2")), "gaptop 6");
         p.add(AccountUi.field(regPass2, null), "h 38!");
         p.add(KidUi.iconButton(LookUi.primary(regButton), FunIcon.Kind.STAR), "h 42!, gaptop 12");
-        regStatus.setFont(regStatus.getFont().deriveFont(Font.BOLD, 12.5f));
+        regStatus.setFont(Fonts.derive(regStatus.getFont(), Font.BOLD, 12.5f));
         p.add(regStatus, "wmin 0, gaptop 2");
         box.add(p);
         box.add(AccountUi.tip(FunIcon.Kind.CHECK, tr("serverAccount.registerRules")), "wmin 0");
@@ -574,6 +591,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     private void showAccount(Login login, boolean skinsFirst) {
         accountCard.removeAll();
         skinPanels.clear();
+        capes = null;
         // 29.11.2026, редизайн «для дітей»: зверху голова скіна і нік, одна кнопка «Закрити» внизу.
         // 22.12.2026 (гаммер: «"Аккаунт ГК" та все що ти щойно додав якось "не уживаються" між собою»): вкладки «Друзі»,
         // «Заявки в друзі», «Запрошення в гру» і «Повідомлення» повторювали розділи «Спільноти». Друзі тепер лише там,
@@ -643,11 +661,14 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     private JPanel buildSkins(Login login) {
         JPanel p = new JPanel(new MigLayout("insets 16 20 14 20, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", ""));
         p.setOpaque(false);
-        JPanel h = new JPanel(new MigLayout("insets 0, gap 14 2, fillx", "[][0:0:,grow,fill]", "[]0[]"));
+        JPanel h = new JPanel(new MigLayout("insets 0, gap 14 2, fillx", "[][0:0:,grow,fill][]", "[]0[]"));
         h.setOpaque(false);
         h.add(FunIcon.label(FunIcon.Kind.PALETTE, 52), "spany 2, aligny top");
         h.add(LookUi.title(tr("serverAccount.kid.skinsTitle"), 21f), "wrap");
         h.add(KidUi.text(tr("serverAccount.signedInHint", login.nick), 13f, true), "wmin 0");
+        final JButton toCapes = KidUi.iconButton(LookUi.secondary(new JButton(tr("shop.tab.cape"))), FunIcon.Kind.STAR);
+        toCapes.setVisible(false);
+        h.add(toCapes, "cell 2 0 1 2, aligny center, h 34!, hidemode 3");
         p.add(h);
 
         nickTip = new JPanel(new MigLayout("insets 0, fillx", "[0:0:,grow,fill]", ""));
@@ -658,15 +679,36 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         // картки однакової ширини, висота кожної за своїм вмістом (без скіна картка коротка)
         JPanel skins = new JPanel(new MigLayout("insets 0, gap 12 0, fillx", "[0:0:,grow,fill,sg c][0:0:,grow,fill,sg c]", "[top]"));
         skins.setOpaque(false);
-        for (Target t : new Target[]{Target.STALDAYZ, Target.GUMMERCRAFT}) {
+        for (Target t : new Target[]{Target.GUMMERCRAFT, Target.STALDAYZ}) { // 25.12.2026: скін для гри першим, його шукають частіше
             SkinPanel sp = new SkinPanel(t, login);
             skinPanels.add(sp);
             JPanel c = LookUi.card("insets 0, fill", "[grow,fill]", "[grow,fill]");
             c.add(sp);
             skins.add(c, "aligny top");
         }
+        // 24.12.2026 (гаммер: «дороби відображення плащів в скінах - більшість їх саме там шукає»)
+        capes = new CapeShelf(this, id -> {
+            for (SkinPanel sp : skinPanels) sp.cape(id);
+            SwingUtilities.invokeLater(this::growSkins);
+        });
+        JPanel cc = LookUi.card("insets 0, fill", "[grow,fill]", "[grow,fill]");
+        cc.add(capes);
+        cc.setVisible(false);
+        capesCard = cc;
+        skins.add(cc, "newline, span 2, growx, gaptop 12, hidemode 3");
         // 29.11.2026 (власник: «вікно варто зменшити до активної частини»): картки по висоті вмісту, вікно під них
-        p.add(tall(skins), "growx, pushy, aligny top, gaptop 2");
+        final JScrollPane sp = (JScrollPane) tall(skins);
+        p.add(sp, "growx, pushy, aligny top, gaptop 2");
+        toCapes.addActionListener(e -> cc.scrollRectToVisible(new Rectangle(cc.getSize())));
+        // низький екран: плащі нижче за край, і без кнопки їх ніхто не знайде
+        java.awt.event.ComponentAdapter low = new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                toCapes.setVisible(cc.isVisible() && sp.getViewport().getHeight() < skins.getHeight() - 24);
+            }
+        };
+        sp.getViewport().addComponentListener(low);
+        skins.addComponentListener(low);
         p.add(AccountUi.tip(FunIcon.Kind.GLOBE, tr("serverAccount.skinHint")), "wmin 0");
 
         JButton back = KidUi.iconButton(LookUi.secondary(new JButton(tr("serverAccount.cabinetBack"))), FunIcon.Kind.BACK);
@@ -952,7 +994,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             }
         };
         l.setBorder(BorderFactory.createEmptyBorder(UIScale.scale(4), UIScale.scale(12), UIScale.scale(4), UIScale.scale(12)));
-        l.setFont(l.getFont().deriveFont(Font.BOLD, 12.5f));
+        l.setFont(Fonts.derive(l.getFont(), Font.BOLD, 12.5f));
         l.setForeground(LookTheme.palette().text);
         return l;
     }
@@ -991,13 +1033,13 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     private static void fact(JPanel p, String key, String value) {
         p.add(muted(tr(key)));
         JLabel v = new JLabel(value);
-        v.setFont(v.getFont().deriveFont(Font.BOLD));
+        v.setFont(Fonts.derive(v.getFont(), Font.BOLD));
         p.add(v);
     }
 
     private static JLabel section(String text) {
         JLabel l = new JLabel(text);
-        l.setFont(l.getFont().deriveFont(Font.BOLD, l.getFont().getSize2D() + 1f));
+        l.setFont(Fonts.derive(l.getFont(), Font.BOLD, l.getFont().getSize2D() + 1f));
         return l;
     }
 
@@ -1043,7 +1085,8 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     private final class SkinPanel extends JPanel {
         private final Target target;
         private final Login login;
-        private final JLabel preview = new JLabel("", SwingConstants.CENTER);
+        /** 24.12.2026: спереду і ззаду, щоб було видно і плащ; обидві можна крутити. */
+        private final SkinFigure front = new SkinFigure(110, 200, 1), back = new SkinFigure(110, 200, 1);
         /** Стан під фігуркою; довгий текст (немає зв'язку) переноситься, а не обрізається. */
         private final JLabel state = new JLabel(" ", SwingConstants.CENTER) {
             @Override
@@ -1085,7 +1128,14 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             desc.setFont(desc.getFont().deriveFont(12.5f));
             desc.setForeground(LookTheme.palette().text3);
             add(desc, "wmin 0, growx, gapbottom 2");
-            preview.setPreferredSize(new Dimension(110, 200));
+            JPanel preview = new JPanel(new MigLayout("insets 0, gap 6 0, al center", "[60:110:110][60:110:110]", "[200!]"));
+            preview.setOpaque(false);
+            back.view.yaw = Math.PI + front.view.yaw;
+            for (SkinFigure f : new SkinFigure[]{front, back}) {
+                f.setToolTipText(tr("skinCatalog.turn"));
+                f.getAccessibleContext().setAccessibleName(target.title);
+                preview.add(f, "grow");
+            }
             // 29.11.2026 (власник, компроміс): скіна немає: стандартний Стів з сервера і підпис «Скін ще не завантажено»,
             // місце під фігурку завжди є, тож картки серверів однієї висоти
             add(preview, "h 200!");
@@ -1332,8 +1382,19 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         private void redraw() {
             save.setVisible(current != null);
             BufferedImage img = chosen != null ? chosen : current != null ? current : fallback;
-            preview.setIcon(img == null ? null : new ImageIcon(SkinRender.front(img, slim.isSelected(), 6)));
-            preview.setText("");
+            int[] px = SkinModel.pixels(img);
+            front.skin(px, slim.isSelected());
+            back.skin(px, slim.isSelected());
+        }
+
+        /** Плащ на фігурках. На StalDayZ скіни показує SkinsRestorer, плащів там немає. */
+        void cape(String id) {
+            if (target == Target.STALDAYZ) return;
+            int[] c = Trinkets.capeSkin(id);
+            for (SkinFigure f : new SkinFigure[]{front, back}) {
+                f.look.cape = c;
+                f.changed();
+            }
         }
     }
 
@@ -1347,7 +1408,9 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             skinsPage = buildSkins(skinsLogin);
             accountCard.add(skinsPage, "skins");
             for (SkinPanel sp : skinPanels) sp.fromCache();
+            fillCapes();
         }
+        if (!skins && capes != null) capes.forget();
         if (skins && !onSkins && isShowing()) cabinetSize = getSize();
         inner.show(accountCard, page);
         boolean was = onSkins;
@@ -1574,7 +1637,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
 
     private static JLabel title(String text) {
         JLabel l = new JLabel(text);
-        l.setFont(l.getFont().deriveFont(Font.BOLD, l.getFont().getSize2D() + 3f));
+        l.setFont(Fonts.derive(l.getFont(), Font.BOLD, l.getFont().getSize2D() + 3f));
         return l;
     }
 
@@ -1629,6 +1692,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         // 29.11.2026: сховати, а не зруйнувати: наступне відкриття покаже готове вікно одразу (prebuild)
         if (skinsSettled()) {
             setVisible(false);
+            if (capes != null) capes.forget();
             changed();
         }
     }

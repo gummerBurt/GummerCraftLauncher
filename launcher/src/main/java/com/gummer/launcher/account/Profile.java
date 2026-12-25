@@ -63,7 +63,7 @@ public final class Profile {
             wid = n.path("wid").asLong(0);
             at = n.path("at").asLong(0);
             text = n.path("text").asText("");
-            by = new Hub.By(n.path("by"));
+            by = new Hub.By(n.path("by")).wrote(text);
             List<Hub.Comment> c = new ArrayList<Hub.Comment>();
             for (JsonNode x : n.path("comments")) c.add(new Hub.Comment(x));
             comments = Collections.unmodifiableList(c);
@@ -94,6 +94,7 @@ public final class Profile {
             name = n.path("name").asText("");
             place = n.path("place").asText("");
             bio = n.path("bio").asText("");
+            com.gummer.launcher.manage.DescTranslate.wrote(n.path("lang").asText(""), bio);
             wallMode = n.path("wall_mode").asText(WALL_ALL);
             soc = socOf(n.path("soc"));
             socShow = n.path("soc_show").asText(SOC_AUTO);

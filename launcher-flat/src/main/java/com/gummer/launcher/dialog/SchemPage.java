@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Find;
 import com.gummer.launcher.account.FriendTransfer;
 import com.gummer.launcher.account.Hub;
@@ -553,11 +554,12 @@ final class SchemPage {
                 this.h = h;
                 setOpaque(false);
                 add(new Thumb(h), "spany 4, aligny top, w " + TW + "!, h " + TH + "!");
-                JLabel name = new JLabel(h.title);
+                final JLabel name = new JLabel(h.item == null ? h.title : HubView.name(h.item));
                 name.putClientProperty("html.disable", Boolean.TRUE); // назва чужа: без HTML
-                name.setFont(name.getFont().deriveFont(Font.BOLD, 13.5f));
+                name.setFont(Fonts.derive(name.getFont(), Font.BOLD, 13.5f));
                 name.setForeground(pal.text);
                 name.setToolTipText(h.title.length() > 45 ? LookUi.plainText(h.title) : null);
+                if (h.item != null) com.gummer.launcher.look.Say.once(HubView.names(java.util.Collections.singletonList(h.item)), () -> name.setText(HubView.name(h.item)));
                 add(name, "wmin 0");
                 add(add, "spany 4, aligny center, h 32!, wrap");
                 // на переклад іде лише те, що видно: ліміт перекладача один на всіх гравців

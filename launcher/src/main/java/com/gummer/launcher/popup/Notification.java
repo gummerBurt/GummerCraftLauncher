@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.popup;
 
+import com.gummer.launcher.util.Fonts;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.util.Objects;
@@ -87,7 +88,7 @@ public class Notification extends javax.swing.JComponent {
         if(title.equals("none")) {
             int stringWidth = lbMessageText.getPreferredSize().width;
             dialog.setSize(new Dimension((int) (stringWidth * 2.38), defaultHeight));
-            lbMessageText.setFont(lbMessage.getFont().deriveFont(Font.BOLD, 20));
+            lbMessageText.setFont(Fonts.derive(lbMessage.getFont(), Font.BOLD, 20));
             lbMessageText.setForeground(new java.awt.Color(38, 38, 38));
             lbMessage.setVisible(false);
         }
@@ -279,7 +280,7 @@ public class Notification extends javax.swing.JComponent {
 
         panel.setOpaque(false);
 
-        lbMessage.setFont(lbMessage.getFont().deriveFont(Font.BOLD, 14));
+        lbMessage.setFont(Fonts.derive(lbMessage.getFont(), Font.BOLD, 14));
         lbMessage.setForeground(new java.awt.Color(38, 38, 38));
         lbMessage.setText("none");
 

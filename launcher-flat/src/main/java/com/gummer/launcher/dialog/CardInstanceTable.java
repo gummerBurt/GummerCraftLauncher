@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.PackLook;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.swing.InstanceTable;
@@ -274,7 +275,7 @@ public class CardInstanceTable extends InstanceTable {
                 String caption = captionFor(row);
                 int top = r.y + (caption != null ? CAPTION_H : 0);
                 if (caption != null) {
-                    g2.setFont(getFont().deriveFont(Font.BOLD, (float) (11 * zoom)));
+                    g2.setFont(Fonts.derive(getFont(), Font.BOLD, (float) (11 * zoom)));
                     g2.setColor(new Color(255, 255, 255, 135));
                     int cx = (int) Math.round(4 * zoom), cb = r.y + CAPTION_H - (int) Math.round(7 * zoom);
                     InstanceTableModel m = (InstanceTableModel) getModel();

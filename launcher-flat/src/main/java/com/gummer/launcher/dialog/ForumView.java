@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Forum;
 import com.gummer.launcher.account.Hub;
 import com.gummer.launcher.look.LookTheme;
@@ -41,6 +42,18 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  * поруч зі списком, у вузькій на всю панель з «Назад» у заголовку.
  */
 final class ForumView extends DockView {
+    /** 25.12.2026: чужі слова мовою лаунчера ({@link com.gummer.launcher.look.Say}). */
+    private static String say(Hub.By by, String text) {
+        return by.mine() ? text : com.gummer.launcher.look.Say.now(text, POST);
+    }
+
+    private static final String POST = com.gummer.launcher.manage.DescTranslate.POST;
+
+    /** Назва теми для показу. */
+    static String name(Forum.Topic t) {
+        return say(t.by, t.title);
+    }
+
 
     private static final String PREF_NEWS_SEEN = "community.forum.newsSeen";
 
@@ -72,6 +85,8 @@ final class ForumView extends DockView {
     private final JTextField search = com.gummer.launcher.look.SearchFocus.of(AccountUi.field(new JTextField(), tr("community.forum.search")));
     private final Timer searchDelay = new Timer(450, e -> reload());
     private final JPanel itemHost = new JPanel(new BorderLayout());
+    /** Хрестик над темою, коли вона поруч зі списком. */
+    private final JPanel closeBar = DockUi.closeBar(this::back);
     private final HeadButton writeButton = new HeadButton(this::write);
     /** Список і тема зараз поруч. */
     private boolean two;
@@ -169,7 +184,12 @@ final class ForumView extends DockView {
 
     @Override
     boolean canBack() {
-        return open != null && !two;
+        return open != null; // 25.12.2026: і поруч зі списком, як у «Спільноті»: стрілка в заголовку та Esc
+    }
+
+    @Override
+    boolean listShown() {
+        return !canBack() || two;
     }
 
     @Override
@@ -185,10 +205,10 @@ final class ForumView extends DockView {
         two = item && split.getWidth() >= SPLIT;
         listPage.setVisible(!item || two);
         itemHost.setVisible(item);
+        closeBar.setVisible(two);
         if (was != two && open != null && open.talk != null) {
             final JScrollBar bar = open.sp.getVerticalScrollBar();
             final boolean top = bar.getValue() == 0;
-            open.build(); // хрестик теми є лише поруч зі списком
             // 23.12.2026: тему читають згори, а після зміни ширини панелі її назва опинялась за краєм
             if (top) SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> bar.setValue(0)));
         }
@@ -497,9 +517,19 @@ final class ForumView extends DockView {
         if (n == 0) read.clear();
         for (Forum.Topic t : p.topics) now.remove(t.tid);
         if (open != null) read.add(open.tid);
-        fill();
-        if (!isShowing()) list.warm();
-        SwingUtilities.invokeLater(this::loadShort);
+        List<String> said = new ArrayList<String>();
+        for (Forum.Topic t : topics) {
+            if (!t.by.mine()) said.addAll(java.util.Arrays.asList(t.title, t.text, t.post == null ? "" : t.post.text));
+            for (Forum.Post c : t.last) if (!c.by.mine()) said.add(c.text);
+        }
+        final int my = seq;
+        final Runnable show = () -> {
+            if (my != seq) return;
+            fill();
+            if (!isShowing()) list.warm();
+            SwingUtilities.invokeLater(this::loadShort);
+        };
+        if (com.gummer.launcher.look.Say.ready(said, POST, 3000, show)) show.run();
     }
 
     private void fill() {
@@ -589,7 +619,7 @@ final class ForumView extends DockView {
     }
 
     private static Font face(float size, boolean bold) {
-        return UIManager.getFont("Label.font").deriveFont(bold ? Font.BOLD : Font.PLAIN, size);
+        return Fonts.derive(UIManager.getFont("Label.font"), bold ? Font.BOLD : Font.PLAIN, size);
     }
 
     private static void draw(Graphics2D g, List<Bit> l, float size, int x, int y, int w) {
@@ -762,13 +792,13 @@ final class ForumView extends DockView {
             fitW = w;
             fitView = list.view();
             if (tile()) {
-                title = lines(t.title, DockUi.metrics(face(14f, true)), w - 20, 3);
-                lead = t.text.isEmpty() ? Collections.<String>emptyList() : lines(t.text, DockUi.metrics(face(12.5f, false)), w - 20, photo(w) > 0 ? 2 : 4);
+                title = lines(say(t.by, t.title), DockUi.metrics(face(14f, true)), w - 20, 3);
+                lead = t.text.isEmpty() ? Collections.<String>emptyList() : lines(say(t.by, t.text), DockUi.metrics(face(12.5f, false)), w - 20, photo(w) > 0 ? 2 : 4);
                 return;
             }
             int tw = Math.max(60, w - X - 12 - side(w));
-            title = lines(t.title, DockUi.metrics(face(14f, true)), tw, 2);
-            text = t.text.isEmpty() ? "" : HubView.cut(t.text, DockUi.metrics(face(12.5f, false)), tw);
+            title = lines(say(t.by, t.title), DockUi.metrics(face(14f, true)), tw, 2);
+            text = t.text.isEmpty() ? "" : HubView.cut(say(t.by, t.text), DockUi.metrics(face(12.5f, false)), tw);
         }
 
         @Override
@@ -844,8 +874,8 @@ final class ForumView extends DockView {
             head.setOpaque(false);
             Icon face = new AccountUi.Avatar(t.by.nick, 32, null, false, t.by.uuid, t.by.avatar);
             head.add(new JLabel(face), "spany 2, aligny top");
-            JTextArea title = text(t.title, 15f, false, 42); // довга назва переноситься, а не обрізається
-            title.setFont(title.getFont().deriveFont(Font.BOLD));
+            JTextArea title = text(say(t.by, t.title), 15f, false, 42); // довга назва переноситься, а не обрізається
+            title.setFont(Fonts.derive(title.getFont(), Font.BOLD));
             title.setForeground(p.text);
             head.add(title, "wrap, wmin 0");
             JPanel line = new JPanel(new NameFlow());
@@ -856,7 +886,9 @@ final class ForumView extends DockView {
             line.add(eye);
             head.add(line, "wmin 0");
             add(head, "wmin 0");
-            add(text(x.text, 13.5f, false, 0), "wmin 0");
+            add(text(say(t.by, x.text), 13.5f, false, 0), "wmin 0");
+            JPanel auto = t.by.mine() ? null : com.gummer.launcher.look.Say.note(POST, ForumView.this::fill, x.text, t.title);
+            if (auto != null) add(auto, "wmin 0, gaptop -2");
             if (!x.shots.isEmpty()) {
                 JPanel pics = com.gummer.launcher.look.WrapRow.panel();
                 for (String s : x.shots) pics.add(new Thumb(s));
@@ -896,7 +928,7 @@ final class ForumView extends DockView {
             for (JTextArea a : texts) a.addMouseListener(seen);
             if (t.replies > t.last.size()) {
                 JButton all = CommunityDock.flat(new JButton(tr("community.news.allComments", t.replies)));
-                all.setFont(all.getFont().deriveFont(Font.BOLD, 12f));
+                all.setFont(Fonts.derive(all.getFont(), Font.BOLD, 12f));
                 all.setForeground(p.text2);
                 all.addActionListener(e -> openTopic(t.tid));
                 add(all, "wmin 0, gapleft 30");
@@ -932,7 +964,7 @@ final class ForumView extends DockView {
                 });
             }
             r.add(n, "wrap, wmin 0");
-            r.add(text(c.text, 12.5f, false, 30 + 22 + 8), "wmin 0");
+            r.add(text(say(c.by, c.text), 12.5f, false, 30 + 22 + 8), "wmin 0");
             return r;
         }
 
@@ -972,9 +1004,11 @@ final class ForumView extends DockView {
     // ------------------------------------------------------------------ сторінка теми
 
     void openTopic(long tid) {
+        Toasts.visited("topic:" + tid);
         if (open == null || open.tid != tid) {
             open = new TopicPage(tid);
             itemHost.removeAll();
+            itemHost.add(closeBar, BorderLayout.NORTH);
             itemHost.add(open);
         }
         read.add(tid);
@@ -1110,11 +1144,21 @@ final class ForumView extends DockView {
                 list.repaint();
                 loadedPages = all.size();
                 body.tail(south, !talk.topic.closed || talk.topic.mod);
-                build();
-                if (toEnd) {
-                    toEnd = false;
-                    DockUi.toEnd(body);
+                List<String> said = new ArrayList<String>();
+                if (!talk.topic.by.mine()) said.add(talk.topic.title);
+                for (Forum.Post x : posts) {
+                    if (!x.by.mine()) said.add(x.text);
+                    if (x.quote != null) said.add(x.quote.text);
                 }
+                if (talk.best != null) said.add(talk.best.text);
+                final Runnable show = () -> {
+                    build();
+                    if (toEnd) {
+                        toEnd = false;
+                        DockUi.toEnd(body);
+                    }
+                };
+                if (com.gummer.launcher.look.Say.ready(said, POST, 3000, show)) show.run();
             }, ex -> {
                 busy = false;
                 if (talk == null) body.show(Collections.singletonList(DockFlow.full(empty(FunIcon.Kind.CONFUSED, CommunityDock.errorText(ex), secondary(null, tr("community.back"), ForumView.this::back)))));
@@ -1132,7 +1176,7 @@ final class ForumView extends DockView {
             final Forum.Topic t = talk.topic;
             LookTheme.Palette p = LookTheme.palette();
             List<Component> rows = new ArrayList<Component>();
-            rows.add(new Title(t.title, two));
+            rows.add(new Title(say(t.by, t.title)));
             List<Bit> under = bits(t, !newsOnly, null);
             rows.add(new Under(under));
             rows.add(actions(t));
@@ -1173,13 +1217,13 @@ final class ForumView extends DockView {
                     Forum.subscribe(t.tid, !t.sub);
                     return null;
                 }, r -> {
-                    Toasts.done(FunIcon.Kind.MAIL, tr(t.sub ? "community.forum.unsubDone" : "community.forum.subDone"), t.title);
+                    Toasts.done(FunIcon.Kind.MAIL, tr(t.sub ? "community.forum.unsubDone" : "community.forum.subDone"), name(t));
                     load();
                 }, CommunityDock::toastError);
             });
             sub.setToolTipText(tr("community.forum.subTip"));
             b.add(sub);
-            b.add(new DockUi.Round(new FunIcon(FunIcon.Kind.SEND, 18), 34, null, tr("community.share.item"), null, () -> ShareCards.share(window(), "[gctopic:" + t.tid + "]", t.title)));
+            b.add(new DockUi.Round(new FunIcon(FunIcon.Kind.SEND, 18), 34, null, tr("community.share.item"), null, () -> ShareCards.share(window(), "[gctopic:" + t.tid + "]", name(t))));
             if (t.mod || t.news) {
                 final DockUi.Round dots = new DockUi.Round(new FunIcon(FunIcon.Kind.SHIELD, 18), 34, null, tr("community.mod.section"), null, () -> {
                 });
@@ -1213,7 +1257,7 @@ final class ForumView extends DockView {
                         return null;
                     }, r -> {
                         gone(t.tid, false);
-                        Toasts.done(FunIcon.Kind.SHIELD, tr("community.forum.hiddenTitle"), t.title, 12000, new String[]{tr("community.hub.unhide")},
+                        Toasts.done(FunIcon.Kind.SHIELD, tr("community.forum.hiddenTitle"), name(t), 12000, new String[]{tr("community.hub.unhide")},
                                 k -> CommunityDock.background(() -> {
                                     Forum.mod(t.tid, "unhide", null);
                                     return null;
@@ -1221,7 +1265,7 @@ final class ForumView extends DockView {
                     }, CommunityDock::toastError);
                 });
                 DockUi.item(m, FunIcon.Kind.TRASH, tr("community.forum.deleteTopic"), () -> ModTools.remove(window(), "topic", String.valueOf(t.tid),
-                        tr("community.forum.deleteTopic"), tr("community.mod.removeTopicAsk", t.title, t.by.nick), null, () -> gone(t.tid, true)));
+                        tr("community.forum.deleteTopic"), tr("community.mod.removeTopicAsk", name(t), t.by.nick), null, () -> gone(t.tid, true)));
             }
             DockUi.showInside(m, at, 0, at.getHeight() + 2);
         }
@@ -1351,11 +1395,17 @@ final class ForumView extends DockView {
                 JPanel col = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 4, fillx", "[0:0:,grow,fill]", ""));
                 col.setOpaque(false);
                 if (x.quote != null) {
-                    quoteText = KidUi.said("↪ " + x.quote.nick + ": " + x.quote.text, 11.5f, true);
+                    quoteText = KidUi.said("↪ " + x.quote.nick + ": " + com.gummer.launcher.look.Say.now(x.quote.text, POST), 11.5f, true);
                     col.add(quoteText, "wmin 0");
                 }
-                text = Selections.clearable(KidUi.words(x.text, first ? 14f : 13f));
+                text = Selections.clearable(KidUi.words(say(x.by, x.text), first ? 14f : 13f));
                 col.add(text, "wmin 0");
+                final Runnable redo = () -> {
+                    build();
+                    if (first) fill(); // і назва в списку поруч
+                };
+                JPanel auto = x.by.mine() ? null : first ? com.gummer.launcher.look.Say.note(POST, redo, x.text, talk.topic.title) : com.gummer.launcher.look.Say.note(POST, redo, x.text);
+                if (auto != null) col.add(auto, "wmin 0");
                 extra = attachments();
                 if (extra != null) col.add(extra, "wmin 0");
                 JPanel low = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
@@ -1403,7 +1453,7 @@ final class ForumView extends DockView {
                 boolean mine = x.by.mine() && !x.discord;
                 DockUi.item(m, FunIcon.Kind.REPLY, tr("community.forum.reply"), () -> setQuote(x));
                 DockUi.item(m, FunIcon.Kind.COPY, tr("community.forum.copy"), () ->
-                        Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(BuildShare.plain(x.text)), null));
+                        Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(BuildShare.plain(say(x.by, x.text))), null));
                 if (Forum.HELP.equals(t.board) && !first && (t.mine || t.mod)) {
                     boolean best = t.solved == x.pid;
                     DockUi.item(m, FunIcon.Kind.CHECK, tr(best ? "community.forum.unbest" : "community.forum.best"), () -> act(() -> Forum.solve(t.tid, best ? 0 : x.pid)));
@@ -1466,31 +1516,23 @@ final class ForumView extends DockView {
         return l;
     }
 
-    /** Назва теми; поруч зі списком ще хрестик, щоб закрити її. */
+    /** Назва теми. */
     private final class Title extends JPanel implements DockFlow.Tall {
         private final JTextArea t;
-        private final boolean close;
 
-        Title(String s, boolean close) {
+        Title(String s) {
             super(new BorderLayout(8, 0));
-            this.close = close;
             setOpaque(false);
             // 23.12.2026: назви, описи і коментарі гравців: KidUi.text вирізав з них емодзі і все в <дужках>
             t = Selections.clearable(KidUi.said(s, 18f, false));
-            t.setFont(t.getFont().deriveFont(Font.BOLD));
+            t.setFont(Fonts.derive(t.getFont(), Font.BOLD));
             t.setForeground(LookTheme.palette().text);
             add(t, BorderLayout.CENTER);
-            if (close) {
-                JPanel right = new JPanel(new BorderLayout());
-                right.setOpaque(false);
-                right.add(new DockUi.Round(DockUi.cross(11), 30, null, tr("community.forum.closeTip"), null, ForumView.this::back), BorderLayout.NORTH);
-                add(right, BorderLayout.EAST);
-            }
         }
 
         @Override
         public int heightFor(int w) {
-            return wrapped(this, t, w - (close ? 38 : 0));
+            return wrapped(this, t, w);
         }
     }
 
@@ -1607,7 +1649,7 @@ final class ForumView extends DockView {
             super(new BorderLayout());
             setOpaque(false);
             t = KidUi.said(s, size, false);
-            if (bold) t.setFont(t.getFont().deriveFont(Font.BOLD));
+            if (bold) t.setFont(Fonts.derive(t.getFont(), Font.BOLD));
             t.setForeground(fg);
             add(t);
         }

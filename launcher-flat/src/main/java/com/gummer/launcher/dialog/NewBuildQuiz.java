@@ -40,7 +40,9 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
 final class NewBuildQuiz {
 
     private static final Logger log = Logger.getLogger(NewBuildQuiz.class.getName());
-    private static final String FPS = "fps", FRIEND = "friend";
+    static final String FPS = "fps", FRIEND = "friend";
+    /** Відповіді останньої сторінки майстра ({@link BuildWizard}): грати чи додати ще моди. */
+    static final String PLAY = "play", MODS = "mods";
     private static final int TILE_W = 170;
 
     private NewBuildQuiz() {
@@ -244,6 +246,23 @@ final class NewBuildQuiz {
         }
     }
 
+    /** Плитки-галочки наборів; {@code on}: вже обрані. */
+    static Map<String, KidUi.Tile> tiles(java.util.Collection<String> on) {
+        Map<String, KidUi.Tile> tiles = new LinkedHashMap<String, KidUi.Tile>();
+        tiles.put(FPS, new KidUi.Tile(FunIcon.Kind.ROCKET, titleOf(FPS), tr("sets.kid.fps"), TILE_W));
+        tiles.put(ModSets.COMFORT, new KidUi.Tile(FunIcon.Kind.WRENCH, titleOf(ModSets.COMFORT), tr("sets.kid.comfort"), TILE_W));
+        tiles.put(ModSets.MAP, new KidUi.Tile(FunIcon.Kind.MAP, titleOf(ModSets.MAP), tr("sets.kid.map"), TILE_W));
+        tiles.put(ModSets.SHADERS, new KidUi.Tile(FunIcon.Kind.SUN, titleOf(ModSets.SHADERS), tr("sets.kid.shaders"), TILE_W));
+        tiles.put(ModSets.AMBIENCE, new KidUi.Tile(FunIcon.Kind.MUSIC, titleOf(ModSets.AMBIENCE), tr("sets.kid.ambience"), TILE_W));
+        if (UiHooks.friendPlay != null) tiles.put(FRIEND, new KidUi.Tile(FunIcon.Kind.FRIENDS, titleOf(FRIEND), tr("sets.kid.friend"), TILE_W));
+        for (Map.Entry<String, KidUi.Tile> e : tiles.entrySet()) e.getValue().selectable(on.contains(e.getKey()));
+        return tiles;
+    }
+
+    static String titleOf(String id) {
+        return tr(FPS.equals(id) ? "sets.kid.fps.title" : FRIEND.equals(id) ? "friend.title" : "sets." + id + ".title");
+    }
+
     /**
      * @param mc, loader для ванілі: версія гри і завантажувач, з яким підуть моди (інакше null)
      * @param pinTo нова збірка з модлоадером, якій тут вибирається версія модлоадера, або null
@@ -262,15 +281,7 @@ final class NewBuildQuiz {
         }
         p.add(new KidUi.Stepper(steps(), 0), "gaptop 4");
 
-        final Map<String, KidUi.Tile> tiles = new LinkedHashMap<String, KidUi.Tile>();
-        tiles.put(FPS, new KidUi.Tile(FunIcon.Kind.ROCKET, tr("sets.kid.fps.title"), tr("sets.kid.fps"), TILE_W).selectable(true));
-        tiles.put(ModSets.COMFORT, new KidUi.Tile(FunIcon.Kind.WRENCH, tr("sets.comfort.title"), tr("sets.kid.comfort"), TILE_W).selectable(false));
-        tiles.put(ModSets.MAP, new KidUi.Tile(FunIcon.Kind.MAP, tr("sets.map.title"), tr("sets.kid.map"), TILE_W).selectable(false));
-        tiles.put(ModSets.SHADERS, new KidUi.Tile(FunIcon.Kind.SUN, tr("sets.shaders.title"), tr("sets.kid.shaders"), TILE_W).selectable(false));
-        tiles.put(ModSets.AMBIENCE, new KidUi.Tile(FunIcon.Kind.MUSIC, tr("sets.ambience.title"), tr("sets.kid.ambience"), TILE_W).selectable(false));
-        if (UiHooks.friendPlay != null) {
-            tiles.put(FRIEND, new KidUi.Tile(FunIcon.Kind.FRIENDS, tr("friend.title"), tr("sets.kid.friend"), TILE_W).selectable(false));
-        }
+        final Map<String, KidUi.Tile> tiles = tiles(java.util.Collections.singleton(FPS));
         JPanel grid = new JPanel(new MigLayout("insets 0, wrap 3, gap 10 10, fillx", "[grow,fill,sg t][grow,fill,sg t][grow,fill,sg t]", "[fill]"));
         grid.setOpaque(false);
         for (KidUi.Tile t : tiles.values()) grid.add(t, "wmin 0");
@@ -406,6 +417,12 @@ final class NewBuildQuiz {
         boolean select;
         /** ванільна копія-заготовка, яку прибрати після встановлення (див. ask) */
         Instance drop;
+        /** 25.12.2026: збірка з майстра: остання сторінка питає, що далі, і відповідь лягає в {@link #next} */
+        boolean wizard;
+        /** у збірку можна додати моди (не ваніль) */
+        boolean mods;
+        /** {@link NewBuildQuiz#PLAY}, {@link NewBuildQuiz#MODS} або null: просто «Готово» */
+        String next;
 
         Chosen(Set<String> sets) {
             this.sets = sets;
@@ -417,12 +434,13 @@ final class NewBuildQuiz {
                 then.run();
                 if (drop != null) dropEmptyCopy(drop, instance.getDir().getParentFile());
                 show(instance.getName());
-            } : then, play);
+            } : then, this);
         }
     }
 
     /** Після встановлення гри: поставити вибране, показати результат, «Граємо!» (чи «Готово» без гри). */
-    private static void apply(Window owner, Instance instance, Set<String> chosen, Runnable then, boolean playAfter) {
+    private static void apply(Window owner, Instance instance, Set<String> chosen, Runnable then, final Chosen by) {
+        final boolean playAfter = by.play;
         final JDialog d = new com.gummer.launcher.look.SizedDialog(owner, tr("quiz.window"), Dialog.ModalityType.DOCUMENT_MODAL);
         d.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         final JPanel root = new JPanel(new BorderLayout());
@@ -448,10 +466,10 @@ final class NewBuildQuiz {
             if (launched[0]) return;
             launched[0] = true;
             d.dispose();
-            if (chosen.contains(FRIEND) && UiHooks.friendPlay != null) {
+            if (chosen.contains(FRIEND) && UiHooks.friendPlay != null && (!by.wizard || PLAY.equals(by.next))) {
                 // 07.12.2026 (тікет #300): гру запускає then, тож «Граємо!» лише позначає збірку (як у LaunchSupervisor),
                 // інакше гра стартувала двічі
-                com.gummer.launcher.lan.LanAgent.launchFollows = playAfter;
+                com.gummer.launcher.lan.LanAgent.launchFollows = playAfter || PLAY.equals(by.next);
                 try {
                     UiHooks.friendPlay.run(owner, instance);
                 } finally {
@@ -461,6 +479,58 @@ final class NewBuildQuiz {
             then.run();
         };
 
+        final java.util.function.Consumer<List<String[]>> result = res -> {
+            JPanel p = KidUi.column();
+            p.add(KidUi.header(FunIcon.Kind.PARTY, tr("quiz.done"), tr(res.isEmpty() ? "wizard.doneSub" : "quiz.doneSub")));
+            if (!res.isEmpty() || !by.wizard) p.add(new KidUi.Stepper(steps(), 3), "gaptop 4");
+            for (String[] r : res) {
+                FunIcon.Kind icon = "ok".equals(r[0]) ? FunIcon.Kind.CHECK : "fail".equals(r[0]) ? FunIcon.Kind.CONFUSED : FunIcon.Kind.HAND;
+                p.add(KidUi.tipRow(icon, r[1]));
+            }
+            if (chosen.contains(FRIEND)) p.add(KidUi.tipRow(FunIcon.Kind.FRIENDS, tr(playAfter || by.wizard ? "quiz.friendNext" : "quiz.friendNextClose")));
+            if (!by.wizard || by.mods) p.add(KidUi.tipRow(FunIcon.Kind.BOX, tr("quiz.later")));
+            JButton play = playAfter || by.wizard ? KidUi.iconButton(LookUi.primary(new JButton(tr("quiz.play"))), FunIcon.Kind.PLAY)
+                    : KidUi.iconButton(LookUi.primary(new JButton(tr("quiz.close"))), FunIcon.Kind.CHECK);
+            play.addActionListener(e -> {
+                by.next = PLAY;
+                go.run();
+            });
+            JPanel row = new JPanel(new MigLayout("insets 0, gap 8", by.wizard && by.mods ? "[]push[][]" : "push[][]", "[34!]"));
+            row.setOpaque(false);
+            if (by.wizard) {
+                if (by.mods) {
+                    JButton more = KidUi.iconButton(LookUi.secondary(new JButton(tr("wizard.more"))), FunIcon.Kind.PICKAXE);
+                    more.addActionListener(e -> {
+                        by.next = MODS;
+                        go.run();
+                    });
+                    row.add(more, "h 34!");
+                }
+                JButton close = LookUi.secondary(new JButton(tr("quiz.close")));
+                close.addActionListener(e -> go.run());
+                row.add(close, "h 34!");
+            }
+            row.add(play, "h 34!");
+            p.add(row, "gaptop 6, gapbottom 4");
+            root.removeAll();
+            root.add(p);
+            d.getRootPane().setDefaultButton(play);
+            SwingUtilities.invokeLater(play::requestFocusInWindow);
+            d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+            d.addWindowListener(new java.awt.event.WindowAdapter() {
+                @Override
+                public void windowClosed(java.awt.event.WindowEvent e) {
+                    go.run();
+                }
+            });
+            KidUi.refit(d);
+        };
+
+        if (by.wizard && chosen.isEmpty()) { // без наборів ставити нічого: одразу остання сторінка
+            result.accept(new ArrayList<String[]>());
+            d.setVisible(true);
+            return;
+        }
         new SwingWorker<List<String[]>, String>() {
             @Override
             protected List<String[]> doInBackground() {
@@ -511,33 +581,7 @@ final class NewBuildQuiz {
                     log.log(Level.WARNING, "Build quiz failed", ex);
                     res = new ArrayList<String[]>();
                 }
-                JPanel p = KidUi.column();
-                p.add(KidUi.header(FunIcon.Kind.PARTY, tr("quiz.done"), tr("quiz.doneSub")));
-                p.add(new KidUi.Stepper(steps(), 3), "gaptop 4");
-                for (String[] r : res) {
-                    FunIcon.Kind icon = "ok".equals(r[0]) ? FunIcon.Kind.CHECK : "fail".equals(r[0]) ? FunIcon.Kind.CONFUSED : FunIcon.Kind.HAND;
-                    p.add(KidUi.tipRow(icon, r[1]));
-                }
-                if (chosen.contains(FRIEND)) p.add(KidUi.tipRow(FunIcon.Kind.FRIENDS, tr(playAfter ? "quiz.friendNext" : "quiz.friendNextClose")));
-                p.add(KidUi.tipRow(FunIcon.Kind.BOX, tr("quiz.later")));
-                JButton play = playAfter ? KidUi.iconButton(LookUi.primary(new JButton(tr("quiz.play"))), FunIcon.Kind.PLAY)
-                        : KidUi.iconButton(LookUi.primary(new JButton(tr("quiz.close"))), FunIcon.Kind.CHECK);
-                play.addActionListener(e -> go.run());
-                JPanel row = new JPanel(new MigLayout("insets 0", "push[]", "[34!]"));
-                row.setOpaque(false);
-                row.add(play, "h 34!");
-                p.add(row, "gaptop 6, gapbottom 4");
-                root.removeAll();
-                root.add(p);
-                d.getRootPane().setDefaultButton(play);
-                d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
-                d.addWindowListener(new java.awt.event.WindowAdapter() {
-                    @Override
-                    public void windowClosed(java.awt.event.WindowEvent e) {
-                        go.run();
-                    }
-                });
-                KidUi.refit(d);
+                result.accept(res);
             }
         }.execute();
         d.setVisible(true);

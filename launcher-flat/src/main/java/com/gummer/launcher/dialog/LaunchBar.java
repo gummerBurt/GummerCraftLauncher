@@ -3,6 +3,7 @@
  */
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.manage.InstanceCopies;
@@ -102,7 +103,7 @@ final class LaunchBar extends JPanel {
         shown = this;
         setOpaque(false);
         setBorder(new EmptyBorder(0, 14, 0, 10));
-        go.setFont(go.getFont().deriveFont(Font.BOLD, 13f));
+        go.setFont(Fonts.derive(go.getFont(), Font.BOLD, 13f));
         go.setMargin(new Insets(4, 14, 4, 14));
         go.addActionListener(e -> press());
         add(icon);

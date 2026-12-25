@@ -3,6 +3,7 @@
  */
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.formdev.flatlaf.util.UIScale;
 import com.gummer.launcher.account.AccountCache;
 import com.gummer.launcher.account.FriendHeads;
@@ -45,7 +46,7 @@ final class AvatarPicker extends JPanel {
         super(new MigLayout("insets 0, wrap 2, gap 6 4, fillx", "[0:0:,grow,fill,sg t][0:0:,grow,fill,sg t]", ""));
         setOpaque(false);
         JLabel title = new JLabel(tr("serverAccount.avatarTitle"));
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 12.5f));
+        title.setFont(Fonts.derive(title.getFont(), Font.BOLD, 12.5f));
         title.setForeground(LookTheme.palette().text);
         add(title, "span 2, wmin 0");
         // 30.11.2026 (тікет #186): висота в тих самих одиницях, що і малювання плитки (UIScale), а не в одиницях
@@ -202,10 +203,10 @@ final class AvatarPicker extends JPanel {
             // 30.11.2026 (власник: «ГаммерКрафт текст не вліз»): шрифт менший, поки назва не влізе в плитку
             Font base = UIManager.getFont("Label.font");
             float fs = 11.5f;
-            g.setFont(base.deriveFont(Font.BOLD, fs));
+            g.setFont(Fonts.derive(base, Font.BOLD, fs));
             while (fs > 8.5f && g.getFontMetrics().stringWidth(t) > w - UIScale.scale(10)) {
                 fs -= 0.5f;
-                g.setFont(base.deriveFont(Font.BOLD, fs));
+                g.setFont(Fonts.derive(base, Font.BOLD, fs));
             }
             FontMetrics fm = g.getFontMetrics();
             g.drawString(t, (w - fm.stringWidth(t)) / 2, y + d + UIScale.scale(6) + fm.getAscent());

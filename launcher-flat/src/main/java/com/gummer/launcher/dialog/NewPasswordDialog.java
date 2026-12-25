@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.ServerAccount;
 import com.gummer.launcher.account.ServerAccount.Login;
 import com.gummer.launcher.look.LookTheme;
@@ -89,7 +90,7 @@ final class NewPasswordDialog {
         root.add(KidUi.tipRow(FunIcon.Kind.CHECK, tr("serverAccount.newPasswordRules")));
 
         final JLabel status = new JLabel(" ");
-        status.setFont(status.getFont().deriveFont(Font.BOLD, 12.5f));
+        status.setFont(Fonts.derive(status.getFont(), Font.BOLD, 12.5f));
         status.setForeground(LookTheme.palette().danger);
         root.add(status, "wmin 0");
 

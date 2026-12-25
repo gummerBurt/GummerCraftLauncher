@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.manage.BuildFolders;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.swing.SwingHelper;
@@ -339,7 +340,7 @@ final class FolderMenu {
         Graphics2D g = (Graphics2D) g0.create();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         com.gummer.launcher.look.TextAA.apply(g);
-        g.setFont(UIManager.getFont("Label.font").deriveFont(Font.BOLD, 12.5f));
+        g.setFont(Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, 12.5f));
         FontMetrics fm = g.getFontMetrics();
         String t = title.length() > 26 ? title.substring(0, 25) + "…" : title;
         int iw = icon == null ? 0 : 24, w = fm.stringWidth(t) + 24 + iw, h = 32;

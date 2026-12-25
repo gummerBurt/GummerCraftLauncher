@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.swing.NativeFileDialog;
 import com.skcraft.launcher.Instance;
@@ -172,7 +173,7 @@ final class ShotTile extends JComponent {
         } else {
             g.setColor(p.text2);
             boolean plus = "+".equals(empty);
-            FunIcon.centerText(g, UIManager.getFont("Label.font").deriveFont(Font.BOLD, plus ? 22f : 12.5f), empty, w / 2.0, h / 2.0);
+            FunIcon.centerText(g, Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, plus ? 22f : 12.5f), empty, w / 2.0, h / 2.0);
         }
         g.dispose();
     }

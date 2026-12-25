@@ -452,7 +452,7 @@ public final class CrashDialog {
             "duplicateMod", "modConflict", "mixin", "missingDep", "depTooOld", "depTooNew", "modCrash", "modClassMissing", "depDisabled",
             "modBreaksMod", "modSuspect", "modStack", "modLoaderApi", "packageClash", "optionClash", "friendModClash", "friendModVersion",
             "modWrongGame", "appControl", "modConflictSet", "modConflictInside", "packetTwice", "modBadFile", "modPinsLoader", "modInvalidFile", "libTwice",
-            "keysScreen", "worldMods", "worldStuck"));
+            "keysScreen", "worldMods", "worldStuck", "friendLacksMod", "badFileName", "badFileNameFix"));
     /** Причини, де стара порада радить перевстановити пак: для збірок зі своїми модами є інша (adviceOwn). */
     private static final java.util.Set<String> OWN_ADVICE = new java.util.HashSet<String>(java.util.Arrays.asList(
             "duplicateMod", "modConflict", "mixin"));

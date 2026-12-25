@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.account.Forum;
 import com.gummer.launcher.account.FriendHeads;
@@ -398,6 +399,7 @@ public final class CommunityDock extends JPanel {
         }
         Community.setChatOpen(chatOn());
         refresh();
+        NoteAct.look();
     }
 
     /** Миша смуги; та сама і на висунутій частині язичка ({@link Lift}). */
@@ -970,6 +972,12 @@ public final class CommunityDock extends JPanel {
                 else d.panel.view(d.section).opened();
             }
             Community.setChatOpen(d.chatOn());
+            frame.addWindowListener(new java.awt.event.WindowAdapter() {
+                @Override
+                public void windowActivated(java.awt.event.WindowEvent e) {
+                    NoteAct.look(); // розділ міг бути відкритий, а сповіщення прийшло під час гри
+                }
+            });
             LookShots.watch(frame); // 22.12.2026: знімки інтерфейсів для «Опублікувати інтерфейс»
         } catch (RuntimeException e) {
             // спільнота лише доповнення: без неї вікно те саме
@@ -1167,6 +1175,14 @@ public final class CommunityDock extends JPanel {
     static boolean reading(String nick) {
         CommunityDock d = shown();
         return d != null && d.open && d.panel.dmOpen && d.panel.dm != null && d.panel.dm.isShowing() && d.panel.dm.with(nick) && d.frame.isActive();
+    }
+
+    /** 24.12.2026: цей розділ зараз перед очима: сповіщення про нього переглянуто ({@link NoteAct#look}). Лише потік Swing. */
+    static boolean looking(Section s) {
+        if (!SwingUtilities.isEventDispatchThread()) return false;
+        CommunityDock d = shown();
+        return d != null && d.open && d.section == s && d.panel.sectionShown() && d.frame.isShowing() && d.frame.isActive()
+                && (s != Section.CHAT || d.panel.tabs.selected() == 0 || d.panel.wideChat());
     }
 
     /** Список гравців онлайн з пошуком за ніком («Знайти друзів»). */
@@ -1534,6 +1550,7 @@ public final class CommunityDock extends JPanel {
         animate(want);
         animPrep = (System.nanoTime() - clicked) / 1e6;
         Community.setChatOpen(chatOn());
+        if (want) NoteAct.look();
         if (want && chat && remember && ServerAccount.saved() != null) SwingUtilities.invokeLater(panel.chat::focusInput);
     }
 
@@ -2344,7 +2361,7 @@ public final class CommunityDock extends JPanel {
                 g.fillRoundRect(off + 2, 4, sw - 4, ONLINE_H - 6, 16, 16);
             }
             Community.Counts c = Community.counts();
-            g.setFont(getFont().deriveFont(Font.BOLD, 13f));
+            g.setFont(Fonts.derive(getFont(), Font.BOLD, 13f));
             String n = c == null ? "…" : String.valueOf(c.launcher);
             FontMetrics fm = g.getFontMetrics();
             int nx = cx - (8 + 5 + fm.stringWidth(n)) / 2;
@@ -2514,7 +2531,7 @@ public final class CommunityDock extends JPanel {
             int sw = STRIP_W;
             Locale loc = com.skcraft.launcher.util.SharedLocale.getLocale();
             if (labelFont != null && labelFor == sw && loc == labelLocale && getFont().getFamily().equals(labelFont.getFamily())) return labelFont;
-            Font base = getFont().deriveFont(Font.BOLD, LABEL);
+            Font base = Fonts.derive(getFont(), Font.BOLD, LABEL);
             FontMetrics fm = getFontMetrics(base);
             int widest = fm.stringWidth(powerText());
             for (Section s : Section.values()) for (String w : lines(tr(s.key("name")))) widest = Math.max(widest, fm.stringWidth(w));
@@ -2529,7 +2546,7 @@ public final class CommunityDock extends JPanel {
         private List<String> lines(String s) {
             List<String> out = new ArrayList<String>();
             int sp = s.lastIndexOf(' ');
-            if (sp > 0 && getFontMetrics(getFont().deriveFont(Font.BOLD, LABEL)).stringWidth(s) > STRIP_W - 8) {
+            if (sp > 0 && getFontMetrics(Fonts.derive(getFont(), Font.BOLD, LABEL)).stringWidth(s) > STRIP_W - 8) {
                 out.add(s.substring(0, sp));
                 out.add(s.substring(sp + 1));
             } else {
@@ -2737,6 +2754,7 @@ public final class CommunityDock extends JPanel {
                 settleLayout(this);
             }
             Community.setChatOpen(chatOn());
+            NoteAct.look();
             return true;
         }
 
@@ -4025,6 +4043,15 @@ public final class CommunityDock extends JPanel {
         /** {@code Cosmetics.looks()}, з якими намальовано чат. */
         private int looksWas;
 
+        /** Прийшов переклад або минув час крапок. */
+        private final Runnable translated = this::again;
+
+        /** Намалювати рядки ще раз, хоч повідомлення ті самі. */
+        void again() {
+            shownVersion = -2;
+            refresh();
+        }
+
         void refresh() {
             relayoutBottom();
             refreshPin();
@@ -4043,6 +4070,14 @@ public final class CommunityDock extends JPanel {
                 gate.settle();
                 return;
             }
+            // 25.12.2026: чат на переклад не чекає. Чуже іншою мовою стоїть одразу, з крапками замість тексту (не довше
+            // 1,5 с), і стає перекладеним. До того одне повідомлення тримало все нове в чаті, разом зі щойно надісланим
+            List<String> said = new ArrayList<String>();
+            for (Community.Message m : ms) {
+                if (!m.mine()) said.add(words(m));
+                if (m.replyId > 0 && !m.replyGone) said.add(replied(m, ms));
+            }
+            com.gummer.launcher.look.Say.fetch(said, com.gummer.launcher.manage.DescTranslate.TALK, 1500, translated);
             JScrollBar bar = scroll.getVerticalScrollBar();
             boolean atBottom = shownLast < 0 || low() || bar.getValue() + bar.getVisibleAmount() >= bar.getMaximum() - 40;
             /*
@@ -4145,10 +4180,10 @@ public final class CommunityDock extends JPanel {
                 pinText.add(DockUi.plain(tr("community.pin.title"), 12.5f, true, p.accentText), BorderLayout.NORTH);
                 JPanel full = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 2));
                 full.setOpaque(false);
-                full.add(DockUi.text(pin.text, UIManager.getFont("Label.font").deriveFont(12.5f), p.text, panel.chatW() - 118));
+                full.add(DockUi.text(com.gummer.launcher.look.Say.now(pin.text, com.gummer.launcher.manage.DescTranslate.TALK), UIManager.getFont("Label.font").deriveFont(12.5f), p.text, panel.chatW() - 118));
                 pinText.add(full, BorderLayout.CENTER);
             } else {
-                pinText.add(DockUi.twoLines(tr("community.pin.title"), BuildShare.plain(pin.text).replace((char) 10, ' '), p.accentText, p.text), BorderLayout.CENTER);
+                pinText.add(DockUi.twoLines(tr("community.pin.title"), BuildShare.plain(com.gummer.launcher.look.Say.now(pin.text, com.gummer.launcher.manage.DescTranslate.TALK)).replace((char) 10, ' '), p.accentText, p.text), BorderLayout.CENTER);
             }
             String tip = tr("community.pin.by", pin.by, time(pin.at));
             MouseAdapter toggle = new MouseAdapter() {
@@ -4233,8 +4268,9 @@ public final class CommunityDock extends JPanel {
         private void refreshPin() {
             Community.Pin pin = Community.pin();
             boolean show = pin != null && !pin.text.isEmpty();
+            if (show && !com.gummer.launcher.look.Say.ready(java.util.Collections.singletonList(pin.text), com.gummer.launcher.manage.DescTranslate.TALK, 2500, this::refreshPin)) return;
             if (show) {
-                String key = pin.by + '|' + pin.at + '|' + pin.text;
+                String key = pin.by + '|' + pin.at + '|' + com.gummer.launcher.look.Say.now(pin.text, com.gummer.launcher.manage.DescTranslate.TALK);
                 if (!key.equals(pinShown)) {
                     if (pinShown != null) pinFull = false;
                     pinShown = key;
@@ -4471,6 +4507,8 @@ public final class CommunityDock extends JPanel {
         b.append(m.text).append('|').append(m.avatar).append('|').append(m.badges).append('|').append(more).append('|')
                 .append(m.replyId).append(m.replyGone).append(m.replyText).append('|').append(m.mine()).append('|');
         ServerAccount.Login l = ServerAccount.saved();
+        b.append(speak(m, words(m))).append('|').append(m.replyId > 0 && !m.replyGone ? quoted(m) + com.gummer.launcher.look.Say.waiting(replied(m, null)) : "").append('|');
+        if (!m.mine()) b.append(com.gummer.launcher.look.Say.waiting(words(m))).append(com.gummer.launcher.look.Say.asking(words(m))).append('|');
         b.append(l != null ? l.nick : "").append('|').append(m.fresh && panel.chat.canGreet(m)).append('|');
         java.util.Map<String, Community.Reaction> rx = m.reactions;
         if (rx != null) for (java.util.Map.Entry<String, Community.Reaction> e : new java.util.TreeMap<String, Community.Reaction>(rx).entrySet()) {
@@ -4478,6 +4516,46 @@ public final class CommunityDock extends JPanel {
             b.append(e.getKey()).append(':').append(r.count).append('/').append(r.fromDiscord).append(r.who).append(r.mine()).append(';');
         }
         return b.toString();
+    }
+
+    /** Слова повідомлення без карток; тут же лаунчер дізнається, якою мовою пише автор. */
+    private static String words(Community.Message m) {
+        String s = ShareCards.words(m.text);
+        com.gummer.launcher.manage.DescTranslate.wrote(m.lang, s);
+        return s;
+    }
+
+    /** 25.12.2026: чужі слова мовою лаунчера, якщо переклад є; свої завжди як написано. */
+    private static String speak(Community.Message m, String words) {
+        return m.mine() ? words : com.gummer.launcher.look.Say.now(words, com.gummer.launcher.manage.DescTranslate.TALK);
+    }
+
+    /**
+     * 25.12.2026: довгу цитату сервер обрізає, і її початок перекладався б окремо від самого повідомлення. Доки оригінал є в
+     * чаті, береться його переклад. {@code ms}: повідомлення чату або null.
+     */
+    private static String replied(Community.Message m, List<Community.Message> ms) {
+        if (m.replyText.length() >= 120 || m.replyText.indexOf((char) 10) >= 0) {
+            for (Community.Message o : ms != null ? ms : Community.messages()) { // копія списку лише для обрізаних
+                if (o.id != m.replyId) continue;
+                String s = words(o);
+                if (!s.isEmpty()) return s;
+            }
+        }
+        return replied(m);
+    }
+
+    /** Цитата мовою лаунчера. */
+    private static String quoted(Community.Message m) {
+        String s = com.gummer.launcher.look.Say.now(replied(m, null), com.gummer.launcher.manage.DescTranslate.TALK).replace((char) 10, ' ');
+        return s.length() > 120 ? s.substring(0, 120) : s;
+    }
+
+    /** Цитата одним рядком. */
+    private static String replied(Community.Message m) {
+        String s = BuildShare.plain(m.replyText).replace((char) 10, ' ');
+        com.gummer.launcher.manage.DescTranslate.wrote(m.replyLang, s);
+        return s;
     }
 
     private final class MsgRow extends JPanel {
@@ -4574,17 +4652,22 @@ public final class CommunityDock extends JPanel {
                 col.add(top, side + ", wmin 0");
             }
             // 18.12.2026: кольорові емодзі; збірки [gcpack:...] окремими картками під бульбашкою
-            String words = ShareCards.words(m.text);
+            String own = words(m), words = speak(m, own);
+            // переклад у дорозі: бульбашка вже такого розміру, як з оригіналом і позначкою «переклад»
+            boolean asking = !mine && com.gummer.launcher.look.Say.asking(own), wait = asking && com.gummer.launcher.look.Say.waiting(own);
             if (!words.isEmpty() || m.replyId > 0) {
                 JPanel bubble = new DockUi.Box(new MigLayout("insets 6 11 6 11, wrap 1, gap 0 5", "[grow,fill]", ""), Trinkets.bubble(m.badges, mine ? p.accent : p.surface2), 16, null);
                 final boolean white = mine || Trinkets.bubble(m.badges, null) != null; // текст на кольоровому тлі білий
                 if (m.replyId > 0) bubble.add(quote(m, white));
                 if (!words.isEmpty()) {
-                    bubble.add(DockUi.text(words, UIManager.getFont("Label.font").deriveFont(13.5f), white ? Color.WHITE : p.text, bubble() - 22), "growx 0");
+                    JComponent t = DockUi.text(words, UIManager.getFont("Label.font").deriveFont(13.5f), white ? Color.WHITE : p.text, bubble() - 22);
+                    bubble.add(wait ? new WaitDots(t.getPreferredSize(), white ? Color.WHITE : p.text2, tr("community.loading")) : t, "growx 0");
                 }
-                if (m.edited > 0) {
-                    JLabel ed = DockUi.plain(tr("community.edited"), 10f, false, white ? DockUi.alpha(Color.WHITE, 190) : p.text3);
-                    ed.setToolTipText(tr("community.editedTip", time(m.edited)));
+                boolean auto = !words.equals(own);
+                if (m.edited > 0 || auto || asking) {
+                    JLabel ed = DockUi.plain((m.edited > 0 ? tr("community.edited") : "") + (m.edited > 0 && auto ? " • " : "") + (auto ? tr("say.mark") : m.edited > 0 ? "" : " "),
+                            10f, false, white ? DockUi.alpha(Color.WHITE, 190) : p.text3);
+                    if (auto || m.edited > 0) ed.setToolTipText(auto ? tr("say.markTip") : tr("community.editedTip", time(m.edited)));
                     bubble.add(ed, "growx 0, alignx right, gaptop -5");
                 }
                 bubble.setToolTipText(more ? time(m.at) : null);
@@ -5001,11 +5084,15 @@ public final class CommunityDock extends JPanel {
         Color main = mine ? Color.WHITE : p.accentText;
         JPanel q = new DockUi.Box(new BorderLayout(), mine ? new Color(0, 0, 0, 45) : DockUi.alpha(Color.WHITE, 16), 10, main);
         q.setBorder(new EmptyBorder(3, 10, 4, m.replyGone ? 8 : 0));
-        String text = m.replyGone ? tr("community.reply.gone") : BuildShare.plain(m.replyText).replace((char) 10, ' ');
+        String text = m.replyGone ? tr("community.reply.gone") : quoted(m);
         JComponent t = m.replyGone ? DockUi.plain(text, 11.5f, false, mine ? DockUi.alpha(Color.WHITE, 200) : p.text3)
                 : DockUi.twoLines(m.replyNick, text, main, mine ? DockUi.alpha(Color.WHITE, 210) : p.text2);
         q.add(t);
         Dimension d = q.getPreferredSize();
+        if (!m.replyGone && com.gummer.launcher.look.Say.waiting(replied(m, null))) { // місце за оригіналом, а замість слів крапки
+            q.remove(t);
+            q.add(t = DockUi.twoLines(m.replyNick, "...", main, mine ? DockUi.alpha(Color.WHITE, 210) : p.text2));
+        }
         q.setPreferredSize(new Dimension(Math.min(d.width + 2, bubble() - 22), d.height));
         q.setMinimumSize(new Dimension(0, d.height));
         if (!m.replyGone) {
@@ -5048,7 +5135,7 @@ public final class CommunityDock extends JPanel {
         b.setMargin(new Insets(1, 6, 1, 7));
         b.setBorder(new EmptyBorder(2, 6, 2, 8));
         b.setIconTextGap(4);
-        b.setFont(b.getFont().deriveFont(Font.BOLD, 11f));
+        b.setFont(Fonts.derive(b.getFont(), Font.BOLD, 11f));
         b.setForeground(fg);
         b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return b;
@@ -5122,8 +5209,16 @@ public final class CommunityDock extends JPanel {
             DockUi.item(menu, m.mine() ? FunIcon.Kind.HOUSE : FunIcon.Kind.FRIENDS, tr(m.mine() ? "friends.tabAccount" : "community.menu.card"),
                     () -> PlayerCard.open(frame, m.nick));
         }
+        final String own = words(m);
+        final boolean auto = !m.mine() && com.gummer.launcher.look.Say.translated(own, com.gummer.launcher.manage.DescTranslate.TALK); // копіюється те, що видно
         DockUi.item(menu, FunIcon.Kind.COPY, tr("community.menu.copy"), () -> Toolkit.getDefaultToolkit().getSystemClipboard()
-                .setContents(new java.awt.datatransfer.StringSelection(BuildShare.plain(m.text)), null));
+                .setContents(new java.awt.datatransfer.StringSelection(auto ? speak(m, own) : BuildShare.plain(m.text)), null));
+        if (!m.mine() && com.gummer.launcher.look.Say.has(own, com.gummer.launcher.manage.DescTranslate.TALK)) {
+            DockUi.item(menu, FunIcon.Kind.CHAT, tr(auto ? "desc.showOriginal" : "desc.showTranslation"), () -> {
+                com.gummer.launcher.look.Say.flip(own);
+                panel.chat.again();
+            });
+        }
         if (ServerAccount.saved() != null && !m.text.trim().isEmpty()) { // 22.12.2026 («Поділитись будь-чим у розмову»)
             DockUi.item(menu, FunIcon.Kind.SEND, tr("community.share.forward"), () -> ShareCards.send(frame, m.nick + ": " + m.text));
         }
@@ -5174,7 +5269,7 @@ public final class CommunityDock extends JPanel {
         if (keys.isEmpty()) return;
         DockUi.separator(menu);
         JLabel head = new JLabel(tr("community.ignored.list", keys.size()));
-        head.setFont(head.getFont().deriveFont(Font.BOLD, 11.5f));
+        head.setFont(Fonts.derive(head.getFont(), Font.BOLD, 11.5f));
         head.setForeground(LookTheme.palette().text3);
         head.setBorder(new EmptyBorder(4, 14, 2, 14));
         menu.add(head);

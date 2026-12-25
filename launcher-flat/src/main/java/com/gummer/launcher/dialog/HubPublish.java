@@ -128,7 +128,7 @@ final class HubPublish {
             } catch (Exception e) {
                 Throwable t = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
                 if (t instanceof CancellationException || t instanceof InterruptedException) return;
-                say(owner, CommunityDock.errorText(t), title, JOptionPane.WARNING_MESSAGE);
+                say(owner, t instanceof TooBig ? t.getMessage() : CommunityDock.errorText(t), title, JOptionPane.WARNING_MESSAGE);
                 return;
             }
             ok.accept(r);
@@ -137,6 +137,35 @@ final class HubPublish {
 
     private static void say(Component owner, String text, String title, int type) {
         JOptionPane.showMessageDialog(owner, KidUi.dialogText(text, 400), title, type);
+    }
+
+    /** 24.12.2026 (тікет #639): «Файл занадто великий» не казав, скільки важить збірка і що саме прибрати. */
+    static final class TooBig extends IOException {
+        TooBig(File zip) throws IOException {
+            super(tr("community.pub.tooBigBuild", com.gummer.launcher.crash.DiskCheck.human(zip.length()),
+                    com.gummer.launcher.crash.DiskCheck.human(Hub.BUILD_MAX), heaviest(zip)));
+        }
+    }
+
+    /** До трьох найважчих тек (чи файлів) у файлі збірки: «• config/fancymenu - 62 МБ». */
+    static String heaviest(File zip) throws IOException {
+        java.util.Map<String, Long> size = new java.util.HashMap<String, Long>();
+        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(zip)) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> all = z.entries();
+            while (all.hasMoreElements()) {
+                java.util.zip.ZipEntry e = all.nextElement();
+                if (!e.getName().startsWith("overrides/")) continue;
+                String[] part = e.getName().substring("overrides/".length()).split("/");
+                size.merge(part.length > 1 ? part[0] + "/" + part[1] : part[0], Math.max(0, e.getCompressedSize()), Long::sum);
+            }
+        }
+        List<java.util.Map.Entry<String, Long>> top = new ArrayList<java.util.Map.Entry<String, Long>>(size.entrySet());
+        top.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < top.size() && i < 3; i++) {
+            b.append("• ").append(top.get(i).getKey()).append(" - ").append(com.gummer.launcher.crash.DiskCheck.human(top.get(i).getValue())).append((char) 10);
+        }
+        return b.toString();
     }
 
     /** Файл збірки чи інтерфейсу. */
@@ -167,7 +196,7 @@ final class HubPublish {
                 } else {
                     export(p, true);
                     if (p.file.length() > Hub.BUILD_MAX) export(p, false);
-                    if (p.file.length() > Hub.BUILD_MAX) throw FriendTransfer.error("pub_too_big");
+                    if (p.file.length() > Hub.BUILD_MAX) throw new TooBig(p.file);
                     String[] ld = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, in);
                     String mc = ModrinthBrowse.gameVersionOf(in);
                     p.mc = mc == null ? "" : mc;

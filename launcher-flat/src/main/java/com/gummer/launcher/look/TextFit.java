@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.look;
 
+import com.gummer.launcher.util.Fonts;
 import com.formdev.flatlaf.ui.FlatLabelUI;
 
 import javax.swing.JComponent;
@@ -55,7 +56,7 @@ public final class TextFit {
         for (char c = 'а'; c <= 'я'; c++) b.append(c).append(Character.toUpperCase(c));
         String all = b.append("іїєґІЇЄҐ'").toString();
         for (float size : new float[]{13, 12, 14, 13.5f, 15, 12.5f, 11.5f, 11, 16, 18, 20}) {
-            for (int style : new int[]{Font.PLAIN, Font.BOLD}) measure(base.deriveFont(style, size), all);
+            for (int style : new int[]{Font.PLAIN, Font.BOLD}) measure(Fonts.derive(base, style, size), all);
         }
     }
 

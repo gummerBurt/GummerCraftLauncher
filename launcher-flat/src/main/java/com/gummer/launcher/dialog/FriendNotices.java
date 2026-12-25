@@ -43,6 +43,8 @@ public final class FriendNotices {
     private static State prev;
     /** Запити до мене, для яких картку вже показано (id -> картка). */
     private static final Map<String, JWindow> joinCards = new HashMap<String, JWindow>();
+    /** До коли діє прохання (id -> с). */
+    private static final Map<String, Long> joinEnds = new HashMap<String, Long>();
     /** 08.12.2026: прохання, для яких зараз у фоні читаємо режим збірки (картки ще немає). */
     private static final Set<String> joinChecking = new HashSet<String>();
     /** Мої запити, відповідь на які вже оброблено. */
@@ -90,11 +92,27 @@ public final class FriendNotices {
         return false;
     }
 
+    /** Коли світ друга востаннє бачили відкритим (нік -> мс). */
+    private static final Map<String, Long> worldOpen = new HashMap<String, Long>();
+    static final long WORLD_QUIET_MS = 30 * 60_000L;
+
+    /**
+     * 24.12.2026 (тікет #641: «мені постійно пише що мій друг відкрив сервер»): друг перезаходить у світ або в нього
+     * кліпає інтернет, і кожна поява світу була новим сповіщенням. Тепер лише якщо пів години світу не було.
+     */
+    static synchronized boolean worldIsNews(String nick, boolean open, boolean wasOpen, long now) {
+        String k = nick.toLowerCase(java.util.Locale.ROOT);
+        Long last = worldOpen.get(k);
+        if (open || wasOpen) worldOpen.put(k, now);
+        return open && !wasOpen && (last == null || now - last >= WORLD_QUIET_MS);
+    }
+
     /** 22.12.2026: публічні лоббі: просять відкрити світ, запитали, відповіли, відкрився світ, якого чекав. */
     private static void lobby(State s, boolean first) {
         for (final com.gummer.launcher.account.Lobby.Event e : s.lobby.ready) {
             if (!NotifyPrefs.on(NotifyPrefs.WORLD) || !lobbyTold.add("r" + e.id + e.at)) continue;
-            Toasts.news(FunIcon.Kind.GLOBE, tr("notify.lobbyReadyTitle", e.nick), tr("notify.lobbyReady", e.title), "lobby:" + e.id);
+            com.gummer.launcher.look.Say.once(com.gummer.launcher.look.Say.titles(e.title), () -> Toasts.news(FunIcon.Kind.GLOBE, tr("notify.lobbyReadyTitle", e.nick),
+                    tr("notify.lobbyReady", com.gummer.launcher.look.Say.title(e.title, false)), "lobby:" + e.id));
             CommunityDock.background(() -> { // прохання виконано
                 com.gummer.launcher.account.Lobby.want(e.id, false);
                 return null;
@@ -109,9 +127,16 @@ public final class FriendNotices {
         }
         for (com.gummer.launcher.account.Lobby.Event e : s.lobby.said) {
             if (lobbyTold.add("s" + e.cid) && !first && NotifyPrefs.on(NotifyPrefs.COMMENTS)) {
-                Toasts.news(FunIcon.Kind.CHAT, tr("notify.lobbySaidTitle", e.nick, e.title), e.text, "lobby:" + e.id);
+                java.util.List<String> words = com.gummer.launcher.look.Say.titles(e.title);
+                words.add(e.text);
+                com.gummer.launcher.look.Say.once(words, () -> Toasts.news(FunIcon.Kind.CHAT, tr("notify.lobbySaidTitle", e.nick, com.gummer.launcher.look.Say.title(e.title, false)), post(e.text), "lobby:" + e.id));
             }
         }
+    }
+
+    /** 25.12.2026: чуже публічне мовою лаунчера. */
+    private static String post(String text) {
+        return com.gummer.launcher.look.Say.now(text, com.gummer.launcher.manage.DescTranslate.POST);
     }
 
     private static void evening(Party p) {
@@ -140,7 +165,7 @@ public final class FriendNotices {
             Map.Entry<String, JWindow> e = it.next();
             if (live.contains(e.getKey())) continue;
             it.remove();
-            if (e.getValue() != null) Toasts.close(e.getValue());
+            if (e.getValue() != null) Toasts.settled(e.getValue());
         }
     }
 
@@ -149,8 +174,13 @@ public final class FriendNotices {
         for (final com.gummer.launcher.account.Plus.Fresh f : s.followNew) {
             if (!followTold.add(f.k + "/" + f.ref + "/" + f.ver)) continue;
             if (NotifyPrefs.on(NotifyPrefs.FOLLOW)) {
-                String text = f.author() ? f.title : f.news.isEmpty() ? tr("notify.followText") : f.news.length() > 140 ? f.news.substring(0, 140) + "…" : f.news;
-                Toasts.news(FunIcon.Kind.ROCKET, f.author() ? tr("notify.followAuthor", f.nick) : tr("notify.followPub", f.title), text, "pub:" + f.id);
+                java.util.List<String> words = com.gummer.launcher.look.Say.titles(f.title);
+                if (!f.author()) words.add(f.news);
+                com.gummer.launcher.look.Say.once(words, () -> {
+                    String title = com.gummer.launcher.look.Say.title(f.title, false), news = post(f.news);
+                    String text = f.author() ? title : news.isEmpty() ? tr("notify.followText") : news.length() > 140 ? news.substring(0, 140) + "…" : news;
+                    Toasts.news(FunIcon.Kind.ROCKET, f.author() ? tr("notify.followAuthor", f.nick) : tr("notify.followPub", title), text, "pub:" + f.id);
+                });
             }
             CommunityDock.background(() -> {
                 com.gummer.launcher.account.Plus.followSeen(f);
@@ -183,6 +213,7 @@ public final class FriendNotices {
             joinRequests(s, old == null);
             myRequests(s, old == null);
             worldWaits(s);
+            NoteAct.settle(s);
         } catch (RuntimeException e) {
             log.log(Level.INFO, "Friend notices failed", e);
         }
@@ -198,7 +229,8 @@ public final class FriendNotices {
         for (final com.gummer.launcher.account.Forum.Fresh f : s.forumNew) {
             Long was = before.get(f.tid);
             if (was != null && was >= f.top || !NotifyPrefs.on(NotifyPrefs.FORUM)) continue;
-            ChatNotices.show(FunIcon.Kind.FORUM, tr("notify.forumTitle", f.title), tr("notify.forum", f.nick), "topic:" + f.tid);
+            com.gummer.launcher.look.Say.once(java.util.Collections.singletonList(f.title), () -> ChatNotices.show(FunIcon.Kind.FORUM, tr("notify.forumTitle", post(f.title)),
+                    tr("notify.forum", f.nick), "topic:" + f.tid));
         }
         if (s.newsTop > old.newsTop && old.newsTop > 0 && ForumView.newsFresh(s) && NotifyPrefs.on(NotifyPrefs.NEWS)) {
             ChatNotices.show(FunIcon.Kind.STAR, tr("notify.newsTitle"), tr("notify.news"), "news");
@@ -256,8 +288,10 @@ public final class FriendNotices {
         if (fresh && NotifyPrefs.on(NotifyPrefs.COMMENTS)) {
             for (final Friends.Mine m : s.mineNew) {
                 String head = "pub".equals(m.kind) ? tr("notify.commentPub", m.title) : "wallc".equals(m.kind) ? tr("notify.commentWallPost", m.title) : tr("shot".equals(m.kind) ? "notify.commentShot" : "notify.commentWall");
-                String text = m.nick + ": " + (m.text.length() > 140 ? m.text.substring(0, 140) + "…" : m.text);
-                ChatNotices.show(FunIcon.Kind.CHAT, head, m.count > 1 ? text + " " + tr("notify.commentMore", m.count - 1) : text, mineAct(m.kind, m.ref, s.me));
+                com.gummer.launcher.look.Say.once(java.util.Collections.singletonList(m.text), () -> {
+                    String words = post(m.text), text = m.nick + ": " + (words.length() > 140 ? words.substring(0, 140) + "…" : words);
+                    ChatNotices.show(FunIcon.Kind.CHAT, head, m.count > 1 ? text + " " + tr("notify.commentMore", m.count - 1) : text, mineAct(m.kind, m.ref, s.me));
+                });
             }
         }
         if (sum && NotifyPrefs.on(NotifyPrefs.LIKES)) {
@@ -299,7 +333,7 @@ public final class FriendNotices {
             Map.Entry<String, JWindow> e = it.next();
             if (live.contains(e.getKey())) continue;
             it.remove();
-            if (e.getValue() != null) Toasts.close(e.getValue());
+            if (e.getValue() != null) Toasts.settled(e.getValue());
         }
     }
 
@@ -326,7 +360,7 @@ public final class FriendNotices {
         was.clear();
         for (Invite i : old.invitesIn) was.add(i.id);
         for (Invite i : s.invitesIn) {
-            if (!was.contains(i.id) && !i.accepted() && NotifyPrefs.on(NotifyPrefs.INVITE)) Toasts.show(FunIcon.Kind.SEND, tr("notify.inviteTitle", i.nick), tr("notify.invite", i.pack), CommunityDock::openCalls);
+            if (!was.contains(i.id) && !i.accepted() && NotifyPrefs.on(NotifyPrefs.INVITE)) Toasts.news(FunIcon.Kind.SEND, tr("notify.inviteTitle", i.nick), tr("notify.invite", i.pack), "calls:" + i.nick);
         }
         Map<String, Friend> before = new HashMap<String, Friend>();
         for (Friend f : old.friends) before.put(f.nick.toLowerCase(), f);
@@ -339,20 +373,21 @@ public final class FriendNotices {
         }
         for (Friend f : s.friends) {
             Friend b = before.get(f.nick.toLowerCase());
+            boolean fresh = worldIsNews(f.nick, f.world != null, b != null && b.world != null, System.currentTimeMillis());
             if (b == null) continue;
             // 18.12.2026: лаунчер згорнутий чи йде гра: сповіщення Windows (ChatNotices), інакше картка як раніше
             // 22.12.2026: у картці одразу текст, а не лише «1 повідомлення»; розмова, що зараз на екрані, без сповіщення
             if (f.unread > b.unread) said(f);
-            if (f.world != null && b.world == null && NotifyPrefs.on(NotifyPrefs.WORLD) && !FriendWait.watching(f.nick) && !asked(s, f.nick)) {
+            if (fresh && NotifyPrefs.on(NotifyPrefs.WORLD) && !FriendWait.watching(f.nick) && !asked(s, f.nick)) {
                 // 30.11.2026 (власник: «адреса другу може надсилатись автоматично?»): якщо ця збірка друга в мене вже є
                 // (з минулого запрошення), клік по картці одразу запускає гру і заходить у світ, без вкладки «Друзі»
                 final Friend fr = f;
                 final Instance have = f.world.pack.isEmpty() ? null : mine(f.nick, f.world.pack);
                 String pack = f.world.pack.isEmpty() ? f.world.address : f.world.pack;
                 if (have != null) {
-                    Toasts.show(FunIcon.Kind.GLOBE, tr("notify.worldTitle", f.nick), tr("notify.worldJoin", pack), () -> go(have, fr.world.address, fr.nick));
+                    Toasts.news(FunIcon.Kind.GLOBE, tr("notify.worldTitle", f.nick), tr("notify.worldJoin", pack), "world:" + f.nick, () -> go(have, fr.world.address, fr.nick));
                 } else {
-                    Toasts.show(FunIcon.Kind.GLOBE, tr("notify.worldTitle", f.nick), tr("notify.world", pack), CommunityDock::openCalls);
+                    Toasts.news(FunIcon.Kind.GLOBE, tr("notify.worldTitle", f.nick), tr("notify.world", pack), "calls:" + f.nick);
                 }
             }
             if (f.wantUntil > s.now && b.wantUntil <= old.now && NotifyPrefs.on(NotifyPrefs.WANT)) {
@@ -411,7 +446,7 @@ public final class FriendNotices {
         if (text.isEmpty()) return;
         log.info("Friends while away: " + req + " requests, " + inv + " invites, " + msg + " messages (quiet card)");
         final String act = msg > 0 && req == 0 && inv == 0 ? "dm:" : "people";
-        Toasts.quiet(FunIcon.Kind.FRIENDS, tr("notify.awayTitle"), text, () -> NoteAct.open(act));
+        Toasts.quietNews(FunIcon.Kind.FRIENDS, tr("notify.awayTitle"), text, act);
     }
 
     /** Рядки зведення, лише ненульові («Заявки в друзі: 2» і т. д.); порожньо, якщо нового немає. */
@@ -436,6 +471,7 @@ public final class FriendNotices {
         Set<String> live = new HashSet<String>();
         for (JoinAsk a : s.joinIn) {
             live.add(a.id);
+            joinEnds.put(a.id, a.expires);
             if (joinCards.containsKey(a.id)) continue;
             // 30.11.2026: вимкнено у вкладці «Сповіщення»: прохання минає саме (5 хв); увімкнув знову, і живе з'явиться
             if (!NotifyPrefs.on(NotifyPrefs.JOIN_ASK)) continue;
@@ -471,7 +507,10 @@ public final class FriendNotices {
         // запит прострочено чи скасовано: картку прибрати
         for (String id : new HashSet<String>(joinCards.keySet())) {
             if (!live.contains(id)) {
-                Toasts.close(joinCards.remove(id));
+                Long end = joinEnds.remove(id);
+                JWindow w = joinCards.remove(id);
+                if (end != null && s.now < end) Toasts.settled(w); // відповів у «Друзях» чи друг передумав
+                else Toasts.close(w); // не встиг відповісти: на дзвіночку залишається
             }
         }
     }

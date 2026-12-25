@@ -99,12 +99,18 @@ final class ShareCards {
             case "shot":
                 return new Card(FunIcon.Kind.CAMERA, "shot:" + ref, () -> {
                     Shots.Shot s = Shots.info(ref).shot;
-                    return new Data(tr("community.share.shot"), s.pack.isEmpty() ? s.by.nick : s.by.nick + " · " + s.pack, null, ref);
+                    Data d = new Data(tr("community.share.shot"), s.by.nick, null, ref);
+                    d.pack = s.pack;
+                    d.mine = s.by.mine();
+                    return d;
                 }, () -> CommunityDock.openShotPage(ref));
             case "topic":
                 return new Card(FunIcon.Kind.FORUM, "topic:" + ref, () -> {
                     Forum.Topic t = Forum.topic(Long.parseLong(ref), 0).topic;
-                    return new Data(t.title, tr(Forum.NEWS.equals(t.board) ? "community.share.news" : "community.share.topic"), null, null);
+                    Data d = new Data(t.title, tr(Forum.NEWS.equals(t.board) ? "community.share.news" : "community.share.topic"), null, null);
+                    d.topic = true;
+                    d.mine = t.by.mine();
+                    return d;
                 }, () -> CommunityDock.openTopic(Long.parseLong(ref)));
             case "lobby": // 22.12.2026: покликати в лоббі з чату
                 return new Card(FunIcon.Kind.GLOBE, "lobby:" + ref, () -> {
@@ -112,7 +118,7 @@ final class ShareCards {
                     return new Data(w.title, tr("community.share.lobby", LobbyView.about(w), w.by.nick), w);
                 }, () -> LobbyView.openPage(ref));
             case "user":
-                Card c = new Card(null, "user:" + ref, () -> new Data(ref, tr("community.share.user"), null, null), () -> PlayerCard.open(CommunityDock.mainWindow(), ref));
+                Card c = new Card(null, "user:" + ref, () -> user(ref), () -> PlayerCard.open(CommunityDock.mainWindow(), ref));
                 c.face.setIcon(new AccountUi.Avatar(ref, 34, null, false));
                 return c;
             default:
@@ -120,15 +126,42 @@ final class ShareCards {
         }
     }
 
+    /** Нік не перекладається. */
+    private static Data user(String nick) {
+        Data d = new Data(nick, tr("community.share.user"), null, null);
+        d.mine = true;
+        return d;
+    }
+
     /** Що показує картка: назва, другий рядок, картинка публікації чи скріншота. */
     private static final class Data {
         final String title, sub, shot;
         final Hub.Item pub;
         Lobby.World lobby;
+        /** Збірка, у якій зроблено скрін. */
+        String pack = "";
+        /** Тема форуму: її назва перекладається в обох мовах, як на форумі; решта назв лише в англійському лаунчері. */
+        boolean topic, mine;
+
+        /** Що перекласти до показу. */
+        List<String> words() {
+            if (mine) return new ArrayList<String>();
+            if (topic) return new ArrayList<String>(java.util.Collections.singletonList(title));
+            return com.gummer.launcher.look.Say.titles(title, pack);
+        }
+
+        String title() {
+            return topic && !mine ? com.gummer.launcher.look.Say.now(title, com.gummer.launcher.manage.DescTranslate.POST) : com.gummer.launcher.look.Say.title(title, mine);
+        }
+
+        String sub() {
+            return pack.isEmpty() ? sub : sub + " · " + com.gummer.launcher.look.Say.title(pack, mine);
+        }
 
         Data(String title, String sub, Lobby.World lobby) {
             this(title, sub, null, null);
             this.lobby = lobby;
+            mine = lobby.mine;
         }
 
         Data(String title, String sub, Hub.Item pub, String shot) {
@@ -136,6 +169,7 @@ final class ShareCards {
             this.sub = sub;
             this.pub = pub;
             this.shot = shot;
+            mine = pub != null && pub.by.mine();
         }
     }
 
@@ -175,12 +209,14 @@ final class ShareCards {
             add(sub, "cell 1 1, wmin 0");
             setMaximumSize(new Dimension(Integer.MAX_VALUE, 64));
             java.util.function.Consumer<Data> set = d -> {
-                data = d;
                 KNOWN.put(key, d);
-                title.setText(d.title);
-                title.setToolTipText(d.title);
-                sub.setText(d.sub);
-                repaint();
+                com.gummer.launcher.look.Say.once(d.words(), () -> {
+                    data = d;
+                    title.setText(d.title());
+                    title.setToolTipText(d.title());
+                    sub.setText(d.sub());
+                    repaint();
+                });
             };
             if (KNOWN.containsKey(key)) set.accept(KNOWN.get(key));
             else CommunityDock.background(load, set, ex -> {

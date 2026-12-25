@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
@@ -147,7 +148,7 @@ final class BuildShare {
         c.setBorder(new EmptyBorder(8, 10, 8, 10));
         c.add(new JLabel(new FunIcon(FunIcon.Kind.BOX, 28)), BorderLayout.WEST);
         final JLabel title = new JLabel(tr("share.loading"));
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 13f));
+        title.setFont(Fonts.derive(title.getFont(), Font.BOLD, 13f));
         title.setForeground(pal.text);
         final JLabel sub = new JLabel(" ");
         sub.setFont(sub.getFont().deriveFont(11.5f));

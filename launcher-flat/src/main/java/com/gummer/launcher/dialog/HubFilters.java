@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Find;
 import com.gummer.launcher.account.Hub;
 import com.gummer.launcher.look.LookTheme;
@@ -130,6 +131,10 @@ final class HubFilters extends JPanel {
     void answer(String k, Map<String, List<Find.Facet>> f, int total) {
         if (f != null) {
             facets.put(k, f);
+            List<Find.Facet> tags = f.get(Find.UTAG); // меню тегів відкриється вже перекладеним
+            List<String> said = new ArrayList<String>();
+            if (tags != null) for (Find.Facet x : tags) said.addAll(com.gummer.launcher.look.Say.titles(x.value));
+            com.gummer.launcher.look.Say.ready(said, com.gummer.launcher.manage.DescTranslate.POST, 3000, this::sync);
             if (total < 0) remember(k);
         }
         if (!k.equals(kind)) return;
@@ -153,7 +158,7 @@ final class HubFilters extends JPanel {
     /** Напис значення: модлоадер і категорія мають назви, решта як є. */
     private static String text(String key, String v) {
         if (Find.TAG.equals(key)) return tr("community.tag." + v);
-        if (Find.UTAG.equals(key)) return "#" + v;
+        if (Find.UTAG.equals(key)) return "#" + com.gummer.launcher.look.Say.tag(v);
         String s = Find.LOADER.equals(key) ? HubView.version(v, "") : v;
         return s.isEmpty() ? v : s;
     }
@@ -388,7 +393,7 @@ final class HubFilters extends JPanel {
         }
 
         private Font face() {
-            return UIManager.getFont("Label.font").deriveFont(Font.BOLD, 12.5f);
+            return Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, 12.5f);
         }
 
         int wide() {
@@ -446,9 +451,9 @@ final class HubFilters extends JPanel {
     static JComponent tagRow(java.util.List<String> tags, final java.util.function.Consumer<String> pick) {
         JPanel row = com.gummer.launcher.look.WrapRow.panel();
         for (final String t : tags) {
-            Chip c = new Chip("#" + t, false, false);
+            Chip c = new Chip("#" + com.gummer.launcher.look.Say.tag(t), false, false);
             if (pick != null) {
-                c.setToolTipText(tr("community.utag.showTip", t));
+                c.setToolTipText(tr("community.utag.showTip", com.gummer.launcher.look.Say.tag(t)));
                 c.addActionListener(e -> pick.accept(t));
             } else {
                 c.setFocusable(false);

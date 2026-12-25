@@ -117,6 +117,7 @@ public final class Community {
 
         Card(JsonNode n) {
             about = n.path("about").asText("");
+            com.gummer.launcher.manage.DescTranslate.wrote(n.path("lang").asText(""), about);
             fav = n.path("fav").asText("");
             hours = n.path("hours").asInt(-1);
             showHours = n.path("show_hours").asBoolean(true);
@@ -193,6 +194,8 @@ public final class Community {
         /** 18.12.2026: відповідь на повідомлення {@link #replyId} (0: не відповідь); нік і початок тексту цитати. */
         public final long replyId;
         public final String replyNick, replyText;
+        /** 25.12.2026: мова лаунчера автора і того, кому відповідають: {@code uk}, {@code en} або порожньо. */
+        public final String lang, replyLang;
         /** Те, на що відповідали, вже сховане чи видалене. */
         public final boolean replyGone;
         /** Реакції: ключ з {@link #REACTIONS} → реакція; міняються, поки повідомлення в чаті. */
@@ -204,6 +207,8 @@ public final class Community {
         public final boolean fresh;
 
         Message(JsonNode n) {
+            lang = n.path("lang").asText("");
+            replyLang = n.path("reply").path("lang").asText("");
             fresh = n.path("new").asBoolean(false);
             badges = "discord".equals(n.path("src").asText("")) ? badgesOf(n.path("b")) : Cosmetics.learn(n.path("nick").asText(""), badgesOf(n.path("b")));
             avatar = n.path("avatar").asText("");
@@ -804,6 +809,12 @@ public final class Community {
     public static void modUnpin() throws IOException {
         Friends.ask("chat_mod", "op", "unpin");
         pin = null;
+        version++;
+        changed();
+    }
+
+    /** 25.12.2026: намалювати чат наново, хоч повідомлення ті самі (гравець перемкнув переклад чату). */
+    public static void redraw() {
         version++;
         changed();
     }

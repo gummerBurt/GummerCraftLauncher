@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Cosmetics;
 import com.gummer.launcher.look.LookTheme;
 import com.skcraft.launcher.util.SharedLocale;
@@ -53,7 +54,7 @@ final class Sale {
 
     /** Червона наліпка з відсотком; {@code x}, {@code y} лівий верхній кут. Повертає ширину. */
     static int tag(Graphics2D g, int x, int y, String s, float size) {
-        Font f = UIManager.getFont("Label.font").deriveFont(Font.BOLD, size);
+        Font f = Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, size);
         FontMetrics fm = g.getFontMetrics(f);
         int w = fm.stringWidth(s) + 9, h = Math.round(size * 1.5f);
         g.setColor(RED);
@@ -64,12 +65,37 @@ final class Sale {
         return w;
     }
 
-    /** Стара ціна закреслена, нова поруч, разом по центру {@code cx}; {@code y}: базова лінія. */
-    static void prices(Graphics2D g, int full, String now, int cx, int y, Font f, Color was, Color fg) {
+    /** Стара ціна закреслена, нова поруч, разом по центру {@code cx}; {@code y}: базова лінія. Не ширше за {@code room}: шрифт меншає. */
+    static void prices(Graphics2D g, int full, String now, int cx, int y, int room, Font f, Color was, Color fg) {
         String old = String.valueOf(full);
-        Font small = f.deriveFont(Font.PLAIN, f.getSize2D() - .5f);
+        Font small = Fonts.derive(f, Font.PLAIN, f.getSize2D() - .5f);
         FontMetrics fs = g.getFontMetrics(small), fm = g.getFontMetrics(f);
+        while (fs.stringWidth(old) + 5 + fm.stringWidth(now) > room && f.getSize2D() > 9f) {
+            f = f.deriveFont(f.getSize2D() - .5f);
+            small = small.deriveFont(small.getSize2D() - .5f);
+            fs = g.getFontMetrics(small);
+            fm = g.getFontMetrics(f);
+        }
         int ow = fs.stringWidth(old), x = cx - (ow + 5 + fm.stringWidth(now)) / 2;
+        old(g, old, x, y, small, was);
+        g.setFont(f);
+        g.setColor(fg);
+        g.drawString(now, x + ow + 5, y);
+    }
+
+    /** Вузька плитка (плащі у «Скінах»): стара ціна рядком вище за нову. */
+    static void stacked(Graphics2D g, int full, String now, int cx, int y, int step, Font f, Color was, Color fg) {
+        String old = String.valueOf(full);
+        Font small = Fonts.derive(f, Font.PLAIN, f.getSize2D() - .5f);
+        old(g, old, cx - g.getFontMetrics(small).stringWidth(old) / 2, y - step, small, was);
+        g.setFont(f);
+        g.setColor(fg);
+        g.drawString(now, cx - g.getFontMetrics(f).stringWidth(now) / 2, y);
+    }
+
+    private static void old(Graphics2D g, String old, int x, int y, Font small, Color was) {
+        FontMetrics fs = g.getFontMetrics(small);
+        int ow = fs.stringWidth(old);
         g.setFont(small);
         g.setColor(was);
         g.drawString(old, x, y);
@@ -77,9 +103,6 @@ final class Sale {
         g.setStroke(new BasicStroke(1.4f));
         g.draw(new java.awt.geom.Line2D.Double(x - 1.5, y - fs.getAscent() * .33, x + ow + 1.5, y - fs.getAscent() * .4));
         g.setStroke(s);
-        g.setFont(f);
-        g.setColor(fg);
-        g.drawString(now, x + ow + 5, y);
     }
 
     /** Закреслений напис. */
@@ -107,7 +130,7 @@ final class Sale {
                     g.dispose();
                 }
             };
-            t.setPreferredSize(new Dimension(t.getFontMetrics(UIManager.getFont("Label.font").deriveFont(Font.BOLD, ts)).stringWidth(s) + 11, Math.round(ts * 1.5f) + 1));
+            t.setPreferredSize(new Dimension(t.getFontMetrics(Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, ts)).stringWidth(s) + 11, Math.round(ts * 1.5f) + 1));
             p.add(t);
         }
         return p;
@@ -211,7 +234,7 @@ final class Sale {
 
             Font base = UIManager.getFont("Label.font");
             String off = percent(m);
-            Font big = base.deriveFont(Font.BOLD, w < 380 ? 28f : 36f);
+            Font big = Fonts.derive(base, Font.BOLD, w < 380 ? 28f : 36f);
             FontMetrics fb = g.getFontMetrics(big);
             int ow = fb.stringWidth(off) + 20, oh = w < 380 ? 38 : 46, oy = 12 + (h - 18 - oh) / 2;
             g.setColor(new Color(0, 0, 0, 60));
@@ -222,7 +245,7 @@ final class Sale {
             g.setFont(big);
             g.drawString(off, from + 10, oy + (oh + fb.getAscent() - fb.getDescent()) / 2);
             int x = from + ow + 14, room = to - x;
-            Font head = base.deriveFont(Font.BOLD, w < 380 ? 15f : 19f), body = base.deriveFont(Font.PLAIN, w < 380 ? 11.5f : 13f);
+            Font head = Fonts.derive(base, Font.BOLD, w < 380 ? 15f : 19f), body = Fonts.derive(base, Font.PLAIN, w < 380 ? 11.5f : 13f);
             FontMetrics fh = g.getFontMetrics(head), ft = g.getFontMetrics(body);
             while (fh.stringWidth(tr("xmas.sale.title")) > room && head.getSize2D() > 11) fh = g.getFontMetrics(head = head.deriveFont(head.getSize2D() - .5f));
             List<String> lines = wrap(tr("xmas.sale.text", m.off, until(m)), ft, room, 2);

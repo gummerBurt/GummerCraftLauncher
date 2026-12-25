@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Forum;
 import com.gummer.launcher.account.Hub;
 import com.gummer.launcher.look.LookTheme;
@@ -192,7 +193,13 @@ final class ForumCompose {
                 DockUi.refit(d);
                 return;
             }
-            CommunityDock.background(() -> Forum.similar(q, Forum.HELP), list -> fillSimilar(similar, list, d), ex -> {
+            CommunityDock.background(() -> Forum.similar(q, Forum.HELP), list -> {
+                List<String> said = new ArrayList<String>();
+                for (Forum.Topic t : list) if (!t.by.mine()) said.add(t.title);
+                com.gummer.launcher.look.Say.once(said, () -> {
+                    if (d.isShowing()) fillSimilar(similar, list, d);
+                });
+            }, ex -> {
             });
         });
         look.setRepeats(false);
@@ -269,7 +276,7 @@ final class ForumCompose {
         if (!list.isEmpty()) {
             p.add(DockUi.plain(tr("community.forum.similar"), 12.5f, true, AccountUi.ONLINE), "wmin 0");
             for (final Forum.Topic t : list.subList(0, Math.min(3, list.size()))) {
-                JButton b = CommunityDock.flat(new JButton((t.solved > 0 ? "✓ " : "") + t.title));
+                JButton b = CommunityDock.flat(new JButton((t.solved > 0 ? "✓ " : "") + ForumView.name(t)));
                 b.setHorizontalAlignment(SwingConstants.LEFT);
                 b.setToolTipText(tr("community.forum.similarTip"));
                 b.addActionListener(e -> CommunityDock.openTopic(t.tid));
@@ -435,7 +442,7 @@ final class ForumCompose {
     private static JLabel label(String s) {
         JLabel l = new JLabel(s);
         l.setForeground(LookTheme.palette().text2);
-        l.setFont(l.getFont().deriveFont(Font.BOLD, 12.5f));
+        l.setFont(Fonts.derive(l.getFont(), Font.BOLD, 12.5f));
         return l;
     }
 

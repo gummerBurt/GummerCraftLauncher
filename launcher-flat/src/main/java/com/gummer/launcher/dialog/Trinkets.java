@@ -35,7 +35,7 @@ final class Trinkets {
     private static final Map<String, String[]> CAPES = new HashMap<String, String[]>();
 
     /** Рамки, що рухаються ({@link #ring}); перший колір і останній ідуть на підкладку. */
-    private static final List<String> LIVE = java.util.Arrays.asList("fr_fire", "fr_rainbow", "fr_portal", "fr_lights", "fr_lava", "fr_frost", "fr_sculk", "fr_sakura", "fr_matrix");
+    private static final List<String> LIVE = java.util.Arrays.asList("fr_fire", "fr_bluefire", "fr_rainbow", "fr_portal", "fr_lights", "fr_lava", "fr_frost", "fr_sculk", "fr_sakura", "fr_matrix");
     /** Шапки, що рухаються: кадри по колу, кожен {@link #HAT_MS} мс. */
     private static final Map<String, String[][]> HATS_LIVE = new HashMap<String, String[][]>();
     private static final int HAT_MS = 180;
@@ -50,9 +50,9 @@ final class Trinkets {
     }
 
     static {
-        String ink = "RrWwYyOoGgBbPpKLFCTMEl";
+        String ink = "RrWwYyOoGgBbPpKLFCTMEl12345";
         int[] rgb = {0xD63A33, 0x9E231F, 0xF7F7F7, 0xD5DAE0, 0xFFD23F, 0xD99A1C, 0xFF8A2B, 0xB8561A, 0x4CB04A, 0x2E7A34, 0x3F7BE0, 0x274F9E,
-                0x8A4BD8, 0x5A2C99, 0x23232B, 0xFFF6B8, 0xF07AB0, 0x7FD4F2, 0x0E4B3A, 0x0A7F5B, 0x00C46A, 0x7DFF5C};
+                0x8A4BD8, 0x5A2C99, 0x23232B, 0xFFF6B8, 0xF07AB0, 0x7FD4F2, 0x0E4B3A, 0x0A7F5B, 0x00C46A, 0x7DFF5C, 0x2F8CFF, 0x7FE3FF, 0xEAFBFF, 0x1C3FA8, 0xB9F3FF};
         for (int i = 0; i < rgb.length; i++) INK.put(ink.charAt(i), c(rgb[i]));
 
         // ширина 10 пікселів при голові 8: шапка трохи ширша за голову, нижні рядки лежать на волоссі
@@ -67,6 +67,13 @@ final class Trinkets {
                 over(".GGGKKRRR.", cap), over("...GKKR...", cap), over("...RKKG...", cap), over(".RRRKKGGG.", cap)});
         HATS_LIVE.put("ht_fire", new String[][]{{"..O....O..", ".OO.O..OO.", ".OYOOOOYO.", "OYLYOOYLYO", "yyRyyyyRyy"}, {".O...O....", ".OO..OO.O.", "OOYO.OYOO.", "OYLYOOYLYO", "yyRyyyyRyy"},
                 {"....O...O.", ".O.OO..OO.", ".OOOYO.OYO", "OYOYLYOYLO", "yyRyyyyRyy"}, {"...O..O...", "O..OO.OO.O", "OO.OYOOYOO", "OYOYLYOLYO", "yyRyyyyRyy"}});
+        // 25.12.2026 (гаммер): «Синій вогонь», прикраси лише для названих людей (LC_FOR на сервері): той самий вогонь іншими кольорами
+        String[][] blue = new String[HATS_LIVE.get("ht_fire").length][];
+        for (int i = 0; i < blue.length; i++) {
+            blue[i] = HATS_LIVE.get("ht_fire")[i].clone();
+            for (int k = 0; k < blue[i].length; k++) blue[i][k] = blue[i][k].replace('O', '1').replace('Y', '2').replace('L', '3').replace('y', '4').replace('R', '5');
+        }
+        HATS_LIVE.put("ht_bluefire", blue);
         String[] cake = {"....RR....", ".WWWFFWWW.", ".FWFFFFWF.", ".oooooooo."};
         HATS_LIVE.put("ht_cake", new String[][]{over("....YY....", cake), over("....YO....", cake), over("....LY....", cake), over("....OY....", cake)});
         String[] rest = {"...GGGG...", "..GGGGGG..", "..GKGGKG..", "..GGGgGG..", "..gggggg.."};
@@ -103,6 +110,7 @@ final class Trinkets {
         // рухомі (22.12.2026): верх, середина, колір частинок, другий їх колір
         BACKS.put("bg_snow", new Color[]{c(0x1B2E52), c(0x35588A), c(0xFFFFFF), c(0xCFE6FF)});
         BACKS.put("bg_sparks", new Color[]{c(0x2A0F12), c(0x6B2412), c(0xFF9A3D), c(0xFFE08A)});
+        BACKS.put("bg_bluesparks", new Color[]{c(0x0A1230), c(0x123C7A), c(0x3DA5FF), c(0xB8F1FF)});
         BACKS.put("bg_stars", new Color[]{c(0x0D0B2E), c(0x2E2168), c(0xFFFFFF), c(0xC9B6FF)});
 
         CAPES.put("cp_ember", new String[]{"rrrrrrrrrr", "rRRRRRRRRr", "rRRROORRRr", "rRROYYORRr", "rRROYYORRr", "rRRROORRRr", "rRRRRRRRRr", "rRROROORRr",
@@ -320,10 +328,10 @@ final class Trinkets {
                 int rgb;
                 if (id.equals("fr_rainbow")) {
                     rgb = Color.HSBtoRGB((float) (a / (2 * Math.PI) - k / (double) STEPS), .62f, 1f);
-                } else if (id.equals("fr_fire")) {
+                } else if (id.equals("fr_fire") || id.equals("fr_bluefire")) {
                     double v = .5 + .24 * Math.sin(a * 5 + turn * 2) + .18 * Math.sin(a * 9 - turn * 3) + .22 * Math.sin(a) + .08 * Math.sin(turn * 4 + a * 2);
-                    rgb = ramp(v, 0xFFF0A0, 0xFFC02E, 0xFF7A18, 0xD8330E, 0x7E1408); // догори темніше, знизу жар
-                    if (v < 0) rgb = 0xFFF0A0;
+                    // догори темніше, знизу жар
+                    rgb = id.equals("fr_fire") ? ramp(v, 0xFFF0A0, 0xFFC02E, 0xFF7A18, 0xD8330E, 0x7E1408) : ramp(v, 0xE6FBFF, 0x7FE3FF, 0x2F9BFF, 0x1B4FE0, 0x0A1A6E);
                 } else if (!id.equals("fr_portal")) {
                     rgb = theme(id, x, y, px, a, turn, k);
                 } else {
@@ -359,7 +367,7 @@ final class Trinkets {
 
     static {
         Color white = new Color(255, 255, 255, 215);
-        for (String id : new String[]{"fr_fire", "fr_rainbow", "fr_portal", "fr_frost"}) SPARKS.put(id, white);
+        for (String id : new String[]{"fr_fire", "fr_bluefire", "fr_rainbow", "fr_portal", "fr_frost"}) SPARKS.put(id, white);
         SPARKS.put("fr_lava", new Color(255, 214, 92, 230));
         SPARKS.put("fr_sakura", new Color(255, 236, 244, 240));
         SPARKS.put("fr_sculk", new Color(120, 255, 244, 220));
@@ -525,7 +533,7 @@ final class Trinkets {
 
     /** Рухомі пікселі фону: сніг, іскри, зорі. {@code t}: секунди. */
     private static void fly(Graphics2D g, String id, int w, int h, List<Rectangle> busy, Color[] c, Random r, double t) {
-        boolean snow = id.equals("bg_snow"), sparks = id.equals("bg_sparks");
+        boolean snow = id.equals("bg_snow"), sparks = id.equals("bg_sparks") || id.equals("bg_bluesparks");
         int n = Math.max(14, w * h / (snow ? 2600 : 3400));
         for (int i = 0; i < n; i++) {
             double x0 = r.nextDouble(), y0 = r.nextDouble(), v = r.nextDouble(), z = r.nextDouble();
@@ -576,6 +584,19 @@ final class Trinkets {
     static void cape(Graphics2D g, String id, int x, int y, int h) {
         String[] rows = id == null ? null : CAPES.get(id);
         if (rows != null) pixels(g, rows, x, y, h / 16.0);
+    }
+
+    /** Плащ на розгортці, як у грі ({@link SkinModel}: 64 пікселі в ряду): зовні малюнок, зсередини і з боків колір краю. Невідомий: null. */
+    static int[] capeSkin(String id) {
+        String[] rows = id == null ? null : CAPES.get(id);
+        if (rows == null) return null;
+        int[] p = new int[SkinModel.N];
+        for (int y = 0; y < 17; y++) {
+            String r = rows[Math.max(0, y - 1)];
+            for (int x = 0; x < 22; x++) p[y * SkinModel.S + x] = INK.get(r.charAt(y > 0 && x >= 1 && x <= 10 ? x - 1 : 0)).getRGB();
+        }
+        for (int x = 11; x < 21; x++) p[x] = INK.get(rows[15].charAt(x - 11)).getRGB(); // низ
+        return p;
     }
 
     /** Плащ окремим значком (сторінка гравця): з тінню праворуч і застібкою, щоб читався плащем, а не прапорцем. */

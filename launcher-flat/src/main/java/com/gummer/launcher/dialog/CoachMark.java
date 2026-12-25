@@ -1,5 +1,6 @@
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.prefs.LauncherPrefs;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.persistence.Persistence;
@@ -49,9 +50,9 @@ public final class CoachMark extends JComponent {
         this.hint = hint;
         Font base = UIManager.getFont("Label.font");
         if (base == null) base = new Font(Font.SANS_SERIF, Font.PLAIN, 12);
-        titleFont = base.deriveFont(Font.BOLD, 14f);
-        textFont = base.deriveFont(Font.PLAIN, 12.5f);
-        hintFont = base.deriveFont(Font.BOLD, 12f);
+        titleFont = Fonts.derive(base, Font.BOLD, 14f);
+        textFont = Fonts.derive(base, Font.PLAIN, 12.5f);
+        hintFont = Fonts.derive(base, Font.BOLD, 12f);
         setOpaque(false);
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         MouseAdapter mouse = new MouseAdapter() {

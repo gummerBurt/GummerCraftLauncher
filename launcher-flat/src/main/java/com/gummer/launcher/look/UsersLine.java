@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.look;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.dialog.FunIcon;
 import com.gummer.launcher.server.LauncherUsers;
 import com.skcraft.launcher.Launcher;
@@ -95,8 +96,8 @@ public final class UsersLine extends JComponent {
     private void setFonts() {
         Font f = UIManager.getFont("Label.font");
         if (f == null) f = new Font(Font.SANS_SERIF, Font.PLAIN, 12);
-        small = f.deriveFont(Font.PLAIN, (float) (12.5 * zoom));
-        big = f.deriveFont(Font.BOLD, (float) (17 * zoom));
+        small = Fonts.derive(f, Font.PLAIN, (float) (12.5 * zoom));
+        big = Fonts.derive(f, Font.BOLD, (float) (17 * zoom));
     }
 
     private NumberFormat numberFormat() {

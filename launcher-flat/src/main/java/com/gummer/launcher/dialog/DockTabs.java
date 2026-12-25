@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookTheme;
 
 import javax.swing.*;
@@ -187,7 +188,7 @@ final class DockTabs extends JPanel {
     }
 
     private static Font font(float size, boolean bold) {
-        return UIManager.getFont("Label.font").deriveFont(bold ? Font.BOLD : Font.PLAIN, size);
+        return Fonts.derive(UIManager.getFont("Label.font"), bold ? Font.BOLD : Font.PLAIN, size);
     }
 
     private final class Tab extends JToggleButton {

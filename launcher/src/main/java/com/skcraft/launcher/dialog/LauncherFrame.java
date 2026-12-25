@@ -7,6 +7,7 @@
 
 package com.skcraft.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.skcraft.concurrency.ObservableFuture;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.InstanceList;
@@ -105,7 +106,7 @@ public class LauncherFrame extends JFrame {
 
         updateCheck.setSelected(true);
         instancesTable.setModel(instancesModel);
-        launchButton.setFont(launchButton.getFont().deriveFont(Font.BOLD));
+        launchButton.setFont(Fonts.derive(launchButton.getFont(), Font.BOLD));
         splitPane.setDividerLocation(200);
         splitPane.setDividerSize(4);
         splitPane.setOpaque(false);

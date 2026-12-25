@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.ListModeSwitch;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
@@ -1194,9 +1195,9 @@ public final class DesktopPage extends JPanel {
             com.gummer.launcher.look.TextAA.apply(g2);
             Rectangle clip = g2.getClipBounds();
             Font base = UIManager.getFont("Label.font");
-            Font titleFont = base.deriveFont(Font.BOLD, 13.5f);
-            Font subFont = base.deriveFont(Font.PLAIN, 12f);
-            Font noteFont = base.deriveFont(Font.ITALIC, 11.5f);
+            Font titleFont = Fonts.derive(base, Font.BOLD, 13.5f);
+            Font subFont = Fonts.derive(base, Font.PLAIN, 12f);
+            Font noteFont = Fonts.derive(base, Font.ITALIC, 11.5f);
             int arc = Math.min(18, p.radius * 2);
             for (int i = 0; i < items.size(); i++) {
                 Rectangle r = bounds(i);

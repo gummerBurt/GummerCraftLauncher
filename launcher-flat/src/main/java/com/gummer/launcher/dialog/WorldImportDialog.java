@@ -95,6 +95,7 @@ public final class WorldImportDialog {
         this.done = done;
         this.backups = backups;
         this.d = new JDialog(owner, tr(backups ? "worldBackups.title" : "worldImport.title"), Dialog.ModalityType.DOCUMENT_MODAL);
+        this.d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
     }
 
     private static String tr(String key, Object... args) {

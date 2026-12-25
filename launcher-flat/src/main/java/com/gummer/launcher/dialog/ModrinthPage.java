@@ -6,6 +6,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.manage.ModrinthBrowse;
@@ -63,6 +64,15 @@ public final class ModrinthPage extends JPanel {
     private final Launcher launcher;
     /** 1.40.0: сторінка CurseForge, інакше Modrinth. */
     private final boolean curse;
+
+    /** Звідки показане зараз. 25.12.2026: мап на Modrinth немає, тож вкладка «Мапи» і там бере їх з CurseForge. */
+    private boolean cf() {
+        return cf(kind);
+    }
+
+    private boolean cf(ModrinthBrowse.Kind k) {
+        return curse || k == ModrinthBrowse.Kind.WORLD;
+    }
     /** Категорії CurseForge {id, назва} для поточної вкладки, довантажуються при її першому показі. */
     private List<Object[]> curseCategories = new java.util.ArrayList<Object[]>();
     /** Модпак встановлено: назва нової збірки (вікно перечитує список і вибирає її). */
@@ -171,7 +181,7 @@ public final class ModrinthPage extends JPanel {
         otherRow.setOpaque(false);
         JLabel text = new JLabel(tr("mpage.other.found", site, names));
         text.setForeground(LookTheme.palette().text);
-        text.setFont(text.getFont().deriveFont(Font.BOLD, 13f));
+        text.setFont(Fonts.derive(text.getFont(), Font.BOLD, 13f));
         text.setToolTipText(names); // у вузькому вікні назви обрізаються
         otherRow.add(text, "wmin 0");
         JButton open = LookUi.secondary(new JButton(tr("mpage.other.open", site)));
@@ -201,18 +211,14 @@ public final class ModrinthPage extends JPanel {
         setOpaque(false);
         LookTheme.Palette p = LookTheme.palette();
 
-        JPanel top = new JPanel(new MigLayout("insets 0, gap 16", "[][]push[]", "[]"));
-        top.setOpaque(false);
         if (curse) title.setText(tr("cpage.title"));
-        top.add(title);
-        // 23.12.2026: третя вкладка «Мапи» лише в CurseForge, на Modrinth світів немає
-        tabs = new com.gummer.launcher.look.ListModeSwitch(curse
-                ? new String[]{tr("mpage.tab.mods"), tr("mpage.tab.packs"), tr("mpage.tab.maps")}
-                : new String[]{tr("mpage.tab.mods"), tr("mpage.tab.packs")}, 1, i -> setKind(TABS[i]));
-        top.add(tabs, curse ? "aligny center, w 300!, h 30!" : "aligny center, w 220!, h 30!");
+        // 25.12.2026: на обох сторінках усе, що можна додати в гру (раніше мапи лише в CurseForge, а ресурспаки і шейдери
+        // лише всередині збірки)
+        String[] names = new String[TABS.length];
+        for (int i = 0; i < names.length; i++) names[i] = tr("mpage.tab." + tabKey(TABS[i]));
+        tabs = new com.gummer.launcher.look.ListModeSwitch(names, 1, i -> setKind(TABS[i]));
         headerSlot.setOpaque(false);
-        top.add(headerSlot, "aligny center");
-        add(top, "wmin 0");
+        add(new Top(title, tabs, headerSlot), "wmin 0");
         hint = new WrapText(tr(curse ? "cpage.hint" : "mpage.hint")); // 17.11.2026: у Класиці звичайний текст обрізався збоку
         add(hint, "gaptop 4, wmin 0");
 
@@ -354,50 +360,167 @@ public final class ModrinthPage extends JPanel {
         return false;
     }
 
-    private static final ModrinthBrowse.Kind[] TABS = {ModrinthBrowse.Kind.MOD, ModrinthBrowse.Kind.MODPACK, ModrinthBrowse.Kind.WORLD};
+    private static final ModrinthBrowse.Kind[] TABS = {ModrinthBrowse.Kind.MOD, ModrinthBrowse.Kind.MODPACK, ModrinthBrowse.Kind.WORLD,
+            ModrinthBrowse.Kind.RESOURCEPACK, ModrinthBrowse.Kind.SHADER};
 
-    /** 23.12.2026: зі «Світів» збірки («Знайти мапи»): вкладку «Мапи» ще треба відкрити; тека збірки, яка в меню перша. */
-    private boolean pendingMaps;
-    private String mapsFor;
-
-    public void focusMaps(com.skcraft.launcher.Instance build) {
-        mapsFor = build == null ? null : build.getName();
-        pendingMaps = true;
-        if (loadedOnce) applyMaps();
+    /** Кінець ключів mpage.tab.* цього виду. */
+    static String tabKey(ModrinthBrowse.Kind k) {
+        switch (k) {
+            case MOD:
+                return "mods";
+            case WORLD:
+                return "maps";
+            case RESOURCEPACK:
+                return "rps";
+            case SHADER:
+                return "shaders";
+            default:
+                return "packs";
+        }
     }
 
-    private boolean applyMaps() {
-        pendingMaps = false;
-        if (kind == ModrinthBrowse.Kind.WORLD) return false;
+    /** Модлоадер обирають лише модам і модпакам: мапі та ресурспаку він байдужий, шейдер залежить від Iris чи OptiFine. */
+    private static boolean loaderMatters(ModrinthBrowse.Kind k) {
+        return k == ModrinthBrowse.Kind.MOD || k == ModrinthBrowse.Kind.MODPACK;
+    }
+
+    /** Вкладка, яку ще треба відкрити, коли сторінку покажуть; тека збірки, яка в меню мапи перша. */
+    private ModrinthBrowse.Kind pendingKind;
+    private String mapsFor;
+
+    /** 23.12.2026: зі «Світів» збірки («Знайти мапи»). */
+    public void focusMaps(com.skcraft.launcher.Instance build) {
+        focusKind(ModrinthBrowse.Kind.WORLD);
+        mapsFor = build == null ? null : build.getName();
+    }
+
+    /** 25.12.2026: «Додати у гру» на «Головній»: каталог цього виду з початку, без пошуку, що лишився від минулого разу. */
+    public void focusKind(ModrinthBrowse.Kind k) {
+        mapsFor = null;
+        pendingFocus = null;
+        pendingLike = null;
+        pendingKind = k;
+        if (loadedOnce) applyKind();
+    }
+
+    /** false: ця вкладка вже відкрита і без пошуку та фільтрів, перешукувати нічого. */
+    private boolean applyKind() {
+        ModrinthBrowse.Kind k = pendingKind;
+        pendingKind = null;
+        boolean clean = search.getText().trim().isEmpty() && loaderBox.getSelectedIndex() <= 0 && gameBox.getSelectedIndex() <= 0
+                && categoryBox.getSelectedIndex() <= 0 && sortBox.getSelectedIndex() <= 0;
+        if (kind == k && clean) return false;
         debounce.stop();
         adjusting = true;
-        search.setText(""); // шукав мод, а не мапу
+        search.setText("");
+        loaderBox.setSelectedIndex(0);
         if (gameBox.getItemCount() > 0) gameBox.setSelectedIndex(0);
+        if (categoryBox.getItemCount() > 0) categoryBox.setSelectedIndex(0);
+        sortBox.setSelectedIndex(0);
         adjusting = false;
         debounce.stop();
-        tabs.select(2); // слухач вкладок: setKind, а він шукає
+        if (kind == k) reload();
+        else tabs.select(java.util.Arrays.asList(TABS).indexOf(k)); // слухач вкладок: setKind, а він шукає
         return true;
     }
 
-    /** Вкладка «Модпаки», «Моди» чи «Мапи»: свій заголовок, підказка, категорії; пошук і фільтри лишаються. */
+    /** Вкладка: свій заголовок, підказка, категорії; пошук і фільтри лишаються. */
     private void setKind(ModrinthBrowse.Kind k) {
         if (k == kind) return;
         kind = k;
-        boolean mods = k == ModrinthBrowse.Kind.MOD;
-        String p = curse ? "cpage." : "mpage.";
-        boolean maps = k == ModrinthBrowse.Kind.WORLD;
-        title.setText(tr(maps ? "cpage.titleMaps" : p + (mods ? "titleMods" : "title")));
-        hint.setText(tr(maps ? "cpage.hintMaps" : (mods ? "mpage." : p) + (mods ? "hintMods" : "hint"))); // підказка модів однакова
-        search.putClientProperty("JTextField.placeholderText", tr(maps ? "cpage.placeholderMaps" : mods ? "mpage.placeholderMods" : p + "placeholder"));
-        loaderBox.setVisible(!maps); // мапі байдуже, який модлоадер
+        String site = cf() ? "CurseForge" : "Modrinth", p = curse ? "cpage." : "mpage.";
+        switch (k) {
+            case MOD:
+                texts(tr(p + "titleMods"), tr("mpage.hintMods"), tr("mpage.placeholderMods")); // підказка модів однакова
+                break;
+            case WORLD:
+                texts(tr("cpage.titleMaps"), tr(curse ? "cpage.hintMaps" : "mpage.hintMaps"), tr("cpage.placeholderMaps"));
+                break;
+            case RESOURCEPACK:
+                texts(tr("mpage.titleRps", site), tr("mpage.hintRps"), tr("manage.browse.placeholderPacks"));
+                break;
+            case SHADER:
+                texts(tr("mpage.titleShaders", site), tr("mpage.hintShaders"), tr("manage.browse.placeholderShaders"));
+                break;
+            default:
+                texts(tr(p + "title"), tr(p + "hint"), tr(p + "placeholder"));
+        }
+        loaderBox.setVisible(loaderMatters(k));
         search.repaint();
-        categories = mods ? ModrinthBrowse.MOD_CATEGORIES : ModrinthBrowse.MODPACK_CATEGORIES;
-        if (curse) {
+        categories = k == ModrinthBrowse.Kind.MOD ? ModrinthBrowse.MOD_CATEGORIES : k == ModrinthBrowse.Kind.RESOURCEPACK
+                ? ModrinthBrowse.RESOURCEPACK_CATEGORIES : k == ModrinthBrowse.Kind.SHADER ? ModrinthBrowse.SHADER_CATEGORIES
+                : ModrinthBrowse.MODPACK_CATEGORIES;
+        if (cf()) {
             curseCategories = new java.util.ArrayList<Object[]>();
             loadCurseCategories(k);
         }
         fillCategories();
         reload();
+    }
+
+    private void texts(String name, String tip, String placeholder) {
+        title.setText(name);
+        hint.setText(tip);
+        search.putClientProperty("JTextField.placeholderText", placeholder);
+    }
+
+    /**
+     * 25.12.2026: заголовок, вкладки і «Вигляд» Бібліотеки в один рядок. З п'ятьма вкладками у вузькому вікні вони вже не
+     * влазять, тоді вкладки стають під заголовок на всю ширину.
+     */
+    private static final class Top extends JPanel {
+        private static final int GAP = 16, TABS_H = 30, LINE = 10;
+        private final JComponent title, tabs, slot;
+
+        Top(JComponent title, JComponent tabs, JComponent slot) {
+            super(null);
+            this.title = title;
+            this.tabs = tabs;
+            this.slot = slot;
+            setOpaque(false);
+            add(title);
+            add(tabs);
+            add(slot);
+            addComponentListener(new java.awt.event.ComponentAdapter() {
+                @Override
+                public void componentResized(java.awt.event.ComponentEvent e) {
+                    if (heightFor(getWidth()) != getHeight()) revalidate(); // інша ширина склала рядок інакше
+                }
+            });
+        }
+
+        private boolean one(int w) {
+            int s = slot.getPreferredSize().width;
+            return title.getPreferredSize().width + GAP + tabs.getPreferredSize().width + (s > 0 ? GAP + s : 0) <= w;
+        }
+
+        private int line() {
+            return Math.max(TABS_H, Math.max(title.getPreferredSize().height, slot.getPreferredSize().height));
+        }
+
+        private int heightFor(int w) {
+            return one(w) ? line() : line() + LINE + TABS_H;
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            return new Dimension(200, heightFor(getWidth() > 0 ? getWidth() : 900));
+        }
+
+        @Override
+        public Dimension getMinimumSize() {
+            return new Dimension(0, getPreferredSize().height);
+        }
+
+        @Override
+        public void doLayout() {
+            int w = getWidth(), h = line();
+            Dimension s = slot.getPreferredSize(), t = title.getPreferredSize(), k = tabs.getPreferredSize();
+            slot.setBounds(w - s.width, (h - s.height) / 2, s.width, s.height);
+            title.setBounds(0, (h - t.height) / 2, Math.min(t.width, Math.max(0, w - (s.width > 0 ? s.width + GAP : 0))), t.height);
+            if (one(w)) tabs.setBounds(t.width + GAP, (h - TABS_H) / 2, k.width, TABS_H);
+            else tabs.setBounds(0, h + LINE, Math.min(w, Math.max(k.width, 480)), TABS_H);
+        }
     }
 
     /** Категорії CurseForge цього виду у фоні; поки вкладка та сама, список оновлюється. */
@@ -421,7 +544,7 @@ public final class ModrinthPage extends JPanel {
         try {
             categoryBox.removeAllItems();
             categoryBox.addItem(tr("mpage.cat.all"));
-            if (curse) {
+            if (cf()) {
                 for (Object[] c : curseCategories) categoryBox.addItem((String) c[1]);
             } else {
                 for (String c : categories) categoryBox.addItem(tr("mpage.cat." + c));
@@ -454,8 +577,8 @@ public final class ModrinthPage extends JPanel {
             applyFocus();
             return;
         }
-        if (loadedOnce && pendingMaps) {
-            applyMaps();
+        if (loadedOnce && pendingKind != null) {
+            applyKind();
             return;
         }
         if (loadedOnce) {
@@ -477,7 +600,7 @@ public final class ModrinthPage extends JPanel {
         }
         loadedOnce = true;
         if (pendingFocus != null) applyFocus();
-        else if (!pendingMaps || !applyMaps()) reload();
+        else if (pendingKind == null || !applyKind()) reload();
         if (curse) loadCurseCategories(kind);
         ModrinthBrowse.POOL.submit(() -> {
             try {
@@ -497,7 +620,7 @@ public final class ModrinthPage extends JPanel {
 
     private String loaderFilter() {
         int i = loaderBox.getSelectedIndex();
-        return i > 0 && i < LOADERS.length && kind != ModrinthBrowse.Kind.WORLD ? LOADERS[i] : null;
+        return i > 0 && i < LOADERS.length && loaderMatters(kind) ? LOADERS[i] : null;
     }
 
     private String gameFilter() {
@@ -542,8 +665,8 @@ public final class ModrinthPage extends JPanel {
         final String query = search.getText();
         final String loader = loaderFilter();
         final String game = gameFilter();
-        final String category = curse ? null : categoryFilter();
-        final Integer curseCat = curse ? curseCategoryFilter() : null;
+        final String category = cf() ? null : categoryFilter();
+        final Integer curseCat = cf() ? curseCategoryFilter() : null;
         final ModrinthBrowse.Sort sort = sortFilter();
         final ModrinthBrowse.Kind k = kind;
         // 06.12.2026 (гаммер: «все підвантажуватись має або наперед, або так щоб гравець ніколи цього не помітив»): перша
@@ -553,7 +676,7 @@ public final class ModrinthPage extends JPanel {
         if (from == 0 && (query.trim().length() < 2 || sort != ModrinthBrowse.Sort.BEST && query.trim().length() < 3)) {
             ModrinthBrowse.Page cached = null;
             try {
-                cached = ModrinthBrowse.cachedOnly(() -> query(curse, k, query, loader, game, category, curseCat, sort, 0));
+                cached = ModrinthBrowse.cachedOnly(() -> query(cf(k), k, query, loader, game, category, curseCat, sort, 0));
             } catch (Exception ignored) {
                 // немає в пам'яті: як звичайно, з мережі
             }
@@ -574,7 +697,7 @@ public final class ModrinthPage extends JPanel {
         ModrinthBrowse.POOL.submit(() -> {
             ModrinthBrowse.Page found = null;
             try {
-                found = query(curse, k, query, loader, game, category, curseCat, sort, from);
+                found = query(cf(k), k, query, loader, game, category, curseCat, sort, from);
                 markInstalled(found, k);
                 ModrinthBrowse.preloadIcons(found.hits, ICON_WAIT_MS); // 19.12.2026 (тест 1.46, 62): іконки під крапками
             } catch (Exception e) {
@@ -609,7 +732,7 @@ public final class ModrinthPage extends JPanel {
                     }
                     return;
                 }
-                status.idle(tr(curse ? "manage.browse.failedCurse" : "manage.browse.failed"));
+                status.idle(tr(cf(k) ? "manage.browse.failedCurse" : "manage.browse.failed"));
                 if (com.gummer.launcher.look.Loading.onlySkeletons(results)) results.removeAll();
                 if (from == 0) showOther(best, k);
                 results.revalidate();
@@ -663,8 +786,11 @@ public final class ModrinthPage extends JPanel {
                                 : sort == ModrinthBrowse.Sort.UPDATED ? com.gummer.launcher.curseforge.CurseBrowse.Sort.UPDATED
                                 : com.gummer.launcher.curseforge.CurseBrowse.Sort.BEST, off)
                         : ModrinthBrowse.search(k, qq, game,
-                        loader != null ? new String[]{loader} : null, off, ModrinthBrowse.Filter.POPULAR, sort, category));
+                        loader != null ? new String[]{loader} : k == ModrinthBrowse.Kind.SHADER ? SHADER_LOADERS : null, off, ModrinthBrowse.Filter.POPULAR, sort, category));
     }
+
+    /** Шейдери, які лаунчер уміє ставити в збірку. */
+    private static final String[] SHADER_LOADERS = {"iris", "optifine"};
 
     private boolean prewarmStarted;
 
@@ -710,11 +836,11 @@ public final class ModrinthPage extends JPanel {
         final String q = search.getText();
         final String loader = loaderFilter();
         final String game = gameFilter();
-        final String category = curse ? null : categoryFilter();
-        final Integer curseCat = curse ? curseCategoryFilter() : null;
+        final String category = cf() ? null : categoryFilter();
+        final Integer curseCat = cf() ? curseCategoryFilter() : null;
         final ModrinthBrowse.Sort sort = sortFilter();
         final ModrinthBrowse.Kind k = kind;
-        final boolean cf = curse;
+        final boolean cf = cf(k);
         ModrinthBrowse.POOL.submit(() -> {
             long t0 = System.nanoTime();
             try {
@@ -762,7 +888,7 @@ public final class ModrinthPage extends JPanel {
         offset = from + page.hits.size();
         // 24.11.2026 (власник: «чому знайдено лише 10000 модпаків курсфордж?»): CurseForge більше 10000 не рахує
         status.idle(page.total == 0 ? tr("manage.browse.nothing")
-                : curse && page.total >= com.gummer.launcher.curseforge.CurseBrowse.MAX_RESULTS ? tr("cpage.foundMany")
+                : cf() && page.total >= com.gummer.launcher.curseforge.CurseBrowse.MAX_RESULTS ? tr("cpage.foundMany")
                 : tr("manage.browse.found", page.total));
         final boolean hasMore = offset < page.total && !page.hits.isEmpty();
         if (hasMore && first >= todo.size()) {
@@ -984,7 +1110,7 @@ public final class ModrinthPage extends JPanel {
                 g2.setColor(p.surface3);
                 g2.fillRect(0, 0, s, s);
                 g2.setColor(p.text2);
-                g2.setFont(getFont().deriveFont(Font.BOLD, s / 2f));
+                g2.setFont(Fonts.derive(getFont(), Font.BOLD, s / 2f));
                 FontMetrics fm = g2.getFontMetrics();
                 g2.drawString(letter, (s - fm.stringWidth(letter)) / 2, (s - fm.getHeight()) / 2 + fm.getAscent());
             }
@@ -1025,7 +1151,7 @@ public final class ModrinthPage extends JPanel {
             if (h.installed) {
                 JLabel badge = new JLabel(tr("manage.browse.installed"));
                 badge.setForeground(LookTheme.palette().success);
-                badge.setFont(badge.getFont().deriveFont(Font.BOLD, 11.5f));
+                badge.setFont(Fonts.derive(badge.getFont(), Font.BOLD, 11.5f));
                 head.add(badge);
             }
             card.add(head, "wmin 0");
@@ -1041,6 +1167,12 @@ public final class ModrinthPage extends JPanel {
                 install.putClientProperty("FlatLaf.styleClass", null);
                 final MapInstall map = new MapInstall(launcher, ModrinthPage.this, h, installed, play, ModrinthPage.this::toast);
                 install.addActionListener(e -> map.ask(install, mapsFor));
+                actions.add(install, "h 30!");
+            } else if (cardKind == ModrinthBrowse.Kind.RESOURCEPACK || cardKind == ModrinthBrowse.Kind.SHADER) {
+                final JButton install = LookUi.primary(new JButton(tr("mpage.mod.install")));
+                install.putClientProperty("FlatLaf.styleClass", null);
+                final PackInstall pack = new PackInstall(launcher, ModrinthPage.this, h, cardKind, installed, ModrinthPage.this::toast);
+                install.addActionListener(e -> pack.ask(install));
                 actions.add(install, "h 30!");
             } else {
                 if (h.installed && play != null) {
@@ -1062,7 +1194,7 @@ public final class ModrinthPage extends JPanel {
             meta.setFont(meta.getFont().deriveFont(11.5f));
             // 17.11.2026 (власник: «в самих збірках бракує більше інформації або хоча б посилання на збірку, щоб
             // гравець міг скріншоти глянути»): сторінка модпака на Modrinth у браузері (галерея, повний опис)
-            JLabel site = new JLabel(tr(curse ? "cpage.page" : "mpage.page"));
+            JLabel site = new JLabel(tr(cf(cardKind) ? "cpage.page" : "mpage.page"));
             site.setFont(site.getFont().deriveFont(11.5f));
             site.setForeground(LookTheme.palette().accent);
             site.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -1392,6 +1524,7 @@ public final class ModrinthPage extends JPanel {
                 final List<String> conflicts = new java.util.ArrayList<String>();
                 try {
                     installMod(game, loaders, com.gummer.launcher.manage.InstanceMods.modsDir(target), added, missing, conflicts, versionId);
+                    com.gummer.launcher.stats.LaunchStats.added(launcher, "mod"); // 25.12.2026: досі рахувались лише моди з вікна збірки
                     SwingUtilities.invokeLater(() -> {
                         added.remove(hit.title);
                         toast(Notification.Type.SUCCESS, added.isEmpty() ? tr("mpage.mod.installed", modTitle, target.getTitle())

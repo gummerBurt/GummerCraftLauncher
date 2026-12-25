@@ -202,6 +202,8 @@ final class ProfileWindow implements ProfilePage.Host {
 
     private void put(String nick) {
         d.setTitle(nick);
+        Toasts.visited("wall:" + nick);
+        Toasts.visited("player:" + nick);
         page = new ProfilePage(this, nick, 20);
         page.fit(page.windowWidth());
         body.removeAll();

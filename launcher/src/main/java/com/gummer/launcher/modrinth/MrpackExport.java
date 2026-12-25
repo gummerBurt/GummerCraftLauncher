@@ -372,6 +372,8 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
         if (kids == null) return;
         for (File k : kids) {
             if (k.getName().startsWith(".")) continue;
+            // 24.12.2026 (тікет #638): кеш хешів лаунчера, який старі версії писали в теки шейдерпаків
+            if (k.getName().equals(com.gummer.launcher.manage.ModSides.HASH_FILE)) continue;
             if (k.isDirectory()) collect(k, prefix + "/" + k.getName(), out);
             else out.add(new File[]{k, new File(prefix + "/" + k.getName())});
         }

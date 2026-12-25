@@ -7,6 +7,7 @@
 
 package com.skcraft.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.google.common.util.concurrent.FutureCallback;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -84,7 +85,7 @@ public class AccountSelectDialog extends JDialog {
 		JPanel p = new JPanel(new MigLayout("insets 20 22 20 22, wrap 1, gap 0 0, hidemode 3", "[" + W + "!,fill]", ""));
 
 		JLabel head = new JLabel(SharedLocale.tr("accounts.title"));
-		head.setFont(head.getFont().deriveFont(Font.BOLD, 19f));
+		head.setFont(Fonts.derive(head.getFont(), Font.BOLD, 19f));
 		p.add(head, "wmin 0");
 		if (instance != null) {
 			JLabel build = new JLabel(instance.getTitle());
@@ -121,7 +122,7 @@ public class AccountSelectDialog extends JDialog {
 		p.add(skinHint(), "gaptop 8");
 
 		addOfflineButton.setText(SharedLocale.tr("accounts.newLocal"));
-		addOfflineButton.setFont(addOfflineButton.getFont().deriveFont(Font.BOLD, 13f));
+		addOfflineButton.setFont(Fonts.derive(addOfflineButton.getFont(), Font.BOLD, 13f));
 		// 29.11.2026 (власник: «кілька людей мене питало, нашо там майкрософт»): під назвою дрібно, для кого ця кнопка
 		Color dim = ui("Label.disabledForeground", 0x9A9A9A);
 		addMicrosoftButton.setText("<html><div style='text-align:center'><b>" + SharedLocale.tr("accounts.newMs") + "</b><br><span style='font-size:85%;color:"
@@ -143,7 +144,7 @@ public class AccountSelectDialog extends JDialog {
 		friendBox.setVisible(friendOffered());
 		p.add(friendBox, "gaptop 14");
 
-		loginButton.setFont(loginButton.getFont().deriveFont(Font.BOLD, 17f));
+		loginButton.setFont(Fonts.derive(loginButton.getFont(), Font.BOLD, 17f));
 		p.add(loginButton, "gaptop 14, h 48!");
 		loginButton.setEnabled(n > 0);
 
@@ -258,7 +259,7 @@ public class AccountSelectDialog extends JDialog {
 		text.setFont(text.getFont().deriveFont(12.5f));
 		p.add(text);
 		JButton pick = new JButton(SharedLocale.tr("accounts.skinPick", nick));
-		pick.setFont(pick.getFont().deriveFont(Font.BOLD, 13f));
+		pick.setFont(Fonts.derive(pick.getFont(), Font.BOLD, 13f));
 		pick.addActionListener(e -> {
 			AccountList all = launcher.getAccounts();
 			int at = localAt(all, nick);
@@ -527,10 +528,10 @@ public class AccountSelectDialog extends JDialog {
 			g.setClip(was);
 			boolean ms = v.getType() == UserType.MICROSOFT;
 			int x = 12 + FACE + 12, right = w - (ms ? 40 : 14) - (over ? BIN - 8 : 0);
-			g.setFont(getFont().deriveFont(Font.BOLD, 15f));
+			g.setFont(Fonts.derive(getFont(), Font.BOLD, 15f));
 			g.setColor(ui("Label.foreground", 0xF4F5F7));
 			g.drawString(fit(g, String.valueOf(v.getUsername()), right - x), x, h / 2 - 2);
-			g.setFont(getFont().deriveFont(Font.PLAIN, 12f));
+			g.setFont(Fonts.derive(getFont(), Font.PLAIN, 12f));
 			g.setColor(ui("Label.disabledForeground", 0xA6ADB7));
 			String kind = ms ? "accounts.kind.ms" : mine.equalsIgnoreCase(v.getUsername()) ? "accounts.kind.gc" : "accounts.kind.local";
 			g.drawString(fit(g, SharedLocale.tr(kind), right - x), x, h / 2 + 15);

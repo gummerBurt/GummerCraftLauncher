@@ -6,6 +6,7 @@
 
 package com.skcraft.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.google.common.util.concurrent.FutureCallback;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -92,15 +93,15 @@ public class ProgressDialog extends JDialog {
     private void initComponents() {
         // 22.12.2026 (гаммер: «Легасі-вікна треба поперероблячти»): велика назва, рядок стану, тонка смужка з відсотком
         Color dim = UIManager.getColor("Label.disabledForeground");
-        head.setFont(head.getFont().deriveFont(Font.BOLD, 17f));
+        head.setFont(Fonts.derive(head.getFont(), Font.BOLD, 17f));
         label.setFont(label.getFont().deriveFont(13f));
-        percent.setFont(percent.getFont().deriveFont(Font.BOLD, 13f));
+        percent.setFont(Fonts.derive(percent.getFont(), Font.BOLD, 13f));
         for (JButton b : new JButton[]{detailsButton, logButton}) {
             b.putClientProperty("JButton.buttonType", "borderless");
             b.setFont(b.getFont().deriveFont(13f));
             if (dim != null) b.setForeground(dim);
         }
-        cancelButton.setFont(cancelButton.getFont().deriveFont(Font.BOLD, 13f));
+        cancelButton.setFont(Fonts.derive(cancelButton.getFont(), Font.BOLD, 13f));
 
         progressBar.setMaximum(1000);
         progressBar.setMinimum(0);

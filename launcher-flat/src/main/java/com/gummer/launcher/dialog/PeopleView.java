@@ -412,6 +412,12 @@ final class PeopleView extends DockView {
 
     // ------------------------------------------------------------------ рядки
 
+    /** Перепитати перед видаленням друга (список і сторінка гравця). */
+    static boolean sureRemove(Component at, String nick) {
+        return JOptionPane.showConfirmDialog(at, tr("friends.removeAsk", nick), tr("friends.remove"),
+                JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE) == JOptionPane.YES_OPTION;
+    }
+
     /** Дія з кнопки: під час неї кнопка сіра, стан прийде сам. */
     private static void act(final JButton b, final java.util.concurrent.Callable<?> work) {
         b.setEnabled(false);
@@ -553,8 +559,7 @@ final class PeopleView extends DockView {
             DockUi.item(m, FunIcon.Kind.SEND, tr("friends.invite"), () -> FriendsPanel.invite(this, BuildShare.launcher, f.nick));
             DockUi.separator(m);
             DockUi.item(m, FunIcon.Kind.TRASH, tr("friends.remove"), () -> {
-                if (JOptionPane.showConfirmDialog(PeopleView.this, tr("friends.removeAsk", f.nick), tr("friends.remove"),
-                        JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE) != JOptionPane.YES_OPTION) return;
+                if (!sureRemove(PeopleView.this, f.nick)) return;
                 CommunityDock.background(() -> Friends.act("remove", "nick", f.nick), r -> {
                 }, CommunityDock::toastError);
             });

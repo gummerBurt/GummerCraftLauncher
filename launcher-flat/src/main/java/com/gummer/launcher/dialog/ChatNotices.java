@@ -43,7 +43,12 @@ public final class ChatNotices {
 
     private static void mention(Community.Message m) {
         if (!NotifyPrefs.on(NotifyPrefs.MENTION)) return;
-        String text = BuildShare.plain(m.text);
+        final String own = BuildShare.plain(m.text);
+        com.gummer.launcher.manage.DescTranslate.wrote(m.lang, own);
+        com.gummer.launcher.look.Say.once(java.util.Collections.singletonList(own), () -> mention(m, com.gummer.launcher.look.Say.now(own, com.gummer.launcher.manage.DescTranslate.TALK)));
+    }
+
+    private static void mention(Community.Message m, String text) {
         if (text.length() > 140) text = text.substring(0, 140) + "…";
         String title = m.replyId > 0 && !Community.mentions(m.text, nickOrEmpty()) ? tr("notify.replyTitle", m.nick) : tr("notify.mentionTitle", m.nick);
         show(FunIcon.Kind.CHAT, title, text, "chat");

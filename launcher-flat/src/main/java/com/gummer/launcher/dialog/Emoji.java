@@ -189,6 +189,12 @@ public final class Emoji {
             protected void processMouseMotionEvent(java.awt.event.MouseEvent e) {
                 if (!Selections.shake(this, e)) super.processMouseMotionEvent(e); // 22.12.2026: рука здригнулась на кліку, це не виділення
             }
+
+            /** 25.12.2026: курсор щойно доданого тексту прокручував «Головну» до себе; прокручує лише виділення мишею. */
+            @Override
+            public void scrollRectToVisible(Rectangle r) {
+                if (isFocusOwner()) super.scrollRectToVisible(r);
+            }
         };
         p.setEditorKit(new EvenKit());
         p.setEditable(false);

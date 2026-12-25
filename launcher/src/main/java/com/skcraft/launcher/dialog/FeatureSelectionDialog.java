@@ -7,6 +7,7 @@
 
 package com.skcraft.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.skcraft.launcher.model.modpack.Feature;
 import com.skcraft.launcher.swing.*;
 import com.skcraft.launcher.util.SharedLocale;
@@ -55,7 +56,7 @@ public class FeatureSelectionDialog extends JDialog {
 
     private void initComponents() {
         // configure install button
-        installButton.setFont(installButton.getFont().deriveFont(Font.BOLD, 15f));
+        installButton.setFont(Fonts.derive(installButton.getFont(), Font.BOLD, 15f));
         getRootPane().setDefaultButton(installButton);
         installButton.setHorizontalTextPosition(SwingConstants.LEFT);
         installButton.setVerticalTextPosition(SwingConstants.CENTER);

@@ -315,6 +315,7 @@ public final class CrashAnalyzer {
             Diagnosis data = horizonModData(console, report, com.gummer.launcher.horizon.HorizonMods.installed(instance.getContentDir()));
             if (data != null) return data;
             if (horizonGlHang(console) || horizonGlCrash(console, report) || horizonGlDriver(console, exitCode)) return new Diagnosis("horizonGl", Action.NONE, null, report != null && report.isFile() ? report : null);
+            if (horizonNoAnswer(console)) return new Diagnosis("horizonDriver", Action.DRIVERS, null, report != null && report.isFile() ? report : null);
             // 15.12.2026 (тікет #436): не виліт, а зависання (після переходу на весь екран), Windows закрила вікно
             if (exitCode == KILLED_HUNG && report == null) return new Diagnosis("horizonHang", Action.NONE, null, null);
             String why = exitCode == 2 ? "2 (option)" : exitCode == 101 ? "101 (panic)" : String.valueOf(exitCode);
@@ -402,6 +403,12 @@ public final class CrashAnalyzer {
         if (twice != null) return withRecent(instance, twice);
         Diagnosis keys = keysScreen(instance, crashText, source);
         if (keys != null) return keys;
+        Diagnosis lacks = friendLacksMod(instance, crashText, source);
+        if (lacks != null) return lacks;
+        Diagnosis badName = badFileName(instance, crashText, source);
+        if (badName != null) return badName;
+        Diagnosis glMod = glCallMod(instance, t, source);
+        if (glMod != null) return withRecent(instance, glMod);
         Diagnosis d = match(t, source, crashText);
         // 11.12.2026 (тікети #347, #348, #352): кеш Fabric; скільки вільно на диску, щоб порадити і місце (кеш
         // недописаний, коли місце закінчилось), але головна кнопка прибирає кеш
@@ -1439,8 +1446,11 @@ public final class CrashAnalyzer {
      * 12.12.2026 (тікет #364): «FileSystemException: C:\...\config\xaerominimap-common.txt -> ...backup0: The process cannot
      * access the file because it is being used by another process» (і українська, і російська Windows). Перший шлях до « -> »
      * або до двокрапки з пробілом перед текстом причини.
+     * <p>
+     * 24.12.2026 (тікет #649, CodeChickenLib на 1.7.10): стара Java пише «FileNotFoundException: asm\\ccl_modular\\dh.txt
+     * (Процесс не может получить доступ к файлу...)», шлях від теки гри. Виходило «Файли гри пошкоджені».
      */
-    static final Pattern FILE_BUSY = Pattern.compile("FileSystemException: ([A-Za-z]:[^\\r\\n]+?)(?: -> [^\\r\\n]+?)?: (?:The process cannot access the file because it is being used by another process"
+    static final Pattern FILE_BUSY = Pattern.compile("(?:FileSystemException: ([A-Za-z]:[^\\r\\n]+?)(?: -> [^\\r\\n]+?)?: |FileNotFoundException: ([^\\r\\n(]+?) \\()(?:The process cannot access the file because it is being used by another process"
             + "|Процес не може отримати доступ до файлу|Процесс не может получить доступ к файлу)");
     /** Forge 1.12: «LoaderExceptionModCrash: Caught exception from ICBM ComputerCraft Addon (icbmcc)». */
     static final Pattern FORGE12_CAUGHT = Pattern.compile("LoaderExceptionModCrash: Caught exception from ([^\\r\\n]+?) \\(([A-Za-z0-9_\\-.]+)\\)");
@@ -1808,7 +1818,7 @@ public final class CrashAnalyzer {
         // мод, який тут ні до чого
         Matcher busy = FILE_BUSY.matcher(crashText != null ? crashText : t);
         if (busy.find()) {
-            String file = busy.group(1).trim();
+            String file = (busy.group(1) != null ? busy.group(1) : busy.group(2)).trim();
             int slash = Math.max(file.lastIndexOf('\\'), file.lastIndexOf('/'));
             return new Diagnosis("fileBusy", Action.NONE, slash >= 0 ? file.substring(slash + 1) : file, source);
         }
@@ -2771,6 +2781,102 @@ public final class CrashAnalyzer {
     static boolean horizonGlDriver(String console, int exitCode) {
         return exitCode == -1073741819 && console != null && console.contains("Horizon renderer: trying OpenGL")
                 && console.contains("(Gl, ");
+    }
+
+    /**
+     * 24.12.2026 (тікет #640, GeForce MX330, драйвер 472.19): Horizon 30 с чекав на драйвер і закрився з кодом 101.
+     * З 22.11.2026 наступний запуск Horizon пробує інший графічний API (Vulkan, далі DirectX 12, далі OpenGL).
+     */
+    static boolean horizonNoAnswer(String console) {
+        return console != null && console.contains("Horizon could not get a graphics device") && console.contains("graphics driver stopped answering");
+    }
+
+    private static final Pattern PAYLOAD_REFUSED = Pattern.compile("Payload ([a-z0-9_.\\-]+):\\S+ may not be sent to the client!");
+
+    /**
+     * 24.12.2026 (тікет #638, NeoForge 1.21.1, EnhancedVisuals): зомбі вдарив друга, у якого цього мода немає, мод надіслав
+     * йому дані, і NeoForge зупинив світ господаря. Було «Гра падає на істоті чи блоці у світі». Лише з самої помилки звіту:
+     * в лозі та сама помилка буває і без вильоту.
+     */
+    static Diagnosis friendLacksMod(Instance instance, String crashText, File source) {
+        if (crashText == null) return null;
+        Matcher m = PAYLOAD_REFUSED.matcher(crashHead(crashText));
+        if (!m.find()) return null;
+        String id = m.group(1);
+        try {
+            for (com.gummer.launcher.manage.InstanceMods.Mod mod : com.gummer.launcher.manage.InstanceMods.list(instance)) {
+                if (!mod.enabled) continue;
+                com.gummer.launcher.manage.ModInfo info = com.gummer.launcher.manage.ModInfo.of(mod.file);
+                if (!info.provides.contains(id)) continue;
+                String name = info.name != null ? info.name : id;
+                return mod.locked ? new Diagnosis("friendLacksMod", Action.NONE, name, source)
+                        : new Diagnosis("friendLacksMod", Action.DISABLE_MOD, name, source, mod.file);
+            }
+        } catch (RuntimeException ignored) {
+            // без назви і кнопки
+        }
+        return new Diagnosis("friendLacksMod", Action.NONE, id, source);
+    }
+
+    private static final Pattern BAD_FILE_NAME = Pattern.compile("ResourceLocationException: Non \\[a-z0-9/\\._-\\] character in path of location: ([a-z0-9_.\\-]+):(\\S+)");
+
+    /**
+     * 24.12.2026 (тікет #642, Forge 1.20.1): у From The Fog є {@code 8bit_Librarian.png} з великою літерою. Гра такі файли
+     * пропускає, але AAA Particles з 2.3.0 дозволяє будь-яку назву, коли питає ModernFix (його кеш ресурсів), а на
+     * {@code .mcmeta} поруч гра перевіряє вже суворо і падає. Без ModernFix файл знову пропускається. Лише коли гра
+     * перелічувала ресурси: погану назву з коду мода видно з його кадру.
+     */
+    static Diagnosis badFileName(Instance instance, String crashText, File source) {
+        if (crashText == null) return null;
+        String head = crashHead(crashText);
+        Matcher m = BAD_FILE_NAME.matcher(head);
+        if (!m.find() || !head.contains("FallbackResourceManager")) return null;
+        String path = m.group(2).endsWith(".mcmeta") ? m.group(2).substring(0, m.group(2).length() - 7) : m.group(2);
+        com.gummer.launcher.manage.InstanceMods.Mod owner = null, fix = null;
+        boolean aaa = false;
+        String ownerName = null;
+        for (com.gummer.launcher.manage.InstanceMods.Mod mod : com.gummer.launcher.manage.InstanceMods.list(instance)) {
+            if (!mod.enabled) continue;
+            com.gummer.launcher.manage.ModInfo info;
+            boolean has = false;
+            try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(mod.file)) {
+                for (String root : new String[]{"assets/", "data/"}) has |= z.getEntry(root + m.group(1) + "/" + path) != null;
+                info = com.gummer.launcher.manage.ModInfo.of(mod.file);
+            } catch (java.io.IOException | RuntimeException e) {
+                continue;
+            }
+            if (has && owner == null) {
+                owner = mod;
+                ownerName = info.name != null ? info.name : m.group(1);
+            }
+            if (info.provides.contains("modernfix")) fix = mod;
+            aaa |= info.provides.contains("aaa_particles");
+        }
+        // 24.12.2026 (тікет #647): файл буває у вкладеному jar чи датапаку, а з цією парою модів причина та сама
+        if (owner == null && fix != null && aaa && !fix.locked) ownerName = m.group(1);
+        else if (owner == null) return null;
+        if (fix != null && aaa && !fix.locked) return new Diagnosis("badFileNameFix", Action.DISABLE_MOD, ownerName, source, fix.file, "ModernFix");
+        return owner.locked ? new Diagnosis("badFileName", Action.NONE, ownerName, source)
+                : new Diagnosis("badFileName", Action.DISABLE_MOD, ownerName, source, owner.file);
+    }
+
+    /**
+     * 24.12.2026 (тікет #635, Intel HD Graphics 4600, Kerria 1.3.0): «FATAL ERROR in native method: ... No context is current
+     * or a function that is not available in the current context was called». Вікно гри вже працювало, а мод викликав функцію
+     * OpenGL, якої ця відеокарта не має. Було «Проблема з драйвером відеокарти». Перший кадр після LWJGL має бути з мода:
+     * сама гра на тому ж місці це справді драйвер ({@link #noGlContext}).
+     */
+    static Diagnosis glCallMod(Instance instance, String t, File source) {
+        int i = t.lastIndexOf("No context is current");
+        if (i < 0 || !windowOpened(t.substring(0, i))) return null;
+        String[] lines = t.substring(i, Math.min(t.length(), i + 4000)).split("\\r?\\n");
+        for (int n = 1; n < lines.length; n++) {
+            String line = lines[n].trim();
+            if (!line.startsWith("at ")) return null;
+            if (line.contains("org.lwjgl.")) continue;
+            return topFrameMod(instance, "---- Minecraft Crash Report ----\n\t" + line + "\n", source);
+        }
+        return null;
     }
 
     private static final Pattern MIXIN_JAVA_LEVEL = Pattern.compile("The requested compatibility level JAVA_[0-9]+ could not be set");

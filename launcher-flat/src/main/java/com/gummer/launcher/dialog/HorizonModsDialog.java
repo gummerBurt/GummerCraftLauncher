@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.gummer.launcher.horizon.Horizon;
 import com.gummer.launcher.horizon.HorizonCompat;
@@ -327,7 +328,7 @@ public final class HorizonModsDialog {
         // поки каталог вантажиться, посередині списку великі крапки з підписом, а не порожнеча
         if (big != null) big.idle(" ");
         big = new com.gummer.launcher.look.Loading.Dots();
-        big.setFont(big.getFont().deriveFont(Font.BOLD, 15f));
+        big.setFont(Fonts.derive(big.getFont(), Font.BOLD, 15f));
         big.setForeground(status.getForeground());
         big.busy(noDots(tr("hmods.loading")));
         // Dots малює крапки одразу після тексту, рахуючи від лівого краю, тож по центру ставимо саму мітку, а не текст у ній
@@ -441,7 +442,7 @@ public final class HorizonModsDialog {
         card.add(icon, "spany 3, aligny top");
 
         JLabel name = new JLabel(p.name + (p.authors.isEmpty() ? "" : "  ·  " + String.join(", ", p.authors)));
-        name.setFont(name.getFont().deriveFont(Font.BOLD, 14f));
+        name.setFont(Fonts.derive(name.getFont(), Font.BOLD, 14f));
         name.setForeground(pal.text);
         card.add(name, "wmin 0");
 

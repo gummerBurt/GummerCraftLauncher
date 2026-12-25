@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.prefs.LauncherPrefs;
@@ -409,7 +410,7 @@ public final class GameOverlay {
         bar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, p.line));
         titleLabel = new JLabel();
         titleLabel.setForeground(p.text);
-        titleLabel.setFont(titleLabel.getFont().deriveFont(Font.BOLD, 13f));
+        titleLabel.setFont(Fonts.derive(titleLabel.getFont(), Font.BOLD, 13f));
         hintLabel = new JLabel();
         hintLabel.setForeground(p.text3);
         hintLabel.setFont(hintLabel.getFont().deriveFont(12f));

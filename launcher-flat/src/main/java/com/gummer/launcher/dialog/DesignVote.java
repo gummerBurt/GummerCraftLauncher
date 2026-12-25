@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.support.SupportService;
 import com.skcraft.launcher.Launcher;
@@ -172,7 +173,7 @@ public final class DesignVote extends JPanel {
 
         Pill() {
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            setFont(UIManager.getFont("Label.font").deriveFont(Font.PLAIN, 12f));
+            setFont(Fonts.derive(UIManager.getFont("Label.font"), Font.PLAIN, 12f));
             addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseEntered(MouseEvent e) {
@@ -279,7 +280,7 @@ public final class DesignVote extends JPanel {
                 g2.draw(heart);
             }
             String text = count < 0 ? "·" : count > 9999 ? (count / 1000) + "k" : String.valueOf(count);
-            g2.setFont(getFont().deriveFont(Font.BOLD));
+            g2.setFont(Fonts.derive(getFont(), Font.BOLD));
             FontMetrics fm = g2.getFontMetrics();
             g2.setColor(liked ? TEXT : DIM);
             g2.drawString(text, 29, (h - fm.getHeight()) / 2 + fm.getAscent());
@@ -333,7 +334,7 @@ public final class DesignVote extends JPanel {
                 g2.fillRoundRect(11 + i * 5, (h - 10) / 2 + (i == 1 ? -2 : i == 2 ? 2 : 0), 4, 10, 2, 2);
             }
             String prefix = tr("design.lookPrefix") + " ";
-            Font plain = getFont(), bold = getFont().deriveFont(Font.BOLD);
+            Font plain = getFont(), bold = Fonts.derive(getFont(), Font.BOLD);
             FontMetrics fp = g2.getFontMetrics(plain), fb = g2.getFontMetrics(bold);
             int ty = (h - fp.getHeight()) / 2 + fp.getAscent();
             int x = 32;

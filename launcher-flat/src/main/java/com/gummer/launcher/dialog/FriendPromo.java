@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.manage.FriendPlay;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.swing.InstanceTableModel;
@@ -231,7 +232,7 @@ public final class FriendPromo {
 
             // текст
             Font base = UIManager.getFont("Label.font");
-            Font big = base.deriveFont(Font.BOLD, 13.5f), small = base.deriveFont(Font.BOLD, 11.5f);
+            Font big = Fonts.derive(base, Font.BOLD, 13.5f), small = Fonts.derive(base, Font.BOLD, 11.5f);
             double ty = cy + d / 2 + (none ? 14 : 16);
             ty = line(g2, tr("friend.sticker.top").toUpperCase(), big, new Color(0x11, 0x11, 0x11), ty, w - 10);
             ty = line(g2, tr("friend.sticker.mid").toUpperCase(), big, new Color(0x11, 0x11, 0x11), ty + 1, w - 10);
@@ -245,9 +246,9 @@ public final class FriendPromo {
                 g2.fill(new java.awt.geom.Rectangle2D.Double(x - 12, by - 2, w + 24, bh + 4));
                 g2.setColor(new Color(0xD8, 0x2A, 0x2A));
                 g2.fill(new java.awt.geom.Rectangle2D.Double(x - 12, by, w + 24, bh));
-                Font tape = base.deriveFont(Font.BOLD, 11f);
+                Font tape = Fonts.derive(base, Font.BOLD, 11f);
                 double ly = line(g2, tr("friend.sticker.none").toUpperCase(), tape, Color.WHITE, by + 13, w + 4);
-                line(g2, tr("friend.sticker.noneVer", version), tape.deriveFont(Font.BOLD, 10.5f), Color.WHITE, ly, w + 4);
+                line(g2, tr("friend.sticker.noneVer", version), Fonts.derive(tape, Font.BOLD, 10.5f), Color.WHITE, ly, w + 4);
                 g2.setTransform(at);
             }
         }

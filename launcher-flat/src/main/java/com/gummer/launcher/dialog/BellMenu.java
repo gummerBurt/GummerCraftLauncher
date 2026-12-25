@@ -3,6 +3,7 @@
  */
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import net.miginfocom.swing.MigLayout;
@@ -61,7 +62,7 @@ final class BellMenu {
 
         JPanel list = new CommunityDock.Rows();
         long seen = Toasts.seenAt();
-        for (int i = 0; i < Math.min(MAX, h.size()); i++) list.add(row(m, h.get(i), h.get(i).at > seen));
+        for (int i = 0; i < Math.min(MAX, h.size()); i++) list.add(row(m, h.get(i), !h.get(i).seen && h.get(i).at > seen));
         if (h.isEmpty()) {
             JPanel none = DockUi.empty(FunIcon.Kind.SUN, tr("notify.historyEmpty"));
             list.add(none);
@@ -102,7 +103,7 @@ final class BellMenu {
         final List<NoteAct.Button> bs = NoteAct.buttons(x.act);
         r.add(FunIcon.label(x.icon, 24), "spany " + (bs.isEmpty() ? 2 : 3) + ", aligny top, gaptop 2");
         JTextArea title = KidUi.said(x.title, 13f, false);
-        title.setFont(title.getFont().deriveFont(Font.BOLD));
+        title.setFont(Fonts.derive(title.getFont(), Font.BOLD));
         title.setSize(W - 120, Short.MAX_VALUE);
         r.add(title, "wmin 0");
         r.add(DockUi.plain(when(x.at), 11f, false, p.text3), "aligny top, gaptop 2, wrap");

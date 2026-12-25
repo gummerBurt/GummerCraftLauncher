@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.look;
 
+import com.gummer.launcher.util.Fonts;
 import com.formdev.flatlaf.ui.FlatOptionPaneUI;
 import net.miginfocom.swing.MigLayout;
 
@@ -174,7 +175,7 @@ public final class DialogSkin extends FlatOptionPaneUI {
             if (!(c instanceof JButton)) continue;
             JButton b = (JButton) c;
             b.setMargin(new Insets(7, 18, 7, 18));
-            b.setFont(b.getFont().deriveFont(Font.BOLD, 13f));
+            b.setFont(Fonts.derive(b.getFont(), Font.BOLD, 13f));
         }
     }
 

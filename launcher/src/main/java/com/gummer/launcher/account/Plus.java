@@ -42,6 +42,7 @@ public final class Plus {
             have = n.path("have").asInt(1);
             text = n.path("text").asText("");
             JsonNode b = n.path("by");
+            com.gummer.launcher.manage.DescTranslate.wrote(b.path("lang").asText(""), text);
             nick = b.path("nick").asText("");
             uuid = b.path("uuid").asText("");
             avatar = b.path("avatar").asText("");

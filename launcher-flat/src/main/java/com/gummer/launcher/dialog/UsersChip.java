@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.i18n.Lang;
 import com.gummer.launcher.server.LauncherUsers;
 import com.skcraft.launcher.Launcher;
@@ -41,7 +42,7 @@ final class UsersChip extends JPanel {
         putClientProperty(com.gummer.launcher.look.UiPlace.WHOLE, Boolean.TRUE); // 18.12.2026: обводка редактора на всю плашку
         // кольори і шрифти як у AccountChip: підпис сірий на 2 pt менший, число біле жирне
         number.setForeground(new Color(235, 235, 235));
-        number.setFont(number.getFont().deriveFont(Font.BOLD));
+        number.setFont(Fonts.derive(number.getFont(), Font.BOLD));
         caption.setForeground(new Color(190, 190, 190));
         caption.setFont(caption.getFont().deriveFont(caption.getFont().getSize2D() - 2f));
         captionFont = caption.getFont();

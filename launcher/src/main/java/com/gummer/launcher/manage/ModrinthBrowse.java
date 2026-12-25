@@ -103,6 +103,11 @@ public final class ModrinthBrowse {
     public static final String[] MOD_CATEGORIES = {"adventure", "decoration", "economy", "equipment", "food",
             "game-mechanics", "library", "magic", "management", "minigame", "mobs", "optimization", "social", "storage",
             "technology", "transportation", "utility", "worldgen"};
+    /** 25.12.2026: ресурспаки і шейдери у «Додати +»; останні у шейдерів це навантаження на ПК, від найлегшого. */
+    public static final String[] RESOURCEPACK_CATEGORIES = {"realistic", "simplistic", "vanilla-like", "themed", "combat",
+            "decoration", "utility", "tweaks", "modded", "16x", "32x", "64x", "128x", "256x"};
+    public static final String[] SHADER_CATEGORIES = {"realistic", "semi-realistic", "vanilla-like", "fantasy", "cartoon",
+            "potato", "low", "medium", "high"};
 
     public enum Kind {
         RESOURCEPACK("resourcepack", "resourcepacks", ".zip"),
@@ -1090,6 +1095,43 @@ public final class ModrinthBrowse {
             if (pv.loader() != null && pv.game() != null) out.add(pv);
         }
         MOD_VERSIONS.put(projectId, new Object[]{System.currentTimeMillis(), out});
+        return out;
+    }
+
+    /**
+     * 25.12.2026: версії ресурспака чи шейдера з файлом свого виду, від новішої: з них видно, у які збірки його можна
+     * поставити. Сам вибір файлу під збірку робить {@link #install}.
+     */
+    public static List<PackVersion> fileVersions(Kind kind, String projectId) throws IOException, InterruptedException {
+        if (projectId == null || !projectId.matches("[A-Za-z0-9]+")) throw new IOException("Bad project id");
+        String key = kind + "|" + projectId;
+        Object[] hit = MOD_VERSIONS.get(key);
+        if (hit != null && System.currentTimeMillis() - (Long) hit[0] < PAGE_TTL) {
+            @SuppressWarnings("unchecked") List<PackVersion> cached = (List<PackVersion>) hit[1];
+            return cached;
+        }
+        List<PackVersion> out = fileVersions(kind, getJson(API + "project/" + projectId + "/version"));
+        MOD_VERSIONS.put(key, new Object[]{System.currentTimeMillis(), out});
+        return out;
+    }
+
+    static List<PackVersion> fileVersions(Kind kind, JsonNode versions) {
+        List<PackVersion> out = new ArrayList<PackVersion>();
+        for (JsonNode v : versions) {
+            boolean file = false;
+            for (JsonNode f : v.path("files")) file |= f.path("filename").asText("").toLowerCase(Locale.ROOT).endsWith(kind.extension);
+            PackVersion pv = new PackVersion();
+            for (JsonNode l : v.path("loaders")) pv.loaders.add(l.asText().toLowerCase(Locale.ROOT));
+            // шейдер лише для Iris чи OptiFine (ванільні «core shaders» і Canvas лаунчер у теку шейдерів не ставить)
+            if (!file || kind == Kind.SHADER && !pv.loaders.contains("iris") && !pv.loaders.contains("optifine")) continue;
+            pv.id = v.path("id").asText(null);
+            pv.number = v.path("version_number").asText("?");
+            pv.name = v.path("name").asText(pv.number);
+            pv.type = v.path("version_type").asText("release");
+            pv.date = v.path("date_published").asText("");
+            for (JsonNode g : v.path("game_versions")) pv.games.add(g.asText());
+            out.add(pv);
+        }
         return out;
     }
 

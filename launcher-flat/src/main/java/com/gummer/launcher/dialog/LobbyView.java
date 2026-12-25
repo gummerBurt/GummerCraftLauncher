@@ -111,6 +111,7 @@ final class LobbyView extends DockView {
     }
 
     private void page(String id) {
+        Toasts.visited("lobby:" + id);
         if (page != null) {
             if (page.id.equals(id)) {
                 page.load();
@@ -235,6 +236,12 @@ final class LobbyView extends DockView {
         String tab = tabs.selected();
         Friends.State s = Friends.state();
         boolean in = ServerAccount.saved() != null, has = ready();
+        if (in && has) {
+            List<String> said = new ArrayList<String>();
+            for (Lobby.World w : PAST.equals(tab) ? past : MINE.equals(tab) ? open.mine : open.friends) if (!w.mine) said.addAll(com.gummer.launcher.look.Say.titles(w.title));
+            if (!PAST.equals(tab) && !MINE.equals(tab)) for (Lobby.World w : open.all) if (!w.mine) said.addAll(com.gummer.launcher.look.Say.titles(w.title));
+            if (!com.gummer.launcher.look.Say.ready(said, com.gummer.launcher.manage.DescTranslate.POST, 2500, this::build)) return;
+        }
         long want = in && s != null ? Math.max(0, s.wantUntil - s.now) : 0;
         String k = !in ? "login" : tab + (has ? PAST.equals(tab) ? mark(past) : MINE.equals(tab) ? mark(open.mine) : mark(open.friends) + "/" + mark(open.all) : "wait" + failed) + (want + 59) / 60 + (Friends.myWorld() != null) + cards();
         if (k.equals(shown)) return;
@@ -332,6 +339,11 @@ final class LobbyView extends DockView {
         return s.isEmpty() ? s : s.substring(0, 1).toLowerCase(java.util.Locale.ROOT) + s.substring(1);
     }
 
+    /** Назва лоббі для показу. */
+    static String name(Lobby.World w) {
+        return w.title.isEmpty() ? "Minecraft" : com.gummer.launcher.look.Say.title(w.title, w.mine);
+    }
+
     static String about(Lobby.World w) {
         StringBuilder sb = new StringBuilder(w.mc.isEmpty() ? "Minecraft" : "Minecraft " + w.mc);
         if (!w.loader.isEmpty()) sb.append(" · ").append(BuildShare.cap(w.loader));
@@ -350,7 +362,7 @@ final class LobbyView extends DockView {
             DockUi.Row r = new DockUi.Row(new MigLayout("insets 10 14 10 12, gap 12 0, fillx, hidemode 3", "[][0:0:,grow,fill][]", "[]1[]1[]"), go);
             AccountUi.Face face = new AccountUi.Face(new AccountUi.Avatar(w.by.nick, 40, null, false, w.by.uuid, w.by.avatar), () -> PlayerCard.open(CommunityDock.mainWindow(), w.by.nick));
             r.add(face, "spany 3, " + face.at());
-            r.add(DockUi.plain(w.title.isEmpty() ? "Minecraft" : w.title, 14f, true, p.text), "wmin 0");
+            r.add(DockUi.plain(name(w), 14f, true, p.text), "wmin 0");
             JButton b = null;
             if (w.live && !w.mine && !w.closed) {
                 b = LookUi.primary(new JButton(tr("community.lobby.join")));
@@ -374,7 +386,7 @@ final class LobbyView extends DockView {
             }
             if (w.hidden) st.append(" · ").append(tr("community.lobby.hidden"));
             r.add(AccountUi.status(st.toString(), w.live && !w.closed), "wmin 0");
-            r.setToolTipText(w.title + ", " + st);
+            r.setToolTipText(name(w) + ", " + st);
             add(r);
         }
 

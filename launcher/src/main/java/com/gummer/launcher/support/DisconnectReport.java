@@ -310,6 +310,27 @@ public final class DisconnectReport {
         return new DisconnectReport("disconnect", nick, srv.contains("staldayz") ? "staldayz" : "", System.currentTimeMillis(), srv, "", why, "log");
     }
 
+    /**
+     * 24.12.2026 (тікет #650): лобі відмовило «Tornado_63», бо зареєстровано «tornado_63», а гра показала лише
+     * «Internal Exception: java.io.IOException», і вікна про нік не було. Лаунчер знає нік свого акаунта так, як його
+     * зареєстровано ({@code saved}), тож видно і без тексту сервера. Лише мережа GummerCraft: там AuthMe таке не пускає
+     * ніколи. Повертає {правильний нік, нік гравця} або null.
+     */
+    public static String[] savedCase(String address, String saved, String nick) {
+        if (address == null || saved == null || nick == null || saved.equals(nick) || !saved.equalsIgnoreCase(nick)) return null;
+        String h = norm(address);
+        int colon = h.lastIndexOf(':');
+        if (colon > 0) h = h.substring(0, colon);
+        return h.equals("gummercraft.fun") || h.endsWith(".gummercraft.fun") ? new String[]{saved, nick} : null;
+    }
+
+    /** {@link #savedCase} для останнього підключення в новому шматку логу або null. */
+    public static DisconnectReport savedCaseInLog(String logChunk, String saved, String nick) {
+        String to = logChunk == null ? null : lastConnected(logChunk);
+        if (savedCase(to, saved, nick) == null) return null;
+        return new DisconnectReport("disconnect", nick, "", System.currentTimeMillis(), to, "", "", "log");
+    }
+
     static String[] wrongCaseNick(String text) {
         if (text == null) return null;
         java.util.regex.Matcher m = WRONG_CASE.matcher(text);

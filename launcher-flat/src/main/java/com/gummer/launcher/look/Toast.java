@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.look;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.popup.Notification;
 
 import javax.swing.*;
@@ -102,7 +103,7 @@ public final class Toast extends JComponent {
         text.setOpaque(false);
         text.setBorder(null);
         text.setForeground(p.text);
-        text.setFont(UIManager.getFont("Label.font").deriveFont(title == null ? Font.BOLD : Font.PLAIN, 13.5f));
+        text.setFont(Fonts.derive(UIManager.getFont("Label.font"), title == null ? Font.BOLD : Font.PLAIN, 13.5f));
         add(text);
         MouseAdapter m = new MouseAdapter() {
             @Override
@@ -273,7 +274,7 @@ public final class Toast extends JComponent {
     }
 
     private Font titleFont() {
-        return UIManager.getFont("Label.font").deriveFont(Font.BOLD, 13.5f);
+        return Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, 13.5f);
     }
 
     private void doLayoutInside() {

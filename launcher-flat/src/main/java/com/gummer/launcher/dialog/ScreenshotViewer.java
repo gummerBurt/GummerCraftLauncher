@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.DevicePixels;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
@@ -164,7 +165,7 @@ final class ScreenshotViewer {
         JPanel foot = new JPanel(new MigLayout("insets 10 16 12 16, gap 10, fillx", "[][grow,fill][][][][]", "[34!]"));
         foot.setOpaque(false);
         count.setForeground(pal.text);
-        count.setFont(count.getFont().deriveFont(Font.BOLD, 14f));
+        count.setFont(Fonts.derive(count.getFont(), Font.BOLD, 14f));
         name.setForeground(pal.text3);
         JButton folder = KidUi.iconButton(LookUi.secondary(new JButton(tr("manage.shots.reveal"))), FunIcon.Kind.FOLDER);
         JButton close = LookUi.primary(new JButton(tr("manage.close")));

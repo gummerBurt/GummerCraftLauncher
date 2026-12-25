@@ -3,6 +3,7 @@
  */
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.ServerAccount;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.prefs.LauncherPrefs;
@@ -62,6 +63,8 @@ public final class Toasts {
         final Runnable click;
         /** 22.12.2026: куди веде («dm:нік», «pub:номер», {@link NoteAct}); живе і після перезапуску лаунчера. */
         final String act;
+        /** 24.12.2026: те, про що воно, гравець вже відкрив чи відповів: без цифри і без підсвітки. */
+        boolean seen;
 
         Note(FunIcon.Kind icon, String title, String text, long at, Runnable click, String act) {
             this.icon = icon;
@@ -102,8 +105,45 @@ public final class Toasts {
         readHistory();
         long seen = seenAt();
         int n = 0;
-        for (Note x : history) if (x.at > seen) n++;
+        for (Note x : history) if (!x.seen && x.at > seen) n++;
         return n;
+    }
+
+    /*
+     * 24.12.2026 (гаммер: «якщо я вже переглянув те через що прийшло сповіщення (додав друга скажімо) то видаляй цифру про
+     * таке сповіщення і позначай його переглянутим»): цифра зникала, лише коли відкрити сам дзвіночок. Тепер і тоді, коли
+     * гравець клацнув по картці, відповів кнопкою, відкрив те саме місце інакше чи відповідати вже нема на що.
+     */
+    /** Ці сповіщення переглянуто. */
+    static synchronized void seen(java.util.function.Predicate<Note> which) {
+        readHistory();
+        long old = seenAt();
+        boolean any = false;
+        for (Note x : history) {
+            if (x.seen || x.at <= old || !which.test(x)) continue;
+            x.seen = any = true;
+        }
+        if (!any) return;
+        save();
+        fire();
+    }
+
+    /** Відкрито місце, куди ведуть сповіщення {@code act} (лайки до публікації ведуть туди ж, куди коментарі). */
+    static void visited(String act) {
+        seen(x -> act.equalsIgnoreCase(x.act) || ("likes:" + act).equalsIgnoreCase(x.act));
+    }
+
+    private static final String NOTE = "gc.note";
+
+    private static void seen(JWindow w) {
+        Object n = w == null ? null : w.getRootPane().getClientProperty(NOTE);
+        if (n != null) seen(x -> x == n);
+    }
+
+    /** Відповідати вже нема на що: картку прибрати, сповіщення переглянуто. */
+    static void settled(JWindow w) {
+        seen(w);
+        close(w);
     }
 
     /** Коли історію переглядали востаннє: новіше підсвічується. */
@@ -138,7 +178,7 @@ public final class Toasts {
         remember(icon, title, text, click, null);
     }
 
-    static synchronized void remember(FunIcon.Kind icon, String title, String text, Runnable click, String act) {
+    static synchronized Note remember(FunIcon.Kind icon, String title, String text, Runnable click, String act) {
         readHistory();
         // те саме місце ще раз (три повідомлення від одного друга): один рядок з останнім текстом
         if (act != null && NoteAct.single(act)) {
@@ -146,17 +186,20 @@ public final class Toasts {
             boolean sameTitle = act.startsWith("lobby:");
             for (int i = history.size() - 1; i >= 0; i--) if (act.equals(history.get(i).act) && (!sameTitle || title.equals(history.get(i).title))) history.remove(i);
         }
-        history.add(0, new Note(icon, title, text, System.currentTimeMillis(), click, act));
+        Note n = new Note(icon, title, text, System.currentTimeMillis(), click, act);
+        n.seen = NoteAct.onScreen(n.act);
+        history.add(0, n);
         while (history.size() > HISTORY_MAX) history.remove(history.size() - 1);
         save();
         fire();
+        return n;
     }
 
     private static void save() {
         try {
             com.fasterxml.jackson.databind.ObjectMapper m = new com.fasterxml.jackson.databind.ObjectMapper();
             com.fasterxml.jackson.databind.node.ArrayNode a = m.createArrayNode();
-            for (Note x : history) a.addObject().put("i", x.icon.name()).put("t", x.title).put("x", x.text).put("at", x.at).put("a", x.act);
+            for (Note x : history) a.addObject().put("i", x.icon.name()).put("t", x.title).put("x", x.text).put("at", x.at).put("a", x.act).put("s", x.seen);
             LauncherPrefs.set(ServerAccount.own(HISTORY), m.writeValueAsString(a));
         } catch (Exception e) {
             log.log(Level.INFO, "notify history", e);
@@ -208,13 +251,28 @@ public final class Toasts {
     }
 
     static JWindow news(FunIcon.Kind icon, String title, String text, int ms, String act, String[] buttons, IntConsumer onButton) {
+        return news(icon, title, text, ms, act, () -> NoteAct.open(act), buttons, onButton, true);
+    }
+
+    /** Те саме, а клік робить своє ({@code act} каже, де це переглянути). */
+    static JWindow news(FunIcon.Kind icon, String title, String text, String act, Runnable onClick) {
+        return news(icon, title, text, 8000, act, onClick, null, null, true);
+    }
+
+    /** {@link #quiet(FunIcon.Kind, String, String, Runnable)} з дією {@link NoteAct}. */
+    static JWindow quietNews(FunIcon.Kind icon, String title, String text, String act) {
+        return news(icon, title, text, 12000, act, () -> NoteAct.open(act), null, null, false);
+    }
+
+    private static JWindow news(FunIcon.Kind icon, String title, String text, int ms, String act, Runnable onClick, String[] buttons, IntConsumer onButton,
+                                boolean sound) {
         if (!SwingUtilities.isEventDispatchThread()) {
-            SwingUtilities.invokeLater(() -> news(icon, title, text, ms, act, buttons, onButton));
+            SwingUtilities.invokeLater(() -> news(icon, title, text, ms, act, onClick, buttons, onButton, sound));
             return null;
         }
         nextAct = act;
         try {
-            return show(icon, title, text, ms, () -> NoteAct.open(act), buttons, onButton, true);
+            return show(icon, title, text, ms, onClick, buttons, onButton, sound);
         } finally {
             nextAct = null;
         }
@@ -234,7 +292,9 @@ public final class Toasts {
                 } catch (IllegalArgumentException e) {
                     k = FunIcon.Kind.CHAT;
                 }
-                history.add(new Note(k, n.path("t").asText(""), n.path("x").asText(""), n.path("at").asLong(0), null, n.path("a").asText("")));
+                Note x = new Note(k, n.path("t").asText(""), n.path("x").asText(""), n.path("at").asLong(0), null, n.path("a").asText(""));
+                x.seen = n.path("s").asBoolean(false);
+                history.add(x);
             }
         } catch (Exception e) {
             log.log(Level.INFO, "notify history", e);
@@ -281,10 +341,11 @@ public final class Toasts {
         }
         // 21.12.2026: історія і «Не турбувати» (помилки дій не зберігаються, відповіді на щойно натиснуту кнопку тихі)
         boolean support = title != null && title.equals(com.skcraft.launcher.util.SharedLocale.tr("notify.supportTitle"));
-        if (icon != FunIcon.Kind.CONFUSED && !mine) remember(icon, title, text, onClick, nextAct);
-        if (dnd() && !mine && !support && buttons == null && icon != FunIcon.Kind.CONFUSED) return new JWindow(); // не показується
-        LookTheme.Palette p = LookTheme.palette();
+        Note note = icon != FunIcon.Kind.CONFUSED && !mine ? remember(icon, title, text, onClick, nextAct) : null;
         final JWindow w = new JWindow();
+        w.getRootPane().putClientProperty(NOTE, note);
+        if (dnd() && !mine && !support && buttons == null && icon != FunIcon.Kind.CONFUSED) return w; // не показується
+        LookTheme.Palette p = LookTheme.palette();
         w.setType(Window.Type.POPUP); // без кнопки на панелі задач
         w.setAlwaysOnTop(true);
         w.setFocusableWindowState(false);
@@ -298,30 +359,40 @@ public final class Toasts {
             }
         };
         card.setOpaque(false);
-        card.add(FunIcon.label(icon, 40), "spany " + (buttons == null ? 2 : 3) + ", aligny top");
-        JTextArea headArea = wrapped(title, p.text, Font.BOLD, 14f), bodyArea = wrapped(text == null ? "" : text, p.text2, Font.PLAIN, 12.5f);
-        card.add(headArea, "w " + TEXT_W + "!");
-        card.add(bodyArea, "w " + TEXT_W + "!");
+        JPanel row = buttons == null ? null : new JPanel();
+        boolean wide = false; // кнопки ширші за колонку тексту
         if (buttons != null) {
-            JPanel row = new JPanel(new MigLayout("insets 6 0 0 0, gap 8", "", ""));
             row.setOpaque(false);
+            List<JButton> all = new ArrayList<JButton>();
+            int need = 0;
             for (int i = 0; i < buttons.length; i++) {
                 final int k = i;
                 JButton b = i == 0 ? com.gummer.launcher.look.LookUi.primary(new JButton(buttons[i])) : com.gummer.launcher.look.LookUi.secondary(new JButton(buttons[i]));
                 b.setFocusable(false);
                 b.addActionListener(e -> {
-                    close(w);
+                    settled(w);
                     if (onButton != null) onButton.accept(k);
                 });
-                row.add(b, "h 32!");
+                all.add(b);
+                need += b.getPreferredSize().width + (i > 0 ? 8 : 0);
             }
-            card.add(row, "wmin 0");
+            // 25.12.2026 (Vemchik: «Не показува»): «Переглянути» і «Не показувати» разом ширші за текст, і край другої обрізало.
+            // Тоді ряд займає і місце під значком, а якщо і цього мало, кнопки стають одна під одною
+            wide = need > TEXT_W;
+            boolean column = need > TEXT_W + ICON_W;
+            row.setLayout(new MigLayout("insets 6 0 0 0, gap 8" + (column ? ", wrap 1" : ""), wide ? "[grow,fill]" : "", ""));
+            for (JButton b : all) row.add(b, "h 32!" + (column ? ", wmax " + (TEXT_W + ICON_W) : ""));
         }
+        card.add(FunIcon.label(icon, 40), "spany " + (buttons == null || wide ? 2 : 3) + ", aligny top");
+        JTextArea headArea = wrapped(title, p.text, Font.BOLD, 14f), bodyArea = wrapped(text == null ? "" : text, p.text2, Font.PLAIN, 12.5f);
+        card.add(headArea, "w " + TEXT_W + "!");
+        card.add(bodyArea, "w " + TEXT_W + "!");
+        if (buttons != null) card.add(row, wide ? "span 2, growx, wmin 0" : "wmin 0");
         MouseAdapter click = new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
                 if (buttons != null) return; // з кнопками клік по картці нічого не робить
-                close(w);
+                settled(w);
                 if (onClick != null) onClick.run();
             }
         };
@@ -331,7 +402,6 @@ public final class Toasts {
             c.setCursor(cur);
         }
         w.setContentPane(Emoji.host(card)); // 21.12.2026: кольорові емодзі в тексті сповіщення
-        w.pack();
         // 23.12.2026 (гаммер: «зелена обводка обривається»): форма вікна ріже кути сходинками прямо по рамці.
         // Прозоре вікно лишає їх гладкими, форма лише там, де прозорих вікон немає
         boolean clear = false;
@@ -340,12 +410,23 @@ public final class Toasts {
                 w.getRootPane().putClientProperty("Window.shadow", Boolean.FALSE); // Mac: без тіні навколо прозорого вікна
                 w.getRootPane().setOpaque(false);
                 ((JComponent) w.getContentPane()).setOpaque(false);
-                w.setBackground(new Color(0, 0, 0, 0));
+                // 25.12.2026 (Vemchik, Linux: білі куточки): фон до pack(), бо інакше Java на Linux створює вікно з білим,
+                // і прозорий в усіх шарах: ним Swing стирає місце перед малюванням
+                Color none = new Color(0, 0, 0, 0);
+                w.setBackground(none);
+                w.getRootPane().setBackground(none);
+                w.getContentPane().setBackground(none);
                 clear = true;
             }
         } catch (RuntimeException ignored) {
             // нижче: форма
         }
+        if (!clear) { // без прозорості куточки кольору картки, а не білі
+            w.setBackground(p.surface);
+            w.getRootPane().setBackground(p.surface);
+            w.getRootPane().setOpaque(true);
+        }
+        w.pack();
         try {
             if (!clear) w.setShape(new RoundRectangle2D.Double(0, 0, w.getWidth(), w.getHeight(), 18, 18));
         } catch (RuntimeException ignored) {
@@ -399,6 +480,8 @@ public final class Toasts {
     }
 
     static final int TEXT_W = WIDTH - 90;
+    /** Значок картки з проміжком: 40 + 12. */
+    private static final int ICON_W = 52;
 
     /** Текст з перенесенням рядків по словах (JLabel з html у вузькій колонці обрізав рядок). */
     private static JTextArea wrapped(String s, Color color, int style, float size) {
@@ -412,7 +495,7 @@ public final class Toasts {
         // перенесення (до ~7%), і рядок, що за розрахунком ледве влазить, вилазив за край картки («лаунчер» обрізано)
         a.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 16));
         a.setForeground(color);
-        a.setFont(UIManager.getFont("Label.font").deriveFont(style, size));
+        a.setFont(Fonts.derive(UIManager.getFont("Label.font"), style, size));
         a.setSize(TEXT_W, Short.MAX_VALUE); // щоб висота порахувалась під цю ширину ще до pack
         return a;
     }

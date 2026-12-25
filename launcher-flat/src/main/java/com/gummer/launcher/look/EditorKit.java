@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.look;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.dialog.FunIcon;
 
 import javax.swing.*;
@@ -83,7 +84,7 @@ public final class EditorKit {
         }
         if (!(c instanceof JMenuItem)) return; // рядки з кольорами та інші свої панелі лишаються як є
         JMenuItem i = (JMenuItem) c;
-        i.setFont(i.getFont().deriveFont(Font.BOLD, 13.5f));
+        i.setFont(Fonts.derive(i.getFont(), Font.BOLD, 13.5f));
         i.setIconTextGap(10);
         i.setMargin(new Insets(6, 8, 6, 16));
         i.setBackground(MENU_BG);
@@ -214,13 +215,13 @@ public final class EditorKit {
     private static Font keyFont(Component c) {
         Font f = c != null ? c.getFont() : null;
         if (f == null) f = UIManager.getFont("Label.font");
-        return f.deriveFont(Font.BOLD, 12f);
+        return Fonts.derive(f, Font.BOLD, 12f);
     }
 
     private static Font whatFont(Component c) {
         Font f = c != null ? c.getFont() : null;
         if (f == null) f = UIManager.getFont("Label.font");
-        return f.deriveFont(Font.PLAIN, 12.5f);
+        return Fonts.derive(f, Font.PLAIN, 12.5f);
     }
 
     private static final int CAP_H = 22, GAP = 14;

@@ -69,7 +69,7 @@ final class GrantDialog {
         for (String slot : Wardrobe.GROUPS) {
             JPanel r = new JPanel(new MigLayout("insets 0, gap 7 8, wrap 7", "", ""));
             r.setOpaque(false);
-            for (Cosmetics.Item i : g.items) if (Wardrobe.in(slot, i)) r.add(tile(g, i.slot, i.id));
+            for (Cosmetics.Item i : g.items) if (Wardrobe.in(slot, i) && i.fits(nick)) r.add(tile(g, i.slot, i.id));
             if (r.getComponentCount() == 0) continue;
             all.add(DockUi.plain(tr("cos.slot." + slot), 14.5f, true, p.text), "gaptop 6");
             all.add(r);

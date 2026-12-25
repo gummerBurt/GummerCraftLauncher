@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.account.Cosmetics;
 import com.gummer.launcher.account.ServerAccount;
@@ -158,7 +159,9 @@ final class Wardrobe {
     static void open(Window owner) {
         ServerAccount.Login me = ServerAccount.saved();
         Cosmetics.Mine m = Cosmetics.mineNow();
-        if (me == null || m == null || DockUi.raise(tr("cos.title"))) return;
+        if (me == null || m == null) return;
+        Toasts.visited("cos");
+        if (DockUi.raise(tr("cos.title"))) return;
         new Wardrobe(owner, me.nick, m);
     }
 
@@ -304,7 +307,7 @@ final class Wardrobe {
             Trinkets.hat(g, hat, f, (h - 96) / 2, 96, this);
             Color nc = Trinkets.nick(worn(Cosmetics.NICK));
             g.setColor(nc == null ? p.text : nc);
-            g.setFont(UIManager.getFont("Label.font").deriveFont(Font.BOLD, 20f));
+            g.setFont(Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, 20f));
             g.drawString(nick, tx, 64);
             String say = tr("cos.sample");
             g.setFont(UIManager.getFont("Label.font").deriveFont(13.5f));
@@ -399,7 +402,7 @@ final class Wardrobe {
                     on() || test ? p.accentText : shut || item == null ? p.line : p.text3, on() || test ? 2 : 1);
             if (item != null) faded(g, shut && !test && !hover ? .6f : 1f, w, h, b -> picture(b, slot, item.id, nick, cx, 10, w, shut && !hover ? null : this));
             g.setColor(on() ? p.text : shut ? p.text3 : p.text2);
-            g.setFont(UIManager.getFont("Label.font").deriveFont(on() ? Font.BOLD : Font.PLAIN, 11.5f));
+            g.setFont(Fonts.derive(UIManager.getFont("Label.font"), on() ? Font.BOLD : Font.PLAIN, 11.5f));
             FontMetrics fm = g.getFontMetrics();
             if (item == null) { // 23.12.2026: «Без прикрас» жирним в один рядок торкалось країв плитки
                 String[] ws = name().split(" ");
@@ -407,9 +410,12 @@ final class Wardrobe {
                 g.dispose();
                 return;
             }
+            // 25.12.2026: «Синій вогонь» жирним не вміщався: спершу трохи менший шрифт, а вже потім три крапки
+            for (float f = 11f; f >= 10f && fm.stringWidth(name()) > w - 8; f -= .5f) fm = g.getFontMetrics(g.getFont().deriveFont(f));
+            g.setFont(fm.getFont());
             String t = HubView.cut(name(), fm, w - 8);
             g.drawString(t, cx - fm.stringWidth(t) / 2, shut && item.price > 0 && item.sale ? h - 21 : h - 12);
-            if (shut && item.price > 0 && item.sale) price(g, cx, h - 7, item.full, item.price, p.text2);
+            if (shut && item.price > 0 && item.sale) price(g, cx, h - 7, w - 12, item.full, item.price, p.text2);
             else if (shut) lock(g, cx, 34);
             else if (on() && item != null) mark(g, w - 13, 13);
             g.dispose();
@@ -417,11 +423,11 @@ final class Wardrobe {
     }
 
     /** Ціна з маленьким замком під назвою недоступної прикраси; саму прикрасу видно повністю. {@code y}: базова лінія. */
-    private static void price(Graphics2D g, int cx, int y, int full, int price, Color c) {
+    static void price(Graphics2D g, int cx, int y, int room, int full, int price, Color c) {
         String text = tr("cos.uah", price);
-        Font f = UIManager.getFont("Label.font").deriveFont(Font.BOLD, 11.5f);
+        Font f = Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, 11.5f);
         if (full > price) { // 24.12.2026: знижка: замість замка стара ціна
-            Sale.prices(g, full, text, cx, y, f, c, Sale.RED_HOVER);
+            Sale.prices(g, full, text, cx, y, room, f, c, Sale.RED_HOVER);
             return;
         }
         g.setFont(f);
@@ -440,7 +446,7 @@ final class Wardrobe {
     }
 
     /** Замок посередині недоступної плитки. */
-    private static void lock(Graphics2D g, int cx, int cy) {
+    static void lock(Graphics2D g, int cx, int cy) {
         g.setColor(new Color(0, 0, 0, 150));
         g.fillOval(cx - 15, cy - 15, 30, 30);
         g.setColor(Color.WHITE);
@@ -452,7 +458,7 @@ final class Wardrobe {
     }
 
     /** Вдягнуто: зелений кружечок з галочкою. */
-    private static void mark(Graphics2D g, int cx, int cy) {
+    static void mark(Graphics2D g, int cx, int cy) {
         g.setColor(LookTheme.palette().accent);
         g.fillOval(cx - 8, cy - 8, 16, 16);
         g.setColor(Color.WHITE);
@@ -574,7 +580,7 @@ final class Wardrobe {
                 break;
             case Cosmetics.NICK:
                 g.setColor(Trinkets.nick(id));
-                g.setFont(UIManager.getFont("Label.font").deriveFont(Font.BOLD, 24f));
+                g.setFont(Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, 24f));
                 FontMetrics fm = g.getFontMetrics();
                 g.drawString("Aa", cx - fm.stringWidth("Aa") / 2, y + 33);
                 break;

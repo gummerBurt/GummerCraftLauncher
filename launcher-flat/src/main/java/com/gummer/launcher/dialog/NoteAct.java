@@ -52,6 +52,64 @@ final class NoteAct {
         return "dm".equals(k) || "req".equals(k) || "party".equals(k) || "chat".equals(k) || "ask".equals(k) || "likes".equals(k) || "want".equals(k) || "lobby".equals(k);
     }
 
+    /** Розділ, де видно все, про що такі сповіщення; null: у них своя сторінка чи вікно. */
+    private static CommunityDock.Section section(String kind) {
+        switch (kind) {
+            case "req":
+            case "people":
+            case "want":
+            case "calls":
+            case "world":
+                return CommunityDock.Section.PEOPLE;
+            case "party":
+            case "ask":
+                return CommunityDock.Section.PARTY;
+            case "chat":
+                return CommunityDock.Section.CHAT;
+            case "news":
+                return CommunityDock.Section.NEWS;
+            default:
+                return null;
+        }
+    }
+
+    /** 24.12.2026: розділ, куди веде сповіщення, зараз перед очима. */
+    static boolean onScreen(String act) {
+        CommunityDock.Section s = section(kind(act));
+        return s != null && CommunityDock.looking(s);
+    }
+
+    /** Розділ відкрито чи вікно знову перед очима: сповіщення про нього переглянуто. */
+    static void look() {
+        Toasts.seen(x -> onScreen(x.act));
+    }
+
+    /** Стан друзів змінився: про прочитане, прийняте і скасоване сповіщати вже нема про що. */
+    static void settle(Friends.State s) {
+        Toasts.seen(x -> onScreen(x.act) || over(x.act, s));
+    }
+
+    static boolean over(String act, Friends.State s) {
+        String r = ref(act);
+        switch (kind(act)) {
+            case "dm":
+                if (r.isEmpty()) return s.unreadMessages() == 0;
+                for (Friends.Friend f : s.talks()) if (f.nick.equalsIgnoreCase(r)) return f.unread == 0;
+                return false;
+            case "req":
+                for (Friends.Request q : s.incoming) if (q.nick.equalsIgnoreCase(r)) return false;
+                return true;
+            case "people":
+                return s.incoming.isEmpty() && s.pendingInvites() == 0 && s.unreadMessages() == 0;
+            case "party":
+                if (r.isEmpty()) return s.lfgAsks.isEmpty();
+                for (Party.Call c : s.partyIn) if (String.valueOf(c.id).equals(r)) return false;
+                return s.party(r) == null;
+            default:
+                return false;
+        }
+    }
+
     static void open(String act) {
         String r = ref(act);
         switch (kind(act)) {
@@ -62,6 +120,10 @@ final class NoteAct {
             case "people":
             case "want":
                 CommunityDock.openSection(CommunityDock.Section.PEOPLE);
+                break;
+            case "calls":
+            case "world":
+                CommunityDock.openCalls();
                 break;
             case "party":
                 PartyView.open(r.isEmpty() ? null : r);
@@ -121,6 +183,7 @@ final class NoteAct {
         List<Button> out = new ArrayList<Button>();
         switch (kind(act)) {
             case "":
+            case "world": // клік одразу заходить у світ друга
                 return Collections.emptyList();
             case "req":
                 if (s != null) for (Friends.Request q : s.incoming) if (q.nick.equalsIgnoreCase(r)) {
@@ -144,7 +207,7 @@ final class NoteAct {
                 }
                 return out;
             case "dm":
-                out.add(new Button(tr("notify.act.reply"), true, () -> open(act)));
+                out.add(r.isEmpty() ? new Button(tr("notify.act.open"), false, () -> open(act)) : new Button(tr("notify.act.reply"), true, () -> open(act)));
                 return out;
             default:
                 out.add(new Button(tr("notify.act.open"), false, () -> open(act)));

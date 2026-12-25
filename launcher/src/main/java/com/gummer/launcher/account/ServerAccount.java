@@ -380,10 +380,12 @@ public final class ServerAccount {
      * state, add, answer, cancel, remove, bye. Див. {@link Friends}.
      */
     public JsonNode social(Login login, String action, int timeoutMs, String... kv) throws IOException {
-        String[] all = new String[kv.length + 2];
+        String[] all = new String[kv.length + 4];
         all[0] = "token";
         all[1] = login.token;
-        System.arraycopy(kv, 0, all, 2, kv.length);
+        all[2] = "ui_lang"; // 25.12.2026: якою мовою лаунчер автора, щоб чужий лаунчер знав, чи перекладати його слова
+        all[3] = com.gummer.launcher.manage.DescTranslate.ukrainian() ? "uk" : "en";
+        System.arraycopy(kv, 0, all, 4, kv.length);
         return post(Target.GUMMERCRAFT, "s/" + action, form(all), timeoutMs);
     }
 

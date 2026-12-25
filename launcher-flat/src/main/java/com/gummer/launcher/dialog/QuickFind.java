@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.account.Find;
 import com.gummer.launcher.account.Friends;
@@ -74,6 +75,7 @@ final class QuickFind {
     private QuickFind(Window owner) {
         this.owner = owner;
         d = new JDialog(owner, tr("quick.title"), Dialog.ModalityType.MODELESS);
+        d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         d.setUndecorated(true);
         d.getRootPane().setWindowDecorationStyle(JRootPane.NONE);
         d.setAlwaysOnTop(owner.isAlwaysOnTop());
@@ -217,28 +219,33 @@ final class QuickFind {
             return r;
         }, r -> {
             if (my != seq) return;
-            List<Item> out = new ArrayList<Item>();
-            Friends.State s = Friends.state();
-            int n = 0;
-            for (final Object o : (List<?>) r[1]) {
-                final Hub.Item i = (Hub.Item) o;
-                if (n++ < 5) out.add(new Item(new FunIcon(FunIcon.Kind.ROCKET, 26), i.title, tr("quick.pub", i.by.nick), () -> CommunityDock.openPub(i.id, i.kind)));
-            }
-            n = 0;
-            for (final Object o : (List<?>) r[2]) {
-                final Hub.Item i = (Hub.Item) o;
-                if (n++ < 5) out.add(new Item(new FunIcon(FunIcon.Kind.BLUEPRINT, 26), i.title, tr("community.schem.one") + " · " + i.by.nick, () -> CommunityDock.openPub(i.id, i.kind)));
-            }
-            n = 0;
-            for (Object o : (List<?>) r[0]) {
-                final Community.Found f = (Community.Found) o;
-                CommunityDock.Rel rel = CommunityDock.relation(s, f.nick);
-                if (rel == CommunityDock.Rel.FRIEND || rel == CommunityDock.Rel.SELF || n++ >= 5) continue;
-                out.add(new Item(new AccountUi.Avatar(f.nick, 28, f.online, false, f.uuid, ""), f.nick, tr("quick.player"), () -> PlayerCard.open(owner(), f.nick)));
-            }
-            far = out;
-            farFor = q;
-            fill();
+            List<String> said = new ArrayList<String>();
+            for (int k = 1; k < 3; k++) for (Object o : ((List<?>) r[k]).subList(0, Math.min(5, ((List<?>) r[k]).size()))) said.addAll(HubView.names(java.util.Collections.singletonList((Hub.Item) o)));
+            com.gummer.launcher.look.Say.once(said, () -> {
+                if (my != seq) return;
+                List<Item> out = new ArrayList<Item>();
+                Friends.State s = Friends.state();
+                int n = 0;
+                for (final Object o : (List<?>) r[1]) {
+                    final Hub.Item i = (Hub.Item) o;
+                    if (n++ < 5) out.add(new Item(new FunIcon(FunIcon.Kind.ROCKET, 26), HubView.name(i), tr("quick.pub", i.by.nick), () -> CommunityDock.openPub(i.id, i.kind)));
+                }
+                n = 0;
+                for (final Object o : (List<?>) r[2]) {
+                    final Hub.Item i = (Hub.Item) o;
+                    if (n++ < 5) out.add(new Item(new FunIcon(FunIcon.Kind.BLUEPRINT, 26), HubView.name(i), tr("community.schem.one") + " · " + i.by.nick, () -> CommunityDock.openPub(i.id, i.kind)));
+                }
+                n = 0;
+                for (Object o : (List<?>) r[0]) {
+                    final Community.Found f = (Community.Found) o;
+                    CommunityDock.Rel rel = CommunityDock.relation(s, f.nick);
+                    if (rel == CommunityDock.Rel.FRIEND || rel == CommunityDock.Rel.SELF || n++ >= 5) continue;
+                    out.add(new Item(new AccountUi.Avatar(f.nick, 28, f.online, false, f.uuid, ""), f.nick, tr("quick.player"), () -> PlayerCard.open(owner(), f.nick)));
+                }
+                far = out;
+                farFor = q;
+                fill();
+            });
         }, ex -> {
         });
     }
@@ -284,6 +291,12 @@ final class QuickFind {
             if (n >= 6 || !has(f.nick, q)) continue;
             n++;
             out.add(new Item(new AccountUi.Avatar(f, 28, f.online, false), f.nick, tr("friends.msg.write"), () -> CommunityDock.openMail(f.nick)));
+        }
+        if (!game) { // 25.12.2026: «мапи», «шейдери», «скін»: те саме, що плитки «Головної»
+            List<QuickAccess.Item> go = QuickAccess.add();
+            go.add(0, QuickAccess.build());
+            go.addAll(QuickAccess.more(builds.subList(0, Math.min(4, builds.size()))));
+            for (QuickAccess.Item x : go) if (x.match(q)) out.add(new Item(new FunIcon(x.icon, 26), x.title, x.sub, x.run));
         }
         for (final CommunityDock.Section x : CommunityDock.Section.values()) {
             if (x == CommunityDock.Section.SHOP) continue; // нижче, разом з «Прикрасами»
@@ -341,7 +354,7 @@ final class QuickFind {
             int sw = g.getFontMetrics().stringWidth(i.sub), base = h / 2 + 5;
             g.setColor(p.text3);
             g.drawString(i.sub, w - 18 - sw, base);
-            g.setFont(f.deriveFont(Font.BOLD, 13.5f));
+            g.setFont(Fonts.derive(f, Font.BOLD, 13.5f));
             g.setColor(p.text);
             g.drawString(HubView.cut(i.title, g.getFontMetrics(), w - 18 - sw - 12 - 50), 50, base);
             g.dispose();

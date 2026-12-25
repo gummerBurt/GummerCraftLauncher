@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Feed;
 import com.gummer.launcher.account.Friends;
 import com.gummer.launcher.account.ServerAccount;
@@ -248,6 +249,9 @@ final class FeedView extends DockView {
             fill((alone ? "alone" : "empty") + mine + (hub == null), rows);
             return;
         }
+        List<String> said = new ArrayList<String>();
+        for (Feed.Event e : events.values()) if (!e.mine && ("install".equals(e.kind) || "publish".equals(e.kind))) said.addAll(com.gummer.launcher.look.Say.titles(e.title));
+        if (!com.gummer.launcher.look.Say.ready(said, com.gummer.launcher.manage.DescTranslate.POST, 2500, this::build)) return;
         List<Component> rows = new ArrayList<Component>();
         StringBuilder key = new StringBuilder();
         Map<String, Component> keep = new java.util.HashMap<String, Component>();
@@ -277,7 +281,7 @@ final class FeedView extends DockView {
                 line.setBorder(new javax.swing.border.EmptyBorder(rows.isEmpty() ? 6 : 14, 0, 10, 0));
                 rows.add(DockFlow.full(line));
             }
-            String sig = e.id + "|" + e.likes + e.liked + "|" + d + CommunityDock.time(e.at) + (canJoin(e) != null) + (others == null ? "" : others.size());
+            String sig = e.id + "|" + e.likes + e.liked + "|" + d + CommunityDock.time(e.at) + (canJoin(e) != null) + (others == null ? "" : others.size()) + name(e);
             Component row = cache.get(sig);
             if (row == null) row = new Card(e, others);
             keep.put(sig, row);
@@ -309,10 +313,15 @@ final class FeedView extends DockView {
         return null;
     }
 
+    /** Назва публікації зі спільноти; своя збірка друга («грає в ...») лишається як є: її бачать лише друзі. */
+    private static String name(Feed.Event e) {
+        return "play".equals(e.kind) ? e.title : com.gummer.launcher.look.Say.title(e.title, e.mine);
+    }
+
     private static String what(Feed.Event e) {
         if ("play".equals(e.kind)) return FriendJoinFlow.playingText(new Friends.Playing(e.playKind, e.title, e.ver, e.mc, e.loader));
-        if ("install".equals(e.kind)) return tr("community.feed.install", e.title);
-        if ("publish".equals(e.kind)) return tr("schem".equals(e.what) ? "community.schem.feed" : "look".equals(e.what) ? "community.feed.publishLook" : "community.feed.publish", e.title);
+        if ("install".equals(e.kind)) return tr("community.feed.install", name(e));
+        if ("publish".equals(e.kind)) return tr("schem".equals(e.what) ? "community.schem.feed" : "look".equals(e.what) ? "community.feed.publishLook" : "community.feed.publish", name(e));
         if ("friends".equals(e.kind)) return tr("community.feed.friends", e.other);
         return e.title;
     }
@@ -426,7 +435,7 @@ final class FeedView extends DockView {
             this.changed = changed;
             set(r);
             setOpaque(false);
-            setFont(UIManager.getFont("Label.font").deriveFont(Font.BOLD, 12f));
+            setFont(Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, 12f));
             if (canRate) setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             MouseAdapter m = new MouseAdapter() {
                 @Override
@@ -565,7 +574,7 @@ final class FeedView extends DockView {
             setOpaque(false);
             setIconTextGap(6);
             setMargin(new Insets(3, 10, 3, 12));
-            setFont(getFont().deriveFont(Font.BOLD, 12f));
+            setFont(Fonts.derive(getFont(), Font.BOLD, 12f));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             label();
             addActionListener(e -> {

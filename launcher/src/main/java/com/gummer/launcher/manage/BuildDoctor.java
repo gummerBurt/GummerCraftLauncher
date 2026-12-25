@@ -679,6 +679,8 @@ public final class BuildDoctor {
                 // 23.12.2026 (тікети #597, #598): «ComplementaryReimagined_r5.5.1.zip.txt» це налаштування шейдера, які
                 // переписує сама гра, а не пошкоджений файл
                 if (path.toLowerCase(Locale.ROOT).endsWith(".txt")) continue;
+                // 24.12.2026 (тікет #638): наш власний кеш хешів, що потрапив у шейдерпак ({@link ModSides#gameOf})
+                if (path.endsWith("/" + ModSides.HASH_FILE)) continue;
                 File f = new File(content, path);
                 if (!f.isFile()) f = new File(content, path + InstanceMods.DISABLED);
                 // 11.12.2026: модпак поставив мод вимкненим («x.jar.disabled»), а гравець його увімкнув

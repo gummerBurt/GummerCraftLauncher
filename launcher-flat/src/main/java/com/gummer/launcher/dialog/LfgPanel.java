@@ -81,8 +81,15 @@ final class LfgPanel extends JPanel {
         if (busy || System.currentTimeMillis() - loadedAt < ms) return;
         busy = true;
         CommunityDock.background(Plus::cards, l -> {
-            busy = false;
-            set(l);
+            List<String> said = new java.util.ArrayList<String>();
+            for (Plus.Card c : l) if (!c.mine) {
+                said.add(c.text);
+                said.addAll(com.gummer.launcher.look.Say.titles(c.game.title));
+            }
+            com.gummer.launcher.look.Say.once(said, () -> {
+                busy = false;
+                set(l);
+            });
         }, ex -> {
             busy = false;
             loadedAt = System.currentTimeMillis(); // без мережі не питати щосекунди
@@ -150,7 +157,7 @@ final class LfgPanel extends JPanel {
         Friends.State s = Friends.state();
         List<Plus.Ask> asks = s == null ? Collections.<Plus.Ask>emptyList() : s.lfgAsks;
         StringBuilder k = new StringBuilder().append(ServerAccount.saved() != null).append(System.currentTimeMillis() / 60_000);
-        for (Plus.Card c : cards) k.append('|').append(c.id).append(c.have).append(c.asked).append(c.at);
+        for (Plus.Card c : cards) k.append('|').append(c.id).append(c.have).append(c.asked).append(c.at).append(words(c)).append(game(c));
         for (Plus.Ask a : asks) k.append('?').append(a.nick);
         if (k.toString().equals(shown)) return;
         shown = k.toString();
@@ -185,6 +192,15 @@ final class LfgPanel extends JPanel {
         revalidate();
     }
 
+    /** 25.12.2026: чужі слова і назва збірки мовою лаунчера. */
+    private static String words(Plus.Card c) {
+        return c.mine ? c.text : com.gummer.launcher.look.Say.now(c.text, com.gummer.launcher.manage.DescTranslate.POST);
+    }
+
+    private static String game(Plus.Card c) {
+        return com.gummer.launcher.look.Say.title(PartyView.gameText(c.game), c.mine);
+    }
+
     private final class CardBox extends DockUi.Box {
         CardBox(final Plus.Card c, List<Plus.Ask> asks) {
             super(new MigLayout("insets 10 12 10 12, gap 8 3, fillx, hidemode 3", "[30!][0:0:,grow,fill][pref!]", ""), c.mine ? DockUi.alpha(LookTheme.palette().accentText, 34) : DockUi.alpha(Color.WHITE, 16), 16, null);
@@ -198,7 +214,7 @@ final class LfgPanel extends JPanel {
             };
             face.addMouseListener(open);
             add(face, "spany 2, aligny top, " + face.at());
-            String game = PartyView.gameText(c.game);
+            String game = game(c);
             JLabel head = DockUi.plain(game, 13.5f, true, p.text);
             head.setToolTipText(game);
             add(head, "wmin 0");
@@ -210,7 +226,9 @@ final class LfgPanel extends JPanel {
             line.setCursor(face.getCursor());
             line.addMouseListener(open); // нік відкриває сторінку гравця так само, як аватарка
             add(line, "spanx 2, growx, w 0:0:, wrap");
-            if (!c.text.isEmpty()) add(KidUi.said(c.text, 12.5f, false), "skip 1, spanx 2, growx, w 0:0:, wrap");
+            if (!c.text.isEmpty()) add(KidUi.said(words(c), 12.5f, false), "skip 1, spanx 2, growx, w 0:0:, wrap");
+            JPanel auto = c.mine || c.text.isEmpty() ? null : com.gummer.launcher.look.Say.note(com.gummer.launcher.manage.DescTranslate.POST, LfgPanel.this::build, c.text);
+            if (auto != null) add(auto, "skip 1, spanx 2, wmin 0, wrap");
             if (c.mine) {
                 for (final Plus.Ask a : asks) add(ask(c, a), "spanx 3, growx, wmin 0, wrap");
                 JButton off = small(LookUi.secondary(new JButton(tr("community.lfg.stop"))));

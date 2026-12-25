@@ -1,5 +1,6 @@
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.ServerAccount;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.swing.SwingHelper;
@@ -57,7 +58,7 @@ final class AccountChip extends JPanel {
         userImage = ui;
         userIcon = new com.gummer.launcher.look.UserIcon(HEAD - 6); // 20.11.2026: векторний замість user.png 16x16
         text.setForeground(new Color(235, 235, 235));
-        text.setFont(text.getFont().deriveFont(Font.BOLD));
+        text.setFont(Fonts.derive(text.getFont(), Font.BOLD));
         caption.setForeground(new Color(190, 190, 190));
         caption.setFont(caption.getFont().deriveFont(caption.getFont().getSize2D() - 2f));
         icon.setHorizontalAlignment(SwingConstants.CENTER);

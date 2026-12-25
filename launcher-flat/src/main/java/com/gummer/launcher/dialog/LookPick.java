@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.Edge;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.UiPlace;
@@ -144,7 +145,7 @@ final class LookPick extends JPanel {
                 c.drawImage(image, 2 + (w - 4 - dw) / 2, 2 + (ph - 2 - dh) / 2, dw, dh, null);
             }
             c.dispose();
-            g.setFont(UIManager.getFont("Label.font").deriveFont(on ? Font.BOLD : Font.PLAIN, 12.5f));
+            g.setFont(Fonts.derive(UIManager.getFont("Label.font"), on ? Font.BOLD : Font.PLAIN, 12.5f));
             FontMetrics fm = g.getFontMetrics();
             String s = in.getTitle();
             if (fm.stringWidth(s) > w - 16) {

@@ -27,7 +27,7 @@ public class MinTrackTest {
                 @Override
                 public GraphicsConfiguration getGraphicsConfiguration() {
                     GraphicsConfiguration real = super.getGraphicsConfiguration();
-                    return real == null ? null : new Twice(real);
+                    return real == null ? null : new Twice(real, 2);
                 }
             };
             f.setMinimumSize(new Dimension(1280, 725));
@@ -46,12 +46,58 @@ public class MinTrackTest {
         assertEquals(new Dimension(2560, 1450), told(true));
     }
 
-    /** Екран з масштабом 2. */
+    /** Вікно на екрані, масштаб якого міняє тест. */
+    private static final class Shifting extends JFrame {
+        double scale = 1.25;
+
+        @Override
+        public GraphicsConfiguration getGraphicsConfiguration() {
+            GraphicsConfiguration real = super.getGraphicsConfiguration();
+            return real == null ? null : new Twice(real, scale);
+        }
+    }
+
+    /** 25.12.2026: екран погас і ввімкнувся, вікно лишалось у 1,25 раза ширшим і вищим. */
+    @Test
+    public void sizeSurvivesScreenOff() throws Exception {
+        Assume.assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            Shifting f = new Shifting();
+            f.addNotify();
+            f.setSize(1280, 725);
+            MinTrack.Keep k = new MinTrack.Keep(f) {
+                @Override
+                void resize(Dimension d) { // масштаб у тесті вигаданий, Windows про нього не знає
+                    f.setSize(d);
+                }
+            };
+            k.settled();
+            f.scale = 1; // погас: Windows не дав вікну зменшитись
+            f.setSize(1600, 907);
+            k.moved();
+            k.settled();
+            assertEquals(new Dimension(1280, 725), f.getSize());
+            f.scale = 1.25; // ввімкнувся
+            k.moved();
+            f.setSize(1600, 907);
+            k.settled();
+            assertEquals(new Dimension(1280, 725), f.getSize());
+            f.setSize(1500, 800); // гравець розтягнув: лишається
+            k.settled();
+            k.settled();
+            assertEquals(new Dimension(1500, 800), f.getSize());
+            f.dispose();
+        });
+    }
+
+    /** Екран зі своїм масштабом. */
     private static final class Twice extends GraphicsConfiguration {
         private final GraphicsConfiguration real;
+        private final double scale;
 
-        Twice(GraphicsConfiguration real) {
+        Twice(GraphicsConfiguration real, double scale) {
             this.real = real;
+            this.scale = scale;
         }
 
         @Override
@@ -71,7 +117,7 @@ public class MinTrackTest {
 
         @Override
         public java.awt.geom.AffineTransform getDefaultTransform() {
-            return java.awt.geom.AffineTransform.getScaleInstance(2, 2);
+            return java.awt.geom.AffineTransform.getScaleInstance(scale, scale);
         }
 
         @Override

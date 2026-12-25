@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.Edge;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
@@ -827,7 +828,7 @@ final class SkinPaint {
             super(text);
             CommunityDock.flatten(this);
             setBorder(BorderFactory.createEmptyBorder(4, 12, 4, 12));
-            setFont(getFont().deriveFont(Font.BOLD, 12.5f));
+            setFont(Fonts.derive(getFont(), Font.BOLD, 12.5f));
         }
 
         @Override
@@ -862,7 +863,7 @@ final class SkinPaint {
             boolean on = isSelected(), hot = getModel().isRollover();
             Edge.pill(g, 0, 0, getWidth(), getHeight(), 14, on || hot ? p.surface3 : p.surface2, on || isFocusOwner() ? p.accentText : p.line, on || isFocusOwner() ? 2 : 1);
             glyph.paint(g, getWidth() / 2.0 - 10, 8, on ? p.text : p.text2);
-            g.setFont(UIManager.getFont("Label.font").deriveFont(on ? Font.BOLD : Font.PLAIN, 11.5f));
+            g.setFont(Fonts.derive(UIManager.getFont("Label.font"), on ? Font.BOLD : Font.PLAIN, 11.5f));
             g.setColor(on ? p.text : p.text2);
             FontMetrics fm = g.getFontMetrics();
             String s = HubView.cut(getText(), fm, getWidth() - 6);

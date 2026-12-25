@@ -55,7 +55,7 @@ public class XmasGiftTest {
     @Test
     public void everyItemHasNameAndSlot() throws Exception {
         List<String> all = Trinkets.all();
-        assertEquals("same number of items as LC_ITEMS on the server", 58, all.size());
+        assertEquals("same number of items as LC_ITEMS on the server", 61, all.size());
         for (String lang : new String[]{"uk_ua", "en_us"}) {
             Properties p = new Properties();
             try (InputStream in = new java.io.FileInputStream("../launcher/src/main/resources/com/gummer/launcher/lang/Launcher_" + lang + ".properties")) {

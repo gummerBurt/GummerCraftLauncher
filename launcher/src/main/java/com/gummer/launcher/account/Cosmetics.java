@@ -45,6 +45,17 @@ public final class Cosmetics {
         /** Продається. */
         public final boolean sale;
 
+        /**
+         * 25.12.2026: прикраса лише для цих ніків (малими). Приходить творцю, щоб «Видати донат» показував її тільки в них;
+         * звичайна прикраса: порожньо.
+         */
+        public final List<String> only;
+
+        /** Чи можна видати її цьому гравцю. */
+        public boolean fits(String nick) {
+            return only.isEmpty() || only.contains(nick.toLowerCase(java.util.Locale.ROOT));
+        }
+
         /** Уже мій назавжди: купувати нічого. */
         public boolean forever() {
             return got && until == 0;
@@ -60,6 +71,9 @@ public final class Cosmetics {
             got = n.path("got").asBoolean(own);
             until = Math.max(0, n.path("until").asLong(0));
             sale = n.path("sale").asBoolean(true);
+            List<String> o = new ArrayList<String>();
+            for (JsonNode x : n.path("only")) o.add(x.asText("").toLowerCase(java.util.Locale.ROOT));
+            only = Collections.unmodifiableList(o);
         }
     }
 

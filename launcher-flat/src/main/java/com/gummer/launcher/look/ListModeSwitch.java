@@ -6,6 +6,7 @@
 
 package com.gummer.launcher.look;
 
+import com.gummer.launcher.util.Fonts;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.KeyAdapter;
@@ -44,7 +45,7 @@ public final class ListModeSwitch extends JComponent {
         this.selected = selected;
         this.listener = listener;
         PadNav.zone(this, 1); // 18.12.2026 (107): своя зона клавіатури, Ctrl+Tab перемикає
-        setFont(UIManager.getFont("Label.font").deriveFont(Font.BOLD, 12f));
+        setFont(Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, 12f));
         setFocusable(true);
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         MouseAdapter mouse = new MouseAdapter() {

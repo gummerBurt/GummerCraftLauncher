@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.formdev.flatlaf.util.SystemInfo;
 import com.gummer.launcher.i18n.I18n;
 import com.gummer.launcher.i18n.Lang;
@@ -244,6 +245,11 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
 
         JPanel langCard = section(SharedLocale.tr("settings.lang.title"), SharedLocale.tr("settings.lang.desc"));
         langCard.add(createLangTiles(), "gaptop 8, wmin 0");
+        // 25.12.2026 (гаммер: «В описах модів і всюди є кнопка "показати оригінал", а в чата нема ... в налаштуваннях нехай буде»)
+        chatTrCheck.setSelected(com.gummer.launcher.prefs.LauncherPrefs.getBoolean(com.gummer.launcher.manage.DescTranslate.CHAT_ON, true));
+        chatTrCheck.setOpaque(false);
+        langCard.add(chatTrCheck, "gaptop 10, wmin 0");
+        langCard.add(LookUi.body(SharedLocale.tr("settings.chatTr.note"), true), "gapleft 26, wmin 0");
         general.add(langCard);
 
         JPanel dirCard = section(SharedLocale.tr("settings.dir.title"), SharedLocale.tr("settings.dir.desc"));
@@ -537,6 +543,7 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
         return c;
     }
 
+    private final JCheckBox chatTrCheck = new JCheckBox(SharedLocale.tr("settings.chatTr"));
     private final JCheckBox overlayCheck = new JCheckBox(SharedLocale.tr("settings.overlay.on"));
     private com.gummer.launcher.util.OverlayKey overlayKey;
 
@@ -618,7 +625,7 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
         String title = e.isLauncher() ? SharedLocale.tr("settings.javaUpd.launcher")
                 : SharedLocale.tr("settings.javaUpd.game", e.component);
         JLabel name = new JLabel(title + "   " + e.installed);
-        name.setFont(name.getFont().deriveFont(Font.BOLD));
+        name.setFont(Fonts.derive(name.getFont(), Font.BOLD));
 
         String status;
         boolean warn = false;
@@ -1251,6 +1258,10 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
         com.gummer.launcher.discord.DiscordPresence.setEnabled(config.isDiscordPresence());
         for (java.util.Map.Entry<String, JCheckBox> e : notifyChecks.entrySet()) com.gummer.launcher.prefs.LauncherPrefs.set(e.getKey(), e.getValue().isSelected());
         com.gummer.launcher.prefs.LauncherPrefs.set(Toasts.SOUND, notifySoundCheck.isSelected());
+        if (chatTrCheck.isSelected() != com.gummer.launcher.prefs.LauncherPrefs.getBoolean(com.gummer.launcher.manage.DescTranslate.CHAT_ON, true)) {
+            com.gummer.launcher.prefs.LauncherPrefs.set(com.gummer.launcher.manage.DescTranslate.CHAT_ON, chatTrCheck.isSelected());
+            com.gummer.launcher.account.Community.redraw(); // чат, закріплене і цитати одразу
+        }
         if (overlayKey != null) {
             com.gummer.launcher.prefs.LauncherPrefs.set(GameOverlay.ON, overlayCheck.isSelected());
             com.gummer.launcher.prefs.LauncherPrefs.set(GameOverlay.KEY, overlayKey.toString());

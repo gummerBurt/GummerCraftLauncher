@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.skcraft.launcher.Launcher;
 
 import javax.imageio.ImageIO;
@@ -89,7 +90,7 @@ public class HotbarSlot extends JButton implements com.gummer.launcher.swing.UiF
         // слотах (жирний 11), слот ширшає лише під довший рядок («Налаштування»), а не під весь підпис (так спершу
         // «Запуск» у віконному режимі вилазив за край вікна)
         if (caption != null) {
-            Font cf = getFont().deriveFont(Font.BOLD, 11f);
+            Font cf = Fonts.derive(getFont(), Font.BOLD, 11f);
             FontMetrics cfm = getFontMetrics(cf);
             int need = 0;
             // 22.11.2026 ~22:00 (власник: на його екрані знову «Налаштуван…»): рядок міряється найширшим з можливих
@@ -180,7 +181,7 @@ public class HotbarSlot extends JButton implements com.gummer.launcher.swing.UiF
             g2.drawRect(2, 2, w - 5, h - 5);
             g2.setStroke(new BasicStroke(1f));
         }
-        g2.setFont(base.deriveFont(Font.BOLD, 11f));
+        g2.setFont(Fonts.derive(base, Font.BOLD, 11f));
         FontMetrics fm = g2.getFontMetrics();
         String[] lines = face.text ? captionLines(caption, fm, w - 4, w - 10) : new String[0];
         int pad = face.frame || face.back ? 6 : 0;
@@ -213,7 +214,7 @@ public class HotbarSlot extends JButton implements com.gummer.launcher.swing.UiF
         if (face.frame && (hover || highlight || !face.back)) {
             com.gummer.launcher.look.Edge.pill(g2, 0, 0, w, h, 6, null, highlight ? accent : new Color(255, 255, 255, hover ? 150 : 90), 1.5);
         }
-        g2.setFont(getFont().deriveFont(Font.BOLD, 13f));
+        g2.setFont(Fonts.derive(getFont(), Font.BOLD, 13f));
         FontMetrics fm = g2.getFontMetrics();
         int s = face.icon != null ? h - 8 : Math.min(24, h - 8);
         int room = Math.max(20, w - s - 20);
@@ -282,7 +283,7 @@ public class HotbarSlot extends JButton implements com.gummer.launcher.swing.UiF
 
             // іконка (білий силует 48x48, зменшений до 38) і підпис
             int dy = pressed ? 1 : 0;
-            Font font = getFont().deriveFont(Font.BOLD, 11f);
+            Font font = Fonts.derive(getFont(), Font.BOLD, 11f);
             g2.setFont(font);
             // 23.12.2026: кнопка зі своїм виглядом з редактора малює підпис ширше, ніж міряє, і «Керування» торкалось рамки
             g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);

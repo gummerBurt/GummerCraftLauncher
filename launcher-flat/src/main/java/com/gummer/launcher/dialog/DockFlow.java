@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import javax.swing.*;
 import java.awt.*;
 import java.util.ArrayList;
@@ -62,7 +63,7 @@ final class DockFlow extends CommunityDock.Rows {
         for (final int v : new int[]{AUTO, 2, 3, LIST}) {
             if (v == AUTO && !auto) continue;
             JMenuItem i = DockUi.item(m, new Glyph(v, v == now), com.skcraft.launcher.util.SharedLocale.tr("community.view." + keys[v]), () -> pick.accept(v));
-            if (v == now) i.setFont(i.getFont().deriveFont(Font.BOLD));
+            if (v == now) i.setFont(Fonts.derive(i.getFont(), Font.BOLD));
         }
     }
 

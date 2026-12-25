@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.support.SupportMessage;
 import com.gummer.launcher.support.SupportService;
 import com.skcraft.launcher.Instance;
@@ -81,6 +82,8 @@ public final class SupportUnread {
         u.last = 0;
         u.onCount.accept(0);
         hideCards();
+        String title = com.skcraft.launcher.util.SharedLocale.tr("notify.supportTitle");
+        Toasts.seen(x -> title.equals(x.title)); // 24.12.2026: і на дзвіночку
     }
 
     /** Картка про нову відповідь у кутку екрана, поки висить. */
@@ -242,7 +245,7 @@ public final class SupportUnread {
         JPanel p = new JPanel(new BorderLayout(0, 8));
         p.setOpaque(false);
         JLabel head = new JLabel(com.skcraft.launcher.util.SharedLocale.tr(count > 1 ? "support.popupHeadMany" : "support.popupHead", who, count));
-        head.setFont(head.getFont().deriveFont(Font.BOLD));
+        head.setFont(Fonts.derive(head.getFont(), Font.BOLD));
         p.add(head, BorderLayout.NORTH);
         JTextArea text = new JTextArea(body);
         text.setLineWrap(true);
@@ -281,7 +284,7 @@ public final class SupportUnread {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             com.gummer.launcher.look.TextAA.apply(g2);
             String text = count > 9 ? "9+" : String.valueOf(count);
-            Font f = UIManager.getFont("Label.font").deriveFont(Font.BOLD, 10.5f);
+            Font f = Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, 10.5f);
             FontMetrics fm = g2.getFontMetrics(f);
             int h = 16;
             int w = Math.max(h, fm.stringWidth(text) + 9);

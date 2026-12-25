@@ -3,6 +3,7 @@
  */
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Friends;
 import com.gummer.launcher.account.Friends.Friend;
 import com.gummer.launcher.account.Lobby;
@@ -46,7 +47,7 @@ final class WorldWho {
         JPanel p = new JPanel(new MigLayout("insets 0, gap 12 2, fillx" + (stacked ? ", wrap 2" : ""), stacked ? "[][grow]" : "[][][grow]", ""));
         p.setOpaque(false);
         JLabel title = new JLabel(tr("worldWho.title"));
-        title.setFont(title.getFont().deriveFont(Font.BOLD));
+        title.setFont(Fonts.derive(title.getFont(), Font.BOLD));
         p.add(title, "span, wrap");
         JRadioButton all = new JRadioButton(tr("worldWho.all"));
         JRadioButton chosen = new JRadioButton(tr("worldWho.chosen"));
@@ -300,7 +301,7 @@ final class WorldWho {
     private static JRadioButton who(String text) {
         JRadioButton b = new JRadioButton(text);
         b.setOpaque(false);
-        b.setFont(b.getFont().deriveFont(Font.BOLD, 13f));
+        b.setFont(Fonts.derive(b.getFont(), Font.BOLD, 13f));
         return b;
     }
 

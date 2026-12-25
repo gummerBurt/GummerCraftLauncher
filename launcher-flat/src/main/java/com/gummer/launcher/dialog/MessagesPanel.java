@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.gummer.launcher.account.AccountCache;
 import com.gummer.launcher.account.Friends;
@@ -270,7 +271,7 @@ final class MessagesPanel extends JPanel {
         chat.add(formerBox, "cell 0 3, growx, wmin 0, hidemode 3"); // 23.12.2026: уже не друзі, лише читання
         counter.setFont(counter.getFont().deriveFont(11.5f));
         counter.setForeground(LookTheme.palette().text3);
-        error.setFont(error.getFont().deriveFont(Font.BOLD, 12f));
+        error.setFont(Fonts.derive(error.getFont(), Font.BOLD, 12f));
         error.setForeground(LookTheme.palette().danger);
         chat.add(error, "cell 0 4, growx, wmin 0");
         chat.add(counter, "cell 0 4, growx 0");
@@ -690,7 +691,7 @@ final class MessagesPanel extends JPanel {
         }
 
         private void nick(Graphics2D g, int x, int right, Color c) {
-            g.setFont(UIManager.getFont("Label.font").deriveFont(Font.BOLD, 13.5f));
+            g.setFont(Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, 13.5f));
             g.setColor(c);
             g.drawString(cut(g, f.nick, right - x), x, 23);
         }
@@ -1028,13 +1029,20 @@ final class MessagesPanel extends JPanel {
     }
 
     /** Бульбашка повідомлення: свої зелені праворуч, друга сірі ліворуч; лише текст, посилання не відкриваються. */
-    private JPanel bubble(String text, boolean mine, long at, String img, long id) {
+    private JPanel bubble(String own, boolean mine, long at, String img, long id) {
+        String text = mine ? own : com.gummer.launcher.look.Say.secret(own);
         if (!img.isEmpty()) { // 21.12.2026: картинка над текстом
             JPanel b = bubble(text.isEmpty() ? "" : text, mine, at, true, id);
             b.add(ChatPics.pic(img), "cell 0 0, growx 0" + (mine ? ", alignx right" : ""));
-            return text.trim().isEmpty() ? b : withMenu(b, text);
+            return text.trim().isEmpty() ? b : withMenu(b, own, text, mine);
         }
-        return withMenu(bubble(text, mine, at, false, id), text);
+        return withMenu(bubble(text, mine, at, false, id), own, text, mine);
+    }
+
+    /** Ті самі бульбашки ще раз: текст одного з них тепер інший. */
+    private void redraw() {
+        builtBubble = -1;
+        rebubble();
     }
 
     /** Час під бульбашкою, у своїх ще ✓ чи ✓✓. */
@@ -1055,7 +1063,7 @@ final class MessagesPanel extends JPanel {
     }
 
     /** 23.12.2026: права кнопка по особистому: скопіювати чи переслати (адресу сервера з розмови не було як узяти). */
-    private JPanel withMenu(JPanel b, final String text) {
+    private JPanel withMenu(JPanel b, final String own, final String text, final boolean mine) {
         final java.awt.event.MouseAdapter a = new java.awt.event.MouseAdapter() {
             @Override
             public void mousePressed(java.awt.event.MouseEvent e) {
@@ -1074,7 +1082,8 @@ final class MessagesPanel extends JPanel {
                 JPopupMenu m = DockUi.menu();
                 DockUi.item(m, FunIcon.Kind.COPY, tr("community.menu.copy"), () -> Toolkit.getDefaultToolkit().getSystemClipboard()
                         .setContents(new java.awt.datatransfer.StringSelection(part != null && !part.isEmpty() ? part : BuildShare.plain(text)), null));
-                DockUi.item(m, FunIcon.Kind.SEND, tr("community.share.forward"), () -> ShareCards.send(SwingUtilities.getWindowAncestor(MessagesPanel.this), text));
+                DockUi.item(m, FunIcon.Kind.SEND, tr("community.share.forward"), () -> ShareCards.send(SwingUtilities.getWindowAncestor(MessagesPanel.this), own));
+                if (!mine) PrivateSay.menu(m, own, MessagesPanel.this::redraw);
                 m.show(e.getComponent(), e.getX(), e.getY());
             }
         };

@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.look;
 
+import com.gummer.launcher.util.Fonts;
 import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
@@ -113,7 +114,7 @@ public final class LookUi {
                 return ScreenMetrics.of(f, super.getFontMetrics(f), getGraphicsConfiguration());
             }
         };
-        l.setFont(UIManager.getFont("Label.font").deriveFont(Font.BOLD, size));
+        l.setFont(Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, size));
         l.setForeground(LookTheme.palette().text);
         return l;
     }
@@ -314,7 +315,7 @@ public final class LookUi {
                 this.label = label;
                 this.index = index;
                 setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-                setFont(UIManager.getFont("Label.font").deriveFont(Font.PLAIN, 13.5f));
+                setFont(Fonts.derive(UIManager.getFont("Label.font"), Font.PLAIN, 13.5f));
                 setFocusable(true);
                 addMouseListener(new MouseAdapter() {
                     @Override
@@ -376,7 +377,7 @@ public final class LookUi {
                     g2.setColor(p.glass() ? new Color(255, 255, 255, 14) : p.surface);
                     g2.fillRoundRect(0, 0, w, h, arc, arc);
                 }
-                Font f = on ? getFont().deriveFont(Font.BOLD) : getFont();
+                Font f = on ? Fonts.derive(getFont(), Font.BOLD) : getFont();
                 g2.setFont(f);
                 FontMetrics fm = g2.getFontMetrics();
                 g2.setColor(on ? p.text : hover ? p.text : p.text2);

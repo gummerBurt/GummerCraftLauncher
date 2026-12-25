@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.ui2;
 
+import com.gummer.launcher.util.Fonts;
 import javax.swing.*;
 import java.awt.*;
 
@@ -61,7 +62,7 @@ public final class Ui {
     public static Font font(int style, float size) {
         Font base = UIManager.getFont("Label.font");
         if (base == null) base = new Font(Font.SANS_SERIF, Font.PLAIN, 13);
-        return base.deriveFont(style, size);
+        return Fonts.derive(base, style, size);
     }
 
     public static Graphics2D smooth(Graphics g) {

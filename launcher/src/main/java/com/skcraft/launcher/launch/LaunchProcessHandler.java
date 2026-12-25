@@ -499,13 +499,18 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         if (!nickCaseShown && offlineNick != null) {
             final com.gummer.launcher.support.DisconnectReport kick =
                     com.gummer.launcher.support.DisconnectReport.wrongCaseInLog(instance.getContentDir(), text, offlineNick);
-            if (kick != null) {
+            // 24.12.2026 (тікет #650): тексту відмови в лозі немає, але нік і так інший, ніж зареєстрований
+            final String saved = kick == null && text.contains("Connecting to ") ? savedNick() : null;
+            final com.gummer.launcher.support.DisconnectReport silent = kick != null ? null
+                    : com.gummer.launcher.support.DisconnectReport.savedCaseInLog(text, saved, offlineNick);
+            if (kick != null || silent != null) {
                 nickCaseShown = true;
-                log.info("The server refused the nickname because of its letter case: " + kick);
+                log.info("The server refuses the nickname because of its letter case: " + (kick != null ? kick : silent));
                 SwingUtilities.invokeLater(new Runnable() {
                     @Override
                     public void run() {
-                        showWrongCaseNick(kick, kick.wrongCaseNick());
+                        if (kick != null) showWrongCaseNick(kick, kick.wrongCaseNick());
+                        else showWrongCaseNick(silent, new String[]{saved, offlineNick});
                     }
                 });
             }
@@ -671,6 +676,12 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         }
     }
 
+    /** Нік акаунта ГаммерКрафту, в який увійшов лаунчер, так, як його зареєстровано, або null. */
+    private static String savedNick() {
+        com.gummer.launcher.account.ServerAccount.Login login = com.gummer.launcher.account.ServerAccount.saved();
+        return login == null ? null : login.nick;
+    }
+
     private void checkDisconnectReport() {
         if (instance == null) return;
         final com.gummer.launcher.support.DisconnectReport report =
@@ -682,6 +693,9 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
             public void run() {
                 com.gummer.launcher.ui.UiHooks.Support support = com.gummer.launcher.ui.UiHooks.support;
                 String[] nicks = report.wrongCaseNick();
+                if (nicks == null && !report.isPassword() && !nickCaseShown) {
+                    nicks = com.gummer.launcher.support.DisconnectReport.savedCase(report.server, savedNick(), offlineNick);
+                }
                 if (nicks != null) {
                     nickCaseShown = true;
                     showWrongCaseNick(report, nicks);

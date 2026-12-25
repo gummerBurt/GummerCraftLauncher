@@ -27,6 +27,7 @@ final class DangerDialog {
     DangerDialog(Window owner, String text) {
         this.owner = owner;
         d = new JDialog(owner, tr("risk.title"), Dialog.ModalityType.DOCUMENT_MODAL);
+        d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         JPanel root = KidUi.column();
         root.add(KidUi.header(FunIcon.Kind.CONFUSED, tr("risk.title"), text));
         root.add(KidUi.dangerRow(tr("risk.switch"), tr("risk.switchSub"), risk, KidUi.W - 90), "wmin 0, gaptop 6");

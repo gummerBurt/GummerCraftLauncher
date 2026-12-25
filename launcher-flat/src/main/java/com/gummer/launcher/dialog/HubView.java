@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.modrinth.HubPack;
 import com.gummer.launcher.account.Feed;
 import com.gummer.launcher.account.Find;
@@ -56,6 +57,25 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  * довкола і без нулів.
  */
 final class HubView extends DockView {
+    /** 25.12.2026: чужі слова мовою лаунчера ({@link com.gummer.launcher.look.Say}). */
+    private static String say(Hub.By by, String text) {
+        return by.mine() ? text : com.gummer.launcher.look.Say.now(text, POST);
+    }
+
+    private static final String POST = com.gummer.launcher.manage.DescTranslate.POST;
+
+    /** Назва публікації для показу; у файлах, запитах і порівняннях лишається {@code i.title}. */
+    static String name(Hub.Item i) {
+        return com.gummer.launcher.look.Say.title(i.title, i.by.mine());
+    }
+
+    /** Чужі назви, які треба перекласти перед показом. */
+    static List<String> names(java.util.Collection<Hub.Item> l) {
+        List<String> out = new ArrayList<String>();
+        for (Hub.Item i : l) if (!i.by.mine()) out.addAll(com.gummer.launcher.look.Say.titles(i.title));
+        return out;
+    }
+
 
     private static final String[] SORTS = {Find.TOP, Find.ALL, Find.RATE, Find.NEW, Find.GOT};
     /** Лише мої публікації ({@link Hub#mine}), поруч з {@link Find#FRIENDS} і {@link Find#LIKED}. */
@@ -98,6 +118,8 @@ final class HubView extends DockView {
     private final HeadButton action = new HeadButton(this::act);
     private final Timer searchDelay = new Timer(450, e -> turned());
     private final JPanel itemHost = new JPanel(new BorderLayout());
+    /** Хрестик над сторінкою, коли вона поруч зі списком. */
+    private final JPanel closeBar = DockUi.closeBar(this::back);
 
     private String kind = Hub.BUILD, sort = SORTS[0];
     /** Чиї публікації: усіх (""), {@link #MINE}, друзів чи вподобані. */
@@ -795,7 +817,7 @@ final class HubView extends DockView {
                 }
             };
             r.add(pic, "spany 2, w 72!, h 42!");
-            r.add(DockUi.plain(x.pub.title, 13.5f, true, p.text), "wmin 0, wrap");
+            r.add(DockUi.plain(name(x.pub), 13.5f, true, p.text), "wmin 0, wrap");
             StringBuilder who = new StringBuilder();
             for (String n : x.friends.subList(0, Math.min(2, x.friends.size()))) who.append(who.length() == 0 ? "" : ", ").append(n);
             int rest = x.count - Math.min(2, x.friends.size());
@@ -862,6 +884,11 @@ final class HubView extends DockView {
                     coll || !schem ? null : primary(FunIcon.Kind.ROCKET, tr("community.schem.head"), this::publish)));
             return;
         }
+        List<String> said = names(this.items);
+        if (pick != null) said.addAll(names(Collections.singletonList(pick)));
+        if (pick != null && !pick.by.mine()) said.add(pick.about);
+        for (com.gummer.launcher.account.Plus.Played x : played) said.addAll(names(Collections.singletonList(x.pub)));
+        if (!com.gummer.launcher.look.Say.ready(said, POST, 2500, this::fill)) return;
         List<Component> rows = new ArrayList<Component>();
         // 22.12.2026 (гаммер вибрав: «Вітрина спільноти»): «Грають друзі» над сіткою, а поки публікацій мало, одна полиця «Нові»
         boolean front = !coll && !narrow() && !MINE.equals(from) && Hub.BUILD.equals(kind);
@@ -903,7 +930,7 @@ final class HubView extends DockView {
 
     /** Встановлення, вподобайки і коментарі без нулів; зовсім без них свіжа публікація підписана «Новинка». */
     private static void stats(Graphics2D g, Component c, Hub.Item i, int x, int base) {
-        g.setFont(getFontBold(11.5f).deriveFont(Font.PLAIN));
+        g.setFont(Fonts.derive(getFontBold(11.5f), Font.PLAIN));
         if (!"live".equals(i.state)) { // 21.12.2026: у «Моїй колекції»
             g.setFont(getFontBold(11.5f));
             g.setColor("gone".equals(i.state) ? LookTheme.palette().text2 : LookTheme.palette().danger);
@@ -1014,7 +1041,7 @@ final class HubView extends DockView {
             state = HubView.mark(i, mineAll());
             setOpaque(false);
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            getAccessibleContext().setAccessibleName(tr("community.hub.pick") + ": " + i.title);
+            getAccessibleContext().setAccessibleName(tr("community.hub.pick") + ": " + name(i));
             go = mainButton(i, false, x -> {
                 pick = null;
                 loadedAt = 0;
@@ -1084,20 +1111,20 @@ final class HubView extends DockView {
             y += 24;
             g.setFont(getFontBold(wide ? 19f : 17f));
             g.setColor(p.text);
-            for (String l : ForumView.lines(item.title, g.getFontMetrics(), tw, wide ? 2 : 1)) {
+            for (String l : ForumView.lines(name(item), g.getFontMetrics(), tw, wide ? 2 : 1)) {
                 g.drawString(l, x, y);
                 y += 24;
             }
-            g.setFont(getFontBold(12.5f).deriveFont(Font.PLAIN));
+            g.setFont(Fonts.derive(getFontBold(12.5f), Font.PLAIN));
             g.setColor(p.text2);
             if (!item.about.isEmpty()) {
-                for (String l : ForumView.lines(item.about, g.getFontMetrics(), tw, wide ? 3 : 1)) {
+                for (String l : ForumView.lines(say(item.by, item.about), g.getFontMetrics(), tw, wide ? 3 : 1)) {
                     g.drawString(l, x, y - 3);
                     y += 17;
                 }
             }
             int by = h - (wide ? 6 : 8) - 34 + 22, bx = go.getX() + go.getWidth() + 14;
-            g.setFont(getFontBold(12f).deriveFont(Font.PLAIN));
+            g.setFont(Fonts.derive(getFontBold(12f), Font.PLAIN));
             g.setColor(p.text3);
             if (w - SIDE - 14 - bx > 60) g.drawString(cut(under(item), g.getFontMetrics(), w - SIDE - 14 - bx), bx, by);
             g.dispose();
@@ -1165,8 +1192,8 @@ final class HubView extends DockView {
             item = i;
             setOpaque(false);
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            setToolTipText(i.title);
-            getAccessibleContext().setAccessibleName(i.title);
+            setToolTipText(i.title); // що показати, каже getToolTipText: плитка могла з'явитись раніше за переклад
+            getAccessibleContext().setAccessibleName(name(i));
             addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseEntered(MouseEvent e) {
@@ -1192,6 +1219,11 @@ final class HubView extends DockView {
             return grid.view() == DockFlow.LIST ? ROW_H : w * 9 / 16 + FOOT;
         }
 
+        @Override
+        public String getToolTipText(MouseEvent e) {
+            return name(item);
+        }
+
         /** Рядок списку: картинка ліворуч, назва, автор і числа праворуч від неї. */
         private void row(Graphics2D g, int w, int h) {
             LookTheme.Palette p = LookTheme.palette();
@@ -1205,8 +1237,8 @@ final class HubView extends DockView {
             int x = ROW_W + 18, tw = w - x - 8;
             g.setFont(getFontBold(14f));
             g.setColor(p.text);
-            g.drawString(cut(item.title, g.getFontMetrics(), tw), x, 22);
-            g.setFont(getFontBold(12f).deriveFont(Font.PLAIN));
+            g.drawString(cut(name(item), g.getFontMetrics(), tw), x, 22);
+            g.setFont(Fonts.derive(getFontBold(12f), Font.PLAIN));
             g.setColor(p.text2);
             g.drawString(cut(under(item), g.getFontMetrics(), tw), x, 40);
             stats(g, this, item, x, 58);
@@ -1231,8 +1263,8 @@ final class HubView extends DockView {
             int x = 4, y = ph + 21;
             g.setFont(getFontBold(14f));
             g.setColor(p.text);
-            g.drawString(cut(item.title, g.getFontMetrics(), w - 8), x, y);
-            g.setFont(getFontBold(12f).deriveFont(Font.PLAIN));
+            g.drawString(cut(name(item), g.getFontMetrics(), w - 8), x, y);
+            g.setFont(Fonts.derive(getFontBold(12f), Font.PLAIN));
             g.setColor(p.text2);
             g.drawString(cut(under(item), g.getFontMetrics(), w - 8), x, y + 18);
             stats(g, this, item, x, y + 38);
@@ -1372,13 +1404,13 @@ final class HubView extends DockView {
             g.setFont(getFontBold(when ? 14f : 13f));
             g.setColor(ProfileBadges.nickColor(shot.by.badges, p.text));
             g.drawString(cut(shot.by.nick, g.getFontMetrics(), tw), x, y);
-            g.setFont(getFontBold(12f).deriveFont(Font.PLAIN));
+            g.setFont(Fonts.derive(getFontBold(12f), Font.PLAIN));
             if (when) {
                 g.setColor(p.text2);
                 g.drawString(cut(CommunityDock.ago(shot.at), g.getFontMetrics(), tw), x, y + 18);
                 y += 18;
             }
-            g.setFont(getFontBold(11.5f).deriveFont(Font.PLAIN));
+            g.setFont(Fonts.derive(getFontBold(11.5f), Font.PLAIN));
             com.gummer.launcher.account.Rating rt = Shots.rating(shot.sid, shot.rating, shot.votes);
             boolean mine = Shots.liked(shot.sid);
             int sx = stat(g, this, mine ? FunIcon.Kind.HEART : FunIcon.Kind.HEART_LINE, Shots.likes(shot.sid, shot.likes), x, y + 18, mine);
@@ -1411,7 +1443,7 @@ final class HubView extends DockView {
             int y = ph + 21, likes = Shots.likes(shot.sid, shot.likes), said = Shots.comments(shot.sid, shot.comments);
             com.gummer.launcher.account.Rating rt = Shots.rating(shot.sid, shot.rating, shot.votes);
             String stars = rt.votes > 0 ? avg(rt) : "";
-            g.setFont(getFontBold(11.5f).deriveFont(Font.PLAIN));
+            g.setFont(Fonts.derive(getFontBold(11.5f), Font.PLAIN));
             FontMetrics fm = g.getFontMetrics();
             int right = w - 4;
             if (said > 0) right -= 33 + fm.stringWidth(String.valueOf(said));
@@ -1426,7 +1458,7 @@ final class HubView extends DockView {
             String nick = cut(shot.by.nick, g.getFontMetrics(), right - 4);
             g.drawString(nick, 4, y);
             int at = 4 + g.getFontMetrics().stringWidth(nick) + 10;
-            g.setFont(getFontBold(11.5f).deriveFont(Font.PLAIN));
+            g.setFont(Fonts.derive(getFontBold(11.5f), Font.PLAIN));
             g.setColor(p.text3);
             String when = CommunityDock.ago(shot.at);
             if (at + fm.stringWidth(when) < right) g.drawString(when, at, y);
@@ -1460,7 +1492,7 @@ final class HubView extends DockView {
     }
 
     private static Font getFontBold(float size) {
-        return UIManager.getFont("Label.font").deriveFont(Font.BOLD, size);
+        return Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, size);
     }
 
     static String cut(String t, FontMetrics fm, int w) {
@@ -1672,6 +1704,7 @@ final class HubView extends DockView {
 
     /** Сторінка скріна з «Скріншотів спільноти». */
     void openShot(String sid) {
+        Toasts.visited("shot:" + sid);
         follow(SHOTS);
         if (shotOpen == null || !shotOpen.sid().equals(sid)) {
             open = null;
@@ -1680,6 +1713,7 @@ final class HubView extends DockView {
             shotOpen.setBorder(new EmptyBorder(12, 0, 0, 0)); // як сторінка збірки: не впритул до заголовка
             arrows(shotOpen, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
             itemHost.removeAll();
+            itemHost.add(closeBar, BorderLayout.NORTH);
             itemHost.add(shotOpen);
         }
         arrange();
@@ -1697,10 +1731,12 @@ final class HubView extends DockView {
     }
 
     void openItem(String id) {
+        Toasts.visited("pub:" + id);
         shotOpen = null;
         if (open == null || !open.id.equals(id)) {
             open = new ItemPage(id);
             itemHost.removeAll();
+            itemHost.add(closeBar, BorderLayout.NORTH);
             itemHost.add(open);
         }
         arrange();
@@ -1717,6 +1753,7 @@ final class HubView extends DockView {
         two = item && pages.getWidth() >= SPLIT;
         list.setVisible(!item || two);
         itemHost.setVisible(item);
+        closeBar.setVisible(two);
         pages.revalidate();
         pages.repaint();
         headChanged.run();
@@ -1858,11 +1895,21 @@ final class HubView extends DockView {
                 SAID.put(id, i.item.comments);
                 grid.repaint();
                 body.tail(south, "live".equals(i.item.state));
-                build();
-                if (toEnd) {
-                    toEnd = false;
-                    DockUi.toEnd(body);
+                List<String> said = names(Collections.singletonList(i.item));
+                said.addAll(com.gummer.launcher.look.Say.titles(i.item.utags.toArray(new String[0])));
+                if (!i.item.by.mine()) {
+                    said.add(i.item.about);
+                    for (Hub.Version v : i.versions) said.add(v.news);
                 }
+                for (Hub.Comment c : i.comments) if (!c.by.mine()) said.add(c.text);
+                final Runnable show = () -> {
+                    build();
+                    if (toEnd) {
+                        toEnd = false;
+                        DockUi.toEnd(body);
+                    }
+                };
+                if (com.gummer.launcher.look.Say.ready(said, POST, 3000, show)) show.run();
                 if (mods == null && i.item.isBuild() && i.item.mods > 0 && (modsOpen || !search.getText().trim().isEmpty())) loadMods(!modsOpen);
             }, ex -> {
                 busy = false;
@@ -1887,7 +1934,7 @@ final class HubView extends DockView {
             if (shot >= i.shots.length) shot = 0;
             List<Component> rows = new ArrayList<Component>();
             if (i.shots.length > 0) rows.add(new Gallery(i));
-            rows.add(new Text(i.title, 18f, true, p.text));
+            rows.add(new Text(name(i), 18f, true, p.text));
             if (!"live".equals(i.state)) rows.add(new Text(tr("gone".equals(i.state) ? "community.saved.goneLong" : "community.saved.hiddenLong"), 13f, true,
                     "gone".equals(i.state) ? p.text2 : p.danger));
 
@@ -1928,7 +1975,9 @@ final class HubView extends DockView {
             // уже встановлена: спершу новини версій; незнайома збірка: спершу опис і моди
             boolean here = i.isBuild() && installed(BuildShare.launcher, i.id) != null;
             if (here) news(rows, i);
-            if (!i.about.isEmpty()) rows.add(new Text(i.about, 13.5f, false, p.text));
+            if (!i.about.isEmpty()) rows.add(new Text(say(i.by, i.about), 13.5f, false, p.text));
+            JPanel auto = i.by.mine() ? null : com.gummer.launcher.look.Say.noteTitled(this::build, i.title, i.about);
+            if (auto != null) rows.add(auto);
             if (i.isBuild() && i.mods > 0) {
                 boolean on = modsOpen && mods != null;
                 rows.add(new AdaptRow(null, 34, secondary(FunIcon.Kind.BOX, tr(on ? "community.hub.modsHide" : "community.hub.modsShow", i.mods), () -> {
@@ -1969,7 +2018,7 @@ final class HubView extends DockView {
             String text = HubPack.changelog(info.versions, allNews ? 0 : since ? ver : newest - 1);
             if (text == null) return;
             rows.add(new Text(tr("community.hub.news"), 14.5f, true, p.text));
-            rows.add(new Text(text, 13f, false, p.text2));
+            rows.add(new Text(say(i.by, text), 13f, false, p.text2));
             if (allNews || !text.equals(HubPack.changelog(info.versions, 0))) rows.add(new AdaptRow(null, 34, secondary(null, tr(allNews ? "community.hub.newsLess" : "community.hub.newsAll"), () -> {
                 allNews = !allNews;
                 build();
@@ -2046,7 +2095,7 @@ final class HubView extends DockView {
                 follow[n] = want;
                 followText();
                 Toasts.done(FunIcon.Kind.VIEWS, tr(want ? "community.follow.doneTitle" : "community.follow.undoneTitle"),
-                        tr(!want ? "community.follow.undone" : n == 0 ? "community.follow.donePub" : "community.follow.doneAuthor", n == 0 ? i.title : i.by.nick));
+                        tr(!want ? "community.follow.undone" : n == 0 ? "community.follow.donePub" : "community.follow.doneAuthor", n == 0 ? name(i) : i.by.nick));
             }, CommunityDock::toastError);
         }
 
@@ -2067,7 +2116,7 @@ final class HubView extends DockView {
                     b.setIcon(new FunIcon(now ? FunIcon.Kind.CHECK : FunIcon.Kind.FOLDER, 18));
                     b.setText(tr(now ? "community.saved.in" : "community.saved.add"));
                     b.setToolTipText(tr(now ? "community.saved.removeTip" : "community.saved.addTip"));
-                    Toasts.done(FunIcon.Kind.FOLDER, tr(now ? "community.saved.addedTitle" : "community.saved.removedTitle"), i.title);
+                    Toasts.done(FunIcon.Kind.FOLDER, tr(now ? "community.saved.addedTitle" : "community.saved.removedTitle"), name(i));
                     if (coll && !now) {
                         back();
                         reload();
@@ -2082,7 +2131,7 @@ final class HubView extends DockView {
 
         private void menu(final Hub.Item i, Component at) {
             JPopupMenu m = DockUi.menu();
-            DockUi.item(m, FunIcon.Kind.SEND, tr("community.share.item"), () -> ShareCards.share(window(), "[gcpub:" + i.id + "]", i.title));
+            DockUi.item(m, FunIcon.Kind.SEND, tr("community.share.item"), () -> ShareCards.share(window(), "[gcpub:" + i.id + "]", name(i)));
             // 22.12.2026 (гаммер вибрав: «Стежити за збіркою»)
             if (!i.by.mine() && follow != null) {
                 if (i.isBuild()) DockUi.item(m, FunIcon.Kind.VIEWS, tr(follow[0] ? "community.follow.pubOff" : "community.follow.pubOn"), () -> follow(i, 0));
@@ -2094,7 +2143,7 @@ final class HubView extends DockView {
                 DockUi.item(m, FunIcon.Kind.ROCKET, tr(i.isSchem() ? "community.schem.update" : i.isLook() ? "community.hub.updateLook" : "community.hub.update"), () -> HubPublish.update(window(), i, this::changed));
                 DockUi.separator(m);
                 DockUi.item(m, FunIcon.Kind.TRASH, tr("community.hub.delete"), () -> {
-                    if (JOptionPane.showConfirmDialog(window(), tr("community.hub.deleteAsk", i.title), tr("community.hub.delete"),
+                    if (JOptionPane.showConfirmDialog(window(), tr("community.hub.deleteAsk", name(i)), tr("community.hub.delete"),
                             JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) return;
                     CommunityDock.background(() -> {
                         Hub.delete(i.id);
@@ -2104,7 +2153,7 @@ final class HubView extends DockView {
             } else {
                 DockUi.item(m, FunIcon.Kind.FLAG, tr("community.menu.report"), () -> {
                     if (!CommunityDock.needLogin()) return;
-                    final String why = CommunityDock.askReason(window(), tr("community.hub.reportTitle", i.title), null);
+                    final String why = CommunityDock.askReason(window(), tr("community.hub.reportTitle", name(i)), null);
                     if (why != null) reported(() -> Hub.report(i.id, why));
                 });
             }
@@ -2115,7 +2164,7 @@ final class HubView extends DockView {
                     return null;
                 }, r -> {
                     loadedAt = 0;
-                    Toasts.done(FunIcon.Kind.STAR, tr(now ? "community.hub.pickOffDone" : "community.hub.pickOnDone"), i.title);
+                    Toasts.done(FunIcon.Kind.STAR, tr(now ? "community.hub.pickOffDone" : "community.hub.pickOnDone"), name(i));
                     load();
                 }, CommunityDock::toastError));
             }
@@ -2128,14 +2177,14 @@ final class HubView extends DockView {
                     return null;
                 }, r -> {
                     gone(i.id, false);
-                    Toasts.done(FunIcon.Kind.SHIELD, tr("community.hub.hiddenTitle"), i.title, 12000, new String[]{tr("community.hub.unhide")},
+                    Toasts.done(FunIcon.Kind.SHIELD, tr("community.hub.hiddenTitle"), name(i), 12000, new String[]{tr("community.hub.unhide")},
                             k -> CommunityDock.background(() -> {
                                 Hub.modHide(i.id, false);
                                 return null;
                             }, x -> reload(), CommunityDock::toastError));
                 }, CommunityDock::toastError));
                 DockUi.item(mod, FunIcon.Kind.TRASH, tr("community.hub.delete"), () -> ModTools.remove(window(), "pub", i.id, tr("community.hub.delete"),
-                        tr("community.mod.removePubAsk", i.title, i.by.nick), null, () -> gone(i.id, true)));
+                        tr("community.mod.removePubAsk", name(i), i.by.nick), null, () -> gone(i.id, true)));
             }
             DockUi.showInside(m, at, 0, at.getHeight() + 2);
         }
@@ -2298,8 +2347,10 @@ final class HubView extends DockView {
                     }
                 });
                 add(b, "wrap");
-                text = Selections.clearable(KidUi.words(c.text, 13f));
-                add(text, "spanx 2, wmin 0");
+                text = Selections.clearable(KidUi.words(say(c.by, c.text), 13f));
+                add(text, "spanx 2, wmin 0, wrap");
+                JPanel auto = c.by.mine() ? null : com.gummer.launcher.look.Say.note(POST, ItemPage.this::build, c.text);
+                if (auto != null) add(auto, "skip 1, spanx 2, wmin 0");
             }
 
             @Override
@@ -2337,7 +2388,7 @@ final class HubView extends DockView {
             setOpaque(false);
             // 23.12.2026: назви, описи і коментарі гравців: KidUi.text вирізав з них емодзі і все в <дужках>
             t = KidUi.said(s, size, false);
-            if (bold) t.setFont(t.getFont().deriveFont(Font.BOLD));
+            if (bold) t.setFont(Fonts.derive(t.getFont(), Font.BOLD));
             t.setForeground(fg);
             add(t);
         }

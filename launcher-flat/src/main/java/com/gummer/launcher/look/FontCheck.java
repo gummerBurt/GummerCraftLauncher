@@ -1,5 +1,6 @@
 package com.gummer.launcher.look;
 
+import com.gummer.launcher.util.Fonts;
 import javax.swing.UIManager;
 import java.awt.Font;
 import java.awt.GraphicsEnvironment;
@@ -207,10 +208,10 @@ public final class FontCheck {
     }
 
     private static double width(Font f) {
-        return f.deriveFont(Font.PLAIN).getStringBounds(SAMPLE, FRC).getWidth();
+        return Fonts.derive(f, Font.PLAIN).getStringBounds(SAMPLE, FRC).getWidth();
     }
 
     private static double capHeight(Font f) {
-        return new java.awt.font.TextLayout("HЖ", f.deriveFont(Font.PLAIN), FRC).getBounds().getHeight();
+        return new java.awt.font.TextLayout("HЖ", Fonts.derive(f, Font.PLAIN), FRC).getBounds().getHeight();
     }
 }

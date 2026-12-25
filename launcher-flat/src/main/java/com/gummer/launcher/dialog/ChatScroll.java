@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookTheme;
 import com.skcraft.launcher.util.SharedLocale;
 
@@ -340,7 +341,7 @@ final class ChatScroll extends JPanel {
         DayPill(String text, boolean solid) {
             this.text = text;
             this.solid = solid;
-            setFont(UIManager.getFont("Label.font").deriveFont(Font.BOLD, 11.5f));
+            setFont(Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, 11.5f));
         }
 
         void text(String s) {

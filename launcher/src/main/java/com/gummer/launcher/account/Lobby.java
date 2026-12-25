@@ -26,10 +26,18 @@ public final class Lobby {
 
     /** Чий це світ чи хто написав. */
     public static final class By {
-        public final String nick, uuid, avatar;
+        /** {@code lang}: мова його лаунчера, {@code uk} чи {@code en}; порожньо: невідома. */
+        public final String nick, uuid, avatar, lang;
         public final List<String> badges;
 
+        /** 25.12.2026: ці слова написав він ({@link com.gummer.launcher.manage.DescTranslate#wrote}). */
+        By wrote(String... texts) {
+            com.gummer.launcher.manage.DescTranslate.wrote(lang, texts);
+            return this;
+        }
+
         By(JsonNode n) {
+            lang = n.path("lang").asText("");
             nick = n.path("nick").asText("");
             uuid = n.path("uuid").asText("");
             avatar = n.path("avatar").asText("");
@@ -69,7 +77,7 @@ public final class Lobby {
             packId = n.path("pack_id").asText("");
             about = n.path("about").asText("");
             share = n.path("share").asText("");
-            by = new By(n.path("by"));
+            by = new By(n.path("by")).wrote(title, name, about);
             mine = n.path("mine").asBoolean(false);
             friend = n.path("friend").asBoolean(false);
             closed = n.path("closed").asBoolean(false);
@@ -126,8 +134,8 @@ public final class Lobby {
         Said(JsonNode n) {
             cid = n.path("cid").asLong(0);
             at = n.path("at").asLong(0);
-            by = new By(n.path("by"));
             text = n.path("text").asText("");
+            by = new By(n.path("by")).wrote(text);
             host = n.path("host").asBoolean(false);
         }
     }

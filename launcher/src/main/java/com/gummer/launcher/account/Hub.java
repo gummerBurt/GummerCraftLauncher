@@ -42,10 +42,18 @@ public final class Hub {
     private static final int TIMEOUT_MS = 15000;
 
     public static final class By {
-        public final String nick, uuid, avatar;
+        /** {@code lang}: мова його лаунчера, {@code uk} чи {@code en}; порожньо: невідома. */
+        public final String nick, uuid, avatar, lang;
         public final List<String> badges;
 
+        /** 25.12.2026: ці слова написав він ({@link com.gummer.launcher.manage.DescTranslate#wrote}). */
+        By wrote(String... texts) {
+            com.gummer.launcher.manage.DescTranslate.wrote(lang, texts);
+            return this;
+        }
+
         By(JsonNode n) {
+            lang = n.path("lang").asText("");
             nick = n.path("nick").asText("");
             uuid = n.path("uuid").asText("");
             avatar = n.path("avatar").asText("");
@@ -129,7 +137,7 @@ public final class Hub {
             for (JsonNode x : n.path("tags")) t.add(x.asText(""));
             tags = Collections.unmodifiableList(t);
             utags = Find.list(n.path("utags"));
-            by = new By(n.path("by"));
+            by = new By(n.path("by")).wrote(title, about);
         }
 
         public boolean isLook() {
@@ -178,7 +186,7 @@ public final class Hub {
             cid = n.path("cid").asLong(0);
             at = n.path("at").asLong(0);
             text = n.path("text").asText("");
-            by = new By(n.path("by"));
+            by = new By(n.path("by")).wrote(text);
         }
     }
 

@@ -49,6 +49,8 @@ final class FriendWait {
     private static final Set<String> WATCHING = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
     private static final int AUTO_JOIN_SEC = 5;
     private static final long FAST_MS = 3 * 60_000L;
+    /** Скільки друг має грати без відкритого світу, щоб підказати, як його відкрити. */
+    private static final long NOT_SHARED_MS = 5 * 60_000L;
 
     private FriendWait() {
     }
@@ -106,6 +108,7 @@ final class FriendWait {
             w.buttons(close, join);
         });
         w.buttons(remind, close, join);
+        final long[] playing = {0};
 
         Runnable update = () -> {
             if (!w.isOpen()) return;
@@ -141,10 +144,20 @@ final class FriendWait {
                 w.buttons(remind, close, join);
             } else if (now == null) {
                 world.set(on ? WAIT : TODO, tr("wait.world.wait", nick));
+                // 24.12.2026 (тікет #620): друг 20 хв грав у своєму світі, не відкритому для друзів, а гість бачив лише «ще
+                // не відкрив світ» і чекав. Гра з модами завантажується кілька хвилин, тому підказка не одразу
+                if (f == null || f.playing == null || !f.playing.own()) playing[0] = 0;
+                else if (playing[0] == 0) playing[0] = System.currentTimeMillis();
+                else if (System.currentTimeMillis() - playing[0] > NOT_SHARED_MS) w.note(tr("wait.world.notShared", nick));
             }
         };
         watch(w, nick, update);
-        w.onClose(count::stop);
+        final Timer again = new Timer(20_000, e -> update.run()); // стан друга може не мінятись, а час іде
+        again.start();
+        w.onClose(() -> {
+            count.stop();
+            again.stop();
+        });
         w.show();
     }
 

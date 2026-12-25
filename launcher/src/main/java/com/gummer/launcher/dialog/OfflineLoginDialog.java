@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.auth.OfflineSession;
 import com.skcraft.launcher.auth.Session;
@@ -46,15 +47,15 @@ public class OfflineLoginDialog extends JDialog {
 
     private void initComponents() {
         JLabel head = new JLabel(SharedLocale.tr("loginOffline.head"));
-        head.setFont(head.getFont().deriveFont(Font.BOLD, 18f));
-        usernameText.setFont(usernameText.getFont().deriveFont(Font.BOLD, 18f));
+        head.setFont(Fonts.derive(head.getFont(), Font.BOLD, 18f));
+        usernameText.setFont(Fonts.derive(usernameText.getFont(), Font.BOLD, 18f));
         usernameText.putClientProperty("JTextField.placeholderText", SharedLocale.tr("loginOffline.example"));
         JLabel note = new JLabel("<html><div style='width:270px'>" + SharedLocale.tr("loginOffline.note") + "</div></html>");
         note.setFont(note.getFont().deriveFont(12.5f));
         java.awt.Color dim = UIManager.getColor("Label.disabledForeground");
         if (dim != null) note.setForeground(dim);
-        loginButton.setFont(loginButton.getFont().deriveFont(Font.BOLD, 14f));
-        cancelButton.setFont(cancelButton.getFont().deriveFont(Font.BOLD, 13f));
+        loginButton.setFont(Fonts.derive(loginButton.getFont(), Font.BOLD, 14f));
+        cancelButton.setFont(Fonts.derive(cancelButton.getFont(), Font.BOLD, 13f));
 
         JPanel p = new JPanel(new net.miginfocom.swing.MigLayout("insets 20 22 18 22, wrap 1, gap 0 12", "[360!,fill]", ""));
         p.add(head);

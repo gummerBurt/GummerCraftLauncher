@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Cosmetics;
 import com.gummer.launcher.account.ServerAccount;
 import com.gummer.launcher.look.Beat;
@@ -404,7 +405,7 @@ final class XmasGift extends JComponent {
     }
 
     private static Font tagFont() {
-        return UIManager.getFont("Label.font").deriveFont(Font.BOLD, 12f);
+        return Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, 12f);
     }
 
     @Override

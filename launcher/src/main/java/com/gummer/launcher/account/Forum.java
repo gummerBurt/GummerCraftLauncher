@@ -88,7 +88,7 @@ public final class Forum {
             votes = n.path("votes").asInt(0);
             hidden = n.path("hidden").asBoolean(false);
             discord = n.path("discord").asBoolean(false);
-            by = new Hub.By(n.path("by"));
+            by = new Hub.By(n.path("by")).wrote(title, text);
             voted = n.path("voted").asBoolean(false);
             sub = n.path("sub").asBoolean(false);
             unread = n.path("unread").asBoolean(false);
@@ -136,7 +136,7 @@ public final class Forum {
             at = n.path("at").asLong(0);
             edited = n.path("edited").asLong(0);
             text = n.path("text").asText("");
-            by = new Hub.By(n.path("by"));
+            by = new Hub.By(n.path("by")).wrote(text);
             likes = n.path("likes").asInt(0);
             liked = n.path("liked").asBoolean(false);
             discord = n.path("discord").asBoolean(false);

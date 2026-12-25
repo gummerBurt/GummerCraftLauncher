@@ -42,7 +42,9 @@ final class AwardsWindow {
     /** {@code changed}: вибір змінився, оновити свою сторінку. */
     static void open(Window owner, Runnable changed) {
         ServerAccount.Login me = ServerAccount.saved();
-        if (me == null || DockUi.raise(tr("community.awards.title"))) return;
+        if (me == null) return;
+        Toasts.visited("awards");
+        if (DockUi.raise(tr("community.awards.title"))) return;
         new AwardsWindow(owner, me.nick, changed);
     }
 

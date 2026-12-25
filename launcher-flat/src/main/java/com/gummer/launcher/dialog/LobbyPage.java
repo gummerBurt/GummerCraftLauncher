@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.account.Friends;
 import com.gummer.launcher.account.Lobby;
@@ -97,8 +98,30 @@ final class LobbyPage extends JPanel {
 
     // ------------------------------------------------------------------ вигляд
 
+    /** 25.12.2026: чужі слова мовою лаунчера. */
+    private static String say(Lobby.By by, String text) {
+        return me(by) ? text : com.gummer.launcher.look.Say.now(text, com.gummer.launcher.manage.DescTranslate.POST);
+    }
+
+    private static boolean me(Lobby.By by) {
+        return by.nick.equalsIgnoreCase(com.gummer.launcher.account.ServerAccount.savedNick());
+    }
+
+    /** Показати інакше те саме (оригінал чи переклад). */
+    private void again() {
+        shown = null;
+        build();
+    }
+
     private void build() {
         final Lobby.World w = page.world;
+        List<String> foreign = new ArrayList<String>();
+        if (!me(w.by)) {
+            foreign.add(w.about);
+            foreign.addAll(com.gummer.launcher.look.Say.titles(w.title, w.build));
+        }
+        for (Lobby.Said x : page.said) if (!me(x.by)) foreign.add(x.text);
+        if (!com.gummer.launcher.look.Say.ready(foreign, com.gummer.launcher.manage.DescTranslate.POST, 3000, this::build)) return;
         Friends.State s = Friends.state();
         CommunityDock.Rel rel = CommunityDock.relation(s, w.by.nick);
         StringBuilder k = new StringBuilder(LobbyView.status(w)).append(w.title).append(w.pics).append(w.pack()).append(w.about).append(w.all).append(w.wanted).append(w.wants).append(w.visits).append(w.hidden).append(w.size).append(rel)
@@ -115,7 +138,9 @@ final class LobbyPage extends JPanel {
         List<Component> rows = new ArrayList<Component>();
         if (w.has(0)) rows.add(new LobbyPics.Cover(w));
         rows.add(top(w));
-        if (!w.about.isEmpty()) rows.add(new Text(w.about, 13.5f, false, p.text, 2));
+        if (!w.about.isEmpty()) rows.add(new Text(say(w.by, w.about), 13.5f, false, p.text, 2));
+        JPanel auto = me(w.by) ? null : com.gummer.launcher.look.Say.noteTitled(this::again, w.title, w.about);
+        if (auto != null) rows.add(auto);
         if (LobbyPics.any(w)) rows.add(new LobbyPics.Shots(w));
         rows.add(facts(w));
         rows.add(acts(w, rel));
@@ -139,7 +164,7 @@ final class LobbyPage extends JPanel {
         t.setOpaque(false);
         AccountUi.Face face = new AccountUi.Face(new AccountUi.Avatar(w.by.nick, 48, null, false, w.by.uuid, w.by.avatar), () -> PlayerCard.open(CommunityDock.mainWindow(), w.by.nick));
         t.add(face, "spany 3, " + face.at());
-        t.add(DockUi.plain(w.title.isEmpty() ? "Minecraft" : w.title, 16.5f, true, p.text), "wmin 0");
+        t.add(DockUi.plain(LobbyView.name(w), 16.5f, true, p.text), "wmin 0");
         final JButton dots = new DockUi.Round(new DockUi.Dots3(), 34, null, tr("community.hub.moreTip"), null, () -> {
         });
         dots.addActionListener(e -> menu(w, dots));
@@ -155,7 +180,7 @@ final class LobbyPage extends JPanel {
 
     private JComponent facts(Lobby.World w) {
         StringBuilder sb = new StringBuilder(LobbyView.about(w));
-        if (!w.build.equals(w.title)) sb.insert(0, w.build + " · "); // лоббі має свою назву: яка це збірка
+        if (!w.build.equals(w.title)) sb.insert(0, com.gummer.launcher.look.Say.title(w.build, me(w.by)) + " · "); // лоббі має свою назву: яка це збірка
         if (w.size > 0) sb.append(" · ").append(tr("community.lobby.size", FriendInvite.mb(w.size)));
         sb.append(" · ").append(tr(w.all ? "community.lobby.modeAll" : "community.lobby.modeFriends"));
         if (w.visits > 0) sb.append(" · ").append(tr("community.lobby.visits", w.visits));
@@ -372,8 +397,10 @@ final class LobbyPage extends JPanel {
                 } else report(c.cid, tr("community.report.titleMsg", c.by.nick), "«" + c.text + "»");
             });
             add(b, "wrap");
-            text = Selections.clearable(KidUi.words(c.text, 13f));
-            add(text, "spanx 2, wmin 0");
+            text = Selections.clearable(KidUi.words(say(c.by, c.text), 13f));
+            add(text, "spanx 2, wmin 0, wrap");
+            JPanel auto = me(c.by) ? null : com.gummer.launcher.look.Say.note(com.gummer.launcher.manage.DescTranslate.POST, LobbyPage.this::again, c.text);
+            if (auto != null) add(auto, "skip 1, spanx 2, wmin 0");
         }
 
         @Override
@@ -402,7 +429,7 @@ final class LobbyPage extends JPanel {
             setBorder(new EmptyBorder(0, side, 0, side));
             // 23.12.2026: назви, описи і коментарі гравців: KidUi.text вирізав з них емодзі і все в <дужках>
             t = KidUi.said(s, size, false);
-            if (bold) t.setFont(t.getFont().deriveFont(Font.BOLD));
+            if (bold) t.setFont(Fonts.derive(t.getFont(), Font.BOLD));
             t.setForeground(fg);
             add(t);
         }

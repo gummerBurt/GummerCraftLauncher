@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.look;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.prefs.UiLayout;
 import net.miginfocom.swing.MigLayout;
 
@@ -1186,7 +1187,7 @@ public final class UiPlace {
                     g.dispose();
                 }
             };
-            cornerTip.setFont(UIManager.getFont("Label.font").deriveFont(Font.BOLD, 14f));
+            cornerTip.setFont(Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, 14f));
             FontMetrics fm = cornerTip.getFontMetrics(cornerTip.getFont());
             int pad = com.formdev.flatlaf.util.UIScale.scale(14);
             cornerTip.setSize(fm.stringWidth(text) + 2 * pad, fm.getHeight() + pad);
@@ -2074,7 +2075,7 @@ public final class UiPlace {
             setLayout(null);
             setOpaque(false);
             bar.setOpaque(false);
-            title.setFont(title.getFont().deriveFont(Font.BOLD, 16f));
+            title.setFont(Fonts.derive(title.getFont(), Font.BOLD, 16f));
             title.setForeground(Color.WHITE);
             hint.setEditable(false);
             hint.setFocusable(false);
@@ -2082,7 +2083,7 @@ public final class UiPlace {
             hint.setWrapStyleWord(true);
             hint.setOpaque(false);
             hint.setForeground(new Color(0xC8CDD6));
-            hint.setFont(title.getFont().deriveFont(Font.PLAIN, 13f));
+            hint.setFont(Fonts.derive(title.getFont(), Font.PLAIN, 13f));
             JPanel buttons = new JPanel(new MigLayout("insets 0, gap 8", "[]8:push[]8[]", "[]")); // 16.12.2026: «Повернути» і «Скасувати» злипались
             buttons.setOpaque(false);
             LookUi.primary(save);
@@ -2435,6 +2436,8 @@ public final class UiPlace {
                 if (clear) {
                     barWin.setBackground(new Color(0, 0, 0, 0));
                     barWin.getRootPane().setOpaque(false);
+                    barWin.getRootPane().setBackground(new Color(0, 0, 0, 0)); // 25.12.2026: див. Toasts, куточки на Linux
+                    root.setBackground(new Color(0, 0, 0, 0));
                 }
                 barWin.setContentPane(root);
                 root.add(bar);
@@ -2553,14 +2556,14 @@ public final class UiPlace {
             shareB.addActionListener(e -> drop(shareB, this::shareItems));
             helpB.addActionListener(e -> startTour());
             head.add(new JLabel(EditorKit.fun(com.gummer.launcher.dialog.FunIcon.Kind.PALETTE, 30)));
-            title.setFont(title.getFont().deriveFont(Font.BOLD, 17f));
+            title.setFont(Fonts.derive(title.getFont(), Font.BOLD, 17f));
             title.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 4)); // 18.12.2026: остання літера не обрізається
             head.add(title);
             head.add(modeB);
             for (JButton b : new JButton[]{reset, cancel, save}) head.add(b);
             for (JButton b : new JButton[]{undoB, redoB, addB, themeB, presetB, chromeB, shareB, helpB}) row.add(b);
             hintLine.setForeground(Color.WHITE);
-            hintLine.setFont(hintLine.getFont().deriveFont(Font.BOLD, 13.5f));
+            hintLine.setFont(Fonts.derive(hintLine.getFont(), Font.BOLD, 13.5f));
             hintLine.setIcon(EditorKit.fun(com.gummer.launcher.dialog.FunIcon.Kind.HAND, 22));
             hintLine.setIconTextGap(8);
             bar.add(head);
@@ -2602,7 +2605,7 @@ public final class UiPlace {
 
             tourBox.setOpaque(false);
             tourText.setForeground(new Color(0x1B1B1B));
-            tourText.setFont(tourText.getFont().deriveFont(Font.BOLD, 14f));
+            tourText.setFont(Fonts.derive(tourText.getFont(), Font.BOLD, 14f));
             JPanel tb = new JPanel(new MigLayout("insets 0, gap 6", "push[][]", "[]"));
             tb.setOpaque(false);
             for (JButton b : new JButton[]{tourSkip, tourNext}) {
@@ -3527,7 +3530,7 @@ public final class UiPlace {
             JButton b = new JButton(text);
             LookUi.secondary(b);
             b.setFocusable(false);
-            b.setFont(b.getFont().deriveFont(Font.BOLD, 13f));
+            b.setFont(Fonts.derive(b.getFont(), Font.BOLD, 13f));
             if (icon != null) EditorKit.withIcon(b, icon); // 18.12.2026: дитячий вигляд, як у смузі
             b.addActionListener(e -> r.run());
             selBar.add(b);
@@ -3795,7 +3798,7 @@ public final class UiPlace {
             if (dragKind == null && hoverSlot != null && hoverSlot == sel && selBar.isVisible()) return;
             Graphics2D t = (Graphics2D) g2.create();
             try {
-                t.setFont(getFont() != null ? getFont().deriveFont(Font.BOLD, 13f) : t.getFont().deriveFont(Font.BOLD, 13f));
+                t.setFont(getFont() != null ? Fonts.derive(getFont(), Font.BOLD, 13f) : Fonts.derive(t.getFont(), Font.BOLD, 13f));
                 FontMetrics fm = t.getFontMetrics();
                 Dimension kd = EditorKit.measure(this, keys);
                 int tw = tip != null ? fm.stringWidth(tip) : 0, th = tip != null ? fm.getHeight() : 0;
@@ -5146,7 +5149,7 @@ public final class UiPlace {
                 Rectangle area = host.area(this);
                 if (area != null) g2.fillRect(area.x, area.y, area.width, area.height);
                 Font f = getFont() != null ? getFont() : new JLabel().getFont();
-                g2.setFont(f.deriveFont(Font.BOLD, 12f));
+                g2.setFont(Fonts.derive(f, Font.BOLD, 12f));
                 labels.clear();
                 List<Rectangle> drawn = new ArrayList<Rectangle>();
                 for (Slot s : slots) {

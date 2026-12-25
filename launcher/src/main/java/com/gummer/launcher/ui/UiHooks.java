@@ -126,6 +126,27 @@ public final class UiHooks {
     /** 22.12.2026: показати збірку в головному вікні (клік по збірці на «Головній»), як клік по її рядку в списку. */
     public static volatile java.util.function.Consumer<com.skcraft.launcher.Instance> selectInstance;
 
+    /**
+     * 25.12.2026 («Додати у гру» на «Головній» і Ctrl+K): «Додати +» одразу на цій вкладці каталогу. Мапи відкриваються на
+     * сторінці CurseForge, решта на Modrinth.
+     */
+    public static volatile java.util.function.Consumer<com.gummer.launcher.manage.ModrinthBrowse.Kind> openCatalog;
+
+    /** 25.12.2026: вікно скінів, як кнопка «Скіни» головного вікна. */
+    public static volatile Runnable openSkins;
+
+    /** 25.12.2026: імпорт збірок з інших лаунчерів. */
+    public static volatile Runnable importBuilds;
+
+    /**
+     * 25.12.2026 (майстер «Нова збірка»): щойно створену збірку (назва теки) показати, встановити в ній гру і викликати
+     * друге, коли все готово.
+     */
+    public static volatile java.util.function.BiConsumer<String, Runnable> installNew;
+
+    /** 25.12.2026: «Керування збіркою» одразу на пошуку модів. */
+    public static volatile InstanceAction findMods;
+
     /** 29.11.2026: відкрити вікно «Акаунт ГК» (клік по сповіщенню про друзів). */
     public static volatile Runnable openAccount;
 

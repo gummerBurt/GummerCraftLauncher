@@ -193,7 +193,7 @@ public final class ModSides {
         if (h != null) return h;
         String k = key(f);
         File dir = f.getAbsoluteFile().getParentFile();
-        File game = dir != null ? dir.getParentFile() : null;
+        File game = gameOf(f);
         String rel = dir != null ? dir.getName() + "/" + baseName(f) : null;
         String size = String.valueOf(f.length()), time = String.valueOf(f.lastModified());
         Map<String, String[]> disk = game != null ? disk(game) : null;
@@ -215,7 +215,7 @@ public final class ModSides {
         String h = HASHES.get(k);
         if (h != null) return h;
         File dir = f.getAbsoluteFile().getParentFile();
-        File game = dir != null ? dir.getParentFile() : null;
+        File game = gameOf(f);
         if (game == null) return null;
         String[] e = disk(game).get(dir.getName() + "/" + baseName(f));
         if (e != null && e.length == 3 && String.valueOf(f.length()).equals(e[0]) && String.valueOf(f.lastModified()).equals(e[1])
@@ -224,6 +224,25 @@ public final class ModSides {
             return e[2];
         }
         return null;
+    }
+
+    private static final java.util.Set<String> CACHED_DIRS = new java.util.HashSet<String>(java.util.Arrays.asList("mods", "resourcepacks", "shaderpacks"));
+
+    /**
+     * Тека гри, у якій лежить кеш для цього файлу, або null: тоді хеш лише в пам'яті. 24.12.2026 (тікет #638): «Помічник»
+     * звіряв файли розпакованого шейдерпака, і кеш з'являвся в кожній його теці ({@code shaderpacks/X/gummer-hashes.json}).
+     * Збірка, передана другу, несла ці файли у своєму списку, вони змінювались, і лаунчер називав їх пошкодженими.
+     */
+    static File gameOf(File f) {
+        File dir = f.getAbsoluteFile().getParentFile();
+        File game = dir != null ? dir.getParentFile() : null;
+        if (game == null || !CACHED_DIRS.contains(dir.getName().toLowerCase(Locale.ROOT))) return null;
+        // «shaderpacks/X/mods/...»: тека з такою назвою всередині самого пака
+        for (File p = game; p != null; p = p.getParentFile()) {
+            String n = p.getName().toLowerCase(Locale.ROOT);
+            if (n.equals("shaderpacks") || n.equals("resourcepacks")) return null;
+        }
+        return game;
     }
 
     /** Файл кешу sha1 у теці гри збірки. */
@@ -255,8 +274,7 @@ public final class ModSides {
     }
 
     private static void rememberSide(File jar, String sha1, Side s) {
-        File dir = jar.getAbsoluteFile().getParentFile();
-        File game = dir != null ? dir.getParentFile() : null;
+        File game = gameOf(jar);
         if (game == null) return;
         disk(game);
         Map<String, String> m = SIDES.get(game.getAbsolutePath());

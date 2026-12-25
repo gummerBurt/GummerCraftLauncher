@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Hub;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.manage.ModrinthBrowse;
@@ -125,7 +126,7 @@ final class HubMods extends JComponent implements DockFlow.Tall {
         int w = getWidth(), c = cols(w), cw = w / c;
         g.setColor(DockUi.alpha(Color.WHITE, 14));
         g.fillRoundRect(0, 0, w, getHeight(), 16, 16);
-        Font plain = UIManager.getFont("Label.font").deriveFont(Font.PLAIN, 12.5f), bold = plain.deriveFont(Font.BOLD);
+        Font plain = Fonts.derive(UIManager.getFont("Label.font"), Font.PLAIN, 12.5f), bold = Fonts.derive(plain, Font.BOLD);
         Rectangle clip = g.getClipBounds();
         for (int n = 0; n < names.size(); n++) {
             int x = n % c * cw, y = 8 + n / c * ROW;

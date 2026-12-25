@@ -701,6 +701,34 @@ public final class CurseBrowse {
         return zips.isEmpty() ? out : zips;
     }
 
+    /**
+     * 25.12.2026: які версії гри має ресурспак чи шейдер: найновіший файл на кожну. Усі файли разом проксі віддає лише для
+     * мап; завантажувач тут не важливий (автори шейдерів позначають Iris, OptiFine або нічого).
+     */
+    public static List<ModrinthBrowse.PackVersion> packVersions(Launcher launcher, ModrinthBrowse.Hit hit)
+            throws IOException, InterruptedException {
+        return packVersions(projectFiles(launcher, hit.id, null, null).path("latest"));
+    }
+
+    static List<ModrinthBrowse.PackVersion> packVersions(JsonNode latest) {
+        Map<String, ModrinthBrowse.PackVersion> out = new LinkedHashMap<String, ModrinthBrowse.PackVersion>();
+        for (JsonNode x : latest) {
+            String game = x.path("game").asText("");
+            if (!game.matches("[0-9]+([.][0-9]+)+")) continue;
+            String id = String.valueOf(x.path("file").asInt());
+            ModrinthBrowse.PackVersion v = out.get(id);
+            if (v == null) {
+                v = new ModrinthBrowse.PackVersion();
+                v.id = v.number = v.name = id;
+                v.type = "release";
+                v.date = "";
+                out.put(id, v);
+            }
+            if (!v.games.contains(game)) v.games.add(game);
+        }
+        return new ArrayList<ModrinthBrowse.PackVersion>(out.values());
+    }
+
     /** Текст помилки «автор дозволяє цей файл лише на сайті, гравець його не скачав». */
     public static final String NOT_DOWNLOADED = "CF_NOT_DOWNLOADED";
 

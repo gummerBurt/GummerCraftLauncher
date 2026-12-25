@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.account.Cosmetics;
 import com.gummer.launcher.account.ServerAccount;
@@ -350,7 +351,7 @@ final class Shop {
             done = i != null;
             setToolTipText(i == null ? tr("shop.part.pick") : Wardrobe.name(i));
             // ширина за словом: «Background» довше за «Hat» і в чверть картки не вміщається
-            setPreferredSize(new Dimension(DockTabs.wide(getFontMetrics(UIManager.getFont("Label.font").deriveFont(Font.BOLD, 11.5f)), name) + 12, 32));
+            setPreferredSize(new Dimension(DockTabs.wide(getFontMetrics(Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, 11.5f)), name) + 12, 32));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             addMouseListener(new MouseAdapter() {
                 @Override
@@ -378,7 +379,7 @@ final class Shop {
             LookTheme.Palette p = LookTheme.palette();
             int w = getWidth(), h = getHeight();
             com.gummer.launcher.look.Edge.pill(g, 0, 0, w, h, 12, hover ? p.surface3 : p.surface, done ? p.accentText : p.line, 1);
-            g.setFont(UIManager.getFont("Label.font").deriveFont(done ? Font.BOLD : Font.PLAIN, 11.5f));
+            g.setFont(Fonts.derive(UIManager.getFont("Label.font"), done ? Font.BOLD : Font.PLAIN, 11.5f));
             g.setColor(done ? p.text : p.text2);
             FontMetrics fm = g.getFontMetrics();
             String t = HubView.cut(name, fm, w - 8);
@@ -617,7 +618,7 @@ final class Shop {
             if (moving) Alive.ask(this, 0, 0, w, h); // малюнок просить кадр у своїх точках, а полотно збільшене
             if ("patron".equals(item.tier) && !mineNow) new FunIcon(FunIcon.Kind.HEART, 14).paintIcon(this, g, w - 21, 8);
             Font f = UIManager.getFont("Label.font");
-            g.setFont(f.deriveFont(on ? Font.BOLD : Font.PLAIN, 12.5f));
+            g.setFont(Fonts.derive(f, on ? Font.BOLD : Font.PLAIN, 12.5f));
             g.setColor(p.text);
             FontMetrics fm = g.getFontMetrics();
             String t = HubView.cut(name, fm, w - 10);
@@ -630,13 +631,13 @@ final class Shop {
             if (!mineNow) {
                 com.gummer.launcher.look.Edge.pill(g, 8, by, w - 16, BUY_H, 12, in ? hover == 2 ? p.surface3 : p.surface : hover == 2 ? p.accentHover : p.accent, in ? p.accentText : p.accentHover, in ? 1.5 : 1);
             }
-            g.setFont(f.deriveFont(Font.BOLD, 12f));
+            g.setFont(Fonts.derive(f, Font.BOLD, 12f));
             fm = g.getFontMetrics();
             String price = mineNow ? tr("shop.have") : hover == 2 && !in ? tr("shop.add") : tr("cos.uah", item.price);
             int pw = fm.stringWidth(price) + (in ? 14 : 0), px = cx - pw / 2, py = by + (BUY_H + fm.getAscent() - fm.getDescent()) / 2;
             g.setColor(mineNow ? p.text3 : in ? p.accentText : p.onAccent);
             if (cheaper && !in && hover != 2) {
-                Sale.prices(g, item.full, price, cx, py, f.deriveFont(Font.BOLD, 13f), new Color(0xD5F0C6), p.onAccent);
+                Sale.prices(g, item.full, price, cx, py, w - 26, Fonts.derive(f, Font.BOLD, 13f), new Color(0xD5F0C6), p.onAccent);
                 g.dispose();
                 return;
             }
@@ -691,7 +692,7 @@ final class Shop {
             Trinkets.hat(g, hat, f, ay, size, this);
             if (cape != null) Trinkets.cape(cape, 72).paintIcon(this, g, ax + size + 14, ay + 6);
             Font font = UIManager.getFont("Label.font");
-            g.setFont(font.deriveFont(Font.BOLD, 16f));
+            g.setFont(Fonts.derive(font, Font.BOLD, 16f));
             FontMetrics fm = g.getFontMetrics();
             String n = HubView.cut(nick, fm, w - 24);
             int nw = fm.stringWidth(n);

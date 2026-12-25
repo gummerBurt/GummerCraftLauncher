@@ -44,7 +44,7 @@ public class CommunityListTest {
     /** Кожна дошка, сортування і нова кнопка підписані обома мовами, підписи без дублів ключа. */
     @Test
     public void texts() throws Exception {
-        String[] keys = {"community.find", "community.moreBoards", "community.forum.solution", "community.forum.closeTip", "community.hub.pick", "community.hub.pickOn",
+        String[] keys = {"community.find", "community.moreBoards", "community.forum.solution", "community.closeTip", "community.hub.pick", "community.hub.pickOn",
                 "community.hub.pickOff", "community.hub.pickOnDone", "community.hub.pickOffDone", "community.hub.fresh", "community.hub.mine",
                 "community.hub.sort.top", "community.hub.sort.new", "community.hub.sort.got", "community.forum.mine", "profile.friends.all", "profile.friends.less"};
         for (String lang : new String[]{"uk_ua", "en_us"}) {

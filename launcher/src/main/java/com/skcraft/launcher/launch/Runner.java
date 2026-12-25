@@ -146,6 +146,8 @@ public class Runner implements Callable<Process>, ProgressObservable {
         if (!trial) com.gummer.launcher.manage.OverlayFps.beforeLaunch(instance);
         // 06.12.2026: бібліотеки модів з LibLoader (TickProfiler у RLCraft), яких уже немає ні на jcenter, ні на Maven Central
         com.gummer.launcher.manage.LibLoaderLibs.beforeLaunch(instance);
+        // 25.12.2026 (Leonid22): CodeChickenLib 1.7.10 пише кожен змінений клас на диск, і антивірус на цьому кладе гру
+        com.gummer.launcher.manage.ChickenDump.beforeLaunch(instance);
         step("prefs and mods");
         if (!trial) {
             // 17.11.2026: мод вимагає новішу версію іншого мода, ніж стоїть (The Pixelmon Modpack 9.1.13 кладе byg 1.1.6, а

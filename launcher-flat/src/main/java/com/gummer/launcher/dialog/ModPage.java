@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.ModPanel;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
@@ -47,6 +48,13 @@ final class ModPage {
     private final JTextField logNick = AccountUi.field(new JTextField(), tr("community.modpage.nick")), who = AccountUi.field(new JTextField(), tr("community.modpage.nick"));
     private final JButton logMore = LookUi.secondary(new JButton(tr("community.modpage.more")));
     private final JPanel player = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 8, fillx", "[grow,fill]", ""));
+    /** 25.12.2026: підказки ніків, як у «Додати друга». */
+    private final NickHints whoHints = new NickHints(who, com.gummer.launcher.account.Community::search, n -> {
+        if (!n.isEmpty()) showPlayer(n);
+    }), logHints = new NickHints(logNick, com.gummer.launcher.account.Community::search, n -> {
+        logBefore = 0;
+        loadLog();
+    });
     private long logBefore;
     private String shown;
 
@@ -97,22 +105,14 @@ final class ModPage {
         tabs.addTab(tr("community.modpage.tab.active"), new FunIcon(FunIcon.Kind.MIC, 18),
                 tab(tr("community.modpage.hint.active"), active, refresh(this::loadActive)));
         JButton find = LookUi.primary(new JButton(tr("community.modpage.show")));
-        find.addActionListener(e -> {
-            logBefore = 0;
-            loadLog();
-        });
-        logNick.addActionListener(e -> find.doClick());
+        find.addActionListener(e -> logHints.go());
         logMore.addActionListener(e -> loadLog());
         logMore.setVisible(false);
         tabs.addTab(tr("community.modpage.tab.log"), new FunIcon(FunIcon.Kind.PENCIL, 18), tab(tr("community.modpage.hint.log"), log, logNick, find, logMore));
         tabs.addTab(tr("community.modpage.tab.reports"), new FunIcon(FunIcon.Kind.FLAG, 18),
                 tab(tr("community.modpage.hint.reports"), reports, remove, reportDays, refresh(this::loadReports)));
         JButton go = LookUi.primary(new JButton(tr("community.modpage.find")));
-        go.addActionListener(e -> {
-            String n = who.getText().trim();
-            if (!n.isEmpty()) showPlayer(n);
-        });
-        who.addActionListener(e -> go.doClick());
+        go.addActionListener(e -> whoHints.go());
         JPanel top = new JPanel(new MigLayout("insets 0, gap 8 0", "[220!][]", ""));
         top.setOpaque(false);
         top.add(who, "growx, h 34!");
@@ -247,7 +247,7 @@ final class ModPage {
 
     private void showPlayer(final String nick) {
         tabs.setSelectedIndex(4);
-        who.setText(nick);
+        whoHints.set(nick);
         shown = nick;
         player.removeAll();
         player.add(new DockUi.Dots(tr("community.modpage.loading")));
@@ -292,7 +292,7 @@ final class ModPage {
         bs.add(card, "h 34!");
         JButton hist = LookUi.secondary(new JButton(tr("community.modpage.fullLog")));
         hist.addActionListener(e -> {
-            logNick.setText(x.nick);
+            logHints.set(x.nick);
             logBefore = 0;
             tabs.setSelectedIndex(2);
             loadLog();
@@ -319,7 +319,7 @@ final class ModPage {
 
     private void section(String text) {
         JLabel h = new JLabel(text);
-        h.setFont(h.getFont().deriveFont(Font.BOLD, 13f));
+        h.setFont(Fonts.derive(h.getFont(), Font.BOLD, 13f));
         h.setForeground(LookTheme.palette().text3);
         player.add(h, "gaptop 8");
     }

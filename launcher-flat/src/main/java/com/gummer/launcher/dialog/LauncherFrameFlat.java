@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.formdev.flatlaf.util.SystemInfo;
 import com.gummer.launcher.i18n.Lang;
 import com.gummer.launcher.popup.Notification;
@@ -821,7 +822,7 @@ public class LauncherFrameFlat extends JFrame {
         final Color normal = new Color(0x8A8F98);
         final Color hover = new Color(0xD8DCE2);
         final JLabel link = new JLabel(tr("launcher.sourceCode"));
-        link.setFont(link.getFont().deriveFont(Font.PLAIN, 11f));
+        link.setFont(Fonts.derive(link.getFont(), Font.PLAIN, 11f));
         link.setForeground(normal);
         link.setToolTipText(url.trim());
         link.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -871,7 +872,7 @@ public class LauncherFrameFlat extends JFrame {
         banner.setOpaque(false);
         JLabel text = new JLabel("<html>" + SwingHelper.htmlEscape(tr("launcher.oldExeBanner")) + "</html>");
         text.setForeground(new Color(235, 235, 235));
-        text.setFont(text.getFont().deriveFont(Font.BOLD, 13f));
+        text.setFont(Fonts.derive(text.getFont(), Font.BOLD, 13f));
         JButton get = new JButton(tr("launcher.oldExeBannerButton"));
         get.addActionListener(e -> SwingHelper.openURL(url, LauncherFrameFlat.this));
         JButton close = new JButton("✕");
@@ -912,14 +913,14 @@ public class LauncherFrameFlat extends JFrame {
         versionPanel.setVisible(false);
         versionLabel.setForeground(new Color(230, 230, 230));
         // 17.11.2026: блок вужчий (204), тож 12 замість 13 і «...» замість вилазу за край, повний текст у підказці блоку
-        versionLabel.setFont(versionLabel.getFont().deriveFont(Font.BOLD, 12f));
+        versionLabel.setFont(Fonts.derive(versionLabel.getFont(), Font.BOLD, 12f));
         // 14.12.2026 (гаммер: «відцентруй текст "версія" та "майнкрафт бла бла" і по горизонталі»): однаковий відступ зліва і справа
         versionLabel.setHorizontalAlignment(SwingConstants.CENTER);
         versionPanel.setLayout(new MigLayout("insets 8 10 8 10, wrap 1, gap 0 4, aligny center", "[196!]", "[][]"));
         versionPanel.add(versionLabel, "wmin 0, growx");
         versionPanel.add(versionBox, "growx, wmin 0, h 44!"); // wmin 0: ширина за колонкою, а не за найдовшою версією
         versionBox.setFocusable(false);
-        versionBox.setFont(versionBox.getFont().deriveFont(Font.BOLD, 16f));
+        versionBox.setFont(Fonts.derive(versionBox.getFont(), Font.BOLD, 16f));
         versionBox.setMaximumRowCount(12);
         versionBox.setToolTipText(tr("launcher.versionTooltip"));
         versionBox.setRenderer(new DefaultListCellRenderer() {
@@ -977,7 +978,7 @@ public class LauncherFrameFlat extends JFrame {
                 Component c = versionCells.of(value, index).getListCellRendererComponent(list, text, index, isSelected, cellHasFocus);
                 if (index >= 0) {
                     // у відкритому списку шрифт менший, ніж у самому полі (18), щоб влазив стан версії
-                    c.setFont(c.getFont().deriveFont(Font.BOLD, 14f));
+                    c.setFont(Fonts.derive(c.getFont(), Font.BOLD, 14f));
                     // 17.11.2026: встановлені вгорі списку, від решти їх відділяє тонка риска
                     Object above = index > 0 ? list.getModel().getElementAt(index - 1) : null;
                     boolean split = value instanceof Instance && above instanceof Instance
@@ -996,7 +997,7 @@ public class LauncherFrameFlat extends JFrame {
                     // перераховувався, і в полі 164 px «○ Minecraft 26.2» обрізалось до «Minecraft 26»
                     String plain = text instanceof String ? ((String) text).replaceAll("<[^>]*>", "").replace("&nbsp;", " ") : String.valueOf(text);
                     float size = versionFontMax;
-                    Font f = c.getFont().deriveFont(Font.BOLD, size);
+                    Font f = Fonts.derive(c.getFont(), Font.BOLD, size);
                     while (c.getFontMetrics(f).stringWidth(plain) > room && size > 12f) {
                         size -= 1f;
                         f = f.deriveFont(size);
@@ -1283,12 +1284,12 @@ public class LauncherFrameFlat extends JFrame {
     private JPanel createStatusRow() {
         JPanel row = new JPanel(new MigLayout("insets 0 14 0 14, gap 14", "push[][]", "[]"));
         row.setOpaque(false);
-        onlineLabel.setFont(onlineLabel.getFont().deriveFont(Font.BOLD, 13f));
+        onlineLabel.setFont(Fonts.derive(onlineLabel.getFont(), Font.BOLD, 13f));
         onlineLabel.setForeground(new Color(0x8C, 0xE0, 0x7A));
         quickJoinBox.setOpaque(false);
         quickJoinBox.setFocusable(false);
         quickJoinBox.setForeground(new Color(235, 235, 235));
-        quickJoinBox.setFont(quickJoinBox.getFont().deriveFont(Font.BOLD, 13f));
+        quickJoinBox.setFont(Fonts.derive(quickJoinBox.getFont(), Font.BOLD, 13f));
         quickJoinBox.setToolTipText(tr("launcher.quickJoinTooltip"));
         quickJoinBox.setSelected(com.gummer.launcher.prefs.LauncherPrefs.getBoolean(com.gummer.launcher.prefs.LauncherPrefs.QUICK_JOIN, true));
         quickJoinBox.addActionListener(e -> com.gummer.launcher.prefs.LauncherPrefs.set(
@@ -1563,7 +1564,7 @@ public class LauncherFrameFlat extends JFrame {
         body.setOpaque(false);
         JLabel title = new JLabel(n.title);
         title.setToolTipText(n.title);
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 14f));
+        title.setFont(Fonts.derive(title.getFont(), Font.BOLD, 14f));
         title.setForeground(Color.WHITE);
         body.add(title);
         JTextArea text = new JTextArea(n.text);
@@ -1581,7 +1582,7 @@ public class LauncherFrameFlat extends JFrame {
         com.gummer.launcher.server.ServerPing.Status st = n.online != null ? online.get(n.online) : null;
         JLabel onlineText = new JLabel(st != null ? "● " + tr("launcher.onlineLine", st.online) : "");
         onlineText.setForeground(new Color(0x8C, 0xE0, 0x7A));
-        onlineText.setFont(onlineText.getFont().deriveFont(Font.BOLD, 12f));
+        onlineText.setFont(Fonts.derive(onlineText.getFont(), Font.BOLD, 12f));
         bottomRow.add(onlineText);
         if (n.online != null) newsOnlineLabels.add(new Object[]{onlineText, n.online});
         if (n.button != null && n.action != null) {
@@ -1655,6 +1656,19 @@ public class LauncherFrameFlat extends JFrame {
         // 26.11.2026: галочка «Гра з другом» у вікні вибору акаунта перед запуском (без переходу на іншу збірку)
         com.gummer.launcher.ui.UiHooks.showInstance = this::refreshInstancesQuietly; // 28.11.2026
         com.gummer.launcher.ui.UiHooks.selectInstance = this::openFromHome; // 22.12.2026: клік по збірці на «Головній»
+        com.gummer.launcher.ui.UiHooks.openCatalog = this::openCatalog; // 25.12.2026: «Додати у гру» на «Головній»
+        com.gummer.launcher.ui.UiHooks.importBuilds = this::importOther;
+        com.gummer.launcher.ui.UiHooks.findMods = (owner, instance) -> openManage(instance, InstanceManageDialog.FIND_MODS);
+        com.gummer.launcher.ui.UiHooks.installNew = (name, then) -> { // 25.12.2026: майстер «Нова збірка»
+            Instance added = showNewBuild(name);
+            if (added != null) InstanceManageDialog.installOnly(this, launcher, added, () -> {
+                afterCatalogInstall(name);
+                then.run();
+            });
+        };
+        com.gummer.launcher.ui.UiHooks.openSkins = () -> {
+            if (accountChip != null) ServerAccountDialog.showFor(this, launcher, supportService, this::getSelectedInstance, () -> accountChip.refresh(), true);
+        };
         com.gummer.launcher.ui.UiHooks.launchInstance = this::launchFor; // 29.11.2026: «Приєднатись до друга»
         // 29.11.2026: клік по сповіщенню про друзів відкриває «Акаунт ГК» (лише коли вікно лаунчера видно, не посеред гри)
         // 29.11.2026: вікно «Акаунт ГК» будується наперед, через 2,5 с після появи головного (перше відкриття без
@@ -2744,6 +2758,15 @@ public class LauncherFrameFlat extends JFrame {
         return showCatalogRow(InstanceTableModel.CURSEFORGE);
     }
 
+    /** 25.12.2026: «Додати +» одразу на вкладці {@code kind}, з чистим пошуком. */
+    private void openCatalog(com.gummer.launcher.manage.ModrinthBrowse.Kind kind) {
+        boolean curse = kind == com.gummer.launcher.manage.ModrinthBrowse.Kind.WORLD;
+        ModrinthPage page = curse ? curseforgePage : modrinthPage;
+        if (page == null) return;
+        page.focusKind(kind);
+        showCatalogRow(curse ? InstanceTableModel.CURSEFORGE : InstanceTableModel.MODRINTH);
+    }
+
     private boolean showCatalogRow(Instance row) {
         launcher.getConfig().setLastInstanceAll(row.getName());
         if (listSwitchRef != null && listSwitchRef.isInstalledOnly()) {
@@ -3092,7 +3115,7 @@ public class LauncherFrameFlat extends JFrame {
         // старий розмір але відцентруй по вертикалі»). Повний підпис, якщо влазить при 12, інакше «Версія».
         // Число версії: 16 на широкій плашці, 15 на вузькій; поле 40 і 36
         boolean wide = w >= 150;
-        Font labelFont = versionLabel.getFont().deriveFont(Font.BOLD, wide ? 12f : 11f);
+        Font labelFont = Fonts.derive(versionLabel.getFont(), Font.BOLD, wide ? 12f : 11f);
         if (versionLabelFull != null && !versionLabelFull.isEmpty()) {
             versionLabel.setText(versionLabel.getFontMetrics(labelFont.deriveFont(12f)).stringWidth(versionLabelFull) <= w - 2
                     ? versionLabelFull : tr("launcher.versionLabelShort"));
@@ -3113,7 +3136,7 @@ public class LauncherFrameFlat extends JFrame {
         int gap = Math.max(0, free - top);
         ((MigLayout) versionPanel.getLayout()).setLayoutConstraints("insets " + top + " 10 " + bottom + " 10, wrap 1, gap 0 " + gap);
         versionFontMax = wide ? 16f : 15f;
-        versionBox.setFont(versionBox.getFont().deriveFont(Font.BOLD, versionFontMax));
+        versionBox.setFont(Fonts.derive(versionBox.getFont(), Font.BOLD, versionFontMax));
         ((MigLayout) versionPanel.getLayout()).setComponentConstraints(versionBox, "growx, wmin 0, h " + (wide ? 40 : 36) + "!");
         versionPanel.revalidate();
         versionPanel.repaint();

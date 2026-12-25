@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
@@ -165,7 +166,7 @@ final class DockUi {
             setOpaque(false);
             setBorder(new EmptyBorder(0, 0, 0, 0));
             putClientProperty("html.disable", Boolean.TRUE);
-            setFont(getFont().deriveFont(Font.BOLD, 13f));
+            setFont(Fonts.derive(getFont(), Font.BOLD, 13f));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             addActionListener(e -> action.run());
         }
@@ -214,7 +215,7 @@ final class DockUi {
     /** Червоний лічильник, правий верхній кут у точці (right, top). */
     static void badge(Graphics2D g, int n, int right, int top, Font base) {
         String s = n > 99 ? "99+" : String.valueOf(n);
-        Font f = base.deriveFont(Font.BOLD, 10.5f);
+        Font f = Fonts.derive(base, Font.BOLD, 10.5f);
         int h = 16, w = Math.max(h, g.getFontMetrics(f).stringWidth(s) + 8);
         g.setColor(AccountUi.BADGE);
         g.fillRoundRect(right - w, top, w, h, h, h);
@@ -245,6 +246,19 @@ final class DockUi {
                 return size;
             }
         };
+    }
+
+    /**
+     * 25.12.2026 (гаммер: «Коли ти обрав в спільноті чи обговоренні щось, і вона відкрилась в другій половині шторки, дуже
+     * бракує хрестика щоб закрити її та знову побачити весь список»): смужка з хрестиком над правою половиною. Вона стоїть
+     * над прокруткою, тож хрестик видно завжди, хоч як далеко прогорнуто сторінку.
+     */
+    static JPanel closeBar(Runnable close) {
+        JPanel bar = new JPanel(new BorderLayout());
+        bar.setOpaque(false);
+        bar.setBorder(new EmptyBorder(6, 12, 0, 10));
+        bar.add(new Round(cross(11), 30, null, tr("community.closeTip"), null, close), BorderLayout.EAST);
+        return bar;
     }
 
     // ------------------------------------------------------------------ меню
@@ -533,7 +547,7 @@ final class DockUi {
         };
         l.putClientProperty("html.disable", Boolean.TRUE); // нік і текст гравця: ніколи не розмітка
         l.setText(s);
-        l.setFont(l.getFont().deriveFont(bold ? Font.BOLD : Font.PLAIN, size));
+        l.setFont(Fonts.derive(l.getFont(), bold ? Font.BOLD : Font.PLAIN, size));
         l.setForeground(fg);
         return l;
     }

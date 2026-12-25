@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.account.Cosmetics;
 import com.gummer.launcher.account.Profile;
@@ -160,7 +161,7 @@ final class ProfileBadges {
             if (k == null) continue;
             JLabel l = new JLabel(tr("community.badge." + b), new FunIcon(k, 16), SwingConstants.LEFT);
             l.setIconTextGap(4);
-            l.setFont(l.getFont().deriveFont(Font.BOLD, 12f));
+            l.setFont(Fonts.derive(l.getFont(), Font.BOLD, 12f));
             l.setForeground("donor".equals(b) ? nickColor(badges, LookTheme.palette().text2) : LookTheme.palette().text2);
             String since = "patron".equals(b) ? Cosmetics.of(badges, "since") : null;
             l.setToolTipText(since != null && since.matches("[0-9]{9,11}") ? tr("community.badge.patronSince", new java.text.SimpleDateFormat("dd.MM.yyyy").format(new java.util.Date(Long.parseLong(since) * 1000)))

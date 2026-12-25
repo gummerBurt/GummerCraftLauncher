@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.vanilla.VanillaVersions;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.swing.SwingHelper;
@@ -253,7 +254,7 @@ final class VersionGroups {
     /** Рендерер для заголовка: готовий компонент з кешу рядків (див. {@link HtmlCellCache}). */
     static Component render(HtmlCellCache cells, JList<?> list, Header h, int index, boolean isSelected, boolean cellHasFocus) {
         Component c = cells.of(h, index).getListCellRendererComponent(list, html(h), index, isSelected, cellHasFocus);
-        c.setFont(c.getFont().deriveFont(Font.PLAIN, 14f));
+        c.setFont(Fonts.derive(c.getFont(), Font.PLAIN, 14f));
         if (c instanceof JComponent) {
             ((JComponent) c).setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(255, 255, 255, 40)),
                     BorderFactory.createEmptyBorder(6, 10, 6, 10)));

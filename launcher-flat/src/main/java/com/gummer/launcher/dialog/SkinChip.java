@@ -1,5 +1,6 @@
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.prefs.LauncherPrefs;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.swing.SwingHelper;
@@ -58,7 +59,7 @@ final class SkinChip extends JPanel {
         icon = new JLabel(SwingHelper.createIcon(Launcher.class, "default_skin.png", 20, 20));
         text = new JLabel(tr("serverAccount.skinChipShort"));
         text.setForeground(Color.WHITE);
-        text.setFont(text.getFont().deriveFont(Font.BOLD));
+        text.setFont(Fonts.derive(text.getFont(), Font.BOLD));
         textFont = text.getFont();
         add(icon, "w 22!, h 22!");
         add(text);

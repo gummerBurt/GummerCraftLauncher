@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Hub;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
@@ -285,7 +286,7 @@ final class SchemUi {
             this.item = i;
             this.done = done;
             d = DockUi.dialog(owner, tr("community.schem.add"), true);
-            content.add(DockUi.head(FunIcon.Kind.BLUEPRINT, tr("community.schem.which"), i.title, W));
+            content.add(DockUi.head(FunIcon.Kind.BLUEPRINT, tr("community.schem.which"), HubView.name(i), W));
             // збірки тієї самої версії гри першими, ті, куди мод не додати (Vanilla, ГаммерКрафт), останніми
             List<Instance> same = new ArrayList<Instance>(), rest = new ArrayList<Instance>(), no = new ArrayList<Instance>();
             for (Instance in : all) (FriendPlay.availability(in) != FriendPlay.Availability.OK ? no : i.mc.equals(ModrinthBrowse.gameVersionOf(in)) ? same : rest).add(in);
@@ -502,15 +503,15 @@ final class SchemUi {
                 (face == null ? new FunIcon(FunIcon.Kind.BOX, ICON) : LaunchBar.sized(face, ICON)).paintIcon(this, g, 12, (h - ICON) / 2);
                 Font f = UIManager.getFont("Label.font");
                 String s = state(plan);
-                g.setFont(f.deriveFont(Font.BOLD, 12f));
+                g.setFont(Fonts.derive(f, Font.BOLD, 12f));
                 FontMetrics fm = g.getFontMetrics();
                 int sw = fm.stringWidth(s), x = 12 + ICON + 12, right = w - 14 - sw - 12;
                 g.setColor(plan != null && plan.can() ? p.accentText : p.text3);
                 g.drawString(s, w - 14 - sw, (h - fm.getHeight()) / 2 + fm.getAscent());
-                g.setFont(f.deriveFont(Font.BOLD, 14.5f));
+                g.setFont(Fonts.derive(f, Font.BOLD, 14.5f));
                 g.setColor(p.text);
                 g.drawString(HubView.cut(LaunchBar.titleOf(in), g.getFontMetrics(), right - x), x, h / 2 - 2);
-                g.setFont(f.deriveFont(Font.PLAIN, 12f));
+                g.setFont(Fonts.derive(f, Font.PLAIN, 12f));
                 g.setColor(p.text3);
                 String[] l = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, in);
                 g.drawString(HubView.cut(HubView.version(l == null || l.length == 0 ? "" : l[0], ModrinthBrowse.gameVersionOf(in)), g.getFontMetrics(), right - x), x, h / 2 + 15);

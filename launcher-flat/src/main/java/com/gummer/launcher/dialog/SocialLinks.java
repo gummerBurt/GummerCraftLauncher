@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.formdev.flatlaf.util.UIScale;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
@@ -94,7 +95,7 @@ final class SocialLinks {
                     g.dispose();
                     return;
                 }
-                g.setFont(c.getFont().deriveFont(Font.BOLD, s * (m.length() > 1 ? 0.42f : 0.56f)));
+                g.setFont(Fonts.derive(c.getFont(), Font.BOLD, s * (m.length() > 1 ? 0.42f : 0.56f)));
                 FontMetrics fm = g.getFontMetrics();
                 g.drawString(m, x + (s - fm.stringWidth(m)) / 2f, y + (s - fm.getHeight()) / 2f + fm.getAscent());
                 g.dispose();

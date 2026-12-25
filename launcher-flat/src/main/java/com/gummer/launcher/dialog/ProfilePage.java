@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.account.Friends;
 import com.gummer.launcher.account.Hub;
@@ -261,8 +262,13 @@ final class ProfilePage extends JPanel {
             info = i;
             failed = null;
             loadedOnce = true;
-            build();
-            moreSoc(i);
+            waits++;
+            com.gummer.launcher.look.Say.once(foreign(i), () -> {
+                waits--;
+                if (!host.alive(this) || info != i) return;
+                build();
+                moreSoc(i);
+            });
         }, ex -> {
             if (!host.alive(this)) return;
             loadedOnce = true;
@@ -323,18 +329,42 @@ final class ProfilePage extends JPanel {
         slots[n].repaint();
     }
 
+    /** 25.12.2026: чужі слова на сторінці мовою лаунчера. */
+    private static String say(Hub.By by, String text) {
+        return by.mine() ? text : com.gummer.launcher.look.Say.now(text, com.gummer.launcher.manage.DescTranslate.POST);
+    }
+
+    private String bioText() {
+        return own ? info.bio : com.gummer.launcher.look.Say.now(info.bio, com.gummer.launcher.manage.DescTranslate.POST);
+    }
+
+    /** Усе, що треба перекласти до показу. */
+    private java.util.List<String> foreign(Profile.Info i) {
+        java.util.List<String> l = HubView.names(i.works);
+        if (!own) {
+            l.add(i.bio);
+            l.addAll(com.gummer.launcher.look.Say.titles(i.place));
+            for (Profile.Recent r : i.recent) l.addAll(com.gummer.launcher.look.Say.titles(r.title));
+        }
+        for (Profile.Post p : i.wall) {
+            if (!p.by.mine()) l.add(p.text);
+            for (Hub.Comment c : p.comments) if (!c.by.mine()) l.add(c.text);
+        }
+        return l;
+    }
+
     private void build() {
         if (slots[0] == null) right.removeAll(); // крапки завантаження
-        if (form == null) part(0, info.name + "|" + info.place + "|" + info.bio + "|" + soc, this::bio);
+        if (form == null) part(0, info.name + "|" + info.place + "|" + bioText() + "|" + soc, this::bio);
         StringBuilder k = new StringBuilder();
-        for (Profile.Recent r : info.recent) k.append(r.title).append('|').append(r.ver).append('|').append(r.sec).append(FriendsPanel.ago(Math.max(0, info.now - r.at))).append(';');
+        for (Profile.Recent r : info.recent) k.append(com.gummer.launcher.look.Say.title(r.title, own)).append('|').append(r.ver).append('|').append(r.sec).append(FriendsPanel.ago(Math.max(0, info.now - r.at))).append(';');
         part(1, k.toString(), this::recent);
         k = new StringBuilder(info.friends == null ? "-" : String.valueOf(info.friendCount));
         if (info.friends != null) for (Hub.By f : info.friends) k.append('|').append(f.nick).append(f.avatar).append(f.badges);
         part(2, k.append(allFriends).toString(), this::friends);
         part(3, String.valueOf(info.shots), this::shots);
         k = new StringBuilder();
-        for (Hub.Item i : info.works) k.append(i.id).append(i.title).append('|').append(i.likes).append('|').append(i.got).append(';');
+        for (Hub.Item i : info.works) k.append(i.id).append(HubView.name(i)).append('|').append(i.likes).append('|').append(i.got).append(';');
         part(4, k.toString(), this::works);
         wall();
         right.revalidate();
@@ -377,9 +407,12 @@ final class ProfilePage extends JPanel {
             top.add(pen, BorderLayout.EAST);
             c.add(top, "wmin 0, gapbottom 2");
         }
-        String who = info.name.isEmpty() ? info.place : info.place.isEmpty() ? info.name : info.name + " · " + info.place;
+        String place = com.gummer.launcher.look.Say.title(info.place, own);
+        String who = info.name.isEmpty() ? place : place.isEmpty() ? info.name : info.name + " · " + place;
         if (!who.isEmpty()) c.add(DockUi.plain(who, 13.5f, true, LookTheme.palette().text2), "wmin 0");
-        c.add(info.bio.isEmpty() ? note(tr(own ? "profile.bio.emptyMine" : "profile.bio.empty")) : body(info.bio, rw - 28), "wmin 0");
+        c.add(info.bio.isEmpty() ? note(tr(own ? "profile.bio.emptyMine" : "profile.bio.empty")) : body(bioText(), rw - 28), "wmin 0");
+        JPanel auto = own || info.bio.isEmpty() ? null : com.gummer.launcher.look.Say.note(com.gummer.launcher.manage.DescTranslate.POST, this::build, info.bio);
+        if (auto != null) c.add(auto, "wmin 0");
         JComponent links = SocialLinks.row(soc);
         if (links != null) c.add(links, "wmin 0, gaptop 6");
         return c;
@@ -513,7 +546,8 @@ final class ProfilePage extends JPanel {
             com.skcraft.launcher.Instance local = local(r);
             face(pic, r, local);
             row.add(pic, "w 34!, h 34!, spany 2, aligny center");
-            row.add(DockUi.plain(r.ver.isEmpty() || r.title.endsWith(r.ver) ? r.title : r.title + " " + r.ver, 13.5f, true, LookTheme.palette().text), "wrap, wmin 0");
+            String title = com.gummer.launcher.look.Say.title(r.title, own);
+            row.add(DockUi.plain(r.ver.isEmpty() || title.endsWith(r.ver) ? title : title + " " + r.ver, 13.5f, true, LookTheme.palette().text), "wrap, wmin 0");
             String v = r.mc.isEmpty() && r.loader.isEmpty() ? "" : HubView.version(r.loader, r.mc);
             String when = FriendsPanel.ago(Math.max(0, info.now - r.at));
             String played = com.gummer.launcher.util.PlayTime.label(local != null ? local.getPlaySeconds() : r.sec);
@@ -640,7 +674,7 @@ final class ProfilePage extends JPanel {
         final JButton talk = CommunityDock.flat(new JButton(new FunIcon(FunIcon.Kind.CHAT, 16)));
         talk.setMargin(new Insets(2, 4, 2, 4));
         talk.setIconTextGap(5);
-        talk.setFont(talk.getFont().deriveFont(Font.BOLD, 12f));
+        talk.setFont(Fonts.derive(talk.getFont(), Font.BOLD, 12f));
         talk.setToolTipText(tr("profile.shot.commentsTip"));
         talk.addActionListener(e -> ScreenshotViewer.shared(host.window(), info.shots, Math.max(0, info.shots.indexOf(sid)), this::load));
         final FeedView.StarsBar stars = new FeedView.StarsBar(Shots.rating(sid, 0, 0), !own, n -> CommunityDock.background(
@@ -690,7 +724,7 @@ final class ProfilePage extends JPanel {
             JPanel row = new JPanel(new MigLayout("insets 4 0 4 0, gap 10 0, fillx", "[][0:0:,grow,fill]", "[]0[]"));
             row.setOpaque(false);
             row.add(FunIcon.label(HubView.icon(i.kind), 28), "spany 2, aligny center");
-            row.add(DockUi.plain(i.title, 13.5f, true, LookTheme.palette().accentText), "wrap, wmin 0");
+            row.add(DockUi.plain(HubView.name(i), 13.5f, true, LookTheme.palette().accentText), "wrap, wmin 0");
             String what = tr(i.isSchem() ? "community.schem.one" : i.isLook() ? "profile.works.look" : "profile.works.build");
             row.add(DockUi.plain(what + " · " + tr("profile.works.sub", i.likes, i.got), 12f, false, LookTheme.palette().text3), "wmin 0");
             row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -750,8 +784,8 @@ final class ProfilePage extends JPanel {
             live.add(p.wid);
             JPanel row = rows.get(p.wid);
             // 24.12.2026: інші коментарі, інакше право писати чи відкрите поле: цей запис складається заново, решта лишається
-            StringBuilder k = new StringBuilder().append(why == null).append(replies.containsKey(p.wid)).append(unfolded.contains(p.wid)).append(p.said);
-            for (Hub.Comment c : p.comments) k.append('|').append(c.cid).append(FriendsPanel.ago(Math.max(0, info.now - c.at)));
+            StringBuilder k = new StringBuilder().append(why == null).append(replies.containsKey(p.wid)).append(unfolded.contains(p.wid)).append(p.said).append(say(p.by, p.text));
+            for (Hub.Comment c : p.comments) k.append('|').append(c.cid).append(say(c.by, c.text)).append(FriendsPanel.ago(Math.max(0, info.now - c.at)));
             if (row == null || !k.toString().equals(row.getClientProperty("gc.said"))) {
                 rows.put(p.wid, row = post(p));
                 row.putClientProperty("gc.said", k.toString());
@@ -790,7 +824,9 @@ final class ProfilePage extends JPanel {
         row.putClientProperty("gc.when", when);
         head.add(when);
         row.add(head, "wrap, wmin 0");
-        row.add(body(p.text, ww - 28 - 20 - 44), "wrap, wmin 0");
+        row.add(body(say(p.by, p.text), ww - 28 - 20 - 44), "wrap, wmin 0");
+        JPanel auto = p.by.mine() ? null : com.gummer.launcher.look.Say.note(com.gummer.launcher.manage.DescTranslate.POST, this::wall, p.text);
+        if (auto != null) row.add(auto, "skip 1, wrap, wmin 0");
         JComponent talk = talk(p, ww - 28 - 20 - 44);
         if (talk != null) row.add(talk, "skip 1, wmin 0, gaptop 4");
         final JPopupMenu m = postMenu(p);
@@ -848,7 +884,7 @@ final class ProfilePage extends JPanel {
 
     private static JButton small(String text, final Runnable r) {
         JButton b = CommunityDock.flat(new JButton(text));
-        b.setFont(b.getFont().deriveFont(Font.BOLD, 12f));
+        b.setFont(Fonts.derive(b.getFont(), Font.BOLD, 12f));
         b.setForeground(LookTheme.palette().accentText);
         b.setMargin(new Insets(1, 0, 1, 0));
         b.setHorizontalAlignment(SwingConstants.LEFT);
@@ -888,7 +924,9 @@ final class ProfilePage extends JPanel {
             }, v -> load(), CommunityDock::toastError);
         });
         r.add(b, "wrap");
-        r.add(DockUi.fixed(KidUi.said(x.text, 13f, false), w - 32), "spanx 2, wmin 0");
+        r.add(DockUi.fixed(KidUi.said(say(x.by, x.text), 13f, false), w - 32), "spanx 2, wmin 0");
+        JPanel auto = x.by.mine() ? null : com.gummer.launcher.look.Say.note(com.gummer.launcher.manage.DescTranslate.POST, this::wall, x.text);
+        if (auto != null) r.add(auto, "newline, skip 1, spanx 2, wmin 0");
         return r;
     }
 

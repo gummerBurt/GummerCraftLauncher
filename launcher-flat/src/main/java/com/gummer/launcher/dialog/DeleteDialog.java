@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.util.SelfRestart;
@@ -70,7 +71,7 @@ final class DeleteDialog {
         root.add(KidUi.tipRow(FunIcon.Kind.CHECK, tr(everything ? "settings.danger.kid.staysAll" : "settings.danger.kid.staysBuilds")));
 
         final JLabel sizeLabel = new JLabel(tr("settings.danger.kid.counting"));
-        sizeLabel.setFont(sizeLabel.getFont().deriveFont(Font.BOLD, 15f));
+        sizeLabel.setFont(Fonts.derive(sizeLabel.getFont(), Font.BOLD, 15f));
         sizeLabel.setForeground(pal.text);
         root.add(sizeLabel, "gaptop 6");
         // 09.12.2026: смужка, поки рахується розмір

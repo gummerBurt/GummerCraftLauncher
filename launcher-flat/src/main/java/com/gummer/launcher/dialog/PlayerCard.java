@@ -286,14 +286,27 @@ final class PlayerCard {
                 status(tr("community.card.muted"), p.danger, p.danger);
                 status.setToolTipText(was);
             }
-            about(c.about);
+            final String mine = c.about;
+            if (own || mine.isEmpty()) about(mine);
+            else {
+                about.setText(" "); // переклад, якщо він потрібен, ще йде
+                com.gummer.launcher.look.Say.once(java.util.Collections.singletonList(mine), () -> {
+                    String s = com.gummer.launcher.look.Say.now(mine, com.gummer.launcher.manage.DescTranslate.POST);
+                    about(s);
+                    about.setToolTipText(s.equals(mine) ? null : tr("desc.auto") + ": " + mine);
+                    root.revalidate();
+                });
+            }
             hours.setText(c.hours >= 0 ? String.valueOf(c.hours) : "-");
             hours.setToolTipText(c.hours >= 0 ? null : tr("community.card.hoursHidden"));
             chat.setText(String.valueOf(c.chatMessages));
             since.setText(c.registered > 0 ? new SimpleDateFormat("dd.MM.yyyy").format(new Date(c.registered * 1000)) : "-");
-            fav.setText(c.fav.isEmpty() ? "-" : c.fav);
-            fav.setFont(fav.getFont().deriveFont(c.fav.length() > 13 ? 12f : 15f)); // «StalDayZ [АЛЬФА]» обрізалось на «[АЛЬ...»
-            fav.setToolTipText(c.fav.isEmpty() ? null : CommunityDock.esc(c.fav));
+            com.gummer.launcher.look.Say.once(own ? new java.util.ArrayList<String>() : com.gummer.launcher.look.Say.titles(c.fav), () -> {
+                String f = com.gummer.launcher.look.Say.title(c.fav, own);
+                fav.setText(f.isEmpty() ? "-" : f);
+                fav.setFont(fav.getFont().deriveFont(f.length() > 13 ? 12f : 15f)); // «StalDayZ [АЛЬФА]» обрізалось на «[АЛЬ...»
+                fav.setToolTipText(f.isEmpty() ? null : CommunityDock.esc(f));
+            });
             isTester = c.tester;
             isMuted = c.muted;
             hasAbout = !c.about.isEmpty() || !c.fav.isEmpty();
@@ -379,28 +392,13 @@ final class PlayerCard {
             final CommunityDock.Rel rel = CommunityDock.relation(Friends.state(), nick);
             JPanel bs = new JPanel(buttonGrid());
             bs.setOpaque(false);
-            final JButton friend = LookUi.primary(KidUi.iconButton(new JButton(friendLabel(rel)), FunIcon.Kind.FRIENDS));
-            friend.setEnabled(rel == CommunityDock.Rel.NONE || rel == CommunityDock.Rel.INCOMING);
-            friend.addActionListener(e -> {
-                if (!CommunityDock.needLogin()) return;
-                friend.setEnabled(false);
-                CommunityDock.background(() -> rel == CommunityDock.Rel.INCOMING ? Friends.act("answer", "nick", nick, "accept", "1") : Friends.act("add", "nick", nick),
-                        r -> {
-                            friend.setText(friendLabel(rel == CommunityDock.Rel.INCOMING ? CommunityDock.Rel.FRIEND : CommunityDock.Rel.SENT));
-                            Friends.refreshNow();
-                        },
-                        ex -> {
-                            friend.setEnabled(true);
-                            CommunityDock.toastError(ex);
-                        });
-            });
-            bs.add(friend);
+            bs.add(friendButton(bs, rel));
             write = button(FunIcon.Kind.MAIL, tr("community.card.write"), () -> {
                 host.close();
                 CommunityDock.openMail(nick);
             });
             mayWrite(Community.known(nick).badges);
-            if (!isMod() && mod == null) MOD_KNOWN.add(() -> mayWrite(Community.known(nick).badges));
+            if (!isMod() && mod == null && ServerAccount.saved() != null) MOD_KNOWN.add(() -> mayWrite(Community.known(nick).badges));
             bs.add(write);
             bs.add(button(FunIcon.Kind.FLAG, tr("community.card.report"), () -> {
                 if (!CommunityDock.needLogin()) return;
@@ -430,6 +428,37 @@ final class PlayerCard {
             dots[0] = new DockUi.Round(new DockUi.Dots3(), 36, null, tr("community.mod.section"), null, () -> modMenu(dots[0]));
             bs.add(dots[0], "growx 0, w 36!");
             return bs;
+        }
+
+        /**
+         * Дружба однією кнопкою: додати, прийняти, скасувати заявку, видалити. 24.12.2026 (тікет #641: «як видалити
+         * друга? просто я взагалі случайно відправив»): раніше на сторінці друга тут була сіра «Ви друзі», а видалити
+         * можна було лише правою кнопкою миші у списку.
+         */
+        private JButton friendButton(final JPanel bs, final CommunityDock.Rel rel) {
+            final boolean mine = rel == CommunityDock.Rel.FRIEND, sent = rel == CommunityDock.Rel.SENT;
+            JButton raw = KidUi.iconButton(new JButton(mine ? tr("friends.remove") : sent ? tr("community.card.cancel") : friendLabel(rel)), mine ? FunIcon.Kind.TRASH : FunIcon.Kind.FRIENDS);
+            final JButton b = mine || sent ? LookUi.secondary(raw) : LookUi.primary(raw);
+            b.setEnabled(rel != CommunityDock.Rel.SELF);
+            b.addActionListener(e -> {
+                if (!CommunityDock.needLogin() || mine && !PeopleView.sureRemove(host.window(), nick)) return;
+                b.setEnabled(false);
+                final CommunityDock.Rel next = mine || sent ? CommunityDock.Rel.NONE : rel == CommunityDock.Rel.INCOMING ? CommunityDock.Rel.FRIEND : CommunityDock.Rel.SENT;
+                CommunityDock.background(() -> mine ? Friends.act("remove", "nick", nick) : sent ? Friends.act("cancel", "nick", nick)
+                                : rel == CommunityDock.Rel.INCOMING ? Friends.act("answer", "nick", nick, "accept", "1") : Friends.act("add", "nick", nick),
+                        r -> {
+                            bs.remove(b);
+                            bs.add(friendButton(bs, next), "", 0);
+                            bs.revalidate();
+                            bs.repaint();
+                            Friends.refreshNow();
+                        },
+                        ex -> {
+                            b.setEnabled(true);
+                            CommunityDock.toastError(ex);
+                        });
+            });
+            return b;
         }
 
         /** Дії модератора: мут і бан, його сторінка, значок тестера, зняти мут, прибрати статус і соцмережі. */

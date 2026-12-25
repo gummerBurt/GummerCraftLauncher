@@ -4,6 +4,7 @@
 
 package com.gummer.launcher;
 
+import com.gummer.launcher.util.Fonts;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.datatransfer.StringSelection;
@@ -44,7 +45,7 @@ final class LayoutEditor extends JComponent {
         });
         JButton done = button("Готово", e -> setVisible(false));
         info.setForeground(Color.WHITE);
-        info.setFont(info.getFont().deriveFont(Font.BOLD, 12f));
+        info.setFont(Fonts.derive(info.getFont(), Font.BOLD, 12f));
         for (JComponent c : new JComponent[]{copy, reset, done, info}) add(c);
 
         saveTimer = new Timer(350, e -> {

@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import net.miginfocom.swing.MigLayout;
@@ -188,9 +189,9 @@ final class KidUi {
                 } else {
                     com.gummer.launcher.look.Edge.pill(g, cx - d / 2, cy - d / 2, d, d, d, null, pal.line, 2.0);
                     g.setColor(pal.text3);
-                    FunIcon.centerText(g, getFont().deriveFont(Font.BOLD, 13f), String.valueOf(i + 1), cx, cy);
+                    FunIcon.centerText(g, Fonts.derive(getFont(), Font.BOLD, 13f), String.valueOf(i + 1), cx, cy);
                 }
-                g.setFont(i == current ? getFont().deriveFont(Font.BOLD) : getFont());
+                g.setFont(i == current ? Fonts.derive(getFont(), Font.BOLD) : getFont());
                 g.setColor(i == current ? pal.text : pal.text3);
                 FontMetrics fm = g.getFontMetrics();
                 g.drawString(names[i], cx - fm.stringWidth(names[i]) / 2, cy + d / 2 + 16);
@@ -486,7 +487,7 @@ final class KidUi {
                 int lw = width - 24;
                 add(new CenterNote(sub, lw, 12f), "w " + lw + "!");
             }
-            status.setFont(status.getFont().deriveFont(Font.BOLD, 12f));
+            status.setFont(Fonts.derive(status.getFont(), Font.BOLD, 12f));
             status.setHorizontalAlignment(SwingConstants.CENTER);
             status.setVisible(false);
             add(status, "hidemode 3, gaptop 2");

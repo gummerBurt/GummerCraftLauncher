@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.curseforge.CurseForge;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
@@ -66,7 +67,7 @@ public final class CurseBlockedDialog {
             JPanel text = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 0, fillx", "[grow,fill]", ""));
             text.setOpaque(false);
             JLabel name = new JLabel(b.file.title());
-            name.setFont(name.getFont().deriveFont(Font.BOLD));
+            name.setFont(Fonts.derive(name.getFont(), Font.BOLD));
             JLabel sub = new JLabel(b.file.fileName + (b.file.author.isEmpty() ? "" : "  ·  " + b.file.author));
             sub.setForeground(pal.text3);
             sub.setFont(sub.getFont().deriveFont(12f));
@@ -77,7 +78,7 @@ public final class CurseBlockedDialog {
             open.addActionListener(e -> SwingHelper.openURL(b.file.downloadPage(), d));
             JLabel state = new JLabel(SharedLocale.tr("curseforge.blocked.done"));
             state.setForeground(new Color(0x22B35E));
-            state.setFont(state.getFont().deriveFont(Font.BOLD));
+            state.setFont(Fonts.derive(state.getFont(), Font.BOLD));
             state.setVisible(false);
             JPanel right = new JPanel(new MigLayout("insets 0, gap 0", "[]", "[]"));
             right.setOpaque(false);

@@ -6,6 +6,7 @@
 
 package com.skcraft.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.google.common.util.concurrent.FutureCallback;
 import com.google.common.util.concurrent.Futures;
 import com.skcraft.concurrency.ObservableFuture;
@@ -83,7 +84,7 @@ public class LoginDialog extends JDialog {
     private void initComponents() {
         usernameText.setEditable(true);
 
-        loginButton.setFont(loginButton.getFont().deriveFont(Font.BOLD));
+        loginButton.setFont(Fonts.derive(loginButton.getFont(), Font.BOLD));
 
         formPanel.addRow(message);
         formPanel.addRow(new JLabel(SharedLocale.tr("login.idEmail")), usernameText);

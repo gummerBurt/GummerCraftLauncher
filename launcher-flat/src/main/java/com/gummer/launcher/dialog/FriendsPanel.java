@@ -1,5 +1,6 @@
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Friends;
 import com.gummer.launcher.account.Friends.Friend;
 import com.gummer.launcher.account.Friends.Invite;
@@ -66,7 +67,7 @@ final class FriendsPanel extends JPanel {
     /** Підпис групи: «Грають на StalDayZ: 3». */
     static JLabel groupLine(Group g, int n) {
         JLabel l = new JLabel(tr("friends.group.line", tr(g.key), n));
-        l.setFont(l.getFont().deriveFont(Font.BOLD, 12.5f));
+        l.setFont(Fonts.derive(l.getFont(), Font.BOLD, 12.5f));
         l.setForeground(LookTheme.palette().text2);
         l.setBorder(BorderFactory.createEmptyBorder(8, 14, 3, 14));
         return l;
@@ -150,7 +151,7 @@ final class FriendsPanel extends JPanel {
                 boolean live = i.world != null || i.online;
                 row.add(new JLabel(new AccountUi.Avatar(i.nick, 48, live, false)), "spany 2, aligny top");
                 JTextArea title = LookUi.body(tr("friends.inviteFrom", i.nick, i.pack), false);
-                title.setFont(UIManager.getFont("Label.font").deriveFont(Font.BOLD, 14.5f));
+                title.setFont(Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, 14.5f));
                 title.setForeground(LookTheme.palette().text);
                 row.add(title, "growx, wmin 0");
                 if (!i.accepted()) {
@@ -224,7 +225,7 @@ final class FriendsPanel extends JPanel {
                 JPanel row = row();
                 row.add(new JLabel(new AccountUi.Avatar(i.nick, 36, null, true)), "spany 2, aligny center");
                 JTextArea t = LookUi.body(tr("friends.inviteTo", i.nick, i.pack), false);
-                t.setFont(t.getFont().deriveFont(Font.BOLD, 13.5f));
+                t.setFont(Fonts.derive(t.getFont(), Font.BOLD, 13.5f));
                 row.add(t, "growx, wmin 0");
                 JButton cancel = LookUi.secondary(new JButton(tr("friends.cancel")));
                 cancel.addActionListener(e -> act(cancel, "invite_cancel", "id", i.id));

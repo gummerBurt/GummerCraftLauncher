@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.formdev.flatlaf.util.SystemInfo;
 import com.gummer.launcher.i18n.Lang;
 import com.gummer.launcher.popup.Notification;
@@ -762,7 +763,7 @@ public class LauncherFrameFlat2 extends JFrame {
         final Color normal = Ui.TEXT_3;
         final Color hover = Ui.TEXT;
         final JLabel link = new JLabel(tr("launcher.sourceCode"));
-        link.setFont(link.getFont().deriveFont(Font.PLAIN, 11f));
+        link.setFont(Fonts.derive(link.getFont(), Font.PLAIN, 11f));
         link.setForeground(normal);
         link.setToolTipText(url.trim());
         link.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -812,7 +813,7 @@ public class LauncherFrameFlat2 extends JFrame {
         banner.setOpaque(false);
         JLabel text = new JLabel("<html>" + SwingHelper.htmlEscape(tr("launcher.oldExeBanner")) + "</html>");
         text.setForeground(new Color(235, 235, 235));
-        text.setFont(text.getFont().deriveFont(Font.BOLD, 13f));
+        text.setFont(Fonts.derive(text.getFont(), Font.BOLD, 13f));
         JButton get = new JButton(tr("launcher.oldExeBannerButton"));
         get.addActionListener(e -> SwingHelper.openURL(url, LauncherFrameFlat2.this));
         JButton close = new JButton("✕");
@@ -991,7 +992,7 @@ public class LauncherFrameFlat2 extends JFrame {
                 Component c = versionCells.of(value, index).getListCellRendererComponent(list, text, index, isSelected, cellHasFocus);
                 if (index >= 0) {
                     // у відкритому списку шрифт менший, ніж у самому полі (18), щоб влазив стан версії
-                    c.setFont(c.getFont().deriveFont(Font.BOLD, 14f));
+                    c.setFont(Fonts.derive(c.getFont(), Font.BOLD, 14f));
                     // 17.11.2026: встановлені вгорі списку, від решти їх відділяє тонка риска
                     Object above = index > 0 ? list.getModel().getElementAt(index - 1) : null;
                     boolean split = value instanceof Instance && above instanceof Instance
@@ -1927,7 +1928,7 @@ public class LauncherFrameFlat2 extends JFrame {
         body.setOpaque(false);
         JLabel title = new JLabel(n.title);
         title.setToolTipText(n.title);
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 14f));
+        title.setFont(Fonts.derive(title.getFont(), Font.BOLD, 14f));
         title.setForeground(Color.WHITE);
         body.add(title);
         JTextArea text = new JTextArea(n.text);
@@ -1945,7 +1946,7 @@ public class LauncherFrameFlat2 extends JFrame {
         com.gummer.launcher.server.ServerPing.Status st = n.online != null ? online.get(n.online) : null;
         JLabel onlineText = new JLabel(st != null ? "● " + tr("launcher.onlineLine", st.online) : "");
         onlineText.setForeground(Ui.ONLINE);
-        onlineText.setFont(onlineText.getFont().deriveFont(Font.BOLD, 12f));
+        onlineText.setFont(Fonts.derive(onlineText.getFont(), Font.BOLD, 12f));
         bottomRow.add(onlineText);
         if (n.online != null) newsOnlineLabels.add(new Object[]{onlineText, n.online});
         if (n.button != null && n.action != null) {
@@ -2019,6 +2020,19 @@ public class LauncherFrameFlat2 extends JFrame {
         // 26.11.2026: галочка «Гра з другом» у вікні вибору акаунта перед запуском (без переходу на іншу збірку)
         com.gummer.launcher.ui.UiHooks.showInstance = this::refreshInstancesQuietly; // 28.11.2026
         com.gummer.launcher.ui.UiHooks.selectInstance = this::openFromHome; // 22.12.2026: клік по збірці на «Головній»
+        com.gummer.launcher.ui.UiHooks.openCatalog = this::openCatalog; // 25.12.2026: «Додати у гру» на «Головній»
+        com.gummer.launcher.ui.UiHooks.importBuilds = this::importOther;
+        com.gummer.launcher.ui.UiHooks.findMods = (owner, instance) -> openManage(instance, InstanceManageDialog.FIND_MODS);
+        com.gummer.launcher.ui.UiHooks.installNew = (name, then) -> { // 25.12.2026: майстер «Нова збірка»
+            Instance added = showNewBuild(name);
+            if (added != null) InstanceManageDialog.installOnly(this, launcher, added, () -> {
+                afterCatalogInstall(name);
+                then.run();
+            });
+        };
+        com.gummer.launcher.ui.UiHooks.openSkins = () -> {
+            if (accountChip != null) ServerAccountDialog.showFor(this, launcher, supportService, this::getSelectedInstance, () -> accountChip.refresh(), true);
+        };
         com.gummer.launcher.ui.UiHooks.launchInstance = this::launchFor; // 29.11.2026: «Приєднатись до друга»
         // 29.11.2026: клік по сповіщенню про друзів відкриває «Акаунт ГК» (лише коли вікно лаунчера видно, не посеред гри)
         // 29.11.2026: вікно «Акаунт ГК» будується наперед, через 2,5 с після появи головного (перше відкриття без
@@ -2732,6 +2746,15 @@ public class LauncherFrameFlat2 extends JFrame {
         if (curseforgePage == null) return false;
         curseforgePage.focusMaps(build);
         return showCatalogRow(InstanceTableModel.CURSEFORGE);
+    }
+
+    /** 25.12.2026: «Додати +» одразу на вкладці {@code kind}, з чистим пошуком. */
+    private void openCatalog(com.gummer.launcher.manage.ModrinthBrowse.Kind kind) {
+        boolean curse = kind == com.gummer.launcher.manage.ModrinthBrowse.Kind.WORLD;
+        ModrinthPage page = curse ? curseforgePage : modrinthPage;
+        if (page == null) return;
+        page.focusKind(kind);
+        showCatalogRow(curse ? InstanceTableModel.CURSEFORGE : InstanceTableModel.MODRINTH);
     }
 
     private boolean showCatalogRow(Instance row) {

@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookUi;
 
 import javax.swing.*;
@@ -139,7 +140,7 @@ abstract class DockView extends JPanel {
 
         int wide(int m) {
             if (m == ICON) return 38;
-            return DockTabs.wide(getFontMetrics(getFont().deriveFont(Font.BOLD)), full) + (m == TEXT ? 34 : 60);
+            return DockTabs.wide(getFontMetrics(Fonts.derive(getFont(), Font.BOLD)), full) + (m == TEXT ? 34 : 60);
         }
     }
 

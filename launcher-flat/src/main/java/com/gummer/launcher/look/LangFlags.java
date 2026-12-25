@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.look;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.i18n.I18n;
 import com.gummer.launcher.i18n.Lang;
 import com.skcraft.launcher.Launcher;
@@ -215,7 +216,7 @@ public final class LangFlags extends JComponent {
             com.gummer.launcher.look.TextAA.apply(g);
             g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
             LookTheme.Palette p = LookTheme.palette();
-            Font f = UIManager.getFont("Label.font").deriveFont(Font.BOLD, (float) (12.5 * zoom));
+            Font f = Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, (float) (12.5 * zoom));
             g.setFont(f);
             FontMetrics fm = g.getFontMetrics();
             for (int i = 0; i < langs.length; i++) {

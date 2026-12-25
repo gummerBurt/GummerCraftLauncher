@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.formdev.flatlaf.util.UIScale;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
@@ -236,7 +237,7 @@ final class AccountUi {
             g.setPaint(new GradientPaint((float) at.x, (float) at.y, LookTheme.lighter(base, 28), (float) at.x, (float) at.getMaxY(), base));
             g.fill(new java.awt.geom.Ellipse2D.Double(at.x, at.y, at.width, at.height));
             g.setColor(Color.WHITE);
-            FunIcon.centerText(g, UIManager.getFont("Label.font").deriveFont(Font.BOLD, (float) (at.width * .46)), letter, at.getCenterX(), at.getCenterY());
+            FunIcon.centerText(g, Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, (float) (at.width * .46)), letter, at.getCenterX(), at.getCenterY());
         }
 
         /** Лише обличчя, без прикрас гравця (плитки «Прикрас»). */
@@ -495,7 +496,7 @@ final class AccountUi {
         }
 
         private int badgeWidth() {
-            Font f = getFont().deriveFont(Font.BOLD, getFont().getSize2D() * .85f);
+            Font f = Fonts.derive(getFont(), Font.BOLD, getFont().getSize2D() * .85f);
             return Math.max(UIScale.scale(18), badge <= 0 ? 0 : getFontMetrics(f).stringWidth(badgeText()) + UIScale.scale(10));
         }
 
@@ -512,7 +513,7 @@ final class AccountUi {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             String s = badgeText();
-            Font f = getFont().deriveFont(Font.BOLD, getFont().getSize2D() * .85f);
+            Font f = Fonts.derive(getFont(), Font.BOLD, getFont().getSize2D() * .85f);
             int h = UIScale.scale(18), w = badgeWidth();
             int x = getWidth() - w - UIScale.scale(14), y = (getHeight() - h) / 2;
             g.setColor(isSelected() ? Color.WHITE : badgeColor);
@@ -559,7 +560,7 @@ final class AccountUi {
         p.add(l);
         if (count > 0) {
             JLabel n = new JLabel(String.valueOf(count));
-            n.setFont(n.getFont().deriveFont(Font.BOLD, 12f));
+            n.setFont(Fonts.derive(n.getFont(), Font.BOLD, 12f));
             n.setForeground(LookTheme.palette().text3);
             p.add(n);
         }

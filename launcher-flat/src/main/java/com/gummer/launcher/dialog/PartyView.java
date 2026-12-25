@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.account.FriendJoin;
 import com.gummer.launcher.account.Friends;
@@ -665,7 +666,7 @@ final class PartyView extends DockView {
             if (m != null && m.leader) new FunIcon(FunIcon.Kind.STAR, 17).paintIcon(this, g, cx - 30, 0);
             if (m != null && m.ready) new FunIcon(FunIcon.Kind.CHECK, 18).paintIcon(this, g, cx + 12, 33);
             String t = m != null ? m.nick : call != null ? call : tr("community.party.invite");
-            g.setFont(UIManager.getFont("Label.font").deriveFont(m != null && m.me ? Font.BOLD : Font.PLAIN, 11.5f));
+            g.setFont(Fonts.derive(UIManager.getFont("Label.font"), m != null && m.me ? Font.BOLD : Font.PLAIN, 11.5f));
             FontMetrics fm = g.getFontMetrics();
             while (t.length() > 2 && fm.stringWidth(t) > w - 4) t = t.substring(0, t.endsWith("…") ? t.length() - 2 : t.length() - 1) + "…";
             g.setColor(m != null && m.online ? p.text : p.text3);
@@ -1196,12 +1197,13 @@ final class PartyView extends DockView {
             JPanel r = new JPanel(new MigLayout("insets " + (same ? 1 : 7) + " 14 1 6, gap 0 2, wrap 1, fillx", l.mine ? "[grow,right]" : "[grow,left]", ""));
             r.setOpaque(false);
             if (!same && !l.mine) r.add(DockUi.plain(l.nick, 11.5f, true, p.accentText));
-            String words = ShareCards.words(l.text);
+            final String own = ShareCards.words(l.text), words = l.mine ? own : com.gummer.launcher.look.Say.secret(own);
             if (!l.img.isEmpty() || !words.isEmpty()) {
                 DockUi.Box box = new DockUi.Box(new MigLayout("insets 6 11 6 11", "", ""), l.mine ? p.accent : p.surface2, 16, null);
                 if (!l.img.isEmpty()) box.add(ChatPics.pic(l.img), words.isEmpty() ? "" : "wrap"); // 21.12.2026
                 if (!words.isEmpty()) box.add(DockUi.text(words, f, l.mine ? Color.WHITE : p.text, max - 22));
                 box.setToolTipText(CommunityDock.time(l.at));
+                if (!l.mine) PrivateSay.on(box, own, () -> showChat(false));
                 r.add(box);
             }
             for (JComponent card : ShareCards.cards(l.text)) r.add(card, ShareCards.wide(card, Math.min(400, max)));

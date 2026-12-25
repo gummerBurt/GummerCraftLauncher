@@ -86,7 +86,12 @@ public final class ModVersionFix {
         }
         FabricOverrides over = FabricOverrides.of(instance, loader);
         Map<File, Problem> worst = new LinkedHashMap<File, Problem>();
+        boolean connector = false;
+        for (InstanceMods.Mod m : mods) connector |= PreLaunchCheck.isConnector(m.file, ModInfo.of(m.file));
         for (InstanceMods.Mod m : mods) {
+            // 24.12.2026 (тікет #654): автор модпака на Forge поклав Hands-On Delight для Fabric. Forge такий jar не
+            // завантажує, тож його вимоги (Farmer's Delight з нумерацією Fabric) нікого не стосуються
+            if (loader != null && !PreLaunchCheck.fits(ModInfo.of(m.file).loaders, loader, connector)) continue;
             ModInfo info = ModInfo.of(m.file).forLoader(loader, mcGame);
             for (Map.Entry<String, String> need : info.minVersions.entrySet()) {
                 InstanceMods.Mod dep = byId.get(need.getKey());
@@ -274,6 +279,9 @@ public final class ModVersionFix {
         if (v.startsWith("v") || v.startsWith("V")) v = v.substring(1);
         if (game != null) {
             for (String sep : new String[]{"-", "+", "_"}) {
+                // 24.12.2026 (тікет #651): Immersive Weathering пише «1.18.2-1.18.2-3.0.3», і решта «1.18.2-3.0.3» виходила
+                // старшою за потрібну «3.0». Вдруге прибирається лише та сама версія гри
+                while (v.startsWith(game + sep + game + sep)) v = v.substring(game.length() + 1);
                 if (v.startsWith(game + sep) && v.length() > game.length() + 1) return v.substring(game.length() + 1);
                 if (v.startsWith("mc" + game + sep)) return v.substring(game.length() + 3);
             }

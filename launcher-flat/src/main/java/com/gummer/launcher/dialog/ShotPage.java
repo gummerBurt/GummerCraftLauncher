@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Friends;
 import com.gummer.launcher.account.Hub;
 import com.gummer.launcher.account.Profile;
@@ -142,11 +143,17 @@ final class ShotPage extends JPanel {
             }
             info = i;
             HubView.VIEWS.put("s:" + sid, i.shot.views); // 22.12.2026: сервер щойно зарахував перегляд
-            build();
-            if (toEnd) {
-                toEnd = false;
-                DockUi.toEnd(body);
-            }
+            List<String> said = com.gummer.launcher.look.Say.titles(i.shot.utags.toArray(new String[0]));
+            if (!i.shot.by.mine()) said.addAll(com.gummer.launcher.look.Say.titles(i.shot.pack));
+            for (Hub.Comment c : i.comments) if (!c.by.mine()) said.add(c.text);
+            com.gummer.launcher.look.Say.once(said, () -> {
+                if (info != i) return;
+                build();
+                if (toEnd) {
+                    toEnd = false;
+                    DockUi.toEnd(body);
+                }
+            });
         }, ex -> {
             busy = false;
             if (info == null) {
@@ -218,7 +225,7 @@ final class ShotPage extends JPanel {
         });
         dots.addActionListener(e -> menu(dots));
         by.add(dots, "spany 2, wrap");
-        String when = tr("community.shots.date", CommunityDock.time(s.at)) + (s.pack.isEmpty() ? "" : "  •  " + s.pack) + (s.mc.isEmpty() ? "" : "  •  Minecraft " + s.mc);
+        String when = tr("community.shots.date", CommunityDock.time(s.at)) + (s.pack.isEmpty() ? "" : "  •  " + com.gummer.launcher.look.Say.title(s.pack, s.by.mine())) + (s.mc.isEmpty() ? "" : "  •  Minecraft " + s.mc);
         by.add(HubView.withViews(DockUi.plain(when, 11.5f, false, p.text3), HubView.shotViews(sid, s.views)), "wmin 0");
         MouseAdapter profile = new MouseAdapter() {
             @Override
@@ -431,8 +438,11 @@ final class ShotPage extends JPanel {
                 }
             });
             add(b, "wrap");
-            text = Selections.clearable(KidUi.words(c.text, 13f));
-            add(text, "spanx 2, wmin 0");
+            String post = com.gummer.launcher.manage.DescTranslate.POST; // 25.12.2026: чуже мовою лаунчера
+            text = Selections.clearable(KidUi.words(c.by.mine() ? c.text : com.gummer.launcher.look.Say.now(c.text, post), 13f));
+            add(text, "spanx 2, wmin 0, wrap");
+            JPanel auto = c.by.mine() ? null : com.gummer.launcher.look.Say.note(post, ShotPage.this::build, c.text);
+            if (auto != null) add(auto, "skip 1, spanx 2, wmin 0");
         }
 
         @Override
@@ -458,7 +468,7 @@ final class ShotPage extends JPanel {
             setOpaque(false);
             // 23.12.2026: назви, описи і коментарі гравців: KidUi.text вирізав з них емодзі і все в <дужках>
             t = KidUi.said(s, size, false);
-            if (bold) t.setFont(t.getFont().deriveFont(Font.BOLD));
+            if (bold) t.setFont(Fonts.derive(t.getFont(), Font.BOLD));
             t.setForeground(fg);
             add(t);
         }

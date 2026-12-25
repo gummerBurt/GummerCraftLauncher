@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Find;
 import com.gummer.launcher.account.Forum;
 import com.gummer.launcher.account.Friends;
@@ -190,6 +191,18 @@ final class HomeView extends DockView {
     /** Одна з шести відповідей (чи помилка: без мережі залишаються збірки і друзі). */
     private void came() {
         if (--waiting > 0) return;
+        waiting = 1; // 25.12.2026: ще назви мовою лаунчера, щоб не мінялись на очах
+        List<String> said = HubView.names(pubs);
+        said.addAll(HubView.names(looks));
+        said.addAll(HubView.names(schems));
+        for (Lobby.World w : lobbies) if (!w.mine) said.addAll(com.gummer.launcher.look.Say.titles(w.title));
+        for (Forum.Topic t : talks) if (!t.by.mine()) said.add(t.title);
+        for (Forum.Topic t : news) if (!t.by.mine()) said.add(t.title);
+        com.gummer.launcher.look.Say.once(said, this::loaded);
+    }
+
+    private void loaded() {
+        waiting = 0;
         loadedAt = System.currentTimeMillis();
         boolean hidden = !active;
         active = true;
@@ -291,6 +304,8 @@ final class HomeView extends DockView {
         final com.gummer.launcher.account.Cosmetics.Mine sale = Sale.on() ? com.gummer.launcher.account.Cosmetics.mineNow() : null; // 24.12.2026
         if (sale != null) k.append(sale.off).append('%').append(sale.offUntil).append('|');
         k.append(careOpen);
+        final List<QuickAccess.Item> more = QuickAccess.more(builds(BUILDS));
+        for (QuickAccess.Item i : more) k.append(i.icon).append(',');
         for (Instance i : care) {
             UpdateBadges.Info u = UpdateBadges.of(i);
             k.append(i.getName()).append(u == null ? "" : u.mods + "/" + u.pack).append(BuildDoctor.Badges.of(i)).append(',');
@@ -303,6 +318,13 @@ final class HomeView extends DockView {
         if (sale != null) rows.add(wide(new Sale.Banner(sale, () -> Shop.open(window())), 4, 10));
         rows.add(DockFlow.full(new Hero(mine.isEmpty() ? null : mine.get(0), game)));
         if (!mine.isEmpty()) rows.add(DockFlow.full(new Recent(mine.subList(1, mine.size()))));
+        // 25.12.2026 (гаммер: «одне місце, де дитина побачить все, що лаунчер вміє»)
+        rows.add(DockFlow.full(new Head(tr("community.home.add"), null)));
+        rows.add(DockFlow.full(new QuickAccess.Grid(QuickAccess.add(), true)));
+        if (!more.isEmpty()) {
+            rows.add(DockFlow.full(new Head(tr("community.home.more"), null)));
+            rows.add(DockFlow.full(new QuickAccess.Grid(more, false)));
+        }
         if (care.size() == 1) {
             rows.add(wide(new CareCard(care.get(0)), 12, 0));
         } else if (!care.isEmpty()) {
@@ -575,7 +597,7 @@ final class HomeView extends DockView {
 
     private static JButton act(FunIcon.Kind icon, String text, Runnable go) {
         JButton b = LookUi.secondary(KidUi.iconButton(new JButton(text), icon));
-        b.setFont(b.getFont().deriveFont(Font.BOLD, 12f));
+        b.setFont(Fonts.derive(b.getFont(), Font.BOLD, 12f));
         b.setIconTextGap(5);
         b.setMargin(new Insets(8, 3, 8, 3));
         b.setToolTipText(text);
@@ -616,7 +638,7 @@ final class HomeView extends DockView {
                 name = who.isEmpty() ? tr("community.home.hi") : tr("community.home.hello", who);
                 sub = tr("community.home.empty");
                 go = LookUi.primary(new JButton(tr("community.home.newBuild")));
-                go.addActionListener(e -> CommunityDock.openBuild(null));
+                go.addActionListener(e -> BuildWizard.open());
             } else {
                 label = tr(inGame ? "launchBar.playing" : "community.home.builds");
                 name = LaunchBar.titleOf(in);
@@ -656,7 +678,7 @@ final class HomeView extends DockView {
             }
             Icon i = in == null ? null : LaunchBar.iconOf(in);
             face = in == null ? new FunIcon(FunIcon.Kind.HAND, 56) : i == null ? new FunIcon(FunIcon.Kind.BOX, 56) : LaunchBar.sized(i, 56);
-            go.setFont(go.getFont().deriveFont(Font.BOLD, 16f));
+            go.setFont(Fonts.derive(go.getFont(), Font.BOLD, 16f));
             go.setMargin(new Insets(4, 26, 4, 26));
             go.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             getAccessibleContext().setAccessibleName(name);
@@ -697,15 +719,15 @@ final class HomeView extends DockView {
             }
             boolean slim = narrow(getWidth());
             int x = SIDE + PAD, y = slim ? PAD + 20 : h - PAD - 58;
-            g.setFont(getFont().deriveFont(Font.BOLD, 12.5f));
+            g.setFont(Fonts.derive(getFont(), Font.BOLD, 12.5f));
             g.setColor(new Color(255, 255, 255, 190));
             g.drawString(label, x, PAD + 9);
             face.paintIcon(this, g, x, y);
             int tx = x + 56 + 14, max = (slim ? getWidth() - SIDE - PAD : go.getX() - 18) - tx;
-            g.setFont(getFont().deriveFont(Font.BOLD, slim ? 19f : 24f));
+            g.setFont(Fonts.derive(getFont(), Font.BOLD, slim ? 19f : 24f));
             g.setColor(Color.WHITE);
             g.drawString(HubView.cut(name, g.getFontMetrics(), max), tx, y + 28);
-            g.setFont(getFont().deriveFont(Font.PLAIN, 13f));
+            g.setFont(Fonts.derive(getFont(), Font.PLAIN, 13f));
             g.setColor(new Color(255, 255, 255, 205));
             g.drawString(HubView.cut(sub, g.getFontMetrics(), max), tx, y + 49);
             g.dispose();
@@ -808,7 +830,7 @@ final class HomeView extends DockView {
                         name + ". " + about(in), () -> CommunityDock.openBuild(in)));
             }
             add(tile(new FunIcon(FunIcon.Kind.ROCKET, 30), tr("community.home.newBuild"), tr("community.home.newSub"), tr("community.home.newBuild"),
-                    () -> CommunityDock.openBuild(null)));
+                    BuildWizard::open));
         }
 
         private static JComponent tile(Icon icon, String name, String sub, String tip, Runnable go) {
@@ -964,7 +986,7 @@ final class HomeView extends DockView {
         }
 
         private Font small() {
-            return getFont().deriveFont(Font.PLAIN, 12.5f);
+            return Fonts.derive(getFont(), Font.PLAIN, 12.5f);
         }
 
         /*
@@ -1030,7 +1052,7 @@ final class HomeView extends DockView {
             b.dispose();
             int x = SIDE + PAD, w = getWidth() - 2 * x, y = PAD;
             for (String[] it : items) {
-                g.setFont(getFont().deriveFont(Font.BOLD, 13.5f));
+                g.setFont(Fonts.derive(getFont(), Font.BOLD, 13.5f));
                 g.setColor(p.text);
                 g.drawString(HubView.cut(it[0], g.getFontMetrics(), w), x, y + 13);
                 y += HEAD;
@@ -1071,8 +1093,9 @@ final class HomeView extends DockView {
         LookTheme.Palette p = LookTheme.palette();
         DockUi.Box b = box();
         DockUi.Row r = new DockUi.Row(new MigLayout("insets 11 14 11 14, gap 0 0, fillx", "[0:0:,grow,fill]", "[]3[]"), () -> CommunityDock.openTopic(t.tid));
-        r.setToolTipText(t.title);
-        r.add(DockUi.plain(t.title, 14f, true, p.text), "wmin 0, wrap");
+        String title = ForumView.name(t);
+        r.setToolTipText(title);
+        r.add(DockUi.plain(title, 14f, true, p.text), "wmin 0, wrap");
         r.add(DockUi.plain(FriendsPanel.ago(Math.max(0, System.currentTimeMillis() / 1000 - t.at)) + (t.replies > 0 ? " · " + tr("community.home.replies", t.replies) : ""),
                 12.5f, false, p.text2), "wmin 0");
         b.add(r);
@@ -1118,7 +1141,7 @@ final class HomeView extends DockView {
         private void point(int i) {
             if (i == hot) return;
             hot = i;
-            setToolTipText(i < 0 ? null : items.get(i).title);
+            setToolTipText(i < 0 ? null : HubView.name(items.get(i)));
             repaint();
         }
 
@@ -1160,10 +1183,10 @@ final class HomeView extends DockView {
                 }
                 BufferedImage src = it.shots.length == 0 ? null : HubView.Pics.get(it, it.shots[0], true, this);
                 DevicePixels.draw(g, HubView.Round.of(src, c, ph, 16, DevicePixels.scale(g), HubView.icon(it.kind)), x, 0, c, ph);
-                g.setFont(getFont().deriveFont(Font.BOLD, 13.5f));
+                g.setFont(Fonts.derive(getFont(), Font.BOLD, 13.5f));
                 g.setColor(p.text);
-                g.drawString(HubView.cut(it.title, g.getFontMetrics(), c - 8), x + 4, ph + 19);
-                g.setFont(getFont().deriveFont(Font.PLAIN, 12f));
+                g.drawString(HubView.cut(HubView.name(it), g.getFontMetrics(), c - 8), x + 4, ph + 19);
+                g.setFont(Fonts.derive(getFont(), Font.PLAIN, 12f));
                 g.setColor(p.text2);
                 g.drawString(HubView.cut(HubView.under(it), g.getFontMetrics(), c - 8), x + 4, ph + 36);
             }

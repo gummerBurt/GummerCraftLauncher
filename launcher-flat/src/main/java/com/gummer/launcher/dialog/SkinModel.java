@@ -45,7 +45,7 @@ final class SkinModel {
         }
     }
 
-    private static final Face[] CLASSIC = faces(4), SLIM = faces(3);
+    private static final Face[] CLASSIC = faces(4), SLIM = faces(3), CAPE = cape();
 
     private SkinModel() {
     }
@@ -77,6 +77,21 @@ final class SkinModel {
             }
         }
         return f;
+    }
+
+    /** Плащ 10x16x1 за спиною, трохи відхилений донизу, як у грі. */
+    private static Face[] cape() {
+        double t = Math.toRadians(6), y = 24, z = -2.3;
+        double[] down = {0, -16 * Math.cos(t), -16 * Math.sin(t)}, out = {0, Math.sin(t), -Math.cos(t)}, in = {0, -out[1], -out[2]};
+        double[] right = {10, 0, 0}, left = {-10, 0, 0};
+        double[] far = {-5, y + out[1], z + out[2]};
+        return new Face[]{
+                new Face(BODY, false, TOP, 1, 0, 10, 1, far, right, in),
+                new Face(BODY, false, BOTTOM, 11, 0, 10, 1, new double[]{-5, far[1] + down[1], far[2] + down[2]}, right, in),
+                new Face(BODY, false, RIGHT, 0, 1, 1, 16, far, in, down),
+                new Face(BODY, false, FRONT, 12, 1, 10, 16, new double[]{-5, y, z}, right, down),
+                new Face(BODY, false, LEFT, 11, 1, 1, 16, new double[]{5, y, z}, out, down),
+                new Face(BODY, false, BACK, 1, 1, 10, 16, new double[]{5, far[1], far[2]}, left, down)};
     }
 
     // ------------------------------------------------------------------ пікселі
@@ -209,6 +224,8 @@ final class SkinModel {
         final boolean[] off = new boolean[6];
         /** Підсвічені пікселі розгортки або null. */
         boolean[] hot;
+        /** Розгортка плаща ({@link Trinkets#capeSkin}) або null. */
+        int[] cape;
     }
 
     /** Фігурка в {@code out} (ARGB, w x h), решта прозора. */
@@ -222,6 +239,10 @@ final class SkinModel {
             boolean near = t.near(f);
             if (!near && !f.over || Math.abs(t.det) < 1e-6) continue;
             face(out, depth, w, h, skin, f, t, l, v, near);
+        }
+        if (l.cape != null) for (Face f : CAPE) {
+            Flat t = new Flat(f, v);
+            if (t.near(f)) face(out, depth, w, h, l.cape, f, t, l, v, true);
         }
     }
 

@@ -128,6 +128,16 @@ public final class GameMigrate implements Callable<String>, ProgressObservable {
         return null;
     }
 
+    /** Версії гри, які лаунчер ставить у цьому розділі (fabric, forge, neoforge, quilt, vanilla), від новішої. */
+    public static List<String> versions(Launcher launcher, String section) {
+        List<String> out = new ArrayList<String>();
+        for (Instance i : catalog(launcher, section)) {
+            String mc = InstanceCopies.minecraftVersionOf(i);
+            if (!out.contains(mc)) out.add(mc);
+        }
+        return out;
+    }
+
     private static List<Instance> catalog(Launcher launcher, String section) {
         List<Instance> out = new ArrayList<Instance>();
         synchronized (launcher.getInstances()) {

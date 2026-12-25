@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.skcraft.launcher.swing.SwingHelper;
@@ -184,7 +185,7 @@ final class ChatLinks {
         JPanel box = LookUi.card("insets 10 12 10 12, wrap 1, fillx, gap 0 4", "[0:0:,grow,fill]", "");
         box.add(DockUi.plain(tr("community.link.site"), 12f, false, pal.text3));
         JTextArea big = KidUi.text(host, 18f, false);
-        big.setFont(big.getFont().deriveFont(Font.BOLD));
+        big.setFont(Fonts.derive(big.getFont(), Font.BOLD));
         big.setForeground(pal.text);
         box.add(DockUi.fixed(big, w - 24), "wmin 0");
         String shown = full.length() > 200 ? full.substring(0, 200) + "…" : full;

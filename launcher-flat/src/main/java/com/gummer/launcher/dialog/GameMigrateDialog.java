@@ -73,6 +73,7 @@ public final class GameMigrateDialog {
         this.targets = targets;
         this.created = created;
         this.d = new JDialog(owner, tr("migrate.title"), Dialog.ModalityType.DOCUMENT_MODAL);
+        this.d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
     }
 
     private static String tr(String key, Object... args) {

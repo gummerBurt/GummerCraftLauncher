@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.manage.InstanceCopies;
@@ -70,6 +71,8 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
      * Modrinth і CurseForge), але з шапкою і вкладками-таблетками, як у вікні модів «Vanilla (Rust)».
      */
     public static final int MODS_WINDOW = 100;
+    /** 25.12.2026: «Моди» одразу на вкладці «Знайти моди» (майстер нової збірки, «Додати ще моди»). */
+    public static final int FIND_MODS = 90;
 
     /** Окреме вікно «Моди»: {@link #MODS_WINDOW} сама (вкладка «Моди») чи з номером вкладки (MODS_WINDOW + SHADERS). */
     static boolean isModsWindow(int page) {
@@ -77,7 +80,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
     }
 
     private static int tabOf(int page) {
-        return page == MODS_WINDOW ? MODS : isModsWindow(page) ? page - MODS_WINDOW : page;
+        return page == MODS_WINDOW || page == FIND_MODS ? MODS : isModsWindow(page) ? page - MODS_WINDOW : page;
     }
 
     /**
@@ -213,6 +216,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         if (instance == null) return;
         InstanceManageDialog d = new InstanceManageDialog(owner, launcher, instance, host, isModsWindow(page));
         d.select(tabOf(page));
+        if (page == FIND_MODS && d.subTabs[MODS] != null) d.subTabs[MODS].select(d.subTabs[MODS].findIndex);
         d.setVisible(true);
         if (d.changed && host != null) host.instanceChanged();
     }
@@ -225,6 +229,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         final InstanceManageDialog d = new InstanceManageDialog(owner, launcher, instance, host, isModsWindow(page));
         d.setModalityType(ModalityType.MODELESS);
         d.select(tabOf(page));
+        if (page == FIND_MODS && d.subTabs[MODS] != null) d.subTabs[MODS].select(d.subTabs[MODS].findIndex);
         if (at != null) d.setBounds(at);
         d.addWindowListener(new java.awt.event.WindowAdapter() {
             @Override
@@ -357,7 +362,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         }
         JPanel head = new JPanel(new MigLayout("insets 16 18 4 18, wrap 1, gap 0 2, fillx", "[grow,fill]", ""));
         head.setOpaque(false);
-        headTitle.setFont(UIManager.getFont("Label.font").deriveFont(Font.BOLD, 19f));
+        headTitle.setFont(Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, 19f));
         headTitle.setForeground(pal.text);
         headTitle.setText(instance.getTitle());
         head.add(headTitle, "wmin 0");
@@ -1903,7 +1908,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                 installOnly(owner, launcher, ((com.gummer.launcher.ui.UiHooks.Redirect) after).target(), done);
                 return;
             }
-            if (after instanceof NewBuildQuiz.Chosen) ((NewBuildQuiz.Chosen) after).play = false;
+            if (after instanceof NewBuildQuiz.Chosen) ((NewBuildQuiz.Chosen) after).play = false; // майстер питає про гру на останній сторінці
         }
         final com.gummer.launcher.ui.UiHooks.AfterInstall afterInstall = after;
         final boolean said = instance.getName().equals(toldAlready);
@@ -3240,7 +3245,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             JPanel line = new JPanel(new MigLayout("insets 0, gap 8", "[]", "[]"));
             line.setOpaque(false);
             name.setText(info.name);
-            name.setFont(name.getFont().deriveFont(Font.BOLD, 13.5f));
+            name.setFont(Fonts.derive(name.getFont(), Font.BOLD, 13.5f));
             line.add(name, "wmin 0");
             if (info.version != null) {
                 version.setText(info.version);
@@ -3277,7 +3282,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             JLabel file = small(InstanceManageDialog.size(mod.size) + " · " + added + mod.name); // довга назва файла обриває лише себе, а не дату
             file.setToolTipText(mod.name);
             meta.add(file, "wmin 0");
-            warn.setFont(warn.getFont().deriveFont(Font.BOLD, 12f));
+            warn.setFont(Fonts.derive(warn.getFont(), Font.BOLD, 12f));
             warn.setForeground(new Color(0xE5, 0x6B, 0x5D));
             warn.setVisible(false);
             if (info.url != null) meta.add(siteLink(info.url));
@@ -3440,7 +3445,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                 super.paintComponent(g);
             }
         };
-        l.setFont(l.getFont().deriveFont(Font.BOLD, 10.5f));
+        l.setFont(Fonts.derive(l.getFont(), Font.BOLD, 10.5f));
         l.setForeground(color);
         l.setBorder(BorderFactory.createEmptyBorder(1, 7, 1, 7));
         return l;
@@ -3478,7 +3483,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                 g2.setColor(pal.surface3);
                 g2.fillRoundRect(0, 0, w, h, 10, 10);
                 com.gummer.launcher.look.TextAA.apply(g2);
-                g2.setFont(getFont().deriveFont(Font.BOLD, 18f));
+                g2.setFont(Fonts.derive(getFont(), Font.BOLD, 18f));
                 FontMetrics fm = g2.getFontMetrics();
                 g2.setColor(pal.text2);
                 g2.drawString(letter, (w - fm.stringWidth(letter)) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());
@@ -3947,7 +3952,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             }
             this.find = f;
             this.findIndex = fi;
-            setFont(UIManager.getFont("Label.font").deriveFont(Font.PLAIN, 13.5f));
+            setFont(Fonts.derive(UIManager.getFont("Label.font"), Font.PLAIN, 13.5f));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             addMouseListener(new java.awt.event.MouseAdapter() {
                 @Override
@@ -4006,7 +4011,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
 
         @Override
         public Dimension getPreferredSize() {
-            FontMetrics fm = getFontMetrics(getFont().deriveFont(Font.BOLD));
+            FontMetrics fm = getFontMetrics(Fonts.derive(getFont(), Font.BOLD));
             int w = 0;
             for (String l : labels) w = Math.max(w, com.gummer.launcher.look.TextFit.widest(fm.getFont(), l) + 40);
             return new Dimension(w * labels.length + 8, 36);
@@ -4048,7 +4053,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                     g2.setColor(pal.glass() ? new Color(255, 255, 255, 14) : pal.surface2);
                     g2.fillRoundRect(x, y, sw, sh, a, a);
                 }
-                Font f = on ? getFont().deriveFont(Font.BOLD) : getFont();
+                Font f = on ? Fonts.derive(getFont(), Font.BOLD) : getFont();
                 g2.setFont(f);
                 FontMetrics fm = g2.getFontMetrics();
                 String s = labels[i];
@@ -4396,7 +4401,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             int at = 0;
             JLabel head = new JLabel(e.title);
             head.setForeground(pal.text2);
-            head.setFont(head.getFont().deriveFont(Font.BOLD, 12.5f));
+            head.setFont(Fonts.derive(head.getFont(), Font.BOLD, 12.5f));
             results.add(head, "wmin 0, gaptop 2", at++);
             for (Object[] o : e.rows) results.add(new HitRow((com.gummer.launcher.manage.ModrinthBrowse.Hit) o[0], (String) o[1], e.cf), "wmin 0", at++);
             if (e.status != null) status.setText(e.status);
@@ -4554,7 +4559,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                     });
                 }
                 JLabel name = new JLabel(h.title);
-                name.setFont(name.getFont().deriveFont(Font.BOLD, 13.5f));
+                name.setFont(Fonts.derive(name.getFont(), Font.BOLD, 13.5f));
                 name.setForeground(pal.text);
                 if (kind == com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD && h.side != null) {
                     // 17.11.2026: де працює мод (клієнт, сервер, обидва)
@@ -4602,7 +4607,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                     // 05.12.2026 (гаммер: «Там забагато тексту. Хоча нехай перерахунок версій буде, але якщо навести на
                     // підказку мишкою»): коротко, а версії у спливній підказці
                     JTextArea why = LookUi.body(tr("manage.browse.elsewhereHint"), true);
-                    why.setFont(why.getFont().deriveFont(Font.BOLD, 12f));
+                    why.setFont(Fonts.derive(why.getFont(), Font.BOLD, 12f));
                     why.setForeground(pal.warn);
                     if (!elsewhere.isEmpty()) {
                         why.setToolTipText(tr("manage.browse.elsewhereHintTip", elsewhere));
@@ -5930,7 +5935,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
     static JTextArea xrayWarning() {
         JTextArea l = LookUi.body(tr("browse.xray"), false);
         l.setForeground(LookTheme.palette().danger);
-        l.setFont(l.getFont().deriveFont(Font.BOLD, 12f));
+        l.setFont(Fonts.derive(l.getFont(), Font.BOLD, 12f));
         return l;
     }
 
