@@ -60,6 +60,11 @@ public final class ModSwap {
         }
     }
 
+    /** 26.12.2026: «6.1.1-fabric» -> «6.1.1» (e4mc): інакше номер не розібрати, і кожна версія скачується лише для перевірки. */
+    static String plainNumber(String number) {
+        return number.replaceFirst("(?i)[-+](?:fabric|quilt|forge|neoforge)$", "");
+    }
+
     private static String swapModrinth(File jar, boolean stable, String game, String[] loaders, int maxTries) throws IOException, InterruptedException {
         String sha1 = ModSides.sha1Cached(jar);
         JsonNode now;
@@ -97,10 +102,12 @@ public final class ModSwap {
         IOException last = null;
         // 21.12.2026 (тікет #567): версія, яку точно відкине інший мод збірки, нічого не виправить
         List<DepRanges.Cond> conds = DepRanges.onJar(jar, loaders[0], game);
+        DepRanges.Cond login = LoginClash.adding(jar, jar.getParentFile()); // 26.12.2026 (тікет #701)
+        if (login != null) conds.add(login);
         int tries = 0;
         for (JsonNode v : cands) {
             if (tries >= maxTries) break;
-            DepRanges.Cond no = DepRanges.rejecting(conds, DepRanges.modrinthVersion(v.path("version_number").asText(""), game));
+            DepRanges.Cond no = DepRanges.rejecting(conds, DepRanges.modrinthVersion(plainNumber(v.path("version_number").asText("")), game));
             if (no != null) {
                 log.info("Mod swap: " + v.path("version_number").asText("?") + " skipped, " + no);
                 continue;
@@ -161,6 +168,8 @@ public final class ModSwap {
         File dir = jar.getParentFile();
         LoaderVersion lv = LoaderVersion.ofModsDir(dir);
         List<DepRanges.Cond> conds = DepRanges.onJar(jar, loaders[0], game);
+        DepRanges.Cond login = LoginClash.adding(jar, jar.getParentFile()); // 26.12.2026 (тікет #701)
+        if (login != null) conds.add(login);
         String from = now != null ? now.displayName : jar.getName();
         int tries = 0;
         List<com.gummer.launcher.curseforge.CurseBrowse.Pick> site = new ArrayList<com.gummer.launcher.curseforge.CurseBrowse.Pick>();

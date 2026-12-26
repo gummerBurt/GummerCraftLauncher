@@ -335,6 +335,13 @@ final class FriendWait {
                     if (inside.isEmpty()) friend.set(WAIT, tr(lan ? "wait.host.friendLan" : "wait.host.friendSend"));
                     w.attention();
                     break;
+                case ADDRESS_LOST: // 27.12.2026: ретранслятор не відповідає, тунель пробує ще сам
+                    address[0] = null;
+                    if (addr != null) addr.set(WAIT, tr("wait.host.addrRetry"));
+                    if (friends != null) friends.set(TODO, tr(Friends.worldOnlyChosen() ? "wait.host.friendsSeeChosen" : "wait.host.friendsSee"));
+                    w.note(null);
+                    w.buttons(call, close);
+                    break;
                 case CONNECTING:
                     if (!inside.contains(value)) friend.set(WAIT, tr("wait.host.connecting", value));
                     break;

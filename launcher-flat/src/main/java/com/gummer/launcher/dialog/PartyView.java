@@ -234,7 +234,8 @@ final class PartyView extends DockView {
         CommunityDock.background(() -> {
             FriendPlay.Availability a = FriendPlay.availability(in);
             if (a == FriendPlay.Availability.LOCKED) return 3;
-            if (a == FriendPlay.Availability.VANILLA) return 2;
+            if (!FriendPlay.playable(in)) return 2;
+            if (com.gummer.launcher.lan.FriendNet.armed(in)) return 6; // 27.12.2026: світ відкривається без перезапуску гри
             if (FriendPlay.hasFriendMod(in)) return 1;
             // 21.12.2026 (перевірка на 26.4): мода під цю версію може ще не бути ні на Modrinth, ні на CurseForge, і тоді
             // гра закривалась даремно, а встановлення падало з «Запрошення не надіслано». Спершу пошук, потім кнопка
@@ -242,7 +243,10 @@ final class PartyView extends DockView {
         }, state -> showGameBar(g, state), ex -> gameBar.setVisible(false));
     }
 
-    /** state: 0 мода немає, але знайдено, 1 є, 2 ваніль без модлоадера, 3 збірка сервера (картки немає), 4 мода під цю версію ще немає. */
+    /**
+     * state: 0 збірку ще не налаштовано, 1 готова, 2 ваніль без модлоадера, 3 збірка сервера (картки немає), 4 мода під цю
+     * версію немає, 5 мод вимкнено, 6 світ можна відкрити одразу, 7 його попрошено відкрити.
+     */
     private void showGameBar(com.gummer.launcher.util.RunningGame g, int state) {
         gameBar.removeAll();
         if (state == 3 || GameOverlay.game() != g) {
@@ -253,8 +257,9 @@ final class PartyView extends DockView {
         LookTheme.Palette pal = LookTheme.palette();
         DockUi.Box c = new DockUi.Box(Mig.of("insets 10 12 10 12, gap 10 0, fillx, hidemode 3", "[][0:0:,grow,fill]", "[]0[]"),
                 DockUi.alpha(Color.WHITE, 16), 18, null);
-        String key = state == 1 ? "overlay.party.has" : state == 2 ? "overlay.party.vanilla" : state == 4 ? "overlay.party.noMod" : state == 5 ? "overlay.party.off" : "overlay.party.none";
-        c.add(FunIcon.label(state == 1 ? FunIcon.Kind.CHECK : state == 0 ? FunIcon.Kind.PARTY : FunIcon.Kind.CONFUSED, 30), "spany 2");
+        String key = state == 1 ? "overlay.party.has" : state == 2 ? "overlay.party.vanilla" : state == 4 ? "overlay.party.noMod" : state == 5 ? "overlay.party.off"
+                : state == 6 ? "overlay.party.ready" : state == 7 ? "overlay.party.opening" : "overlay.party.none";
+        c.add(FunIcon.label(state == 1 || state == 7 ? FunIcon.Kind.CHECK : state == 0 || state == 6 ? FunIcon.Kind.PARTY : FunIcon.Kind.CONFUSED, 30), "spany 2");
         c.add(DockUi.plain(tr(key, g.title), 13f, true, pal.text), "wmin 0, wrap");
         JTextArea sub = new JTextArea(tr(key + "Sub"));
         sub.setLineWrap(true);
@@ -268,6 +273,12 @@ final class PartyView extends DockView {
         if (state == 0) {
             JButton go = primary(FunIcon.Kind.PARTY, tr("overlay.party.install"), () -> GameOverlay.restartWithFriendMod(g));
             c.add(go, "skip 1, gaptop 8, h 34!, wmin 0");
+        }
+        if (state == 6) {
+            c.add(primary(FunIcon.Kind.GLOBE, tr("overlay.party.open"), () -> {
+                if (com.gummer.launcher.lan.LanAgent.openNow(g.instance)) showGameBar(g, 7);
+                else Toasts.show(FunIcon.Kind.CONFUSED, tr("notify.joinManualTitle"), tr("notify.joinManual"), null);
+            }), "skip 1, gaptop 8, h 34!, wmin 0");
         }
         gameBar.add(c, BorderLayout.CENTER);
         gameBar.setVisible(true);
@@ -1060,7 +1071,7 @@ final class PartyView extends DockView {
         if (com.skcraft.launcher.dialog.ProgressDialog.refuseWhileBusy(owner)) return;
         java.util.function.Consumer<Instance> launch = UiHooks.launchInstance;
         if (launch == null) return;
-        if (!FriendPlay.hasFriendMod(in)) {
+        if (!FriendPlay.readyForInternet(in)) {
             // збірка зі спільноти: мод для гри через інтернет ставиться тут, решта паті вже має збірку без нього, і це не заважає
             FriendInvite.prepareHost(owner, l, in, () -> host(owner, l, in));
             return;

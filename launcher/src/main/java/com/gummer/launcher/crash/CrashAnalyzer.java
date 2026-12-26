@@ -300,6 +300,30 @@ public final class CrashAnalyzer {
         return console != null && RUST_NO_MEMORY.matcher(console).find();
     }
 
+    /** Текст помилки Windows іде мовою системи, тому впізнаємо номер: 5 «відмовлено в доступі», 32 «файл зайнято». */
+    private static final Pattern OS_DENIED = Pattern.compile("\\(os error (?:5|32)\\)");
+    private static final Pattern HORIZON_DENIED_LINE = Pattern.compile("Horizon: .*\\(os error (?:5|32)\\)\\s*$");
+
+    /**
+     * 26.12.2026 («Обговорення», тема 9, JudeLov): Horizon закрився, бо Windows не дала доступу до файлу. До якого, звіт
+     * не каже. Лише коли гра впала саме на цьому: у звіті це причина, а без звіту останній рядок гри. Сама помилка в
+     * лозі буває і без вильоту.
+     */
+    static boolean horizonDenied(String console, File report) {
+        if (report != null && report.isFile()) {
+            String t = head(report, 20000);
+            int fatal = t == null ? -1 : t.indexOf("Description: Fatal error");
+            int details = fatal < 0 ? -1 : t.indexOf("A detailed walkthrough", fatal);
+            return details > 0 && OS_DENIED.matcher(t.substring(fatal, details)).find();
+        }
+        if (console == null) return false;
+        String last = "";
+        for (String line : console.split("\\R")) {
+            if (!line.trim().isEmpty() && !line.contains("crash report saved to")) last = line;
+        }
+        return HORIZON_DENIED_LINE.matcher(last).find();
+    }
+
     private CrashAnalyzer() {
     }
 
@@ -335,6 +359,10 @@ public final class CrashAnalyzer {
             boolean vram = console != null && console.contains("Horizon: video memory is full"); // 20.12.2026 (тікет #556, 4 ГБ)
             if (horizonDeviceLost(console)) return new Diagnosis(vram ? "horizonVram" : "horizonLost", vram ? Action.NONE : Action.DRIVERS, null, report != null && report.isFile() ? report : null);
             if (horizonNoAnswer(console)) return new Diagnosis("horizonDriver", Action.DRIVERS, null, report != null && report.isFile() ? report : null);
+            if (horizonDenied(console, report)) {
+                return new Diagnosis("horizonDenied", Boolean.TRUE.equals(com.gummer.launcher.util.WindowsSecurityInfo.cfaEnabled())
+                        ? Action.WINDOWS_PROTECTION : Action.NONE, null, report != null && report.isFile() ? report : null);
+            }
             // 15.12.2026 (тікет #436): не виліт, а зависання (після переходу на весь екран), Windows закрила вікно
             if (exitCode == KILLED_HUNG && report == null) return new Diagnosis("horizonHang", Action.NONE, null, null);
             String why = exitCode == 2 ? "2 (option)" : exitCode == 101 ? "101 (panic)" : String.valueOf(exitCode);
@@ -369,6 +397,9 @@ public final class CrashAnalyzer {
             Diagnosis stuck = worldStuck(instance, t, source);
             if (stuck != null) return stuck;
         }
+        // 26.12.2026 (тікет #701): e4mc і Krypton не впускають у власний світ, а далі гра зависає чи падає на другій спробі
+        Diagnosis login = hsErr != null ? null : loginClash(instance, t, crash != null ? tail(crash) : null, source);
+        if (login != null) return login;
         // 04.12.2026 (тікети #204, #205): гра зависла під час виходу, а світ уже збережено. Це не виліт: вікно без
         // «напиши в підтримку», у статистиці помічника окремий вид exitHang
         Diagnosis hang = exitHang(crash != null ? tail(crash) : null, console, latest.isFile() && latest.lastModified() >= startedAt - 5000 ? tail(latest) : null, exitCode, source);
@@ -447,6 +478,10 @@ public final class CrashAnalyzer {
         // 05.12.2026 (тікет #238): Java не отримала пам'ять, хоча грі дано небагато: забився файл підкачки Windows
         // (і #216: «драйвер», а насправді пам'ять закінчилась, див. pageFileFull)
         if (d != null && hsErr != null) d = pageFileFull(tail(hsErr), d);
+        // 26.12.2026 (тікет #705): пам'ять зменшено перед запуском, бо решту зайняли інші програми: «виділи більше» не допоможе
+        if (d != null && "memory".equals(d.key) && MemoryCheck.lowered(instance) > 0) {
+            d = new Diagnosis("memoryLowered", Action.NONE, DiskCheck.human(MemoryCheck.lowered(instance) * 1024L * 1024), d.source);
+        }
         if (d != null && "driver".equals(d.key) && hsErr != null && OLD_INTEL.matcher(head(hsErr, 8192)).find()) {
             Diagnosis o = new Diagnosis("driver", Action.NONE, null, d.source);
             o.oldIntel = true;
@@ -557,6 +592,36 @@ public final class CrashAnalyzer {
      */
     static boolean nativeCrash(int exitCode) {
         return exitCode == -1073741819 || exitCode == -1073740791 || exitCode == -1073740771;
+    }
+
+    private static final Pattern LOGIN_CLASH = Pattern.compile("@Redirect conflict\\. Skipping [^\\n]*ServerLogin[^\\n]*already redirected by [^\\n]*ServerLogin");
+
+    /**
+     * 26.12.2026 (тікет #701, Cobblemon з e4mc від «Гри з другом»): e4mc від 6.0.0 і Krypton змінюють те саме місце входу
+     * у світ. Другий мод Mixin пропускає, і гра пише «Не вдалося під'єднатись до сервера» у власному світі. Перший світ
+     * лишається працювати, тож друга спроба це «Multiple servers running at once» або зависання.
+     */
+    static Diagnosis loginClash(Instance instance, String t, String crashText, File source) {
+        if (t == null || !t.contains("@Redirect conflict") || !LOGIN_CLASH.matcher(t).find()) return null;
+        if (!t.contains("krypton") && !t.contains("kreno") && !t.contains("kfnp") || !t.contains("e4mc")) return null;
+        if (crashText != null && !crashText.contains("Multiple servers running at once")) return null; // своя причина
+        com.gummer.launcher.manage.LoginClash.Found f = null;
+        try {
+            f = com.gummer.launcher.manage.LoginClash.find(instance);
+        } catch (RuntimeException ignored) {
+            // без кнопки
+        }
+        String a = f == null ? "e4mc" : com.gummer.launcher.manage.LoginClash.nameOf(f.e4mc);
+        String b = f == null ? "Krypton" : com.gummer.launcher.manage.LoginClash.nameOf(f.krypton);
+        Diagnosis d = f == null ? new Diagnosis("loginClash", Action.NONE, a + " → " + b, source)
+                : new Diagnosis("loginClash", Action.FIX_OTHER_MOD, a + " → " + b, source, f.e4mc, a);
+        d.depName = a;
+        d.depNeed = b;
+        if (f != null) {
+            d.depFile = f.e4mc;
+            d.depVersion = com.gummer.launcher.manage.ModInfo.of(f.e4mc).version;
+        }
+        return d;
     }
 
     static final int DLL_INIT_FAILED = 1114;

@@ -11,6 +11,7 @@ import com.skcraft.launcher.swing.SwingHelper;
 
 import javax.swing.*;
 import java.util.Locale;
+import java.io.File;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -50,9 +51,9 @@ public final class MemoryCheck {
     }
 
     /** Скільки дати на цей запуск, щоб уміститись (кроком 256 МБ), або 0, якщо зменшувати нікуди. */
-    static int fit(long avail, int xmx) {
+    static int fit(long avail, int xmx, int min) {
         long f = (avail - OVERHEAD) / 256 * 256;
-        return f >= MIN_FIT && f < xmx ? (int) f : 0;
+        return f >= Math.max(MIN_FIT, min) && f < xmx ? (int) f : 0;
     }
 
     /**
@@ -60,10 +61,40 @@ public final class MemoryCheck {
      * {@link LauncherException}, якщо гравець скасував.
      */
     public static int beforeLaunch(final Instance instance, final int xmx) throws LauncherException {
+        int mb = check(instance, xmx);
+        File f = new File(instance.getContentDir(), LOWERED);
+        try {
+            if (mb < xmx) {
+                f.getParentFile().mkdirs();
+                java.nio.file.Files.write(f.toPath(), String.valueOf(mb).getBytes("UTF-8"));
+            } else {
+                java.nio.file.Files.deleteIfExists(f.toPath());
+            }
+        } catch (java.io.IOException e) {
+            log.info("Memory before launch: not noted: " + e);
+        }
+        return mb;
+    }
+
+    /** 26.12.2026 (тікет #705): до скількох МБ зменшено пам'ять останнього запуску; без файлу не зменшено. */
+    private static final String LOWERED = ".gummer/memory-lowered.txt";
+
+    /** Скільки МБ отримала гра, якщо гравець перед останнім запуском погодився зменшити пам'ять, або 0. */
+    static int lowered(Instance instance) {
+        try {
+            File f = new File(instance.getContentDir(), LOWERED);
+            return f.isFile() ? Integer.parseInt(new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8").trim()) : 0;
+        } catch (java.io.IOException | RuntimeException e) {
+            return 0;
+        }
+    }
+
+    private static int check(final Instance instance, final int xmx) throws LauncherException {
         final long[] s = status();
         if (s == null || xmx <= 0 || s[0] <= 0 || s[0] >= xmx + OVERHEAD) return xmx;
         final boolean pageFileOff = s[2] <= s[1] + 256;
-        final int fit = fit(s[0], xmx);
+        // 26.12.2026 (тікет #705): збірці з модами пропонувало 1 ГБ, і гра вилітала без пам'яті
+        final int fit = fit(s[0], xmx, MemoryAdvice.floorForMods(MemoryAdvice.modCount(instance)));
         log.info("Memory before launch: the game gets " + xmx + " MB, Windows can give " + s[0] + " MB now (RAM " + s[1]
                 + " MB, commit limit " + s[2] + " MB" + (pageFileOff ? ", no page file" : "") + "), fit " + fit + " MB");
         final int[] answer = {2};
@@ -86,7 +117,7 @@ public final class MemoryCheck {
     /** З кнопкою «Зменшити»: 0 зменшити, 1 грати як є, інше скасувати. Без неї: 0 грати як є, інше скасувати. */
     private static int ask(int xmx, long avail, int fit, boolean pageFileOff) {
         String text = tr("memcheck.text", MemoryAdvice.gb(xmx), MemoryAdvice.gb(Math.max(0, avail)))
-                + (pageFileOff ? " " + tr("memcheck.pageFileOff") : " " + tr("memcheck.closeApps"));
+                + (pageFileOff ? " " + tr("memcheck.pageFileOff") : " " + tr(fit > 0 ? "memcheck.closeApps" : "memcheck.closeOnly"));
         String msg = "<html><div style=\"width: 420px\"><b>" + SwingHelper.htmlEscape(tr("memcheck.title")) + "</b><br><br>"
                 + SwingHelper.htmlEscape(text) + "</div></html>";
         Object[] options = fit > 0

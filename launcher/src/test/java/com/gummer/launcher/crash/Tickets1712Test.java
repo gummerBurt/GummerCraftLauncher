@@ -102,6 +102,7 @@ public class Tickets1712Test {
     /** #616: той самий перехід на OpenGL, але драйвер упав без звіту; на Vulkan такий код не про стару відеокарту. */
     @Test
     public void ticket616() {
+        com.skcraft.launcher.util.SharedLocale.loadBundle("com.gummer.launcher.lang.Launcher", java.util.Locale.US);
         String gl = "Horizon renderer: trying OpenGL (Vulkan surface: Failed to create surface for any enabled backend: {})"
                 + "Horizon renderer: Intel(R) HD Graphics (Gl, IntegratedGpu) Horizon renderer: creating the pipelines";
         assertTrue(CrashAnalyzer.horizonGlDriver(gl, -1073741819));

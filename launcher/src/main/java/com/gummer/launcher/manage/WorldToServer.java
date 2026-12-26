@@ -81,6 +81,20 @@ public final class WorldToServer {
         return l;
     }
 
+    /** Назви світів з новішої гри. У списку їх немає, і без пояснення гравець шукав би, куди вони зникли. */
+    public static List<String> newer(Instance instance, String mc) {
+        List<String> l = new ArrayList<String>();
+        for (File f : Worlds.list(instance)) {
+            try {
+                LevelDat d = LevelDat.read(new File(f, "level.dat"));
+                if (Worlds.compareGame(d.version, mc) > 0) l.add(new World(f, d, 0).title);
+            } catch (IOException e) {
+                // про такий файл вже написав list()
+            }
+        }
+        return l;
+    }
+
     /** Під якими номерами сервер може шукати цього гравця: без ліцензії і, коли акаунт ліцензійний, справжній. */
     static Set<UUID> players(Launcher launcher) {
         SavedSession s = launcher == null || launcher.getAccounts().getSize() == 0 ? null : launcher.getAccounts().getElementAt(0);

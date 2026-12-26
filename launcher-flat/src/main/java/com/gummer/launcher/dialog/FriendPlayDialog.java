@@ -50,7 +50,7 @@ public final class FriendPlayDialog {
         FriendPlay.Availability av = FriendPlay.availability(instance);
         if (av == FriendPlay.Availability.LOCKED) {
             root.add(page(pal, SharedLocale.tr("friend.title"), SharedLocale.tr("friend.locked"), closeRow(d)), "msg");
-        } else if (av == FriendPlay.Availability.VANILLA) {
+        } else if (!FriendPlay.playable(instance)) { // ваніль, старша за 1.8: лише через копію з модлоадером
             root.add(vanillaPage(d, pal, launcher, instance, share, switchTo), "msg");
         } else {
             // 26.11.2026 (власник: «якшо вже моди поставлені, нашо показувати те ж діалогове вікно?»): мод уже стоїть,
@@ -191,7 +191,10 @@ public final class FriendPlayDialog {
                 () -> FriendInvite.pickFriendAndSend(d, launcher, instance, d::dispose)), "newline, span 2, growx");
         p.add(two);
         p.add(toggleRow(FunIcon.Kind.UNLOCK, SharedLocale.tr("friend.kid.offline"), SharedLocale.tr("friend.kid.offlineSub"), SharedLocale.tr("friend.kid.offlineTip"), offline), "gaptop 4");
-        p.add(toggleRow(FunIcon.Kind.MIC, SharedLocale.tr("friend.kid.voice"), SharedLocale.tr("friend.kid.voiceSub"), SharedLocale.tr("friend.voiceTip"), voice));
+        // голосовий чат це мод: у ванільну збірку його не встановити
+        if (FriendPlay.availability(instance) == FriendPlay.Availability.OK) {
+            p.add(toggleRow(FunIcon.Kind.MIC, SharedLocale.tr("friend.kid.voice"), SharedLocale.tr("friend.kid.voiceSub"), SharedLocale.tr("friend.voiceTip"), voice));
+        }
 
         JButton invited = iconButton(LookUi.secondary(new JButton(SharedLocale.tr("friend.kid.invited"))), FunIcon.Kind.HAND);
         invited.addActionListener(e -> show(d, cards, root, friendSidePage(d, cards, root, self[0]), "friend"));
@@ -233,8 +236,8 @@ public final class FriendPlayDialog {
         boolean lan = mode == FriendPlay.Mode.LAN;
         JPanel p = column();
         if (r == null || r.mod == null) {
-            String why = r != null && r.manualPage != null ? SharedLocale.tr("friend.noneRetro") : SharedLocale.tr(lan ? "friend.noneLan" : "friend.noneNet");
-            p.add(header(FunIcon.Kind.CONFUSED, SharedLocale.tr("friend.noneTitle"), null));
+            String why = r != null && r.why != null ? SharedLocale.tr(r.why) : r != null && r.manualPage != null ? SharedLocale.tr("friend.noneRetro") : SharedLocale.tr(lan ? "friend.noneLan" : "friend.noneNet");
+            p.add(header(FunIcon.Kind.CONFUSED, SharedLocale.tr(r != null && r.why != null ? "friend.failTitle" : "friend.noneTitle"), null));
             p.add(text(why, 14f, false), "w " + W + "!, wmin 0");
             JPanel row = new JPanel(Mig.of("insets 0, gap 8", "[]push[]", ""));
             row.setOpaque(false);
@@ -250,7 +253,7 @@ public final class FriendPlayDialog {
             p.add(row, "gaptop 8");
             return p;
         }
-        StringBuilder what = new StringBuilder(SharedLocale.tr(r.preexisting ? "friend.already" : r.alreadyHad ? "friend.hadMod" : "friend.gotMod", r.mod));
+        StringBuilder what = new StringBuilder(r.own() ? SharedLocale.tr(r.preexisting ? "friend.ownAlready" : "friend.own") : SharedLocale.tr(r.preexisting ? "friend.already" : r.alreadyHad ? "friend.hadMod" : "friend.gotMod", r.mod));
         if (r.preexisting) {
             if (r.voice != null) what.append(' ').append(SharedLocale.tr("friend.alreadyVoice"));
         } else if (voice) what.append(' ').append(r.voice != null ? SharedLocale.tr("friend.gotVoice") : SharedLocale.tr("friend.noVoice"));
@@ -358,9 +361,9 @@ public final class FriendPlayDialog {
         // 29.11.2026: «Граємо!» запускає гру, і світ, у який гравець зайде, сам відкривається для мережі (java-агент,
         // LanAgent); друзів без ліцензії хост пускає, якщо стоїть галочка «У друга немає ліцензії» (для вже готової
         // збірки, де галочки не було, так само, як галочка за замовчуванням). Звичайний «Грати» світ не відкриває.
-        final boolean admit = offline || r.preexisting;
+        final boolean admit = offline || r.preexisting && r.offline;
         done.addActionListener(e -> {
-            com.gummer.launcher.lan.LanAgent.hostOnNextLaunch(instance.getName(), admit);
+            com.gummer.launcher.lan.LanAgent.hostOnNextLaunch(instance.getName(), admit, !lan);
             Window owner = d.getOwner();
             d.dispose();
             // 30.11.2026 (власник: «Хост у «Грі з другом»: ✓ світ відкрито, ✓ адресу отримано, ◌ друг підключається,

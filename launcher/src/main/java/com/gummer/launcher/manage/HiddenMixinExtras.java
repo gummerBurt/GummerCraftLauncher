@@ -92,6 +92,8 @@ public final class HiddenMixinExtras {
      * мода, якому він потрібен, або null. Стара версія того самого мода в теці не рахується.
      */
     static DepRanges.Cond adding(File jar, File dir, String loader, String game) {
+        DepRanges.Cond login = LoginClash.adding(jar, dir); // 26.12.2026 (тікет #701): решта місць ті самі
+        if (login != null) return login;
         if (!forge(loader)) return null;
         ModInfo own = ModInfo.of(jar);
         if (!hides(own.mixinExtrasLib)) return null; // майже завжди: теку модів не читаємо

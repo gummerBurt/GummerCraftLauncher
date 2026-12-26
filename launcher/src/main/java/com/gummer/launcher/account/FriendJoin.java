@@ -35,6 +35,11 @@ public final class FriendJoin {
         PENDING.put(instanceName, address);
     }
 
+    /** 26.12.2026: цей запуск уже веде на сервер або до друга, помічник гри з другом тут зайвий. */
+    public static boolean joins(Instance instance) {
+        return instance != null && PENDING.containsKey(instance.getName());
+    }
+
     /** Адреса друга для цього запуску (одноразово) або null. */
     public static String take(Instance instance) {
         return instance == null ? null : PENDING.remove(instance.getName());

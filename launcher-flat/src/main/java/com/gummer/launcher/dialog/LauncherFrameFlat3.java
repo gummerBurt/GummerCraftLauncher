@@ -2791,8 +2791,12 @@ public class LauncherFrameFlat3 extends JFrame {
             launch(instance);
             return;
         }
-        openFromDesktop(instance);
+        // 26.12.2026 (тест ГК хоста): збірка з запрошення ще ні разу не запускалась, а в нового гравця відкрита вкладка
+        // «Додати +», де її немає: гра мовчки не запускалась. Те саме, коли збірку сховав пошук
+        if (instance.isLocal() && !instancesModel.isInstalledOnly()) openFromHome(instance);
+        else openFromDesktop(instance);
         if (getSelectedInstance() == instance) launch();
+        else if (instance.isLocal() && instancesModel.isInstalledOnly()) launch(instance);
     }
 
     /** Знову вибрати збірку на ім'я (або запам'ятовану), не записуючи це як вибір гравця. */

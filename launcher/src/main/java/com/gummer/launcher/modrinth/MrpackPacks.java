@@ -258,7 +258,8 @@ public final class MrpackPacks implements ProgressObservable {
         // mrpack.json записати ту, що справді стоїть, щоб перевірки модів (LoaderVersion) і вікно вильоту бачили її
         String prefix = "+" + loader + "-";
         int at = m.getVersion() == null ? -1 : m.getVersion().indexOf(prefix);
-        if (lv != null && at > 0 && ("forge".equals(loader) || "neoforge".equals(loader))) {
+        // 26.12.2026 (тікет #697): Quilt теж може взяти сусідню версію
+        if (lv != null && at > 0 && ("forge".equals(loader) || "neoforge".equals(loader) || "quilt".equals(loader))) {
             String actual = m.getVersion().substring(at + prefix.length());
             if (!actual.equals(lv) && i instanceof com.fasterxml.jackson.databind.node.ObjectNode) {
                 ((com.fasterxml.jackson.databind.node.ObjectNode) i).put("loaderVersion", actual);
@@ -492,6 +493,7 @@ public final class MrpackPacks implements ProgressObservable {
                 java.util.List<String> extracted = new java.util.ArrayList<String>();
                 extract(zip, "overrides/", content, extracted);
                 extract(zip, "client-overrides/", content, extracted);
+                PackExtras.install(this, launcher, content, cfTodo, cfBlockedFiles); // 26.12.2026 (тікети #696, #699)
                 cfBlocked(title, cfBlockedFiles);
                 if (!broken.isEmpty()) brokenNotice(title, broken);
                 for (JsonNode f : todo) {
@@ -535,6 +537,7 @@ public final class MrpackPacks implements ProgressObservable {
                         log.info("Build id in " + mrpack.getName() + " is unreadable: " + ex);
                     }
                 }
+                if (host == null) fillDeps(dir, name, title); // набір модів сервера ГК хоста не змінюємо
             } catch (Exception e) {
                 deleteTree(dir);
                 throw e;
@@ -542,6 +545,16 @@ public final class MrpackPacks implements ProgressObservable {
             log.info("Imported " + mrpack.getName() + " as " + name + " (Minecraft " + mc + ", " + loader + " " + lv + ")");
             return name;
         }
+    }
+
+    /** 26.12.2026: обов'язкові моди, яких немає в самому модпаку ({@link com.gummer.launcher.manage.PackDeps}). */
+    private void fillDeps(File dir, String name, String title) throws InterruptedException {
+        com.skcraft.launcher.Instance in = new com.skcraft.launcher.Instance();
+        in.setName(name);
+        in.setTitle(title);
+        in.setDir(dir);
+        progress = -1;
+        com.gummer.launcher.manage.PackDeps.fill(in, java.util.Collections.<String>emptySet(), s -> status = s);
     }
 
     /**
@@ -744,6 +757,7 @@ public final class MrpackPacks implements ProgressObservable {
                     + " " + lv + ", " + todo.size() + " files, " + blocked.size() + " blocked by authors (" + fromModrinth
                     + " of them from Modrinth by sha1), "
                     + missing.size() + " still missing)");
+            fillDeps(dir, name, title);
         } catch (Exception e) {
             deleteTree(dir);
             throw e;
@@ -759,12 +773,19 @@ public final class MrpackPacks implements ProgressObservable {
     private void cfDownload(Launcher launcher, java.util.List<Integer> ids, final File content,
                             final java.util.List<com.gummer.launcher.curseforge.CurseForge.FileInfo> todo,
                             final java.util.List<com.gummer.launcher.curseforge.CurseForge.Blocked> blocked) throws Exception {
+        cfDownload(launcher, ids, content, todo, blocked, false);
+    }
+
+    /** 26.12.2026: з {@code skipGone} файли, яких на CurseForge вже немає, пропускаються ({@link PackExtras}). */
+    void cfDownload(Launcher launcher, java.util.List<Integer> ids, final File content,
+                    final java.util.List<com.gummer.launcher.curseforge.CurseForge.FileInfo> todo,
+                    final java.util.List<com.gummer.launcher.curseforge.CurseForge.Blocked> blocked, boolean skipGone) throws Exception {
         {
             status = com.skcraft.launcher.util.SharedLocale.tr("curseforge.status.lookup", ids.size());
             progress = -1;
             java.util.List<com.gummer.launcher.curseforge.CurseForge.FileInfo> infos = ids.isEmpty()
                     ? new java.util.ArrayList<com.gummer.launcher.curseforge.CurseForge.FileInfo>()
-                    : com.gummer.launcher.curseforge.CurseForge.lookup(launcher, ids);
+                    : com.gummer.launcher.curseforge.CurseForge.lookup(launcher, ids, skipGone);
             long size = 0;
             for (com.gummer.launcher.curseforge.CurseForge.FileInfo i : infos) {
                 File target = safe(content, i.folder() + "/" + i.fileName);
@@ -877,7 +898,7 @@ public final class MrpackPacks implements ProgressObservable {
     }
 
     /** Файли CurseForge у {@value #FILES} (поставлені) і в {@code missing} (так і не скачані). 25.11.2026: винесено. */
-    private static void cfManifest(ObjectNode manifest, com.fasterxml.jackson.databind.node.ArrayNode missing,
+    static void cfManifest(ObjectNode manifest, com.fasterxml.jackson.databind.node.ArrayNode missing,
                                    java.util.List<com.gummer.launcher.curseforge.CurseForge.FileInfo> todo,
                                    java.util.List<com.gummer.launcher.curseforge.CurseForge.Blocked> blocked) {
         for (com.gummer.launcher.curseforge.CurseForge.FileInfo i : todo) {

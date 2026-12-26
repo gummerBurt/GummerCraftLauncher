@@ -1,0 +1,48 @@
+// 27.12.2026: «Гра з другом» через інтернет без мода у збірці: маленька програма поруч із грою, що тримає з'єднання з
+// ретранслятором e4mc (QUIC). Окремо від лаунчера, бо бібліотека QUIC потребує Java 11, а лаунчер працює на Java 8.
+// Jar з бібліотеками всередині вкладається в лаунчер як ресурс (launcher/build.gradle, processResources), копіюється в теку
+// даних перед запуском гри (com.gummer.launcher.lan.FriendNet), а запускає його java-агент у грі (lan-agent, Net).
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(17))
+    }
+}
+
+compileJava {
+    options.release = 11
+}
+
+configurations {
+    inside
+    implementation.extendsFrom inside
+}
+
+dependencies {
+    // kwik (LGPL-3.0), agent15 (LGPL-3.0), hkdf (Apache-2.0), siphash (MIT)
+    inside 'tech.kwik:kwik:0.12.5'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+jar {
+    archiveFileName = 'gummer-friend-tunnel.jar'
+    from { configurations.inside.collect { zipTree(it) } }
+    // підписи чужих jar у спільному вже не дійсні, а module-info там кілька
+    exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/maven/**', 'module-info.class', 'META-INF/versions/**'
+    // кінці рядків однакові в кожній копії репи (git на Windows може дати CRLF), інакше jar з того самого коду різний
+    filteringCharset = 'UTF-8'
+    ['LICENSE.txt', 'licenses/Apache-2.0.txt'].each { f ->
+        from(rootProject.file(f)) {
+            into 'META-INF'
+            filter(org.apache.tools.ant.filters.FixCrLfFilter, eol: org.apache.tools.ant.filters.FixCrLfFilter.CrLf.newInstance('lf'))
+        }
+    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    manifest {
+        attributes('Main-Class': 'com.gummer.friendtunnel.Tunnel')
+        attributes('Implementation-Title': 'GummerCraft friend tunnel')
+        attributes('Implementation-Version': project.version)
+    }
+    // однаковий jar з однакового коду: sha1 не стрибає між збірками
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}

@@ -268,7 +268,7 @@ final class WorldWho {
                 start(owner, launcher, i, pub);
             };
             // у звичайну версію без модлоадера мод не встановиться: «Гра з другом» зробить нову збірку, лоббі буде в неї
-            if (!form.touched() || FriendPlay.availability(i) == FriendPlay.Availability.VANILLA) {
+            if (!form.touched() || !FriendPlay.playable(i)) {
                 start.run();
                 return;
             }
@@ -286,7 +286,7 @@ final class WorldWho {
     }
 
     private static void start(Window owner, com.skcraft.launcher.Launcher l, com.skcraft.launcher.Instance i, boolean pub) {
-        if (FriendPlay.availability(i) == FriendPlay.Availability.VANILLA) {
+        if (!FriendPlay.playable(i)) {
             if (com.gummer.launcher.ui.UiHooks.friendPlay != null) com.gummer.launcher.ui.UiHooks.friendPlay.run(owner, i);
             return;
         }

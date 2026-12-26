@@ -163,6 +163,11 @@ public final class CurseForge {
 
     /** Дані файлів за ID (через наш проксі, ключ CurseForge лише там). Порядок як у {@code ids}. */
     public static List<FileInfo> lookup(Launcher launcher, List<Integer> ids) throws IOException, InterruptedException {
+        return lookup(launcher, ids, false);
+    }
+
+    /** 26.12.2026: з {@code skipGone} файли, яких на CurseForge вже немає, пропускаються ({@code PackExtras}). */
+    public static List<FileInfo> lookup(Launcher launcher, List<Integer> ids, boolean skipGone) throws IOException, InterruptedException {
         String proxy = launcher.getProperties().getProperty("curseforgeProxyUrl", "").trim();
         if (proxy.isEmpty()) throw new IOException("curseforgeProxyUrl is not set");
         Map<Integer, FileInfo> byId = new HashMap<Integer, FileInfo>();
@@ -187,6 +192,7 @@ public final class CurseForge {
         List<FileInfo> out = new ArrayList<FileInfo>();
         for (Integer id : ids) {
             FileInfo i = byId.get(id);
+            if (i == null && skipGone) continue;
             if (i == null) throw new IOException("CurseForge has no file " + id + " (removed by the author?)");
             JsonNode m = mods.get(i.modId);
             if (m != null) {

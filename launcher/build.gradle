@@ -133,4 +133,9 @@ processResources {
         into 'com/gummer/launcher/lan'
         rename { 'gummer-lan-agent.bin' }
     }
+    // 27.12.2026: тунель «Гри з другом» через інтернет (модуль friend-tunnel), так само ресурсом
+    from(project(':friend-tunnel').tasks.named('jar')) {
+        into 'com/gummer/launcher/lan'
+        rename { 'gummer-friend-tunnel.bin' }
+    }
 }

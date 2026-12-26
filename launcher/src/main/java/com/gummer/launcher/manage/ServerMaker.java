@@ -898,8 +898,9 @@ public final class ServerMaker {
         }
     }
 
-    /** Без старих копій налаштувань, логів і службових файлів. */
+    /** Без старих копій налаштувань, логів, службових файлів і того, що належить самому гравцю. */
     static boolean wanted(String path) {
+        if (com.gummer.launcher.util.PersonalFiles.is(path)) return false;
         String n = path.substring(path.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
         return !n.startsWith(".") && !n.endsWith(".bak") && !n.endsWith(".log") && !n.endsWith(".tmp") && !n.equals("thumbs.db");
     }
@@ -912,12 +913,35 @@ public final class ServerMaker {
 
     static JsonNode request(String method, String path, byte[] body, String type) throws Refused {
         ServerAccount.Login l = ServerAccount.saved();
-        if (l == null) throw new Refused(401, "Потрібно увійти в Акаунт ГК", null);
+        if (l == null) throw new Refused(401, com.skcraft.launcher.util.SharedLocale.tr("myServer.signIn"), null);
         return exchange(method, path, body, type, l.token);
     }
 
     /** Той самий запит, але вхід не обов'язковий: друг за запрошенням ще не має акаунта. */
     static JsonNode exchange(String method, String path, byte[] body, String type, String token) throws Refused {
+        try {
+            return once(method, path, body, type, token);
+        } catch (Refused e) {
+            // 26.12.2026: після простою з'єднання може виявитись закритим з того боку. Читання можна спокійно повторити,
+            // а дії (POST) ні: перша могла вже виконатись
+            if (e.code != 0 || !method.equals("GET") || e.getCause() instanceof java.net.SocketTimeoutException) throw e;
+            try {
+                Thread.sleep(400);
+            } catch (InterruptedException i) {
+                Thread.currentThread().interrupt();
+                throw e;
+            }
+            return once(method, path, body, type, token);
+        }
+    }
+
+    /** Хто питає і якою мовою відповідати: свої тексти ГК хост має двома мовами. */
+    static void introduce(HttpURLConnection c) {
+        c.setRequestProperty("X-GC-From", "launcher");
+        c.setRequestProperty("X-GC-Lang", "uk".equals(com.skcraft.launcher.util.SharedLocale.getLocale().getLanguage()) ? "uk" : "en");
+    }
+
+    private static JsonNode once(String method, String path, byte[] body, String type, String token) throws Refused {
         TrustedTls.install();
         int code;
         byte[] resp;
@@ -929,7 +953,7 @@ public final class ServerMaker {
             c.setRequestMethod(method);
             c.setRequestProperty("User-Agent", LauncherUa.USER_AGENT);
             if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
-            c.setRequestProperty("X-GC-From", "launcher");
+            introduce(c);
             if (body != null) {
                 c.setDoOutput(true);
                 c.setFixedLengthStreamingMode(body.length);
@@ -943,6 +967,7 @@ public final class ServerMaker {
                 resp = in == null ? new byte[0] : all(in);
             }
         } catch (IOException e) {
+            log.info("GC host: no answer to " + method + " " + path.replaceAll("[?].*", "") + ": " + e);
             throw new Refused(0, "network", e);
         }
         JsonNode n = null;

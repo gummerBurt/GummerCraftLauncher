@@ -319,6 +319,7 @@ public final class CrashDialog {
             protected String doInBackground() throws Exception {
                 String game = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
                 String[] loaders = com.gummer.launcher.manage.ModrinthBrowse.loadersOf(com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD, instance);
+                if ("loginClash".equals(d.key)) return com.gummer.launcher.manage.LoginClash.swap(d.depFile, game, loaders, instance.getTitle());
                 if ("modHidesLib".equals(d.key)) return com.gummer.launcher.manage.HiddenMixinExtras.swap(d.depFile, game, loaders, instance.getTitle());
                 return com.gummer.launcher.manage.ModSwap.swap(d.depFile, d.depPrerelease, game, loaders, instance.getTitle());
             }
@@ -450,7 +451,7 @@ public final class CrashDialog {
 
     /** Причини в модах: для них кнопка «Моди збірки». */
     private static final java.util.Set<String> MOD_KEYS = new java.util.HashSet<String>(java.util.Arrays.asList(
-            "duplicateMod", "modConflict", "mixin", "missingDep", "depTooOld", "depTooNew", "modHidesLib", "modCrash", "modClassMissing", "depDisabled",
+            "duplicateMod", "modConflict", "mixin", "missingDep", "depTooOld", "depTooNew", "modHidesLib", "loginClash", "modCrash", "modClassMissing", "depDisabled",
             "modBreaksMod", "modSuspect", "modStack", "modLoaderApi", "packageClash", "optionClash", "friendModClash", "friendModVersion",
             "modWrongGame", "appControl", "modConflictSet", "modConflictInside", "packetTwice", "modBadFile", "modFileLost", "modPinsLoader", "modInvalidFile", "libTwice",
             "keysScreen", "worldMods", "worldStuck", "friendLacksMod", "badFileName", "badFileNameFix", "featureCycle", "featureCycleTwo"));
@@ -541,6 +542,8 @@ public final class CrashDialog {
                 // 25.12.2026 (тікети #666, #667): Fabric готує jar гри, а його тримає інша копія цієї гри
                 : "accessDenied".equals(d.key) && d.otherCopy ? "crash.accessDenied.adviceOtherCopy"
                 : "accessDenied".equals(d.key) && d.cfaOff ? (d.oneDrive ? "crash.accessDenied.adviceNoCfaOneDrive" : "crash.accessDenied.adviceNoCfa")
+                // 26.12.2026: Horizon без доступу до файлу, а «Контрольований доступ до папок» увімкнено
+                : "horizonDenied".equals(d.key) && d.action == CrashAnalyzer.Action.WINDOWS_PROTECTION ? "crash.horizonDenied.adviceCfa"
                 // 29.11.2026: на повному диску мод лишив порожній конфіг: сказати, що лаунчер відновить його сам
                 : "disk".equals(d.key) && d.freeBytes < 0 ? "crash.disk.adviceUnknown"
                 // місце закінчилось під час гри, а зараз його вже досить: не писати «вільно лише»

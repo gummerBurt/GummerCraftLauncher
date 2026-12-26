@@ -147,8 +147,10 @@ public final class QuiltVersions {
         JsonNode jv = MAPPER.readTree(body).path("javaVersion").path("majorVersion");
         if (jv.isInt()) java = jv.asInt();
 
-        URL profileUrl = HttpRequest.url(META + "/versions/loader/" + mc + "/" + loader + "/profile/json");
-        byte[] pbody = HttpRequest.get(profileUrl).execute().expectResponseCode(200).returnContent().asBytes();
+        // 26.12.2026 (тікет #697): Quilt Loader 0.30.2 для Minecraft 26.4 і 26.4.1 не зібрано (404), а 0.30.1 для них є
+        String[] used = {loader};
+        byte[] pbody = profile(META, mc, used, () -> loaders(launcher));
+        loader = used[0];
         VersionManifest profile = MAPPER.readValue(pbody, VersionManifest.class);
 
         // бібліотеки Quilt спершу (як у classpath офіційного установника), далі Mojang
@@ -196,6 +198,50 @@ public final class QuiltVersions {
         }
         log.info(instance.getName() + ": Minecraft " + mc + ", Quilt Loader " + loader);
         return manifest;
+    }
+
+    /** Скільки сусідніх версій лоадера пробувати, коли вибраної для цієї гри немає. */
+    private static final int LOADER_TRIES = 8;
+
+    /**
+     * Профіль лоадера {@code used[0]} для гри. Quilt часом не має профілю найновішого лоадера для найновішої гри (404);
+     * тоді старші стабільні від найближчої, а для геть старого лоадера найновіші, і вибрана версія пишеться в {@code used[0]}.
+     */
+    static byte[] profile(String meta, String mc, String[] used, java.util.function.Supplier<List<String>> all)
+            throws IOException, InterruptedException {
+        IOException first;
+        try {
+            return profile(meta, mc, used[0]);
+        } catch (IOException e) {
+            if (!missing(e)) throw e;
+            first = e;
+        }
+        List<String> list = all.get();
+        int at = list.indexOf(used[0]);
+        List<String> order = new ArrayList<String>(list.subList(at + 1, list.size()));
+        if (at > 0) order.addAll(list.subList(0, at));
+        int n = 0;
+        for (String l : order) {
+            if (l.equals(used[0]) || n++ >= LOADER_TRIES) continue;
+            try {
+                byte[] body = profile(meta, mc, l);
+                log.info("Quilt Loader " + used[0] + " does not exist for Minecraft " + mc + ", using " + l);
+                used[0] = l;
+                return body;
+            } catch (IOException e) {
+                if (!missing(e)) throw e;
+            }
+        }
+        throw first;
+    }
+
+    private static byte[] profile(String meta, String mc, String loader) throws IOException, InterruptedException {
+        URL u = HttpRequest.url(meta + "/versions/loader/" + mc + "/" + loader + "/profile/json");
+        return HttpRequest.get(u).execute().expectResponseCode(200).returnContent().asBytes();
+    }
+
+    private static boolean missing(IOException e) {
+        return e.getMessage() != null && e.getMessage().contains("got 404");
     }
 
     /** Чи підтримує Quilt цю ванільну версію (для списку: лише ті, що є і в Mojang, і в Quilt). */

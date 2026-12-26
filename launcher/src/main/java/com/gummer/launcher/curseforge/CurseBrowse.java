@@ -941,6 +941,11 @@ public final class CurseBrowse {
         File part = new File(dir, "." + fileName + ".part");
         try {
             download(info, exact, part, hit.title);
+            // 26.12.2026 (тікет #701): Modrinth такий e4mc відкидає, а запасний шлях ставив би його з CurseForge
+            if (kind == ModrinthBrowse.Kind.MOD && fileId == null && com.gummer.launcher.manage.LoginClash.clashes(part, dir)) {
+                java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("CurseForge " + fileName + ": does not work with Krypton, skipped");
+                throw new IOException(ModrinthBrowse.NO_VERSION);
+            }
             if (kind == ModrinthBrowse.Kind.MOD) {
                 // мод з таким id уже є під іншою назвою файлу: другого такого самого гра не запустить, лишаємо наявний
                 String existing = ModrinthBrowse.alreadyProvided(dir, part);

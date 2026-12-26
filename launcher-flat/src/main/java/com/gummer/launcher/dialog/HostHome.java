@@ -260,7 +260,7 @@ final class HostHome {
 
     /** «3 гравці» словами сервісу. */
     static String count(int n, JsonNode forms) {
-        int f = n % 10 == 1 && n % 100 != 11 ? 0 : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? 1 : 2;
+        int f = !HostWindow.ukrainian() ? n == 1 ? 0 : 2 : n % 10 == 1 && n % 100 != 11 ? 0 : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? 1 : 2;
         return n + " " + forms.path(f).asText();
     }
 
@@ -289,7 +289,7 @@ final class HostHome {
             return;
         }
         String why = lost != null ? p.finding(lost)[0] : guilty != null ? p.finding(guilty)[0] : crash;
-        JButton[] b = crash.contains("правила Minecraft") ? new JButton[]{w.button(HostWindow.named("eula", text(t, "eula")), true, p::eula)}
+        JButton[] b = crash.contains("правила Minecraft") || crash.contains("Minecraft rules") ? new JButton[]{w.button(HostWindow.named("eula", text(t, "eula")), true, p::eula)}
                 : new JButton[]{w.button(tr("findOut"), true, () -> w.go("helper")), w.button(HostWindow.named("write", text(t, "write")), false, () -> w.go(HostWindow.CHAT))};
         body.add(HostPages.note(HostSkin.RED_BG, "alert", HostWindow.named("crash", text(t, "crash")), why, b), "gaptop 14");
     }

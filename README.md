@@ -45,7 +45,7 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 - "Share build": a `.mrpack` file of a few kilobytes with mods from Modrinth and CurseForge saved as links, or a `.zip` with all the mods. Our launcher opens both, Prism too (it skips CurseForge mods from a `.mrpack`).
 - Import builds from Prism Launcher, PolyMC, ATLauncher, CurseForge, the old Modrinth App, TLauncher, SKlauncher and the official Minecraft launcher (MultiMC and any other launcher: pick the folder by hand). Mods, settings, resource packs and shaders are moved over, worlds if you want.
 - Mod sets in one click (comfort, map, shaders, ambience) picked for the build's loader and game version.
-- Play with a friend: the launcher installs and sets up a mod for playing nearby or over the internet without port forwarding, even with a friend without a license.
+- Play with a friend: the launcher opens your world for a friend nearby or over the internet without port forwarding, even for a friend without a license. No mod is added to your build.
 
 **Helper: when something goes wrong**
 - **Before launch** it checks the mods: a mod for the wrong loader or game version, the same mod twice, incompatible pairs, missing dependencies. It offers to find the right version on Modrinth, download the dependency or disable what is extra. Damaged or missing game files are downloaded again on their own.
@@ -81,27 +81,16 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.48.2
+## What's new in 1.48.3
 
-- **The first start of the launcher.** After the first installation, the launcher finds builds and worlds from other launchers on your computer and offers to move them or to create a new build. When the build is ready, you will see short instructions on how to add more mods to it.
-- **Screenshots in the main chat.** You can now send a screenshot to the main chat too: attach it from your computer, use Ctrl + V or drag the file into the text field. Click a screenshot to open it in full size. Screenshots are also sent to Discord - the sync works both ways.
-- **Translations on the open page.** If a mod description or a chat message has not been translated yet, you will see the original first, and the translation will replace it as soon as it is ready. You no longer need to open the page again, even if the translation server could not be reached at first. Under a description that has not been translated yet you will find the "Translate now" button, which moves this translation to the front of the queue.
-- **Translating private messages.** A message in another language now has a "Translate" button under it, both in private messages and in the chat of a private lobby. If you often write with someone in another language, the menu with three dots lets you turn on automatic translation for the whole conversation. Without your permission, private messages are not sent for translation.
-- **Mod pages from players' builds.** In the mod list of a build from "Community" you can now click the name of a mod to open its page on Modrinth or CurseForge in your browser.
-- **Filters and installing several mods at once.** The mod search has a new "Filters" button. You can show mods for the client or the server, open source mods and several categories at once, and in your own build also hide the mods you already have. CurseForge allows only one category. With the "+" button you can put together a list of mods from Modrinth and CurseForge, look through it with dependencies and size, and install everything with one click.
-- **"Play with a friend" on Forge and Minecraft 26.4.** You can now play with a friend over the internet on Forge for Minecraft 1.20.6 - 26.4.1 too, and on Minecraft 26.4 and 26.4.1 also on Fabric and NeoForge. Your friend can join your world even without a license. We now use a fork of the multiplayer mod and will keep it up to date.
-- **"Play with a friend" no longer gets in the way of other mods.** In some Forge builds, after the mod for playing over the internet was installed, the game said that MixinExtras was missing and did not start. The launcher now picks a version of the mod that fits your build, and if a build already does not start because of this, open the "Helper" and press "Fix the build".
-- **The launcher language switches everywhere.** If you change the launcher language, the notifications you already have appear in the new language too.
-- **Support replies in the overlay.** The overlay on top of the game has a new "Support" tab with your whole conversation. You can read the full reply without leaving the game, then write back or add a screenshot right away.
-- **Fewer antivirus blocks.** We optimized the copying of system files the launcher needs on Windows 10 and 11. Because of them, some antivirus programs, especially 360 Total Security, did not let the game start.
-- **More accurate crash reasons.** If a world cannot be created because two mods change the same biomes, the launcher names them and offers to turn one of them off. For Vanilla (Rust) it explains whether the game closed because of an old graphics card, a driver failure, a lack of memory or because it was started through Wine. The launcher now also recognises a graphics driver failure when the game closed without any report. If a mod is missing a file because of its author's mistake, the launcher names the mod and offers to turn it off.
-- **Builds with removed mods.** If the author of a mod removed its file from CurseForge, your friend's build or the modpack still installs. The launcher looks for the same file on Modrinth, and if there is none, offers to continue without this mod. Before, one such file stopped the whole build from installing.
-- **Importing old clients from other launchers.** The launcher now detects the game version of builds with their own name, such as BatMod. Before, such a build was imported but could not be installed.
-- **Tips when a friend can't see your world.** For playing nearby, on the same network, they told you to use port 25565, and that address did not work. Now they explain which address and port to enter. They also point out that you can play over the internet even when you are next to each other.
-- **Cancelling a launch.** If you cancel the launch of a build at the last moment, the game no longer stays running in the background. Before, this could make the next launch fail with the error "Windows does not let the game write files".
-- **Starting the game after moving to another drive.** Sometimes the game did not start after the launcher folder was moved, because Java was missing a file. The launcher now notices this and downloads the file before the launch.
-- **An old address of a friend's world.** If your friend has already closed the world or opened it again, the launcher tells you before the game starts.
-- **The play-together mod is turned off.** If your build has it but it is turned off, the launcher tells you to turn it on. Before, the overlay said there was no such mod for this version. And without internet it no longer says "Not yet" about versions that do have the mod.
+- **"Play with a friend" without a mod in your build.** Your friend can join your world without any mod installed: the launcher opens the world for them. So "Play with a friend" no longer breaks other mods, and it works in Minecraft 1.8 and newer, even in a vanilla build. The launcher now shows the address of your world, and when a friend asks to join in the middle of a game, there is no need to restart it.
+- **More accurate crash causes.** If Vanilla (Rust) closed because Windows did not give it access to a file, the launcher says so and suggests what to do. It used to show only the error code.
+- **Personal data stays out of a build you share.** Some mods keep account login keys, server addresses and the names of players you played with in their settings. When you send a build to a friend, save it to a file or publish it in Community, these files are no longer included. They stay in your own build and in the cloud.
+- **Joining a server right after the game starts.** On Minecraft before 1.20.1, a game that was meant to join a server or a friend's world right away sometimes showed "Timed out". Now it joins on the first try.
+- **Modpacks with missing mods.** Some Modrinth modpacks need mods that are only on CurseForge. Without them the game did not start or, as in Better MC, showed a "Missing Mods" window and closed. Now the launcher checks the build right after it is installed or updated and downloads what is missing. If you already have such a build, open the "Helper" and press "Fix the build".
+- **"Play with a friend" and the Krypton mod.** New versions of the e4mc mod do not work together with Krypton, and the game did not let you into even your own world. If your build already has both, the Helper replaces e4mc with a version that works with Krypton.
+- **Quilt for Minecraft 26.4 and 26.4.1.** Quilt builds for these versions install again.
+- **When other programs have taken the memory.** The launcher no longer offers to start a build with mods when there is clearly not enough free memory for it. After a crash like this, it suggests closing the programs you do not need.
 
 The full list of changes is in the [CHANGELOG](CHANGELOG.md#english-changelog).
 
@@ -170,6 +159,8 @@ The script (Python 3 only, no third-party packages) takes the URL and SHA-256 of
 | `launcher-bootstrap` | bootstrapper (exe/jar): finds the working folder, downloads and updates the launcher jar |
 | `launcher` | core: accounts, pack installation, game launch |
 | `launcher-flat` | GummerCraft interface (FlatLaf) |
+| `lan-agent` | Java agent that opens your world for friends and shows skins in the game |
+| `friend-tunnel` | small program next to the game that gives your open world an address on the internet |
 | `launcher-shared` | code shared by the bootstrapper and the launcher |
 | `launcher-builder` | tool that builds pack manifests for the CDN |
 | `creator-tools` | graphical pack editor (from SKCraft) |
@@ -184,6 +175,7 @@ Besides the dependencies Gradle pulls in (FlatLaf, Guava, Jackson and others, ea
 | `launcher/.../util/FlatClientProperties.java`, `FlatSystemProperties.java` | [FlatLaf](https://github.com/JFormDesigner/FlatLaf), FormDev Software GmbH | Apache 2.0 ([licenses/Apache-2.0.txt](licenses/Apache-2.0.txt)) |
 | `launcher-flat/src/main/resources/com/gummer/launcher/fonts/Inter-*.ttf` | [Inter](https://github.com/rsms/inter) 4.0, The Inter Project Authors (from `flatlaf-fonts-inter`, converted from OTF to TrueType by `tools/inter-otf2ttf.py`, since 1.36.6) | SIL Open Font License 1.1 ([Inter-LICENSE.txt](launcher-flat/src/main/resources/com/gummer/launcher/fonts/Inter-LICENSE.txt)) |
 | `launcher/.../popup/GraphicsUtilities.java`, `ShadowRenderer.java` | [SwingX](https://github.com/ebourg/swingx), Sun Microsystems / Romain Guy | LGPL 2.1+ (GraphicsUtilities also BSD) |
+| `friend-tunnel` (unpacked into the bundled `gummer-friend-tunnel` jar) | [kwik](https://github.com/ptrd/kwik) 0.12.5 and [agent15](https://github.com/ptrd/agent15) 4.0, Peter Doornbosch; [hkdf](https://github.com/patrickfav/hkdf) 2.0.0, Patrick Favre-Bulle; [siphash](https://github.com/whitfin/siphash-java) 2.0.1, Isaac Whitfield | LGPL 3.0 (kwik, agent15), Apache 2.0 (hkdf), MIT (siphash) |
 | `launcher-shared/.../tls/extra-roots.pem` | root certificates from Eclipse Temurin `cacerts` (Mozilla CA program) | public CA certificates |
 
 ## Developer notes

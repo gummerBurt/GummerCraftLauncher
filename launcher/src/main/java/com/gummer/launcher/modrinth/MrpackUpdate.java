@@ -121,6 +121,8 @@ public final class MrpackUpdate implements ProgressObservable {
         com.gummer.launcher.curseforge.CurseForge.FileInfo cf;
         /** 26.12.2026: мод збірки сервера, потрібний лише гравцям ({@link HostPack}). */
         boolean client;
+        /** 26.12.2026: файл з переліку модпака ({@link PackExtras}): без нього оновлення однаково йде далі. */
+        boolean extra;
     }
 
     /** Що зміниться (рахується до будь-яких змін на диску). */
@@ -405,6 +407,7 @@ public final class MrpackUpdate implements ProgressObservable {
                     plan.index = readIndex(zip);
                     readOurCurse(zip, plan.entries);
                     readEntries(zip, plan.index, plan.entries);
+                    addExtras(zip, plan.entries);
                 }
                 if (!mc.equals(plan.index.path("dependencies").path("minecraft").asText(""))) {
                     throw new IOException("The new version is for another Minecraft version");
@@ -537,11 +540,31 @@ public final class MrpackUpdate implements ProgressObservable {
         if (!client.isEmpty()) for (Entry x : out.values()) if (x.cf != null && client.contains(x.cf.id)) x.client = true;
     }
 
+    /** 26.12.2026 (тікети #696, #699): файли, які модпак з Modrinth вимагає взяти з CurseForge ({@link PackExtras}). */
+    private void addExtras(ZipFile zip, Map<String, Entry> out) throws Exception {
+        Entry list = out.get(PackExtras.FILE);
+        if (list == null || list.zipName == null) return;
+        List<Integer> ids;
+        try (InputStream in = zip.getInputStream(zip.getEntry(list.zipName))) {
+            ids = PackExtras.ids(PackExtras.read(in));
+        }
+        Map<String, Entry> extra = new LinkedHashMap<String, Entry>();
+        addCurse(ids, extra, true);
+        for (Entry e : extra.values()) {
+            e.extra = true;
+            out.putIfAbsent(e.path, e);
+        }
+    }
+
     private void addCurse(List<Integer> ids, Map<String, Entry> out) throws Exception {
+        addCurse(ids, out, false);
+    }
+
+    private void addCurse(List<Integer> ids, Map<String, Entry> out, boolean skipGone) throws Exception {
         status = SharedLocale.tr("curseforge.status.lookup", ids.size());
         List<com.gummer.launcher.curseforge.CurseForge.FileInfo> infos = ids.isEmpty()
                 ? new ArrayList<com.gummer.launcher.curseforge.CurseForge.FileInfo>()
-                : com.gummer.launcher.curseforge.CurseForge.lookup(launcher, ids);
+                : com.gummer.launcher.curseforge.CurseForge.lookup(launcher, ids, skipGone);
         for (com.gummer.launcher.curseforge.CurseForge.FileInfo i : infos) {
             Entry e = new Entry();
             e.path = i.folder() + "/" + i.fileName;
@@ -921,7 +944,16 @@ public final class MrpackUpdate implements ProgressObservable {
         try {
             // 1. нові файли: спершу всі на диск поруч і звірити, нічого в збірці ще не змінено
             fetch(plan, writes(plan), tmp);
-            if (HostPack.is(MrpackPacks.info(instance))) HostPack.doubles(plan, tmp, content);
+            for (java.util.Iterator<Change> it = plan.changes.iterator(); it.hasNext(); ) {
+                Change c = it.next(); // 26.12.2026: файл з переліку модпака гравець не завантажив, решта оновлюється
+                Entry e = c.newPath == null ? null : plan.entries.get(c.newPath);
+                if (e == null || !e.extra || !writes(plan).contains(c) || MrpackPacks.safe(tmp, c.newPath).isFile()) continue;
+                it.remove();
+                plan.entries.remove(c.newPath);
+            }
+            final boolean host = HostPack.is(MrpackPacks.info(instance));
+            if (host) HostPack.doubles(plan, tmp, content);
+            Set<String> chosen = host ? null : com.gummer.launcher.manage.PackDeps.chosen(instance);
 
             // 2. резервна копія попереднього стану
             status = SharedLocale.tr("mrpack.update.status.apply");
@@ -981,11 +1013,30 @@ public final class MrpackUpdate implements ProgressObservable {
             log.info("Modpack " + instance.getName() + " updated " + plan.fromNumber + " -> " + plan.target.number + ": "
                     + plan.count(Change.Type.UPDATE) + " updated, " + plan.count(Change.Type.ADD) + " added, "
                     + plan.count(Change.Type.REMOVE) + " removed, " + plan.conflicts().size() + " kept or chosen");
+            if (chosen != null) fillDeps(chosen, added, journal, new File(backup, "backup.json"));
             return instance.getName();
         } finally {
             deleteTree(tmp);
             plan.discard();
         }
+    }
+
+    /**
+     * 26.12.2026: нова версія модпака теж може вимагати мод, якого в ній немає ({@link com.gummer.launcher.manage.PackDeps}).
+     * Збірку вже оновлено, тож скасування чи помилка тут оновлення не псує. Докачане йде в журнал: «Повернути попередню
+     * версію» його прибере.
+     */
+    private void fillDeps(Set<String> chosen, ArrayNode added, ObjectNode journal, File file) throws IOException {
+        List<String> got;
+        try {
+            got = com.gummer.launcher.manage.PackDeps.fill(instance, chosen, s -> status = s);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
+        }
+        if (got.isEmpty()) return;
+        for (String n : got) added.add("mods/" + n);
+        MAPPER.writerWithDefaultPrettyPrinter().writeValue(file, journal);
     }
 
     /**
@@ -1072,7 +1123,7 @@ public final class MrpackUpdate implements ProgressObservable {
             blocked.add(new com.gummer.launcher.curseforge.CurseForge.Blocked(e.cf, target));
             it.remove();
         }
-        byHand(blocked);
+        byHand(blocked, plan);
         // 25.12.2026 (тікет #669): файли, які автор прибрав з CurseForge: той самий шлях, що й заборонені
         final List<com.gummer.launcher.curseforge.CurseForge.Blocked> gone = java.util.Collections.synchronizedList(new ArrayList<com.gummer.launcher.curseforge.CurseForge.Blocked>());
         final int total = todo.size();
@@ -1149,16 +1200,19 @@ public final class MrpackUpdate implements ProgressObservable {
                 pool.shutdownNow();
             }
         }
-        byHand(gone);
+        byHand(gone, plan);
     }
 
     /** Файли, яких CurseForge лаунчеру не дає: копія з Modrinth, «Завантаження», вікно. Не всі знайдено: оновлення не буде. */
-    private void byHand(List<com.gummer.launcher.curseforge.CurseForge.Blocked> blocked) throws IOException, InterruptedException {
+    private void byHand(List<com.gummer.launcher.curseforge.CurseForge.Blocked> blocked, Plan plan) throws IOException, InterruptedException {
         if (blocked.isEmpty()) return;
         JsonNode info = MrpackPacks.info(instance);
         download.cfBlocked(info != null ? info.path("name").asText("CurseForge") : "CurseForge", blocked);
         List<String> left = new ArrayList<String>();
-        for (com.gummer.launcher.curseforge.CurseForge.Blocked b : blocked) if (!b.isDone()) left.add(b.file.title());
+        for (com.gummer.launcher.curseforge.CurseForge.Blocked b : blocked) {
+            Entry e = plan.entries.get(b.file.folder() + "/" + b.file.fileName);
+            if (!b.isDone() && (e == null || !e.extra)) left.add(b.file.title());
+        }
         if (!left.isEmpty()) throw new IOException(CF_MISSING + String.join(", ", left));
     }
 

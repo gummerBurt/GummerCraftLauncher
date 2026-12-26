@@ -27,6 +27,11 @@ import java.util.List;
  *     підтвердження Mojang). Так «Пустити» у відповідь на «Попроситись у гру» працює посеред гри.</li>
  * <li>{@code skins=1} (07.12.2026): гравець без скіна отримує скін GummerCraft ({@link Skins}); {@code dayz=1}: якщо
  *     скіна GummerCraft немає, скін StalDayZ.</li>
+ * <li>{@code net=1} (27.12.2026): відкритий світ отримує адресу в інтернеті без мода у збірці ({@link Net}); без цього
+ *     параметра лише тоді, коли лаунчер попросив (рядок {@code net} у файлі керування).</li>
+ * <li>{@code wire=1} (26.12.2026): гра одразу заходить на сервер (автовхід). Мережа гри ще «холодна», і в версіях до
+ *     1.20.1 вимкнення читання з'єднання могло спрацювати після ввімкнення: гра нічого не отримувала і через 30 с
+ *     писала «Час вичерпано» ({@link Hook#onWire}).</li>
  * </ul>
  *
  * <p>Де і що міняється, шукається не за іменами класів гри (вони зашифровані і різні в кожній версії), а за тим, що
@@ -40,6 +45,9 @@ public final class Agent {
     static final String[] MOVED = {"moved too quickly!"};
     /** Рядок у методі інтегрованого сервера, що відкриває світ для мережі (різні версії гри). */
     static final String[] LAN_LOG = {"Started serving on", "Published LAN server on port", "Started on {}", "Started on "};
+
+    /** Клас з'єднання гри: єдиний, що вмикає читання сокета через налаштування каналу Netty. */
+    static final String READ = "setAutoRead";
 
     private Agent() {
     }
@@ -71,7 +79,7 @@ public final class Agent {
     static final class Transformer implements ClassFileTransformer {
         private final Hook.Config cfg;
         private final Hook hook;
-        private final byte[][] moved, lan;
+        private final byte[][] moved, lan, read;
         private volatile boolean failedOnce;
 
         Transformer(Hook.Config cfg, Hook hook) {
@@ -79,6 +87,7 @@ public final class Agent {
             this.hook = hook;
             this.moved = bytes(MOVED);
             this.lan = bytes(LAN_LOG);
+            this.read = bytes(new String[]{READ});
         }
 
         private static byte[][] bytes(String[] s) {
@@ -94,8 +103,10 @@ public final class Agent {
                 if (className.startsWith("com/mojang/authlib/")) {
                     return (cfg.admit || cfg.join || cfg.standby || cfg.skins) ? authlib(b) : null;
                 }
-                if (!(cfg.autolan || cfg.standby) || skip(className)) return null;
-                boolean hasMoved = any(b, moved), hasLan = any(b, lan);
+                if (!(cfg.autolan || cfg.standby || cfg.wire || cfg.net) || skip(className)) return null;
+                if (cfg.wire && any(b, read)) return wire(b);
+                if (!(cfg.autolan || cfg.standby || cfg.net)) return null;
+                boolean hasMoved = (cfg.autolan || cfg.standby) && any(b, moved), hasLan = any(b, lan);
                 if (!hasMoved && !hasLan) return null;
                 return game(b, hasMoved, hasLan);
             } catch (Throwable t) {
@@ -151,6 +162,24 @@ public final class Agent {
             return c.toBytes();
         }
 
+        /** Метод зміни стану з'єднання: один параметр (стан), нічого не повертає, вмикає читання. */
+        private byte[] wire(byte[] b) {
+            ClassEdit c = new ClassEdit(b);
+            int n = 0;
+            for (ClassEdit.Method m : new java.util.ArrayList<ClassEdit.Method>(c.methods)) {
+                if ((m.access & (ClassEdit.ACC_STATIC | ClassEdit.ACC_ABSTRACT | ClassEdit.ACC_NATIVE)) != 0) continue;
+                String desc = c.desc(m);
+                List<String> ps = ClassEdit.params(desc);
+                if (!ClassEdit.returns(desc).equals("V") || ps.size() != 1) continue;
+                String p = ps.get(0);
+                if (!p.startsWith("L") || p.startsWith("Ljava/") || p.startsWith("Lio/netty/") || !c.codeCalls(m, READ)) continue;
+                c.wrap(m, "gummerlan$wire$" + n++, KEY, "wire", true);
+            }
+            if (n == 0) return null;
+            Hook.log("watching the connection in " + c.className());
+            return c.toBytes();
+        }
+
         private byte[] game(byte[] b, boolean hasMoved, boolean hasLan) {
             ClassEdit c = new ClassEdit(b);
             boolean changed = false;
@@ -158,11 +187,14 @@ public final class Agent {
                 for (String s : LAN_LOG) {
                     List<Integer> idx = c.stringsContaining(s);
                     if (idx.isEmpty()) continue;
-                    for (ClassEdit.Method m : c.methods) {
+                    for (ClassEdit.Method m : new java.util.ArrayList<ClassEdit.Method>(c.methods)) {
                         if ((m.access & ClassEdit.ACC_STATIC) != 0 || !c.codeLoads(m, idx)) continue;
                         String desc = c.desc(m);
                         if (!publishShape(desc)) continue;
-                        hook.lanMethodFound(c.className().replace('/', '.'), c.name(m), desc);
+                        if (hook.lanMethodFound(c.className().replace('/', '.'), c.name(m), desc) && Net.available()) {
+                            c.wrap(m, "gummerlan$publish", KEY, "lan", false);
+                            changed = true;
+                        }
                     }
                     break;
                 }

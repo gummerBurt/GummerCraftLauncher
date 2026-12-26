@@ -269,10 +269,10 @@ public final class InstanceArt {
     }
 
     private static BufferedImage read(File source) throws IOException {
-        if (source == null || !source.isFile()) throw new IOException("Немає файлу");
-        if (source.length() > MAX_SOURCE) throw new IOException("Файл більший за 40 МБ");
+        if (source == null || !source.isFile()) throw new IOException(com.skcraft.launcher.util.SharedLocale.tr("manage.art.noFile"));
+        if (source.length() > MAX_SOURCE) throw new IOException(com.skcraft.launcher.util.SharedLocale.tr("manage.art.tooBig"));
         BufferedImage img = ImageIO.read(source);
-        if (img == null || img.getWidth() < 1 || img.getHeight() < 1) throw new IOException("Це не картинка PNG, JPG, GIF чи BMP");
+        if (img == null || img.getWidth() < 1 || img.getHeight() < 1) throw new IOException(com.skcraft.launcher.util.SharedLocale.tr("manage.art.notImage"));
         return img;
     }
 

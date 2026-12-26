@@ -64,6 +64,7 @@ public final class FriendNotices {
     }
 
     public static synchronized void start(Launcher l) {
+        com.gummer.launcher.lan.FriendNet.onHosting = FriendNotices::showAddress;
         if (started) return;
         started = true;
         launcher = l;
@@ -520,11 +521,26 @@ public final class FriendNotices {
                 ms, null, new String[]{tr("notify.joinYes"), tr("notify.joinNo")}, k -> answer(ask, k == 0));
     }
 
-    /** Збірка, у якій зараз граю, налаштована лише для гри поруч (LAN World Plug-n-Play без e4all). Читає диск. */
+    /**
+     * Світ збірки, у якій зараз граю, відкриється лише для домашньої мережі: ні мода для гри через інтернет, ні тунелю
+     * лаунчера (27.12.2026, {@link com.gummer.launcher.lan.FriendNet}). Читає диск.
+     */
     private static boolean lanOnly(Instance in) {
-        if (in == null) return false;
-        com.gummer.launcher.manage.FriendPlay.Result r = com.gummer.launcher.manage.FriendPlay.existing(in);
-        return r != null && r.mode == com.gummer.launcher.manage.FriendPlay.Mode.LAN;
+        return in != null && com.gummer.launcher.manage.FriendPlay.playable(in) && !com.gummer.launcher.lan.FriendNet.armed(in)
+                && com.gummer.launcher.manage.FriendPlay.netModIn(in) == null;
+    }
+
+    /** 27.12.2026: гра отримала адресу в інтернеті без вікна «Граємо з другом»: показати її сповіщенням з копіюванням. */
+    private static final java.util.Map<String, com.gummer.launcher.lan.HostWatch> hosting = new java.util.concurrent.ConcurrentHashMap<String, com.gummer.launcher.lan.HostWatch>();
+
+    private static void showAddress(final Instance in) {
+        com.gummer.launcher.lan.HostWatch old = hosting.put(in.getName(), com.gummer.launcher.lan.HostWatch.start(in, (ev, address) -> {
+            if (ev != com.gummer.launcher.lan.HostWatch.Event.ADDRESS) return;
+            SwingUtilities.invokeLater(() -> Toasts.show(FunIcon.Kind.GLOBE, tr("friend.address.title"), tr("friend.address.text", FriendsPanel.withPort(address)),
+                    20000, null, new String[]{tr("friends.copyAddress")}, k -> java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                            .setContents(new java.awt.datatransfer.StringSelection(FriendsPanel.withPort(address)), null)));
+        }));
+        if (old != null) old.stop();
     }
 
     /**
@@ -541,21 +557,25 @@ public final class FriendNotices {
     private static void answer(JoinAsk ask, boolean yes) {
         joinCards.remove(ask.id);
         final Instance in = PlayingNow.current();
-        if (yes && in != null) {
-            boolean ok = com.gummer.launcher.lan.LanAgent.letIn(in, ask.nick);
-            if (!ok) Toasts.show(FunIcon.Kind.CONFUSED, tr("notify.joinManualTitle"), tr("notify.joinManual"), null);
-        }
         // 05.12.2026 (тікет #246): у збірці лише мод для гри поруч (LAN World Plug-n-Play і т. ін.), без e4all / e4mc.
         // Світ відкривається лише для домашньої мережі, адреси для друга немає, і друг «далеко» чекав даремно, а хост
         // бачив «вже йде до тебе». Тепер хост одразу знає, що треба вибрати «Далеко» в «Грі з другом»
-        final boolean[] lanOnly = new boolean[1];
+        final boolean[] lanOnly = new boolean[1], failed = new boolean[1];
         background(() -> {
             // 08.12.2026: режим збірки йде з відповіддю, і гість одразу знає, чи чекати світ в інтернеті
-            if (yes && in != null) lanOnly[0] = lanOnly(in);
+            if (yes && in != null) {
+                // 27.12.2026: друг в іншій мережі: запущена гра дістає адресу в інтернеті сама. У збірці для гри поруч другу
+                // з тієї самої мережі вона не потрібна
+                boolean net = com.gummer.launcher.lan.FriendNet.armed(in)
+                        && !(Boolean.TRUE.equals(ask.sameNet) && com.gummer.launcher.lan.FriendNet.mode(in) == com.gummer.launcher.manage.FriendPlay.Mode.LAN);
+                lanOnly[0] = !net && lanOnly(in) || !net && com.gummer.launcher.lan.FriendNet.armed(in);
+                failed[0] = !com.gummer.launcher.lan.LanAgent.letIn(in, ask.nick, net);
+            }
             if (yes && in != null) Friends.act("join_answer", "id", ask.id, "ok", "1", "lan", lanOnly[0] ? "1" : "0");
             else Friends.act("join_answer", "id", ask.id, "ok", yes ? "1" : "0");
             return null;
         }, () -> {
+            if (failed[0]) Toasts.show(FunIcon.Kind.CONFUSED, tr("notify.joinManualTitle"), tr("notify.joinManual"), null);
             if (yes && in != null && !ask.have && launcher != null) {
                 // у друга немає цієї збірки: вона їде тим самим шляхом, що і «Запросити в гру»
                 FriendInvite.sendForJoin(null, launcher, in, ask.nick);

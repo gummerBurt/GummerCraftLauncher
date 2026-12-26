@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.manage;
 
+import com.gummer.launcher.lan.FriendNet;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.util.SharedLocale;
 import lombok.extern.java.Log;
@@ -82,6 +83,15 @@ public final class FriendPlay {
         return Availability.OK;
     }
 
+    /** 27.12.2026: «Гра з другом» працює в самій цій збірці; ваніль теж, коли мод не потрібен ({@link FriendNet}). */
+    public static boolean playable(Instance instance) {
+        Availability a = availability(instance);
+        return a == Availability.OK || a == Availability.VANILLA && FriendNet.fits(instance);
+    }
+
+    /** Замість мода: світ відкриває сам лаунчер ({@link FriendNet}). */
+    public static final String OWN = "launcher";
+
     /** Що вийшло. */
     public static final class Result {
         /** назва поставленого (або вже наявного) мода для гри з другом, null якщо нема під цю версію */
@@ -105,6 +115,15 @@ public final class FriendPlay {
         public String manualPage;
         /** скільки світів налаштовано (LAN World Plug-n-Play) */
         public int worldsConfigured;
+        /** 27.12.2026: чому не вийшло, ключ lang; null: причина за режимом */
+        public String why;
+        /** пускати друга без ліцензії (для вже налаштованої збірки) */
+        public boolean offline;
+
+        /** Збірку налаштовано без мода. */
+        public boolean own() {
+            return OWN.equals(slug);
+        }
     }
 
     /** Поставити і налаштувати. Не з потоку інтерфейсу. */
@@ -113,6 +132,10 @@ public final class FriendPlay {
         String game = ModrinthBrowse.gameVersionOf(instance);
         String[] loaders = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, instance);
         File dir = InstanceMods.modsDir(instance);
+        // 27.12.2026: мод не потрібен. Виняток: голос через інтернет передає лише e4all, а він є не для всіх версій
+        if (FriendNet.fits(game) && !(voice && mode == Mode.INTERNET && OwnMods.find("e4all", game, loaders) != null)) {
+            return setupOwn(instance, mode, offlineFriend, voice, game, loaders, dir, r);
+        }
         dir.mkdirs();
         dropKnownBad(instance, game, loaders, r);
         dropHider(instance, r);
@@ -198,6 +221,58 @@ public final class FriendPlay {
         log.info("Friend play " + mode + " for " + instance.getName() + ": " + r.mod + (r.alreadyHad ? " (had)" : "")
                 + ", voice " + r.voice + ", files " + r.installedFiles + ", notes " + r.notes + ", worlds " + r.worldsConfigured);
         return r;
+    }
+
+    /**
+     * 27.12.2026: налаштувати без мода у збірці. Мод для гри через інтернет, який уже є, залишається і працює як раніше;
+     * його версія, що не запускається в цій збірці, прибирається, і світ відкриває лаунчер.
+     */
+    private static Result setupOwn(Instance instance, Mode mode, boolean offlineFriend, boolean voice, String game, String[] loaders,
+                                   File dir, Result r) throws InterruptedException {
+        boolean mods = loaders != null && loaders.length > 0;
+        if (mods) {
+            dropKnownBad(instance, game, loaders, r);
+            dropHider(instance, r);
+        }
+        Set<String> have = installedIds(instance);
+        String net = mode == Mode.INTERNET ? netModIn(instance) : null, lan = firstPresent(have, LAN_IDS);
+        if (net != null) {
+            r.slug = slugOfId(net);
+            r.mod = titleOf(r.slug);
+            r.alreadyHad = true;
+            configure(instance, r.slug, r, offlineFriend);
+        } else if (mode == Mode.INTERNET && !FriendNet.prepareJava(instance)) {
+            r.why = "friend.noneJava";
+            return r;
+        } else {
+            r.slug = OWN;
+            r.mod = OWN;
+        }
+        if (lan != null && !lan.equals(net)) configure(instance, slugOfId(lan), r, offlineFriend); // перевірка ліцензії в самому моді
+        try {
+            FriendNet.mark(instance, mode, offlineFriend);
+        } catch (IOException e) {
+            log.warning("Friend play: " + e);
+            r.mod = null;
+            r.why = "friend.noneWrite";
+            return r;
+        }
+        if (voice && mods) {
+            dir.mkdirs();
+            String v = firstPresent(have, VOICE_IDS);
+            r.voice = v != null ? v : installOne(VOICE, game, loaders, dir, r);
+            PreLaunchCheck.dropFabricApi(instance);
+        }
+        FriendReady.recheck(instance);
+        log.info("Friend play " + mode + " for " + instance.getName() + ": " + r.mod + (r.alreadyHad ? " (had)" : ", no mod needed")
+                + ", voice " + r.voice + ", files " + r.installedFiles + ", notes " + r.notes + ", worlds " + r.worldsConfigured);
+        return r;
+    }
+
+    /** Id мода збірки, який відкриває світ в інтернет (сам чи в складі Luna), або null. */
+    public static String netModIn(Instance instance) {
+        String id = firstPresent(installedIds(instance), NET_IDS);
+        return id != null ? id : FriendNet.carriesE4mc(instance) != null ? "e4mc" : null;
     }
 
     /** Поставити мод із залежностями; не вийшло повністю: прибрати поставлене і null (22.12.2026 ще й мод для схематик). */
@@ -499,8 +574,16 @@ public final class FriendPlay {
      * для великих збірок.
      */
     public static boolean hasFriendMod(Instance instance) {
+        if (FriendNet.mode(instance) != null) return true; // 27.12.2026: налаштовано без мода
         Set<String> have = installedIds(instance);
         return firstPresent(have, LAN_IDS) != null || firstPresent(have, NET_IDS) != null;
+    }
+
+    /** 27.12.2026: до збірки можна кликати через інтернет (налаштування для гри поруч для запрошення замало). */
+    public static boolean readyForInternet(Instance instance) {
+        if (!FriendNet.fits(instance)) return hasFriendMod(instance);
+        Result r = existing(instance);
+        return r != null && r.mode == Mode.INTERNET;
     }
 
     // ------------------------------------------------------------------ чи є мод під версію, наперед (21.12.2026)
@@ -538,8 +621,14 @@ public final class FriendPlay {
         if (NET_ASKED.add(dir)) {
             Thread t = new Thread(() -> {
                 try {
-                    if (availability(instance) != Availability.OK) return;
+                    if (!playable(instance)) return;
                     String game = ModrinthBrowse.gameVersionOf(instance);
+                    if (FriendNet.fits(game)) { // 27.12.2026: мод не потрібен, шукати нічого
+                        NET_KEY_OF.put(dir, game + "|" + OWN);
+                        NET_BY_VERSION.put(game + "|" + OWN, new long[]{1, Long.MAX_VALUE});
+                        for (Runnable r : NET_LISTENERS) r.run();
+                        return;
+                    }
                     String[] loaders = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, instance);
                     if (game == null || game.isEmpty() || loaders == null || loaders.length == 0) return;
                     String k = game + "|" + loaders[0].toLowerCase(Locale.ROOT);
@@ -601,6 +690,7 @@ public final class FriendPlay {
 
     /** 26.12.2026 (#634): мод для гри через інтернет у цій збірці є, але вимкнений, тож {@link #setup} його не встановить. */
     public static boolean netModOff(Instance instance) {
+        if (FriendNet.fits(instance)) return false; // 27.12.2026: вимкнений мод грі разом не заважає
         File dir = InstanceMods.modsDir(instance);
         for (String slug : NET_MODS) if (disabledHere(dir, slug)) return true;
         return false;
@@ -608,6 +698,7 @@ public final class FriendPlay {
 
     /** {@code off}: рахувати і той мод, який у цій збірці вимкнено. */
     private static boolean netModExists(Instance instance, boolean off) throws InterruptedException {
+        if (FriendNet.fits(instance)) return true;
         File dir = InstanceMods.modsDir(instance);
         String[] quic = quicElsewhere(dir);
         if (quic != null && quic[1] != null) return true; // Luna несе e4mc у собі
@@ -654,6 +745,7 @@ public final class FriendPlay {
                 gone.add(m.file.getName());
             }
         }
+        FriendNet.unmark(instance);
         log.info("Friend play mods removed from " + instance.getName() + ": " + gone);
         FriendReady.recheck(instance);
         return n;
@@ -680,6 +772,21 @@ public final class FriendPlay {
      * щоб далі встановилась версія, яка підходить ({@link HiddenMixinExtras#adding}, для e4mc це 6.0.5).
      */
     static void dropHider(Instance instance, Result r) {
+        LoginClash.Found login = LoginClash.find(instance); // 26.12.2026 (тікет #701): e4mc від 6.0.0 поруч з Krypton
+        if (login != null) {
+            ModInfo info = ModInfo.of(login.e4mc);
+            if (login.e4mc.delete()) {
+                log.info("Friend play: removed " + login.e4mc.getName() + ", it does not work with " + login.krypton.getName());
+                r.notes.add(SharedLocale.tr("friend.hiddenLibReplaced", info.name != null ? info.name : info.id, info.version, LoginClash.nameOf(login.krypton)));
+            }
+        }
+        File dir = InstanceMods.modsDir(instance);
+        File[] off = dir.listFiles((d, n) -> n.toLowerCase(Locale.ROOT).matches("e4(mc|all)[-_.].*[.]jar[.]disabled"));
+        if (off != null) for (File h : off) { // вимкнений за нашою ж порадою (#675): інакше мод рахується встановленим
+            if (!wrongVersion(h, dir)) continue;
+            ModInfo info = ModInfo.of(h);
+            if (h.delete()) log.info("Friend play: removed " + h.getName() + ", version " + info.version + " does not work in this build");
+        }
         HiddenMixinExtras.Found f = HiddenMixinExtras.find(instance);
         if (f == null) return;
         for (File h : f.hiders) {
@@ -700,9 +807,18 @@ public final class FriendPlay {
         for (File f : off) {
             // не через «обрізати від першої цифри»: у «e4all» цифра в самій назві
             String name = f.getName().toLowerCase(Locale.ROOT);
-            if (name.startsWith(id + "_") || name.startsWith(id + "-") || name.startsWith(id + ".")) return true;
+            if ((name.startsWith(id + "_") || name.startsWith(id + "-") || name.startsWith(id + ".")) && !wrongVersion(f, dir)) return true;
         }
         return false;
+    }
+
+    /**
+     * 26.12.2026 (тікети #675, #701): мод вимкнено, бо саме ця його версія не працює з іншим модом збірки. Це не відмова від
+     * мода: {@link #dropHider} прибере непридатний файл, як і увімкнений, і встановиться версія, яка підходить.
+     */
+    private static boolean wrongVersion(File jar, File dir) {
+        LoaderVersion lv = LoaderVersion.ofModsDir(dir);
+        return lv != null && HiddenMixinExtras.adding(jar, dir, lv.loader, lv.game) != null;
     }
 
     /** Пакет QUIC (netty), який несуть e4all і e4mc. */
@@ -788,8 +904,21 @@ public final class FriendPlay {
         Set<String> have = installedIds(instance);
         String net = firstPresent(have, NET_IDS), lan = firstPresent(have, LAN_IDS);
         String id = net != null ? net : lan;
+        Mode own = FriendNet.mode(instance);
+        if (net == null && own != null) { // 27.12.2026: налаштовано без мода
+            Result r = new Result();
+            r.slug = OWN;
+            r.mod = OWN;
+            r.alreadyHad = true;
+            r.preexisting = true;
+            r.mode = own;
+            r.offline = FriendNet.offline(instance);
+            r.voice = firstPresent(have, VOICE_IDS);
+            return r;
+        }
         if (id == null) return null;
         Result r = new Result();
+        r.offline = true;
         r.slug = slugOfId(id);
         r.mod = titleOf(r.slug);
         r.alreadyHad = true;

@@ -45,6 +45,42 @@ public class Tickets2612Test {
         assertEquals("horizon", run("Horizon: UI bundle ready after 3683 ms\n", -1073740791).key);
     }
 
+    /** Тема 9 в «Обговоренні» (JudeLov): Windows не дала грі доступу до файлу. */
+    @Test
+    public void horizonWithoutFileAccess() throws Exception {
+        String shown = "[15:56:41] [Render thread/INFO]: Horizon: loading screen shown after 51201 ms\n";
+        String denied = "[15:56:53] [Render thread/ERROR]: Horizon: Access is denied. (os error 5)\n";
+        String saved = System.getProperty("gummer.test.cfa");
+        try {
+            System.setProperty("gummer.test.cfa", "0");
+            assertEquals("horizonDenied", run(shown + denied, 1).key);
+            assertEquals("horizonDenied", run(shown + "Horizon: Отказано в доступе. (os error 5)\n", 1).key);
+            assertEquals("помилка була, але гра пішла далі", "horizon", run(denied + shown, 1).key);
+            assertEquals("horizon", run(shown + "Horizon: The system cannot find the file specified. (os error 2)\n", 1).key);
+            assertEquals(CrashAnalyzer.Action.NONE, run(shown + denied, 1).action);
+
+            File report = File.createTempFile("crash", ".txt");
+            String head = "---- Horizon Crash Report ----\n// The game stopped here.\n\nTime: 2026-12-26 15:56:53\nDescription: Fatal error\n\n";
+            String tail = "\n\n\nA detailed walkthrough of the error, its code path and all known details is as follows:\n";
+            String log = "\n-- Last 28 log lines --\n" + denied;
+            Files.write(report.toPath(), (head + "Access is denied. (os error 5)" + tail + log).getBytes("UTF-8"));
+            String at = "Horizon: crash report saved to " + report.getPath() + "\n";
+            assertEquals("horizonDenied", run(shown + denied + at, 1).key);
+            Files.write(report.toPath(), (head + "could not open the world\nCaused by: Access is denied. (os error 5)" + tail).getBytes("UTF-8"));
+            assertEquals("horizonDenied", run(shown + at, 1).key);
+            Files.write(report.toPath(), (head + "something else" + tail + log).getBytes("UTF-8"));
+            assertEquals("у звіті інша причина", "horizon", run(shown + at, 1).key);
+
+            System.setProperty("gummer.test.cfa", "1");
+            if (System.getProperty("os.name", "").startsWith("Windows")) {
+                assertEquals(CrashAnalyzer.Action.WINDOWS_PROTECTION, run(shown + denied, 1).action);
+            }
+        } finally {
+            if (saved == null) System.clearProperty("gummer.test.cfa");
+            else System.setProperty("gummer.test.cfa", saved);
+        }
+    }
+
     @Test
     public void horizonUnderWine() throws Exception {
         assertEquals("horizonWine", run("Horizon: worldgen data loaded in 470.6922ms\n", -2147483392).key);

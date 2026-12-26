@@ -102,7 +102,7 @@ public final class FriendReady {
             File mods = InstanceMods.modsDir(instance);
             long t = mods.lastModified();
             if (t == e.modsTime) return;
-            boolean ready = t != 0 && FriendPlay.availability(instance) == FriendPlay.Availability.OK && FriendPlay.hasFriendMod(instance);
+            boolean ready = FriendPlay.playable(instance) && FriendPlay.hasFriendMod(instance);
             e.modsTime = t;
             BadgeStore.friend(instance.peekDir().getAbsolutePath(), ready);
             if (ready != e.ready) {

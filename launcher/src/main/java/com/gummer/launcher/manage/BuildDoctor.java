@@ -136,6 +136,8 @@ public final class BuildDoctor {
         /** 13.12.2026: повернути версію завантажувача автора модпака (була зміна, і після неї виліт), або null. */
         String loaderAuthor;
         List<String> badPackFiles = Collections.emptyList();
+        /** 26.12.2026 (тікети #696, #699): файли з CurseForge, без яких модпак зупиняє гру. */
+        List<com.gummer.launcher.modrinth.PackExtras.Want> packExtras = Collections.emptyList();
         List<InstanceMods.Mod> brokenJars = Collections.emptyList();
         boolean javaBroken;
         boolean gameFiles;
@@ -362,6 +364,26 @@ public final class BuildDoctor {
             }
         } catch (RuntimeException e) {
             log.log(Level.WARNING, "Helper: MixinExtras check failed", e);
+        }
+        // 2б. 26.12.2026 (тікет #701): e4mc і Krypton разом не впускають у власний світ
+        try {
+            LoginClash.Found login = LoginClash.find(instance);
+            if (login != null) {
+                r.findings.add(new Finding(Kind.HIDDEN_LIB, tr("helper.find.loginClash", LoginClash.nameOf(login.e4mc), LoginClash.nameOf(login.krypton)), true, false));
+            }
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "Helper: login check failed", e);
+        }
+        // 2в. 26.12.2026 (тікети #696, #699): файли, без яких модпак зупиняє гру
+        try {
+            r.packExtras = com.gummer.launcher.modrinth.PackExtras.missing(instance);
+            if (!r.packExtras.isEmpty()) {
+                List<String> n = new ArrayList<String>();
+                for (com.gummer.launcher.modrinth.PackExtras.Want w : r.packExtras) n.add(w.name);
+                r.findings.add(new Finding(Kind.PACK_FILE, tr("helper.find.packExtras", n.size(), names(n)), true, false));
+            }
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "Helper: required files check failed", e);
         }
         // 3. завантажувач застарий для модів
         try {
@@ -939,6 +961,12 @@ public final class BuildDoctor {
                 }
             }
         }
+        // 26.12.2026 (тікети #696, #699): до модів, бо ці моди можуть бути комусь залежністю
+        if (!before.packExtras.isEmpty()) {
+            check();
+            say.accept(tr("helper.step.packExtras", before.packExtras.size()));
+            com.gummer.launcher.modrinth.PackExtras.fetch(launcher, instance, res.done, res.failed);
+        }
         // 2a. биті jar: мод модпака (вимкнути не можна) відкладається, і встановлення качає його заново; свій мод гравця
         // вимикається (у теці лишається), бо звідки його взяли, лаунчер не знає
         for (InstanceMods.Mod m : before.brokenJars) {
@@ -973,6 +1001,7 @@ public final class BuildDoctor {
             if (!changed) break;
         }
         HiddenMixinExtras.fix(instance, res.done, res.failed, say); // 25.12.2026 (тікет #675): після модів, бо вони могли оновитись
+        LoginClash.fix(instance, res.done, res.failed, say); // 26.12.2026 (тікет #701)
         // 06.12.2026 (власник, RLCraft: «тисну полагодити, нічо не відбувається»): що так і лишилось, гравець бачить
         // прямо, а не той самий екран знову
         try {
@@ -1630,6 +1659,10 @@ public final class BuildDoctor {
             for (ModVersionFix.Problem p : ModVersionFix.find(i)) n.add(HelperSeen.line("dep|" + p));
             HiddenMixinExtras.Found hid = HiddenMixinExtras.find(i); // 25.12.2026 (тікет #675)
             if (hid != null) for (File h : hid.hiders) n.add("hidden|" + h.getName());
+            LoginClash.Found login = LoginClash.find(i); // 26.12.2026 (тікет #701)
+            if (login != null) n.add("login|" + login.e4mc.getName() + "|" + login.krypton.getName());
+            List<com.gummer.launcher.modrinth.PackExtras.Want> extras = com.gummer.launcher.modrinth.PackExtras.missing(i); // #696
+            if (!extras.isEmpty()) n.add(HelperSeen.line("extras|" + extras.size() + "|" + extras.get(0).file));
             List<String> configs = ConfigRepair.findFast(i); // 15.12.2026: без повторного читання незмінених
             if (!configs.isEmpty()) n.add(HelperSeen.line("config|" + configs));
             // 13.12.2026 (статистика: 63 тихі вильоти «пошкоджені файли» за тиждень): битий jar видно до запуску

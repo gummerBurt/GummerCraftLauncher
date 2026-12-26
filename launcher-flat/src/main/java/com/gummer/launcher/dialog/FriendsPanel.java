@@ -275,7 +275,7 @@ final class FriendsPanel extends JPanel {
         com.skcraft.launcher.InstanceList all = launcher.getInstances();
         for (int k = 0; k < all.size(); k++) {
             Instance in = all.get(k);
-            if (in.isInstalled() && FriendPlay.availability(in) == FriendPlay.Availability.OK) {
+            if (in.isInstalled() && FriendPlay.playable(in)) { // 27.12.2026: і ваніль
                 out.add(in);
                 FriendPlay.netModKnown(in); // 21.12.2026: пошук мода під версію у фоні, щоб у списку було видно, де його немає
             }

@@ -110,7 +110,7 @@ public final class HostInvite {
         c.setConnectTimeout(15_000);
         c.setReadTimeout(120_000); // сервіс спершу складає файл
         c.setRequestProperty("User-Agent", LauncherUa.USER_AGENT);
-        c.setRequestProperty("X-GC-From", "launcher");
+        ServerMaker.introduce(c);
         int status = c.getResponseCode();
         if (status != 200) throw new ServerMaker.Refused(status, ServerMaker.errorOf(c), null);
         long size = c.getContentLengthLong(), n = 0;

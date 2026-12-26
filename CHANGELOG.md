@@ -4,6 +4,17 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.48.3
+
+- **«Гра з другом» без мода в збірці.** Щоб друг зайшов у твій світ, встановлювати мод більше не потрібно - світ для друзів відкриє лаунчер. Тому «Гра з другом» більше не ламає інші моди та працює в Minecraft 1.8 і новіших версіях, навіть у ванільній збірці. Адресу світу тепер показує лаунчер, а коли друг проситься до тебе посеред гри, перезапускати її не потрібно.
+- **Точніші причини вильотів.** Якщо Vanilla (Rust) закрилась, бо Windows не надала їй доступу до файлу, лаунчер прямо скаже про це і підкаже, що зробити. Раніше він показував лише код помилки.
+- **Особисті дані не потраплять у збірку, якою ти ділишся.** Деякі моди зберігають у налаштуваннях ключі входу в акаунт, адреси серверів та ніки гравців, з якими ти грав. Коли ти надсилаєш збірку другу, зберігаєш її у файл або публікуєш у «Спільноті», такі файли до неї більше не потраплять. У твоїй збірці та в хмарі вони залишаться.
+- **Вхід на сервер одразу після запуску гри.** На Minecraft до 1.20.1 гра, яка мала одразу зайти на сервер або у світ друга, іноді показувала «Час вичерпано». Тепер вона заходить з першого разу.
+- **Модпаки, яким бракує модів.** Деяким модпакам з Modrinth потрібні моди, які є лише на CurseForge. Без них гра не запускалась або, як у Better MC, показувала вікно «Missing Mods» і закривалась. Тепер лаунчер перевірить збірку одразу після встановлення чи оновлення та завантажить те, чого бракує. Якщо така збірка в тебе вже є, відкрий «Помічник» та натисни «Полагодити збірку».
+- **«Гра з другом» і мод Krypton.** Нові версії мода e4mc не працюють разом з Krypton, і гра не впускала навіть у власний світ. Якщо обидва вже є в твоїй збірці, «Помічник» замінить e4mc на версію, з якою працює Krypton.
+- **Quilt для Minecraft 26.4 та 26.4.1.** Збірки на Quilt для цих версій знову встановлюються.
+- **Коли пам'ять зайняли інші програми.** Лаунчер більше не пропонує запустити збірку з модами, якщо вільної пам'яті для неї точно не вистачить, а після такого вильоту підкаже закрити зайві програми.
+
 ## 1.48.2
 
 - **Перший запуск лаунчера.** Після першого встановлення лаунчер знайде на твоєму комп'ютері збірки та світи з інших лаунчерів і запропонує перенести їх або створити нову збірку. Коли збірка буде готова, ти побачиш коротку інструкцію, як додати до неї ще модів.
@@ -979,6 +990,17 @@
 ---
 
 ## English changelog
+
+**1.48.3:**
+
+- **"Play with a friend" without a mod in your build.** Your friend can join your world without any mod installed: the launcher opens the world for them. So "Play with a friend" no longer breaks other mods, and it works in Minecraft 1.8 and newer, even in a vanilla build. The launcher now shows the address of your world, and when a friend asks to join in the middle of a game, there is no need to restart it.
+- **More accurate crash causes.** If Vanilla (Rust) closed because Windows did not give it access to a file, the launcher says so and suggests what to do. It used to show only the error code.
+- **Personal data stays out of a build you share.** Some mods keep account login keys, server addresses and the names of players you played with in their settings. When you send a build to a friend, save it to a file or publish it in Community, these files are no longer included. They stay in your own build and in the cloud.
+- **Joining a server right after the game starts.** On Minecraft before 1.20.1, a game that was meant to join a server or a friend's world right away sometimes showed "Timed out". Now it joins on the first try.
+- **Modpacks with missing mods.** Some Modrinth modpacks need mods that are only on CurseForge. Without them the game did not start or, as in Better MC, showed a "Missing Mods" window and closed. Now the launcher checks the build right after it is installed or updated and downloads what is missing. If you already have such a build, open the "Helper" and press "Fix the build".
+- **"Play with a friend" and the Krypton mod.** New versions of the e4mc mod do not work together with Krypton, and the game did not let you into even your own world. If your build already has both, the Helper replaces e4mc with a version that works with Krypton.
+- **Quilt for Minecraft 26.4 and 26.4.1.** Quilt builds for these versions install again.
+- **When other programs have taken the memory.** The launcher no longer offers to start a build with mods when there is clearly not enough free memory for it. After a crash like this, it suggests closing the programs you do not need.
 
 **1.48.2:**
 

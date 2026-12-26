@@ -36,6 +36,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 import java.util.logging.Level;
+import java.util.regex.Pattern;
 
 /**
  * 25.12.2026 (гаммер: «Вставляй в лаунчер сторінку гк хоста, але поки лише з доступом за ключем»): «Мій сервер» у лаунчері.
@@ -104,16 +105,18 @@ final class HostWindow {
         return args.length == 0 ? SharedLocale.tr("host." + key) : SharedLocale.tr("host." + key, args);
     }
 
+    private static final Pattern CYRILLIC = Pattern.compile("[а-яіїєґА-ЯІЇЄҐ]");
+
     static boolean ukrainian() {
         return "uk".equals(SharedLocale.getLocale().getLanguage());
     }
 
     /**
-     * Текст з опису сервісу. Сервіс говорить українською, тож в англійському лаунчері перевагу має свій переклад
-     * {@code host.<key>}, а нове, чого в лаунчері ще немає, показуємо як є.
+     * Текст з опису сервісу: він приходить мовою лаунчера. Свій переклад {@code host.<key>} лишився на випадок,
+     * коли в англійському лаунчері сервіс все ж відповів українською або не відповів зовсім.
      */
     static String named(String key, String service, Object... args) {
-        if (ukrainian() && service != null && !service.isEmpty()) return service;
+        if (service != null && !service.isEmpty() && (ukrainian() || !CYRILLIC.matcher(service).find())) return service;
         String own = tr(key, args);
         return own == null || own.isEmpty() || own.startsWith("${") || own.equals("host." + key) ? service == null ? "" : service : own;
     }
@@ -183,6 +186,7 @@ final class HostWindow {
             }
         });
         rest.setRepeats(false);
+        first.setRepeats(false);
         HostTalk.listen(unread);
     }
 
@@ -190,6 +194,7 @@ final class HostWindow {
 
     private void shut() {
         rest.stop();
+        first.stop();
         HostTalk.quiet(unread);
         if (live != null) live.close();
         live = null;
@@ -369,6 +374,7 @@ final class HostWindow {
             boolean known = CHAT.equals(page);
             for (JsonNode p : tabs()) known |= p.path("id").asText().equals(page);
             if (!known) page = HOME;
+            first.restart();
             draw();
             return;
         }
@@ -484,9 +490,27 @@ final class HostWindow {
     /** Сторінка питає одразу кілька розділів: чекаємо решту до 80 мс і будуємо її один раз, а не на кожну відповідь. */
     private final Timer rest = new Timer(80, e -> draw());
 
+    /**
+     * Розділ щойно відкрили: малюємо його один раз, коли прийшло все, з чого він складається, а не добудовуємо на очах.
+     * Без частини відповідей він теж працює, а сайти ядер можуть мовчати, тому довше за дві секунди не чекаємо.
+     */
+    private final Timer first = new Timer(2000, e -> enough());
+
+    private void enough() {
+        first.stop();
+        draw();
+    }
+
+    /** Чогось із показаного ще немає. Каталог сюди не входить: пошуком користуються і до його відповіді. */
+    private boolean missing() {
+        for (String key : loading) if (!data.containsKey(key) && pages.uses(key) && !key.startsWith("search:") && !key.startsWith("picks:")) return true;
+        return false;
+    }
+
     private void arrived() {
         boolean more = false;
         for (String key : loading) more |= pages.uses(key);
+        if (first.isRunning() && missing()) return; // на сторінці ще крапки
         if (!more) draw();
         else if (!rest.isRunning()) rest.restart();
     }
@@ -643,6 +667,7 @@ final class HostWindow {
         }
         page = to;
         pages.left();
+        first.restart();
         draw();
         SwingUtilities.invokeLater(() -> scroll.getVerticalScrollBar().setValue(0));
     }
@@ -713,6 +738,12 @@ final class HostWindow {
             pages.empty(body);
         } else {
             JComponent own = pages.build(page, body);
+            if (first.isRunning() && missing()) {
+                foot(null);
+                wait(tr("loading"));
+                return;
+            }
+            first.stop();
             put(own);
             foot = pages.foot(page);
         }
@@ -743,21 +774,27 @@ final class HostWindow {
         if (is.equals(headIs)) return;
         headIs = is;
         head.removeAll();
-        String name = page.equals(CHAT) ? tr("chatTitle") : s == null ? tr("title") : s.path("name").asText();
+        // кілька серверів: назва обраного на кнопці зі списком (27.12.2026: сталий напис «Інший сервер» читався як назва)
+        boolean many = !page.equals(CHAT) && me != null && me.path("servers").size() > 1;
+        String name = page.equals(CHAT) ? tr("chatTitle") : s == null || many ? tr("title") : s.path("name").asText();
         JLabel t = HostSkin.label(name, 17f, true, HostSkin.INK);
         head.add(t, "wmin 0");
         if (!page.equals(CHAT) && st != null) head.add(new Chip(lost ? tr("lost") : stateName(), lost ? HostSkin.SUN : stateColor()));
-        if (!page.equals(CHAT) && me != null && me.path("servers").size() > 1) {
-            final JButton b = button(tr("other"), false, null);
+        if (many) {
+            final JButton b = button(s == null ? tr("other") : s.path("name").asText(), false, null);
+            b.setIcon(new HostSkin.Down());
+            b.setHorizontalTextPosition(SwingConstants.LEFT);
+            b.setToolTipText(tr("other"));
             b.addActionListener(e -> {
                 JPopupMenu m = DockUi.menu();
                 for (final JsonNode x : me.path("servers")) {
                     String who = x.path("owner").asText("");
-                    DockUi.item(m, (Icon) null, x.path("name").asText() + (who.isEmpty() ? "" : " (" + who + ")"), () -> choose(x.path("id").asText()));
+                    boolean now = x.path("id").asText().equals(sid);
+                    DockUi.item(m, now ? new FunIcon(FunIcon.Kind.CHECK, 18) : new javax.swing.plaf.IconUIResource(new ImageIcon(new java.awt.image.BufferedImage(18, 18, java.awt.image.BufferedImage.TYPE_INT_ARGB))), x.path("name").asText() + (who.isEmpty() ? "" : " (" + who + ")"), () -> choose(x.path("id").asText()));
                 }
                 DockUi.showInside(m, b, 0, b.getHeight() + 2);
             });
-            head.add(b);
+            head.add(b, "wmin 0, wmax 280");
         }
         head.revalidate();
         head.repaint();

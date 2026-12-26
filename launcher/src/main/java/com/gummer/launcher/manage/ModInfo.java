@@ -166,6 +166,9 @@ public final class ModInfo implements java.io.Serializable {
     public String mixinExtrasLib;
     public boolean mixinExtrasMod;
 
+    /** 26.12.2026 (тікет #701): для {@link LoginClash}, 1 e4mc, 2 Krypton: обидва змінюють те саме місце входу у світ. */
+    public int loginHook;
+
     private ModInfo(String id, String name, String version, String description, String url, String iconPath) {
         this.id = blankToNull(id);
         this.name = name;
@@ -254,7 +257,8 @@ public final class ModInfo implements java.io.Serializable {
         // 4 (13.12.2026): незаповнений шаблон neoforge.mods.toml більше не основний опис
         // 5 (15.12.2026, тікети #425, #426): вкладене в неописаний jar мода Fabric більше не рахується
         // 6 (23.12.2026, тікет #595): «type = incompatible» з «mandatory = true» більше не обов'язкова залежність
-        private static final int FORMAT = 6;
+        // 7 (26.12.2026, тікет #701): loginHook
+        private static final int FORMAT = 7;
         private static final java.util.Set<String> ALLOWED = new java.util.HashSet<String>(java.util.Arrays.asList(
                 ModInfo.class.getName(), String.class.getName(), java.util.TreeSet.class.getName(), java.util.TreeMap.class.getName(),
                 java.util.ArrayList.class.getName(), java.util.HashSet.class.getName(), java.util.HashMap.class.getName(),
@@ -418,6 +422,7 @@ public final class ModInfo implements java.io.Serializable {
                 if (zip.getEntry("mcmod.info") != null) m.loaders.add("mcmod");
                 // 19.11.2026: OptiFine (у новіших jar є mods.toml з id optifine, у старих лише класи встановлювача)
                 if (zip.getEntry("optifine/Installer.class") != null || zip.getEntry("optifine/OptiFineClassTransformer.class") != null) m.provide("optifine");
+                m.loginHook = LoginClash.hook(zip, m.id);
                 allNested(zip, m);
                 // id з обох описів і вкладених jar: «бракує мода» в збірці 1.12 не має з'явитись через вибір опису
                 if (m.legacyView != null) m.legacyView.provides.addAll(m.provides);

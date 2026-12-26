@@ -38,6 +38,8 @@ public final class HostWatch {
         LAN_FAIL,
         /** Адреса від ретранслятора (abc.de.e4mc.link). */
         ADDRESS,
+        /** 27.12.2026: світ відкритий, але зв'язку з ретранслятором немає, тунель пробує ще ({@link FriendNet}). */
+        ADDRESS_LOST,
         /** Хтось підключається (нік). */
         CONNECTING,
         /** Нік зайшов у світ. */
@@ -56,6 +58,7 @@ public final class HostWatch {
             "(?i)started serving on (\\d{2,5})|local game hosted on port (\\d{2,5})|\\[GummerLAN\\] world opened for LAN");
     static final Pattern LAN_FAIL = Pattern.compile(
             "\\[GummerLAN\\] (?:opening the world for LAN failed|auto LAN: .*world stays closed|auto LAN failed)");
+    static final Pattern ADDRESS_LOST = Pattern.compile("\\[GummerLAN\\] (?:relay connection lost|no internet address yet)");
     static final Pattern CONNECTING = Pattern.compile(
             "letting in '([A-Za-z0-9_]{1,16})'|UUID of player ([A-Za-z0-9_]{1,16}) is");
     static final Pattern JOINED = Pattern.compile(
@@ -156,6 +159,10 @@ public final class HostWatch {
         m = WorldWatch.OPENED.matcher(line);
         if (m.find()) {
             fire(Event.ADDRESS, m.group(1).toLowerCase(Locale.ROOT));
+            return;
+        }
+        if (ADDRESS_LOST.matcher(line).find()) {
+            fire(Event.ADDRESS_LOST, "");
             return;
         }
         if (WorldWatch.CLOSED.matcher(line).find()) {

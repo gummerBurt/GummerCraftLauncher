@@ -47,6 +47,7 @@ public final class ServerMakeDialog {
     private final String only;
     /** Світи цієї збірки, які можна взяти на сервер. */
     private List<WorldToServer.World> worlds = java.util.Collections.emptyList();
+    private List<String> newer = java.util.Collections.emptyList();
     private Runnable onJob;
     private ServerMaker.Job watched;
 
@@ -135,9 +136,10 @@ public final class ServerMakeDialog {
             @Override
             protected Object[] doInBackground() throws Exception {
                 ServerMaker.Job j = ServerMaker.resume();
-                if (j != null) return new Object[]{j, null, null, null};
+                if (j != null) return new Object[]{j, null, null, null, null};
                 ServerMaker.Fit fit = ServerMaker.fit(instance);
-                return new Object[]{null, fit, fit.core == null ? null : ServerMaker.places(only), fit.core == null ? null : WorldToServer.list(instance, fit.mc)};
+                return new Object[]{null, fit, fit.core == null ? null : ServerMaker.places(only), fit.core == null ? null : WorldToServer.list(instance, fit.mc),
+                        fit.core == null ? null : WorldToServer.newer(instance, fit.mc)};
             }
 
             @Override
@@ -151,6 +153,7 @@ public final class ServerMakeDialog {
                 }
                 if (!d.isDisplayable()) return;
                 if (r[3] != null) worlds = worlds(r[3]);
+                if (r[4] != null) newer = names(r[4]);
                 if (r[0] != null) go(jobPage((ServerMaker.Job) r[0]));
                 else go(askPage((ServerMaker.Fit) r[1], places(r[2])));
             }
@@ -167,15 +170,30 @@ public final class ServerMakeDialog {
         return (List<WorldToServer.World>) o;
     }
 
+    @SuppressWarnings("unchecked")
+    private static List<String> names(Object o) {
+        return (List<String>) o;
+    }
+
+    private void newerRow(JPanel p, String mc) {
+        if (newer.isEmpty()) return;
+        String all = newer.stream().limit(3).map(ServerMakeDialog::cut).collect(java.util.stream.Collectors.joining("», «", "«", "»")) + (newer.size() > 3 ? "..." : "");
+        p.add(tipRow(FunIcon.Kind.CONFUSED, tr(newer.size() == 1 ? "worldNewer" : "worldsNewer", all, mc)));
+    }
+
+    private static String cut(String t) {
+        return t.length() > 28 ? t.substring(0, 27).trim() + "..." : t;
+    }
+
     private static String worldName(WorldToServer.World w) {
-        String t = w.title.length() > 28 ? w.title.substring(0, 27).trim() + "..." : w.title;
-        return tr("worldMine", t, HostPages.size(w.size));
+        return tr("worldMine", cut(w.title), HostPages.size(w.size));
     }
 
     /** Чи можна взяти цей світ просто зараз. Ні: каже чому і повертає false. */
-    private boolean ready(WorldToServer.World w, long room, boolean plans) {
+    /** {@code top}: скільки дає найбільший з тарифів, які ще можна обрати, 0 коли обирати нема з чого. */
+    private boolean ready(WorldToServer.World w, long room, long top) {
         if (w == null) return true;
-        String why = WorldImport.isOpen(w.dir) ? tr("worldOpen") : w.size > room ? tr(plans ? "worldBig" : "worldBigHere", w.title, HostPages.size(w.size), HostPages.size(room)) : null;
+        String why = WorldImport.isOpen(w.dir) ? tr("worldOpen") : w.size > room ? tr(top <= 0 ? "worldBigHere" : w.size > top ? "worldMax" : "worldBig", w.title, HostPages.size(w.size), HostPages.size(room)) : null;
         if (why == null) return true;
         com.gummer.launcher.look.Toast.showIn(d.getRootPane(), com.gummer.launcher.popup.Notification.Type.WARNING, why, null);
         return false;
@@ -195,7 +213,8 @@ public final class ServerMakeDialog {
     }
 
     JPanel askPage(final ServerMaker.Fit fit, final List<ServerMaker.Place> places) {
-        if (fit == null || fit.core == null || places.isEmpty()) return newPage(fit, places);
+        // 26.12.2026: пункт зветься «Створити сервер», тому спершу новий, а не перезбирання першого зі своїх.
+        if (fit == null || fit.core == null || places.isEmpty() || only.isEmpty() && ServerMaker.mayMake()) return newPage(fit, places);
         return rebuildPage(fit, places, places.get(0), false, null);
     }
 
@@ -255,6 +274,7 @@ public final class ServerMakeDialog {
 
         if (mine != null) p.add(tipRow(FunIcon.Kind.HOUSE, tr("worldNote")));
         if (!keeps && world.getItemCount() > 1) p.add(tipRow(FunIcon.Kind.CONFUSED, tr("worldOld", fit.mc)));
+        newerRow(p, fit.mc);
         p.add(tipRow(FunIcon.Kind.SHIELD, tr(shelf ? "reShelf" : "reSafe")));
         if (!full.isEmpty()) p.add(tipRow(FunIcon.Kind.BOX, tr("shelfFull")));
         if (!anew && fit.mods > 0) p.add(tipRow(FunIcon.Kind.CONFUSED, tr("reBlocks")));
@@ -264,7 +284,7 @@ public final class ServerMakeDialog {
 
         final JButton make = iconButton(LookUi.primary(new JButton(tr("reGo"))), FunIcon.Kind.WRENCH);
         make.addActionListener(e -> {
-            if (ready(mine, to.room, false)) go(jobPage(ServerMaker.rebuild(launcher, instance, fit, to, anew, full.isEmpty() ? "" : full.get(Math.max(0, drop.getSelectedIndex()))[0], mine)));
+            if (ready(mine, to.room, 0)) go(jobPage(ServerMaker.rebuild(launcher, instance, fit, to, anew, full.isEmpty() ? "" : full.get(Math.max(0, drop.getSelectedIndex()))[0], mine)));
         });
         p.add(buttons(only.isEmpty() ? mine() : null, make, close()), "gaptop 8");
         d.getRootPane().setDefaultButton(make);
@@ -357,6 +377,7 @@ public final class ServerMakeDialog {
         final JPanel note = tipRow(FunIcon.Kind.HOUSE, tr("worldNote"));
         note.setVisible(false);
         p.add(note, "hidemode 3");
+        newerRow(p, fit.mc);
         world.addActionListener(e -> {
             if (note.isVisible() == world.getSelectedIndex() > 0) return;
             note.setVisible(world.getSelectedIndex() > 0);
@@ -384,7 +405,7 @@ public final class ServerMakeDialog {
             }
             String size = ids.get(plan.getSelectedIndex());
             WorldToServer.World w = world.getSelectedIndex() > 0 ? worlds.get(world.getSelectedIndex() - 1) : null;
-            if (!ready(w, ServerMaker.room(size), true)) return;
+            if (!ready(w, ServerMaker.room(size), ids.stream().mapToLong(ServerMaker::room).max().orElse(0))) return;
             go(jobPage(ServerMaker.make(launcher, instance, fit, n, at == null ? "" : at.sent(), size, open.isSelected(), s == null ? null : s.getUsername(), w)));
         });
         p.add(buttons(mine(), make, close()), "gaptop 8");

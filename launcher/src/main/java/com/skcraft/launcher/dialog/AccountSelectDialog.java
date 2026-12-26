@@ -340,10 +340,12 @@ public class AccountSelectDialog extends JDialog {
 	 */
 	private boolean friendOffered() {
 		if (instance == null || com.gummer.launcher.ui.UiHooks.friendPlay == null) return false;
+		if (com.gummer.launcher.account.FriendJoin.joins(instance)) return false;
 		com.gummer.launcher.manage.FriendPlay.Availability av = com.gummer.launcher.manage.FriendPlay.availability(instance);
 		// 27.11.2026: ваніль теж: помічник зробить копію з завантажувачем, а ваніль не запускається
-		if (av == com.gummer.launcher.manage.FriendPlay.Availability.VANILLA) return true;
-		if (av != com.gummer.launcher.manage.FriendPlay.Availability.OK) return false;
+		boolean playable = com.gummer.launcher.manage.FriendPlay.playable(instance); // 27.12.2026: і ваніль без копії
+		if (av == com.gummer.launcher.manage.FriendPlay.Availability.VANILLA && !playable) return true;
+		if (!playable) return false;
 		java.util.concurrent.FutureTask<Boolean> has = new java.util.concurrent.FutureTask<Boolean>(
 				() -> com.gummer.launcher.manage.FriendPlay.hasFriendMod(instance));
 		Thread t = new Thread(has, "friend-mod-check");

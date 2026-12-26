@@ -220,6 +220,24 @@ final class ClassEdit {
         return false;
     }
 
+    /** Чи викликає код методу метод інтерфейсу або класу з ім'ям {@code called}. Розбір інструкцій точний. */
+    boolean codeCalls(Method m, String called) {
+        Attr code = attr(m, "Code");
+        if (code == null) return false;
+        byte[] d = code.data;
+        int start = 8, end = start + u4(d, 4), p = start;
+        while (p < end) {
+            int op = d[p] & 0xff;
+            if (op == 0xb6 || op == 0xb9) { // invokevirtual, invokeinterface
+                Cp ref = cp.get(u2(d, p + 1));
+                Cp nt = ref == null ? null : cp.get(u2(ref.body, 2));
+                if (nt != null && called.equals(utf(u2(nt.body, 0)))) return true;
+            }
+            p += insnLength(d, p, start);
+        }
+        return false;
+    }
+
     private static int insnLength(byte[] d, int p, int codeStart) {
         int op = d[p] & 0xff;
         switch (op) {
@@ -345,6 +363,9 @@ final class ClassEdit {
             c.op(returnOp(ret));
         } else if (ret.equals("V")) {
             c.op(0x57).op(0xb1);
+        } else if (ret.equals("Z")) { // 27.12.2026: відкриття світу повертає boolean
+            c.op(0xc0).u2(classRef("java/lang/Boolean"));
+            c.op(0xb6).u2(methodRef("java/lang/Boolean", "booleanValue", "()Z")).op(0xac);
         } else {
             c.op(0xc0).u2(classRef(ret.startsWith("[") ? ret : ret.substring(1, ret.length() - 1)));
             c.op(0xb0);

@@ -204,7 +204,11 @@ final class ModSetsPage extends JPanel {
                     return;
                 }
                 if (mods.isEmpty()) {
-                    SwingHelper.showMessageDialog(owner, tr("sets.friend.removeNone"), tr("friend.title"), null, JOptionPane.INFORMATION_MESSAGE);
+                    // 27.12.2026: збірку налаштовано без мода: прибрати саме налаштування
+                    boolean own = com.gummer.launcher.lan.FriendNet.unmark(instance);
+                    if (own) com.gummer.launcher.manage.FriendReady.recheck(instance);
+                    if (own && friendTile != null) friendTile.setStatus(null, true);
+                    SwingHelper.showMessageDialog(owner, tr(own ? "sets.friend.ownRemoved" : "sets.friend.removeNone"), tr("friend.title"), null, JOptionPane.INFORMATION_MESSAGE);
                     return;
                 }
                 List<String> names = new ArrayList<String>();

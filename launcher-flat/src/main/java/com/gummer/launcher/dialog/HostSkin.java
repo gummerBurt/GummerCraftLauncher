@@ -273,6 +273,28 @@ final class HostSkin {
     }
 
     /** Кнопка як кам'яний блок: рівна заливка і темніша нижня грань, у натиснутої грань зверху. */
+    /** Стрілка вниз: кнопка відкриває список. */
+    static final class Down implements Icon {
+        @Override
+        public void paintIcon(Component c, Graphics g0, int x, int y) {
+            Graphics2D g = DockUi.smooth(g0);
+            g.setColor(c.getForeground());
+            g.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.drawPolyline(new int[]{x + 1, x + 5, x + 9}, new int[]{y + 1, y + 5, y + 1}, 3);
+            g.dispose();
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 10;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 6;
+        }
+    }
+
     static class Block extends JButton {
         final Kind kind;
         private final int edge;
@@ -354,7 +376,9 @@ final class HostSkin {
             int icon = getIcon() == null ? 0 : getIcon().getIconWidth() + getIconTextGap(), room = getWidth() - (link ? 4 : 12), high = getHeight() - edge;
             String s = cut(m, getText(), room - icon);
             int spare = getWidth() - icon - m.stringWidth(s), x = link && getHorizontalAlignment() == LEFT ? 2 : Math.max(2, link ? spare - 2 : spare / 2), y = (high - m.getHeight()) / 2 + m.getAscent();
-            if (getIcon() != null) getIcon().paintIcon(this, g, x, (high - getIcon().getIconHeight()) / 2);
+            boolean after = getHorizontalTextPosition() == LEFT; // стрілка списку після назви
+            if (getIcon() != null) getIcon().paintIcon(this, g, after ? x + m.stringWidth(s) + getIconTextGap() : x, (high - getIcon().getIconHeight()) / 2);
+            if (after) icon = 0;
             Color c = link && over ? INK : getForeground();
             g.setColor(c);
             g.drawString(s, x + icon, y);
@@ -837,28 +861,32 @@ final class HostSkin {
         return f;
     }
 
-    /** Висота тексту і плиток залежить від ширини, відомої лише після розкладки: доводимо її до кінця до першого кадру. */
+    /**
+     * Висота тексту і плиток залежить від ширини, відомої лише після розкладки: доводимо її до кінця до першого кадру.
+     * Новий текст ширини ще не знає і просить зайві рядки. Сам він одразу стає меншим, а висота рядка під ним лишається,
+     * тому після першого проходу перераховуємо все: інакше розділ щоразу підскакував угору вже на очах.
+     */
     static void settle(JComponent root) {
         for (int i = 0; i < 4; i++) {
             root.validate();
-            if (!stale(root)) return;
+            if (!stale(root, i == 0)) return;
         }
         root.validate();
     }
 
-    private static boolean stale(Container c) {
+    private static boolean stale(Container c, boolean fresh) {
         boolean any = false;
         for (Component k : c.getComponents()) {
             boolean own = k instanceof Flow || k instanceof JTextArea && ((JTextArea) k).getLineWrap() || k instanceof Stack;
             if (own && k.getWidth() > 0 && k.getParent() != null && !(k.getParent() instanceof Stack) && !(k.getParent() instanceof Flow)
-                    && k.getHeight() < k.getPreferredSize().height) {
+                    && (fresh || k.getHeight() < k.getPreferredSize().height)) {
                 k.invalidate();
                 any = true;
             } else if (k instanceof Flow && k.getWidth() > 0 && k.getHeight() != k.getPreferredSize().height && !(k.getParent() instanceof Flow) && !(k.getParent() instanceof Stack)) {
                 k.invalidate();
                 any = true;
             }
-            if (k instanceof Container) any |= stale((Container) k);
+            if (k instanceof Container) any |= stale((Container) k, fresh);
         }
         return any;
     }

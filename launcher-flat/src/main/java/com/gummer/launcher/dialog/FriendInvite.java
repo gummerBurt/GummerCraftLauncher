@@ -160,7 +160,7 @@ final class FriendInvite {
         @Override
         public String call() throws Exception {
             // 1. мод для гри через інтернет: без нього друг не зайде (світ не відкриється для інтернету)
-            if (!FriendPlay.hasFriendMod(in)) {
+            if (!FriendPlay.readyForInternet(in)) {
                 status = tr("friends.stepMod");
                 FriendPlay.Result r = FriendPlay.setup(in, FriendPlay.Mode.INTERNET, true, false);
                 // 17.12.2026 (тікет #473, Fabric 26.4.1): мода для гри через інтернет під цю версію гри ще немає (e4mc до 26.3,
@@ -305,7 +305,7 @@ final class FriendInvite {
 
         @Override
         public String call() throws Exception {
-            if (friendMod && !FriendPlay.hasFriendMod(in)) {
+            if (friendMod && !FriendPlay.readyForInternet(in)) {
                 status = tr("friends.stepMod");
                 FriendPlay.Result r = FriendPlay.setup(in, FriendPlay.Mode.INTERNET, true, false);
                 if (r == null || r.mod == null) throw FriendTransfer.error("no_friend_mod");

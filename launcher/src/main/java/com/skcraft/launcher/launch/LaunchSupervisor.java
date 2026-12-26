@@ -268,6 +268,7 @@ public class LaunchSupervisor {
                 session = AccountSelectDialog.showAccountRequest(window, launcher, instance, friend);
                 if (session == null) {
                     // 01.12.2026: хрестик у виборі акаунта: вікно хоста «Граємо з другом» закривається (LaunchAbort)
+                    com.gummer.launcher.account.FriendJoin.take(instance); // 26.12.2026: інакше наступний звичайний запуск зайшов би на сервер
                     com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
                     return;
                 }
@@ -291,8 +292,8 @@ public class LaunchSupervisor {
                         com.gummer.launcher.lan.LanAgent.launchFollows = false;
                     }
                     // 27.11.2026: ваніль з галочкою: помічник робить копію з завантажувачем і продовжує вже в ній, а сама
-                    // ваніль не запускається (у ній гра з другом не працює)
-                    if (instance.isVanilla()) return;
+                    // ваніль не запускається (у ній гра з другом не працює). 27.12.2026: лише для версій, старших за 1.8
+                    if (instance.isVanilla() && !com.gummer.launcher.manage.FriendPlay.playable(instance)) return;
                 }
             }
 

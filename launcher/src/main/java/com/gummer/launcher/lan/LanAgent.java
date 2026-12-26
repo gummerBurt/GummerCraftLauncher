@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.lan;
 
+import com.gummer.launcher.manage.FriendPlay;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.auth.Session;
 import lombok.extern.java.Log;
@@ -14,6 +15,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.security.MessageDigest;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
@@ -49,11 +51,12 @@ public final class LanAgent {
     private static final Map<String, Host> PENDING = new ConcurrentHashMap<String, Host>();
 
     private static final class Host {
-        final boolean admit;
+        final boolean admit, internet;
         final long until;
 
-        Host(boolean admit) {
+        Host(boolean admit, boolean internet) {
             this.admit = admit;
+            this.internet = internet;
             this.until = System.currentTimeMillis() + HOST_TTL_MS;
         }
     }
@@ -67,9 +70,15 @@ public final class LanAgent {
      * @param admitOffline пускати гравців без ліцензії (галочка «У друга немає ліцензії»)
      */
     public static void hostOnNextLaunch(String instanceName, boolean admitOffline) {
+        hostOnNextLaunch(instanceName, admitOffline, true);
+    }
+
+    /** @param internet світ отримає і адресу в інтернеті ({@link FriendNet}); false: друг поруч, в одній мережі */
+    public static void hostOnNextLaunch(String instanceName, boolean admitOffline, boolean internet) {
         if (instanceName == null) return;
-        PENDING.put(instanceName, new Host(admitOffline));
-        log.info("Friend play: next launch of " + instanceName + " opens the world for LAN" + (admitOffline ? ", friends without a license allowed" : ""));
+        PENDING.put(instanceName, new Host(admitOffline, internet));
+        log.info("Friend play: next launch of " + instanceName + " opens the world for " + (internet ? "the internet" : "LAN")
+                + (admitOffline ? ", friends without a license allowed" : ""));
     }
 
     /** 01.12.2026: запуск обірвався до старту гри ({@link com.gummer.launcher.ui.LaunchAbort}): позначку хоста знято. */
@@ -86,50 +95,65 @@ public final class LanAgent {
     }
 
     /**
-     * Прапорець {@code -javaagent:...} для цього запуску або null, якщо агент не потрібен (чи не вдалося його
-     * підготувати: тоді гра стартує як завжди). Забирає разову позначку хоста.
+     * Прапорець {@code -javaagent:...} для цього запуску; порожньо, якщо агент не потрібен (чи не вдалося його
+     * підготувати: тоді гра стартує як завжди). Забирає разову позначку хоста. Плюс скіни ({@link GameSkins}, з 1.44, вимикач на CDN): для них
+     * потрібні налаштування лаунчера (адреса сервера скінів). Першим агент, далі прапорці тунелю ({@link FriendNet}).
+     *
+     * @param joins гра одразу заходить на сервер або до друга: агент стежить, щоб перше з'єднання не зависло (26.12.2026)
      */
-    public static String flagFor(File baseDir, Instance instance, Session session) {
-        return flagFor(baseDir, instance, session, null);
-    }
-
-    /**
-     * Те саме, плюс скіни ({@link GameSkins}, з 1.44, вимикач на CDN): для них
-     * потрібні налаштування лаунчера (адреса сервера скінів).
-     */
-    public static String flagFor(File baseDir, Instance instance, Session session, java.util.Properties launcherProperties) {
+    public static List<String> flagsFor(File baseDir, Instance instance, Session session, java.util.Properties launcherProperties, boolean joins) {
+        boolean own = instance != null && !gummerCraftPack(instance);
         StringBuilder args = new StringBuilder();
+        if (joins) args.append("wire=1");
         Host h = instance == null ? null : PENDING.remove(instance.getName());
-        if (h != null && h.until > System.currentTimeMillis()) {
-            args.append("autolan=1");
-            if (h.admit) args.append(",admit=1");
-        }
-        if (session != null && !session.isOnline() && !gummerCraftPack(instance)) {
+        if (h != null && h.until <= System.currentTimeMillis()) h = null;
+        // 27.12.2026: збірку налаштовано для гри з другом, а гру запущено звичайною кнопкою: світ гравець відкриє в грі сам
+        FriendPlay.Mode mode = own ? FriendNet.mode(instance) : null;
+        if (h != null) args.append(args.length() == 0 ? "" : ",").append("autolan=1");
+        if (h != null && h.admit || mode != null && FriendNet.offline(instance)) args.append(args.length() == 0 ? "" : ",").append("admit=1");
+        if (session != null && !session.isOnline() && own) {
             args.append(args.length() == 0 ? "" : ",").append("join=1");
         }
         // 29.11.2026: «Попроситись у гру»: з акаунтом GummerCraft агент чекає в кожній своїй збірці, світ відкриває лише
         // кнопка «Пустити» (файл керування в теці гри), і пускає без ліцензії лише схвалених
-        if (instance != null && !gummerCraftPack(instance) && com.gummer.launcher.account.ServerAccount.saved() != null) {
+        boolean standby = own && com.gummer.launcher.account.ServerAccount.saved() != null;
+        if (standby) {
             args.append(args.length() == 0 ? "" : ",").append("standby=1");
             File ctl = control(instance);
             if (ctl != null && ctl.isFile() && !ctl.delete()) log.info("Could not remove an old LAN control file: " + ctl);
             APPROVED.remove(instance.getName());
+            INTERNET.remove(instance.getName());
+            ALL.remove(instance.getName());
+        }
+        boolean internet = h != null && h.internet || mode == FriendPlay.Mode.INTERNET;
+        List<String> tunnel = own && (internet || standby || h != null) ? FriendNet.flags(baseDir, instance) : java.util.Collections.<String>emptyList();
+        if (!tunnel.isEmpty()) {
+            if (internet) args.append(args.length() == 0 ? "" : ",").append("net=1");
+            FriendNet.armed(instance, standby);
+            if (internet && h == null) FriendNet.hosting(instance);
         }
         String skins = GameSkins.prepare(baseDir, instance, session, launcherProperties, gummerCraftPack(instance));
         if (skins != null) args.append(args.length() == 0 ? "" : ",").append(skins);
-        if (args.length() == 0) return null;
+        if (args.length() == 0) return java.util.Collections.emptyList();
         String nick = session == null ? null : session.getName();
         if (nick != null && nick.matches("[A-Za-z0-9_]{1,32}")) args.append(",host=").append(nick);
         File jar = ensure(baseDir);
-        if (jar == null) return null;
-        log.info("LAN agent for this launch: " + args);
-        return "-javaagent:" + jar.getAbsolutePath() + "=" + args;
+        if (jar == null) return java.util.Collections.emptyList();
+        log.info("LAN agent for this launch: " + args + (tunnel.isEmpty() ? "" : " " + tunnel));
+        List<String> out = new java.util.ArrayList<String>();
+        out.add("-javaagent:" + jar.getAbsolutePath() + "=" + args);
+        out.addAll(tunnel);
+        return out;
     }
 
     /** Файл керування агентом у теці гри збірки (агент читає його раз на секунду). */
     static final String CONTROL = "gummer-lan-control.txt";
     /** Кого хост уже пустив у цій грі (на збірку): файл щоразу пишеться повністю. */
     private static final Map<String, java.util.Set<String>> APPROVED = new ConcurrentHashMap<String, java.util.Set<String>>();
+    /** Збірки, запущеній грі яких уже сказано відкрити світ і для інтернету. */
+    private static final java.util.Set<String> INTERNET = ConcurrentHashMap.newKeySet();
+    /** Збірки, у світ яких пускаються всі, хто має адресу (кнопка «Відкрити світ для друзів»). */
+    private static final java.util.Set<String> ALL = ConcurrentHashMap.newKeySet();
 
     static File control(Instance instance) {
         File dir = instance == null ? null : instance.getContentDir();
@@ -140,14 +164,29 @@ public final class LanAgent {
      * 29.11.2026: «Пустити» у відповідь на «Попроситись у гру»: агент у запущеній грі відкриває світ для мережі (якщо ще
      * закритий) і пускає цей нік без підтвердження Mojang.
      *
+     * @param internet друг в іншій мережі: світу потрібна і адреса в інтернеті (27.12.2026)
      * @return false, якщо файл не вдалося записати
      */
-    public static boolean letIn(Instance instance, String nick) {
+    public static boolean letIn(Instance instance, String nick, boolean internet) {
+        if (nick == null || !nick.matches("[A-Za-z0-9_]{1,32}")) return false;
+        return control(instance, nick, internet);
+    }
+
+    /** 27.12.2026: відкрити світ запущеної гри для друзів через інтернет (кнопка в оверлеї), без перезапуску гри. */
+    public static boolean openNow(Instance instance) {
+        if (!control(instance, null, true)) return false;
+        FriendNet.hosting(instance);
+        return true;
+    }
+
+    private static boolean control(Instance instance, String nick, boolean internet) {
         File f = control(instance);
-        if (f == null || nick == null || !nick.matches("[A-Za-z0-9_]{1,32}")) return false;
+        if (f == null) return false;
         java.util.Set<String> set = APPROVED.computeIfAbsent(instance.getName(), k -> new java.util.concurrent.ConcurrentSkipListSet<String>());
-        set.add(nick);
-        StringBuilder sb = new StringBuilder("open\nadmit=");
+        if (nick != null) set.add(nick);
+        else ALL.add(instance.getName());
+        if (internet) INTERNET.add(instance.getName());
+        StringBuilder sb = new StringBuilder("open\n").append(INTERNET.contains(instance.getName()) ? "net\n" : "").append(ALL.contains(instance.getName()) ? "all\n" : "").append("admit=");
         boolean first = true;
         for (String n : set) {
             sb.append(first ? "" : ",").append(n);
@@ -156,7 +195,7 @@ public final class LanAgent {
         sb.append('\n');
         try {
             java.nio.file.Files.write(f.toPath(), sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            log.info("LAN agent: let in " + nick + " (" + instance.getName() + ")");
+            log.info("LAN agent: " + (nick == null ? "open the world" : "let in " + nick) + (internet ? ", internet" : "") + " (" + instance.getName() + ")");
             return true;
         } catch (IOException e) {
             log.log(Level.INFO, "Could not write the LAN control file", e);
@@ -178,19 +217,23 @@ public final class LanAgent {
      * Скопіювати агент з jar лаунчера в {@code <база>/launcher/lan/gummer-lan-agent-<sha1>.jar} (ім'я з хешем: старий
      * агент, який тримає запущена гра, не заважає новому). Null, якщо не вийшло.
      */
-    public static synchronized File ensure(File baseDir) {
+    public static File ensure(File baseDir) {
+        return ensure(baseDir, RESOURCE, "gummer-lan-agent-");
+    }
+
+    static synchronized File ensure(File baseDir, String resource, String name) {
         try {
             byte[] data;
-            try (InputStream in = LanAgent.class.getResourceAsStream(RESOURCE)) {
+            try (InputStream in = LanAgent.class.getResourceAsStream(resource)) {
                 if (in == null) {
-                    log.info("LAN agent is not in this launcher build");
+                    log.info(resource + " is not in this launcher build");
                     return null;
                 }
                 data = readAll(in);
             }
             String sha = sha1(data).substring(0, 12);
             File dir = new File(new File(baseDir, "launcher"), "lan");
-            File jar = new File(dir, "gummer-lan-agent-" + sha + ".jar");
+            File jar = new File(dir, name + sha + ".jar");
             if (jar.isFile() && jar.length() == data.length && sha1(readAll(jar)).startsWith(sha)) return jar;
             dir.mkdirs();
             File tmp = new File(dir, jar.getName() + ".tmp");
@@ -201,7 +244,7 @@ public final class LanAgent {
             if (!tmp.renameTo(jar)) return null;
             return jar;
         } catch (Exception e) {
-            log.log(Level.WARNING, "Could not prepare the LAN agent", e);
+            log.log(Level.WARNING, "Could not prepare " + resource, e);
             return null;
         }
     }

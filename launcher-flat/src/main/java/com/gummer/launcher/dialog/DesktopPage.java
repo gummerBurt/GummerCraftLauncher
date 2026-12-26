@@ -537,7 +537,7 @@ public final class DesktopPage extends JPanel {
         it.date = it.added > 0 ? df.format(new Date(it.added)) : "";
         it.icon = bigIcon(model.iconOf(i));
         it.pinned = pins.contains(i.getName());
-        it.friendOk = com.gummer.launcher.manage.FriendPlay.availability(i) == com.gummer.launcher.manage.FriendPlay.Availability.OK;
+        it.friendOk = com.gummer.launcher.manage.FriendPlay.playable(i);
         if (foldersChanged != null) it.note = BuildFolders.note(i);
         it.last = i.getLastAccessed() == null ? 0 : i.getLastAccessed().getTime();
         return it;

@@ -35,6 +35,10 @@ public final class Hook implements Function<Object, Object> {
         boolean autolan, admit, join, standby;
         /** 07.12.2026: скіни GummerCraft гравцям без скіна ({@link Skins}); dayz: брати і скін StalDayZ, якщо іншого немає. */
         boolean skins, dayz;
+        /** 27.12.2026: кожен відкритий світ отримує і адресу в інтернеті ({@link Net}); без цього лише на прохання лаунчера. */
+        boolean net;
+        /** 26.12.2026: гра одразу заходить на сервер, стежити, щоб з'єднання справді читалось ({@link #onWire}). */
+        boolean wire;
         String host;
 
         static Config parse(String args) {
@@ -51,6 +55,8 @@ public final class Hook implements Function<Object, Object> {
                 else if (k.equals("standby")) c.standby = on;
                 else if (k.equals("skins")) c.skins = on;
                 else if (k.equals("dayz")) c.dayz = on;
+                else if (k.equals("wire")) c.wire = on;
+                else if (k.equals("net")) c.net = on;
                 else if (k.equals("host")) c.host = v.isEmpty() ? null : v;
             }
             return c;
@@ -58,7 +64,7 @@ public final class Hook implements Function<Object, Object> {
 
         @Override
         public String toString() {
-            return "autolan=" + autolan + " admit=" + admit + " join=" + join + " standby=" + standby + " skins=" + skins + " dayz=" + dayz + " host=" + host;
+            return "autolan=" + autolan + " admit=" + admit + " join=" + join + " standby=" + standby + " skins=" + skins + " dayz=" + dayz + " wire=" + wire + " net=" + net + " host=" + host;
         }
     }
 
@@ -84,6 +90,8 @@ public final class Hook implements Function<Object, Object> {
         cfg.standby |= more.standby;
         cfg.skins |= more.skins;
         cfg.dayz |= more.dayz;
+        cfg.wire |= more.wire;
+        cfg.net |= more.net;
         if (cfg.host == null) cfg.host = more.host;
         log("second agent merged: " + cfg);
         if (cfg.standby && !wasStandby) startControl();
@@ -98,6 +106,9 @@ public final class Hook implements Function<Object, Object> {
     /** Лаунчер попросив відкрити світ, а гравець ще не в світі: відкрити, щойно з'явиться. */
     private volatile boolean openWanted;
     static final String CONTROL = "gummer-lan-control.txt";
+    private final Net net = new Net();
+    /** Порт світу, відкритого для мережі останнім; 0, якщо ще не відкривали. */
+    private volatile int lanPort;
 
     private void startControl() {
         Thread t = new Thread(new Runnable() {
@@ -126,17 +137,24 @@ public final class Hook implements Function<Object, Object> {
     }
 
     private void readControl(File f) throws Exception {
-        boolean open = false;
+        boolean open = false, internet = false;
         java.util.Set<String> names = new java.util.HashSet<String>();
         for (String line : new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8").split("\\r?\\n")) {
             line = line.trim();
             if (line.equals("open")) open = true;
+            else if (line.equals("net")) internet = true;
+            else if (line.equals("all")) cfg.admit = true; // світ відкрито кнопкою в лаунчері: як «Граємо!» і запрошення
             else if (line.startsWith("admit=")) {
                 for (String n : line.substring(6).split(",")) if (!n.trim().isEmpty()) names.add(n.trim().toLowerCase(java.util.Locale.ROOT));
             }
         }
         approved = java.util.Collections.unmodifiableSet(names);
-        log("launcher says: open=" + open + " approved=" + names);
+        log("launcher says: open=" + open + " net=" + internet + " approved=" + names);
+        if (internet) {
+            cfg.net = true;
+            // світ уже відкрито лише для своєї мережі: адреса в інтернеті додається до нього
+            if (lanPort > 0 && !Net.free(lanPort)) net.open(lanPort);
+        }
         if (!open) return;
         java.lang.ref.WeakReference<Object> ref = currentServer;
         Object server = ref == null ? null : ref.get();
@@ -148,13 +166,14 @@ public final class Hook implements Function<Object, Object> {
         System.out.println("[GummerLAN] " + s);
     }
 
-    void lanMethodFound(String cls, String name, String desc) {
-        if (lanClass == null) {
-            lanClass = cls;
-            lanMethod = name;
-            lanDesc = desc;
-            log("LAN opening found: " + cls + "." + name + desc);
-        }
+    /** true: це той метод, яким відкривається світ (перший знайдений). */
+    boolean lanMethodFound(String cls, String name, String desc) {
+        if (lanClass != null) return false;
+        lanClass = cls;
+        lanMethod = name;
+        lanDesc = desc;
+        log("LAN opening found: " + cls + "." + name + desc);
+        return true;
     }
 
     @Override
@@ -174,13 +193,72 @@ public final class Hook implements Function<Object, Object> {
             }
             return null;
         }
+        if (tag.equals("wire")) {
+            try {
+                onWire(self);
+            } catch (Throwable t) {
+                log("connection check failed: " + t);
+            }
+            return null;
+        }
         Method orig = original(owner, renamed);
         if (tag.equals("join")) return join(orig, self, args);
         if (tag.equals("tex")) return skins().textures(orig, self, args);
         if (tag.equals("packed")) return skins().packed(orig, self, args);
         if (tag.equals("unpack")) return skins().unpack(orig, self, args);
         if (tag.equals("has")) return hasJoined(orig, self, args);
+        if (tag.equals("lan")) {
+            Object r = call(orig, self, args);
+            try {
+                published(args, r);
+            } catch (Throwable t) {
+                log("no internet address: " + t);
+            }
+            return r;
+        }
         return call(orig, self, args);
+    }
+
+    /** Світ відкрито для мережі нашою кнопкою чи самим гравцем (Esc, «Відкрити для мережі»). Порт: параметр або результат. */
+    private void published(Object[] args, Object result) {
+        int port = 0;
+        for (Object a : args) if (a instanceof Integer) port = (Integer) a;
+        if (Boolean.FALSE.equals(result) || result == null) return;
+        if (result instanceof String && ((String) result).matches("\\d{1,5}")) port = Integer.parseInt((String) result);
+        if (port <= 0) return;
+        lanPort = port;
+        if (cfg.net) net.open(port);
+    }
+
+    /**
+     * 26.12.2026: гра (до 1.20.1) вимикає читання з потоку входу, а вмикає в потоці мережі. Netty прибирає позначку
+     * читання окремим завданням, і під час першого з'єднання воно інколи виконується після ввімкнення: у налаштуваннях
+     * читання ввімкнено, а канал мовчить. Тут після кожної зміни стану, вже після всіх завдань у черзі, гра ще раз просить
+     * канал читати. Якщо він і так читає, це нічого не змінює.
+     */
+    private static void onWire(Object connection) throws Exception {
+        for (Class<?> c = connection.getClass(); c != null; c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                final Class<?> type = f.getType();
+                if (!type.getName().equals("io.netty.channel.Channel") || Modifier.isStatic(f.getModifiers())) continue;
+                f.setAccessible(true);
+                final Object channel = f.get(connection);
+                if (channel == null) return;
+                ((Executor) type.getMethod("eventLoop").invoke(channel)).execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            Method config = type.getMethod("config");
+                            Object on = config.getReturnType().getMethod("isAutoRead").invoke(config.invoke(channel));
+                            if (Boolean.TRUE.equals(on)) type.getMethod("read").invoke(channel);
+                        } catch (Throwable t) {
+                            log("connection check failed: " + t);
+                        }
+                    }
+                });
+                return;
+            }
+        }
     }
 
     private Method original(Class<?> owner, String renamed) {

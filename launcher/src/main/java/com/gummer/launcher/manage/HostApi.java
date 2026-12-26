@@ -126,7 +126,7 @@ public final class HostApi {
                 c.setRequestProperty("User-Agent", LauncherUa.USER_AGENT);
                 c.setRequestProperty("Accept", "text/event-stream");
                 c.setRequestProperty("Authorization", "Bearer " + l.token);
-                c.setRequestProperty("X-GC-From", "launcher");
+                ServerMaker.introduce(c);
                 int code = c.getResponseCode();
                 if (code != 200) throw new IOException("host events HTTP " + code);
                 if (again && !closed) on.accept("back", null);
