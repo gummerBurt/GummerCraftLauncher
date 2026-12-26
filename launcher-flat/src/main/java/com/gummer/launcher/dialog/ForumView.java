@@ -4,13 +4,13 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Forum;
 import com.gummer.launcher.account.Hub;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.prefs.LauncherPrefs;
-import net.miginfocom.swing.MigLayout;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -866,11 +866,11 @@ final class ForumView extends DockView {
         private boolean viewed;
 
         NewsCard(final Forum.Topic t) {
-            super(new MigLayout("insets 10 6 14 6, wrap 1, gap 0 6, fillx", "[0:0:,grow,fill]", ""));
+            super(Mig.of("insets 10 6 14 6, wrap 1, gap 0 6, fillx", "[0:0:,grow,fill]", ""));
             setOpaque(false);
             LookTheme.Palette p = LookTheme.palette();
             final Forum.Post x = t.post;
-            JPanel head = new JPanel(new MigLayout("insets 0, gap 10 0, fillx", "[][0:0:,grow,fill]", "[]0[]"));
+            JPanel head = new JPanel(Mig.of("insets 0, gap 10 0, fillx", "[][0:0:,grow,fill]", "[]0[]"));
             head.setOpaque(false);
             Icon face = new AccountUi.Avatar(t.by.nick, 32, null, false, t.by.uuid, t.by.avatar);
             head.add(new JLabel(face), "spany 2, aligny top");
@@ -944,7 +944,7 @@ final class ForumView extends DockView {
 
         /** Коментар під новиною: маленький аватар, нік (клік: картка гравця), час і текст. */
         private JPanel comment(final Forum.Post c, LookTheme.Palette p) {
-            JPanel r = new JPanel(new MigLayout("insets 2 30 0 0, gap 8 0, fillx", "[][0:0:,grow,fill]", "[]0[]"));
+            JPanel r = new JPanel(Mig.of("insets 2 30 0 0, gap 8 0, fillx", "[][0:0:,grow,fill]", "[]0[]"));
             r.setOpaque(false);
             Icon head = new AccountUi.Avatar(c.by.nick, 22, null, false, c.by.uuid, c.by.avatar);
             if (c.discord) {
@@ -1074,7 +1074,7 @@ final class ForumView extends DockView {
             south.setOpaque(false);
             south.setBorder(new EmptyBorder(6, 12, 12, 12));
             sp.setBorder(new EmptyBorder(10, 0, 0, 0));
-            JPanel lines = new JPanel(new MigLayout("insets 0, gap 0 2, wrap 1, fillx, hidemode 3", "[0:0:,grow,fill]", ""));
+            JPanel lines = new JPanel(Mig.of("insets 0, gap 0 2, wrap 1, fillx, hidemode 3", "[0:0:,grow,fill]", ""));
             lines.setOpaque(false);
             for (JLabel l : new JLabel[]{quoteLine, attLine}) {
                 l.setFont(l.getFont().deriveFont(11.5f));
@@ -1199,7 +1199,7 @@ final class ForumView extends DockView {
 
         /** Підписка, голос за пропозицію і меню теми. */
         private JPanel actions(final Forum.Topic t) {
-            JPanel b = new JPanel(new MigLayout("insets 0, gap 6 0", "", "[34!]"));
+            JPanel b = new JPanel(Mig.of("insets 0, gap 6 0", "", "[34!]"));
             b.setOpaque(false);
             if (Forum.IDEAS.equals(t.board)) {
                 final JButton vote = LookUi.secondary(new JButton()); // зелена кнопка на екрані одна, «Нова тема»
@@ -1347,7 +1347,7 @@ final class ForumView extends DockView {
             private JPanel buttons;
 
             PostView(final Forum.Post x, final boolean first, final boolean answer) {
-                super(new MigLayout(answer ? "insets 10 12 8 12, gap 8 2, fillx" : "insets 6 0 10 0, gap 8 2, fillx", "[][0:0:,grow,fill][pref!]", ""));
+                super(Mig.of(answer ? "insets 10 12 8 12, gap 8 2, fillx" : "insets 6 0 10 0, gap 8 2, fillx", "[][0:0:,grow,fill][pref!]", ""));
                 this.x = x;
                 this.first = first;
                 this.answer = answer;
@@ -1392,7 +1392,7 @@ final class ForumView extends DockView {
                 });
                 dots.addActionListener(e -> menu(dots));
                 add(dots, "wrap");
-                JPanel col = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 4, fillx", "[0:0:,grow,fill]", ""));
+                JPanel col = new JPanel(Mig.of("insets 0, wrap 1, gap 0 4, fillx", "[0:0:,grow,fill]", ""));
                 col.setOpaque(false);
                 if (x.quote != null) {
                     quoteText = KidUi.said("↪ " + x.quote.nick + ": " + com.gummer.launcher.look.Say.now(x.quote.text, POST), 11.5f, true);
@@ -1428,7 +1428,7 @@ final class ForumView extends DockView {
             private JComponent attachments() {
                 if (x.shots.isEmpty() && x.log.isEmpty() && x.pub.isEmpty()) return null;
                 // скрін своїм рядком, кнопки під ним; довга назва збірки у вузькій панелі переносить кнопку нижче
-                JPanel all = new JPanel(new MigLayout("insets 4 0 4 0, wrap 1, gap 0 8, fillx", "[0:0:,grow,fill]", ""));
+                JPanel all = new JPanel(Mig.of("insets 4 0 4 0, wrap 1, gap 0 8, fillx", "[0:0:,grow,fill]", ""));
                 all.setOpaque(false);
                 if (!x.shots.isEmpty()) { // 21.12.2026: до 4 скріншотів, рядком з переносом
                     JPanel pics = com.gummer.launcher.look.WrapRow.panel();
@@ -1560,7 +1560,7 @@ final class ForumView extends DockView {
     /** 22.12.2026: публікація в дописі: обкладинка, назва, що це і чиє; клік відкриває її сторінку. */
     private static JComponent pubCard(final Forum.Att a) {
         LookTheme.Palette p = LookTheme.palette();
-        DockUi.Row r = new DockUi.Row(new MigLayout("insets 6 8 6 12, gap 12 0", "[96!][0:0:300,grow,fill]", ""), () -> CommunityDock.openPub(a.pub));
+        DockUi.Row r = new DockUi.Row(Mig.of("insets 6 8 6 12, gap 12 0", "[96!][0:0:300,grow,fill]", ""), () -> CommunityDock.openPub(a.pub));
         JComponent pic = new JComponent() {
             @Override
             protected void paintComponent(Graphics g0) {
@@ -1571,7 +1571,7 @@ final class ForumView extends DockView {
             }
         };
         r.add(pic, "w 96!, h 54!");
-        JPanel col = new JPanel(new MigLayout("insets 0, gap 0 2, wrap 1, fillx", "[0:0:,grow,fill]", ""));
+        JPanel col = new JPanel(Mig.of("insets 0, gap 0 2, wrap 1, fillx", "[0:0:,grow,fill]", ""));
         col.setOpaque(false);
         col.add(DockUi.plain(a.pubTitle, 13.5f, true, p.text), "wmin 0");
         String what = tr(Hub.SCHEM.equals(a.pubKind) ? "community.schem.one" : Hub.LOOK.equals(a.pubKind) ? "profile.works.look" : "profile.works.build");

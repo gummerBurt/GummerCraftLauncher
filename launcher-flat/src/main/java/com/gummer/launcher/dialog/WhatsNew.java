@@ -98,8 +98,12 @@ public final class WhatsNew {
         } catch (IOException e) {
             log.log(Level.INFO, "What's new: cannot read " + seen, e);
         }
-        if (version.equals(last)) return;
-        boolean show = last != null || hasBuilds(launcher);
+        if (version.equals(last)) {
+            FirstRun.start(launcher, false, hasBuilds(launcher)); // ще не відповідав (перший запуск був без інтернету)
+            return;
+        }
+        boolean builds = hasBuilds(launcher), show = last != null || builds;
+        FirstRun.start(launcher, !show, builds); // 25.12.2026: нова установка: перенести збірки чи почати з нової
         try {
             Files.write(seen.toPath(), version.getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {

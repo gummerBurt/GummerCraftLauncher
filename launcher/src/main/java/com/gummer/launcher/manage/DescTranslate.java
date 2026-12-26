@@ -34,6 +34,10 @@ import java.util.regex.Pattern;
  * <p>25.12.2026 (гаммер: «Для тих в кого лаунчер укр - все укр, в кого англ - все англ»): обидві мови, а крім описів ще чат,
  * обговорення, публікації ({@link #TALK}, {@link #POST}) і приватні ({@link #PRIVATE}, лише коли гравець натиснув
  * «Перекласти»; на диск не пишуться). Довгий текст іде абзацами: {@link #cachedAll}, {@link #requestAll}.
+ *
+ * <p>25.12.2026 (гаммер: «нахуя їх постійно перепитувати? Про обсервер чув?»): чого сервер ще не переклав, те пам'ятається у
+ * {@link #AWAITED}. Щойно переклад готовий, сервер сам каже про це ({@link #arrived}), лаунчер бере його одним запитом і
+ * вікна дізнаються через {@link #onArrived}. Раніше текст лишався чужою мовою, доки сторінку не відкриють знову.
  */
 public final class DescTranslate {
 
@@ -46,6 +50,11 @@ public final class DescTranslate {
     private static final int KEEP = 8000;
     /** Вид тексту: від нього залежать ліміти сервера. */
     public static final String DESC = "desc", TALK = "chat", POST = "post", PRIVATE = "pm";
+    /**
+     * 25.12.2026 (гаммер: кнопка «перекласти вже», «АЛЕ ВІН НЕ ЗУПИНИТЬ ВСІ ІНШІ ПЕРЕКЛАДИ»): той самий опис, але гравець
+     * попросив його зараз. Сервер бере його з окремої норми або ставить у черзі першим, решта йде як ішла.
+     */
+    private static final String NOW = "now";
     /** Абзац довший за це не перекладається (межі сервера). */
     private static final int MAX_TALK = 1000, MAX_POST = 3000;
     /** Скільки не питати знову текст, якого сервер не переклав (ліміт); за цей час його може перекласти Бодя. */
@@ -88,6 +97,14 @@ public final class DescTranslate {
     private static volatile long pausedUntil;
     /** Сервер недоступний (мережа, збій): до цього часу не питати зовсім, щоб картки не чекали даремно. */
     private static volatile long offlineUntil;
+    /**
+     * 25.12.2026 (гаммер на макбуку: «старі чати не переклались англійською»): скільки чекати після невдалих запитів
+     * поспіль. Раніше один невдалий запит вимикав переклад на 5 хвилин, а показане за цей час лишалось чужою мовою, доки
+     * сторінку не відкриють знову. Тепер після паузи питаємо самі, і вікна дізнаються через {@link #onRevived}.
+     */
+    static volatile long[] pauses = {5_000L, 20_000L, 60_000L, 5 * 60_000L};
+    private static volatile int fails;
+    private static final List<Runnable> REVIVED = new java.util.concurrent.CopyOnWriteArrayList<Runnable>();
 
     private static final Map<String, String> CACHE = new LinkedHashMap<String, String>(256, 0.75f, true) {
         @Override
@@ -123,6 +140,16 @@ public final class DescTranslate {
     }
 
     private static final List<Ask> QUEUE = new ArrayList<Ask>();
+    /** Відбиток тексту -> про що питали, а перекладу ще немає. Без приватного: його сервер не зберігає. */
+    private static final Map<String, List<Ask>> AWAITED = new LinkedHashMap<String, List<Ask>>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, List<Ask>> eldest) {
+            return size() > 400;
+        }
+    };
+    /** Після обриву зв'язку питати ще раз не більше: давніше гравець уже прогорнув. */
+    private static final int AGAIN = 2 * BATCH;
+    private static final List<Runnable> ARRIVED = new java.util.concurrent.CopyOnWriteArrayList<Runnable>();
     private static final ScheduledExecutorService POOL = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "Mod description translation");
         t.setDaemon(true);
@@ -148,6 +175,9 @@ public final class DescTranslate {
                 if (left != null) POOL.execute(() -> write(old, left));
                 CACHE.clear();
                 MISS.clear();
+                synchronized (AWAITED) {
+                    AWAITED.clear();
+                }
                 synchronized (SECRET) {
                     SECRET.clear();
                 }
@@ -155,6 +185,8 @@ public final class DescTranslate {
             toUkrainian = ukrainian;
             file = cacheFile;
         }
+        offlineUntil = 0; // нова мова: питаємо одразу, хоч попередній запит і не пройшов
+        fails = 0;
         synchronized (PARTS) {
             PARTS.clear();
         }
@@ -190,7 +222,7 @@ public final class DescTranslate {
 
     /** Чи є сенс чекати на переклад: опис не мовою лаунчера, сервер недавно був досяжний. */
     public static boolean wanted(String text) {
-        return url != null && text != null && System.currentTimeMillis() >= offlineUntil
+        return url != null && text != null && !offline()
                 && (toUkrainian ? LETTERS.matcher(text).find() && !UKRAINIAN.matcher(text).find() : CYRILLIC.matcher(text).find());
     }
 
@@ -225,6 +257,25 @@ public final class DescTranslate {
         int words = 0;
         while (words < 4 && m.find()) words++;
         return "en".equals(author) ? words >= 2 : words == 4 && (ENGLISH_WORD.matcher(t).find() || NOT_ASCII.matcher(t).find());
+    }
+
+    private static final Pattern FOREIGN_LETTER = Pattern.compile("[\\p{L}&&[^\\p{ASCII}]]");
+
+    /**
+     * 25.12.2026 (гаммер: напис «Перекласти» «тільки під іншомовними ніж мова лаунчера повідомленнями»): під «gg wp» чи назвою
+     * мода йому не місце, хоч права кнопка перекладе і їх ({@link #can}). Тому латиниця в українському лаунчері має бути
+     * схожа на речення: два слова, серед них звичайне англійське або літера, якої в англійській немає.
+     */
+    static boolean clearlyForeign(String line, boolean ukrainian) {
+        if (!foreign(line, ukrainian, "en")) return false;
+        String t = NOT_WORDS.matcher(line).replaceAll(" ");
+        return !ukrainian || CYRILLIC.matcher(t).find() || ENGLISH_WORD.matcher(t).find() || FOREIGN_LETTER.matcher(t).find();
+    }
+
+    /** Чи показати під приватним повідомленням «Перекласти». */
+    public static boolean offer(String text) {
+        for (String p : parts(text, PRIVATE)) if (clearlyForeign(p, toUkrainian)) return true;
+        return false;
     }
 
     /** Розібрані тексти: чат питає про ті самі повідомлення на кожне оновлення. */
@@ -287,7 +338,41 @@ public final class DescTranslate {
 
     /** Чи є в тексті неперекладене, про яке ще варто спитати сервер. */
     public static boolean missing(String text, String kind) {
-        if (System.currentTimeMillis() < offlineUntil) return false;
+        return !offline() && lacks(text, kind);
+    }
+
+    /** Останній запит не пройшов: зараз не питаємо, а щойно сервер відповість, покличеться {@link #onRevived}. */
+    public static boolean offline() {
+        return System.currentTimeMillis() < offlineUntil;
+    }
+
+    /** У потоці інтерфейсу: сервер знову відповідає, показане без перекладу можна перекласти. */
+    public static void onRevived(Runnable r) {
+        REVIVED.add(r);
+    }
+
+    private static void revived() {
+        SwingUtilities.invokeLater(() -> {
+            for (Runnable r : REVIVED) r.run();
+        });
+    }
+
+    private static void failed(Exception e) {
+        long[] p = pauses;
+        long ms = p[Math.min(fails++, p.length - 1)];
+        ms += java.util.concurrent.ThreadLocalRandom.current().nextLong(ms / 3 + 1); // впав сервер: не всі разом
+        offlineUntil = System.currentTimeMillis() + ms;
+        log.info("Translations stay in the original language for " + ms / 1000 + " s: " + e);
+        POOL.schedule(() -> {
+            if (fails == 0 || offline()) return; // уже відповів, або пауза довша
+            List<Ask> l = lastAwaited();
+            if (l.isEmpty()) revived();
+            else again(l, 0);
+        }, ms + 50, TimeUnit.MILLISECONDS);
+    }
+
+    /** Те саме, що {@link #missing}, хоч сервер зараз і недосяжний. */
+    public static boolean lacks(String text, String kind) {
         for (String p : parts(text, kind)) if (known(p) == null && !missed(p)) return true;
         return false;
     }
@@ -295,6 +380,95 @@ public final class DescTranslate {
     /** Чи текст узагалі не мовою лаунчера (для «Перекласти» в меню). */
     public static boolean can(String text, String kind) {
         return !parts(text, kind).isEmpty();
+    }
+
+    /** У потоці інтерфейсу: прийшли переклади, яких раніше не було ({@link #cached}, {@link #cachedAll} їх уже знають). */
+    public static void onArrived(Runnable r) {
+        ARRIVED.add(r);
+    }
+
+    /** Чи чекаємо ще на переклад якогось абзацу: сервер скаже, коли він буде. */
+    public static boolean awaited(String text, String kind) {
+        for (String p : parts(text, kind)) {
+            synchronized (AWAITED) {
+                if (known(p) == null && AWAITED.containsKey(print(p))) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Те саме рахує сервер (launcherTranslate.php): перші 16 знаків sha256 тексту, зведеного до одного рядка. */
+    static String print(String text) {
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(text.replaceAll("(?U)\\s+", " ").trim().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder b = new StringBuilder(16);
+            for (int i = 0; i < 8; i++) b.append(String.format("%02x", d[i]));
+            return b.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Підказка {@code words}: сервер щойно переклав тексти з такими відбитками. Беремо лише ті, на які чекаємо самі. */
+    public static void arrived(String lang, java.util.Collection<String> prints) {
+        if (!lang.equals(toUkrainian ? "uk" : "en")) return;
+        List<Ask> l = new ArrayList<Ask>();
+        boolean talk = false;
+        synchronized (AWAITED) {
+            for (String p : prints) {
+                List<Ask> a = AWAITED.remove(p);
+                if (a != null) l.addAll(a);
+            }
+        }
+        for (Ask a : l) talk |= !DESC.equals(a.kind);
+        // повідомлення чату чекають усі лаунчери разом: не питати сервер в одну мить
+        again(l, talk ? java.util.concurrent.ThreadLocalRandom.current().nextInt(1500) : 0);
+    }
+
+    /** З'єднання з сервером з'явилось знову: доки його не було, підказка могла пройти повз. */
+    public static void reconnected() {
+        boolean was = offline();
+        offlineUntil = 0;
+        List<Ask> l = lastAwaited();
+        if (was && l.isEmpty()) revived();
+        again(l, java.util.concurrent.ThreadLocalRandom.current().nextInt(5000));
+    }
+
+    private static List<Ask> lastAwaited() {
+        List<Ask> l = new ArrayList<Ask>();
+        synchronized (AWAITED) {
+            for (List<Ask> a : AWAITED.values()) l.addAll(a);
+            AWAITED.clear();
+        }
+        return l.subList(Math.max(0, l.size() - AGAIN), l.size());
+    }
+
+    private static void again(final List<Ask> asks, long afterMs) {
+        if (asks.isEmpty() || url == null) return;
+        POOL.schedule(() -> {
+            final int[] left = {asks.size()};
+            final boolean[] any = {false};
+            for (Ask a : asks) {
+                MISS.remove(a.text);
+                request(a.kind, a.text, a.name, s -> { // потік інтерфейсу
+                    any[0] |= s != null;
+                    if (--left[0] == 0 && any[0]) for (Runnable r : ARRIVED) r.run();
+                });
+            }
+        }, afterMs, TimeUnit.MILLISECONDS);
+    }
+
+    /** Запам'ятати, на що чекаємо. До запиту, а не після: підказка може випередити відповідь. */
+    private static void await(Ask a) {
+        if (PRIVATE.equals(a.kind)) return;
+        String p = print(a.text), kind = NOW.equals(a.kind) ? DESC : a.kind; // перепитуємо вже як звичайне
+        synchronized (AWAITED) {
+            List<Ask> l = AWAITED.get(p);
+            if (l == null) AWAITED.put(p, l = new ArrayList<Ask>(1));
+            for (Ask b : l) if (b.name.equals(a.name) && b.kind.equals(kind)) return;
+            if (l.size() < 5) l.add(new Ask(kind, a.text, a.name, null)); // без done: він тримав би закрите вікно в пам'яті
+        }
     }
 
     private static boolean missed(String part) {
@@ -324,6 +498,11 @@ public final class DescTranslate {
         request(DESC, clean(text), name, done);
     }
 
+    /** Кнопка «Перекласти вже» під описом; {@code null}: ще в черзі, готове прийде через {@link #onArrived}. */
+    public static void requestNow(String text, String name, Consumer<String> done) {
+        request(NOW, clean(text), name, done);
+    }
+
     private static void request(String kind, String text, String name, Consumer<String> done) {
         synchronized (QUEUE) {
             QUEUE.add(new Ask(kind, text, name == null ? "" : name.trim(), done));
@@ -351,8 +530,7 @@ public final class DescTranslate {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } catch (IOException | RuntimeException e) {
-                offlineUntil = System.currentTimeMillis() + 5 * 60_000L;
-                log.info("Mod descriptions stay in the original language for 300 s: " + e);
+                failed(e);
             }
             final List<Ask> answered = part;
             SwingUtilities.invokeLater(() -> {
@@ -381,27 +559,37 @@ public final class DescTranslate {
             m.put("n", a.name);
             items.add(m);
             need.add(i);
+            await(a);
         }
-        if (items.isEmpty() || System.currentTimeMillis() < offlineUntil) return;
+        if (items.isEmpty() || offline()) return;
         boolean paused = System.currentTimeMillis() < pausedUntil;
         Map<String, Object> body = new LinkedHashMap<String, Object>();
         String kind = part.get(0).kind;
         body.put("lang", ukrainian ? "uk" : "en");
-        if (!DESC.equals(kind)) body.put("kind", kind);
+        final boolean now = NOW.equals(kind);
+        if (now) body.put("now", true);
+        else if (!DESC.equals(kind)) body.put("kind", kind);
         body.put("items", items);
-        if (paused) body.put("new", false); // лише те, що сервер уже переклав, без DeepL
+        if (paused && !now) body.put("new", false); // лише те, що сервер уже переклав, без DeepL
         JsonNode r = MAPPER.readTree(HttpRequest.post(new URL(url)).bodyJson(body).execute()
                 .expectResponseCode(200).returnContent().asString("UTF-8"));
+        if (fails > 0) {
+            fails = 0;
+            revived();
+        }
         if (ukrainian != toUkrainian) return;
         boolean added = false;
         for (int n = 0; n < need.size(); n++) {
             String s = r.path("tr").path(n).asText(null);
             int i = need.get(n);
             if (r.path("tr").path(n).isNull() || s == null || s.trim().isEmpty()) {
-                if (!DESC.equals(kind)) MISS.put(part.get(i).text, System.currentTimeMillis());
+                if (!now && !DESC.equals(kind)) MISS.put(part.get(i).text, System.currentTimeMillis());
                 continue;
             }
             got[i] = s.trim();
+            synchronized (AWAITED) {
+                AWAITED.remove(print(part.get(i).text));
+            }
             String k = key(part.get(i).text, part.get(i).name);
             synchronized (CACHE) {
                 if (ukrainian != toUkrainian) return; // перемкнули саме зараз: чужа мова в кеш не потрапить
@@ -416,7 +604,7 @@ public final class DescTranslate {
             added = true;
         }
         String why = r.path("why").asText("");
-        if (!why.isEmpty() && !paused) pause("busy".equals(why) ? 15_000L : 10 * 60_000L, why);
+        if (!why.isEmpty() && !paused && !now) pause("busy".equals(why) ? 15_000L : 10 * 60_000L, why);
         // 25.12.2026: увесь файл (до 2 МБ) переписувався на кожну сторінку каталогу; тепер раз на кілька секунд
         if (added && !saving) {
             saving = true;

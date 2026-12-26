@@ -319,6 +319,7 @@ public final class CrashDialog {
             protected String doInBackground() throws Exception {
                 String game = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
                 String[] loaders = com.gummer.launcher.manage.ModrinthBrowse.loadersOf(com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD, instance);
+                if ("modHidesLib".equals(d.key)) return com.gummer.launcher.manage.HiddenMixinExtras.swap(d.depFile, game, loaders, instance.getTitle());
                 return com.gummer.launcher.manage.ModSwap.swap(d.depFile, d.depPrerelease, game, loaders, instance.getTitle());
             }
 
@@ -449,10 +450,10 @@ public final class CrashDialog {
 
     /** Причини в модах: для них кнопка «Моди збірки». */
     private static final java.util.Set<String> MOD_KEYS = new java.util.HashSet<String>(java.util.Arrays.asList(
-            "duplicateMod", "modConflict", "mixin", "missingDep", "depTooOld", "depTooNew", "modCrash", "modClassMissing", "depDisabled",
+            "duplicateMod", "modConflict", "mixin", "missingDep", "depTooOld", "depTooNew", "modHidesLib", "modCrash", "modClassMissing", "depDisabled",
             "modBreaksMod", "modSuspect", "modStack", "modLoaderApi", "packageClash", "optionClash", "friendModClash", "friendModVersion",
-            "modWrongGame", "appControl", "modConflictSet", "modConflictInside", "packetTwice", "modBadFile", "modPinsLoader", "modInvalidFile", "libTwice",
-            "keysScreen", "worldMods", "worldStuck", "friendLacksMod", "badFileName", "badFileNameFix"));
+            "modWrongGame", "appControl", "modConflictSet", "modConflictInside", "packetTwice", "modBadFile", "modFileLost", "modPinsLoader", "modInvalidFile", "libTwice",
+            "keysScreen", "worldMods", "worldStuck", "friendLacksMod", "badFileName", "badFileNameFix", "featureCycle", "featureCycleTwo"));
     /** Причини, де стара порада радить перевстановити пак: для збірок зі своїми модами є інша (adviceOwn). */
     private static final java.util.Set<String> OWN_ADVICE = new java.util.HashSet<String>(java.util.Arrays.asList(
             "duplicateMod", "modConflict", "mixin"));
@@ -537,6 +538,8 @@ public final class CrashDialog {
                 : ownMods && OWN_ADVICE.contains(d.key) ? "crash." + d.key + ".adviceOwn"
                 : "worldMods".equals(d.key) && d.detail != null ? "crash.worldMods.adviceNamed"
                 // 07.12.2026 (тікет #294): «Контрольований доступ до папок» вимкнено: не радити вимикати його
+                // 25.12.2026 (тікети #666, #667): Fabric готує jar гри, а його тримає інша копія цієї гри
+                : "accessDenied".equals(d.key) && d.otherCopy ? "crash.accessDenied.adviceOtherCopy"
                 : "accessDenied".equals(d.key) && d.cfaOff ? (d.oneDrive ? "crash.accessDenied.adviceNoCfaOneDrive" : "crash.accessDenied.adviceNoCfa")
                 // 29.11.2026: на повному диску мод лишив порожній конфіг: сказати, що лаунчер відновить його сам
                 : "disk".equals(d.key) && d.freeBytes < 0 ? "crash.disk.adviceUnknown"
@@ -1065,7 +1068,7 @@ public final class CrashDialog {
         final java.io.File updatable = "depTooOld".equals(d.key) ? d.depFile
                 : "modCrash".equals(d.key) || "mixin".equals(d.key) || "modClassMissing".equals(d.key)
                         || "modSuspect".equals(d.key) || "modStack".equals(d.key) || "modLoaderApi".equals(d.key)
-                        || "modBadFile".equals(d.key) || "modPinsLoader".equals(d.key) || "modInvalidFile".equals(d.key) || "exitCrash".equals(d.key)
+                        || "modBadFile".equals(d.key) || "modFileLost".equals(d.key) || "modPinsLoader".equals(d.key) || "modInvalidFile".equals(d.key) || "exitCrash".equals(d.key)
                         || "modWrongGame".equals(d.key) || "worldStuck".equals(d.key) ? d.modFile : null;
         if (ownMods && updatable != null) {
             String name = "depTooOld".equals(d.key) ? d.depId : d.modName;

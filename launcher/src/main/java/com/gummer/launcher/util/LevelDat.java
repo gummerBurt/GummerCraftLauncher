@@ -53,10 +53,15 @@ public final class LevelDat {
     public boolean contentOnly;
     /** UUID власника одиночного світу, або null. */
     public UUID owner;
+    /** Те саме, але і нульовий: так записували гравця без акаунта деякі лаунчери, і його файли звуться нулями. */
+    public UUID player;
+    /** Складність (peaceful, easy, normal, hard) і режим гри (survival, creative, adventure, spectator) або порожньо. */
+    public String difficulty = "", mode = "";
+    public boolean hardcore;
 
     private byte[] raw;
     private final List<Integer> ownerAt = new ArrayList<Integer>();
-    private int mostAt = -1, leastAt = -1;
+    private int mostAt = -1, leastAt = -1, playerAt = -1, playerEnd = -1;
 
     private LevelDat() {
     }
@@ -123,7 +128,57 @@ public final class LevelDat {
         if (mostAt >= 0 && leastAt >= 0 && owner == null) {
             owner = new UUID(ByteBuffer.wrap(raw).getLong(mostAt), ByteBuffer.wrap(raw).getLong(leastAt));
         }
+        player = owner;
         if (owner != null && owner.getMostSignificantBits() == 0 && owner.getLeastSignificantBits() == 0) owner = null;
+        Map<String, Object> hard = asMap(d.get("difficulty_settings")); // з 26.1
+        Object level = hard.containsKey("difficulty") ? hard.get("difficulty") : d.get("Difficulty");
+        difficulty = level instanceof Integer ? pick(DIFFICULTIES, (Integer) level) : java.util.Arrays.asList(DIFFICULTIES).contains(level) ? (String) level : "";
+        mode = d.get("GameType") instanceof Integer ? pick(MODES, (Integer) d.get("GameType")) : "";
+        hardcore = Integer.valueOf(1).equals(hard.containsKey("hardcore") ? hard.get("hardcore") : d.get("hardcore"));
+    }
+
+    private static final String[] DIFFICULTIES = {"peaceful", "easy", "normal", "hard"}, MODES = {"survival", "creative", "adventure", "spectator"};
+
+    private static String pick(String[] of, int i) {
+        return i >= 0 && i < of.length ? of[i] : "";
+    }
+
+    /**
+     * 26.12.2026 (світ на сервер): речі власника з цього світу файлом гравця {@code to}, або null: з 26.1 вони лежать
+     * окремим файлом, а не тут. До 26.1 одиночна гра бере власника саме звідси, а {@code playerdata} може бути старішою.
+     */
+    public byte[] playerFile(UUID to) throws IOException {
+        if (playerAt < 0) return null;
+        byte[] b = new byte[3 + playerEnd - playerAt];
+        b[0] = 10;
+        System.arraycopy(raw, playerAt, b, 3, playerEnd - playerAt);
+        return owned(b, to);
+    }
+
+    /**
+     * Файл гравця ({@code <uuid>.dat}) з номером {@code to} всередині. Перейменувати мало: гра бере номер з файлу і під ним
+     * зберігає, тож прогрес пішов би в інший файл, а наступного разу відкрився б старий (перевірено на коді 26.3).
+     */
+    public static byte[] playerFile(File f, UUID to) throws IOException {
+        byte[] b = Files.readAllBytes(f.toPath());
+        if (b.length > 2 && (b[0] & 0xff) == 0x1f && (b[1] & 0xff) == 0x8b) {
+            b = ByteStreams.toByteArray(ByteStreams.limit(new GZIPInputStream(new ByteArrayInputStream(b)), MAX));
+        }
+        return owned(b, to);
+    }
+
+    private static byte[] owned(byte[] file, UUID to) throws IOException {
+        LevelDat l = new LevelDat();
+        l.raw = file;
+        try {
+            ByteBuffer n = ByteBuffer.wrap(file);
+            if (n.get() != 10) throw new IOException("player data: no root");
+            string(n);
+            l.value(n, 10, "/Data/Player", 0);
+        } catch (java.nio.BufferUnderflowException | IllegalArgumentException e) {
+            throw new IOException("player data is damaged", e);
+        }
+        return l.withOwner(to);
     }
 
     private void addMod(String id) {
@@ -136,6 +191,11 @@ public final class LevelDat {
     /** Переписати UUID власника в {@code f} на {@code to} (довжина та сама, решта байтів без змін). */
     public void writeOwner(File f, UUID to) throws IOException {
         if (ownerAt.isEmpty() && (mostAt < 0 || leastAt < 0)) return;
+        Files.write(f.toPath(), withOwner(to));
+        owner = to;
+    }
+
+    private byte[] withOwner(UUID to) throws IOException {
         ByteBuffer b = ByteBuffer.wrap(raw);
         for (int at : ownerAt) {
             b.putLong(at, to.getMostSignificantBits());
@@ -149,8 +209,7 @@ public final class LevelDat {
         try (GZIPOutputStream z = new GZIPOutputStream(out)) {
             z.write(raw);
         }
-        Files.write(f.toPath(), out.toByteArray());
-        owner = to;
+        return out.toByteArray();
     }
 
     // ------------------------------------------------------------------ NBT
@@ -191,11 +250,13 @@ public final class LevelDat {
                 return l;
             }
             case 10: {
+                if (path.equals("/Data/Player")) playerAt = b.position();
                 Map<String, Object> m = new LinkedHashMap<String, Object>();
                 for (int t; (t = b.get()) != 0; ) {
                     String k = string(b);
                     m.put(k, value(b, t, path + "/" + k, depth + 1));
                 }
+                if (path.equals("/Data/Player")) playerEnd = b.position();
                 return m;
             }
             case 11: {

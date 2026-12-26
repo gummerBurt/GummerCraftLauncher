@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.gummer.launcher.horizon.Horizon;
@@ -13,7 +14,6 @@ import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
-import net.miginfocom.swing.MigLayout;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -53,7 +53,7 @@ public final class HorizonModsDialog {
     private final File game;
     private final String mc;
     private final JDialog d;
-    private final JPanel list = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
+    private final JPanel list = new JPanel(Mig.of("insets 0, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
     /** 14.12.2026 (гаммер: «на ванілу (раст) теж зроби на підгрузку модів "екран завантаження", як в модпаках і модах
      * в інших місцях»): підпис стану з крапками, що біжать (Loading.Dots), як у сторінках Modrinth і CurseForge. */
     private final com.gummer.launcher.look.Loading.Dots status = new com.gummer.launcher.look.Loading.Dots();
@@ -93,11 +93,11 @@ public final class HorizonModsDialog {
         d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         LookTheme.Palette p = LookTheme.palette();
 
-        JPanel root = new JPanel(new MigLayout("insets 20 22 16 22, wrap 1, gap 0 10, fill", "[grow,fill]", "[][][][grow,fill][]"));
+        JPanel root = new JPanel(Mig.of("insets 20 22 16 22, wrap 1, gap 0 10, fill", "[grow,fill]", "[][][][grow,fill][]"));
         root.setOpaque(false);
         root.add(KidUi.header(FunIcon.Kind.BOX, tr("hmods.title", instance.getTitle()), tr("hmods.sub")), "wmin 0");
 
-        JPanel bar = new JPanel(new MigLayout("insets 0, gap 6, fillx", "[][][]push[240!]", "[32!]"));
+        JPanel bar = new JPanel(Mig.of("insets 0, gap 6, fillx", "[][][]push[240!]", "[32!]"));
         bar.setOpaque(false);
         ButtonGroup g = new ButtonGroup();
         String[] keys = {"hmods.tab.mods", "hmods.tab.shaders", "hmods.tab.packs"};
@@ -163,7 +163,7 @@ public final class HorizonModsDialog {
         scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         root.add(scroll, "grow, wmin 0, hmin 200");
 
-        JPanel buttons = new JPanel(new MigLayout("insets 0, gap 8", "[]push[]", "[34!]"));
+        JPanel buttons = new JPanel(Mig.of("insets 0, gap 8", "[]push[]", "[34!]"));
         buttons.setOpaque(false);
         LookUi.secondary(hand(updateAll));
         updateAll.setVisible(false);
@@ -516,7 +516,7 @@ public final class HorizonModsDialog {
     /** 24.12.2026: «Не оновлювати цей мод» / «Знову оновлювати» у встановленого, замкнений із замочком. */
     private JPanel withLock(JLabel m, final HorizonMods.Project p, JsonNode rec) {
         final boolean on = HorizonMods.locked(rec);
-        JPanel line = new JPanel(new MigLayout("insets 0, gap 10", "[]", "[]"));
+        JPanel line = new JPanel(Mig.of("insets 0, gap 10", "[]", "[]"));
         line.setOpaque(false);
         if (on) {
             m.setIcon(new FunIcon(FunIcon.Kind.LOCK, 13));

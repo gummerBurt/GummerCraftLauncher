@@ -8,9 +8,9 @@ import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.look.UiPlace;
 import com.gummer.launcher.manage.InstanceArt;
 import com.gummer.launcher.prefs.UiLayout;
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -56,7 +56,7 @@ public final class LookSpread {
         List<Instance> to = others(src);
         int own = 0;
         for (Instance in : to) if (UiLayout.touched(in.getName())) own++;
-        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, fillx", "[grow,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 0, wrap 1, fillx", "[grow,fill]", ""));
         p.add(KidUi.dialogText(tr("uiedit.all.ask", src.getTitle(), to.size()) + (own > 0 ? "\n\n" + tr("uiedit.all.own", own) : ""), 400));
         JCheckBox back = new JCheckBox(tr("uiedit.all.back"), true);
         back.setOpaque(false);

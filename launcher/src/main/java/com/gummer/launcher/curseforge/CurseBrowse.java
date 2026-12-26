@@ -756,6 +756,21 @@ public final class CurseBrowse {
         return installFile(launcher, kind, hit, game, loaders, dir, installed, missing, conflicts, new java.util.HashSet<String>(), 0, fileId);
     }
 
+    /** 25.12.2026: назва, slug та іконка мода за нашим id, або null, якщо це не мод чи CurseForge не відповів. */
+    public static ModrinthBrowse.Hit project(Launcher launcher, String id) throws InterruptedException {
+        try {
+            JsonNode mod = projectFiles(launcher, id, null, null).path("mod");
+            ModrinthBrowse.Hit h = new ModrinthBrowse.Hit();
+            h.id = id;
+            h.slug = mod.path("slug").asText(null);
+            h.title = mod.path("name").asText(id);
+            h.iconUrl = mod.hasNonNull("icon") ? mod.path("icon").asText() : null;
+            return h;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
     /**
      * 26.11.2026: файли мода (ресурспака, шейдера) під цю гру і завантажувач збірки, від новішого, у вигляді версій
      * Modrinth: для вибору версії перед встановленням. {@code id} це id файлу CurseForge.
@@ -769,6 +784,7 @@ public final class CurseBrowse {
             for (JsonNode f : projectFiles(launcher, hit.id, game, l).path("files")) {
                 boolean untaggedForge = "forge".equals(l) && f.path("loaders").size() == 0;
                 if (l != null && !untaggedForge && !contains(f.path("loaders"), l)) continue;
+                if (l != null && ANDROID.matcher(f.path("fileName").asText("")).find()) continue; // 25.12.2026: e4all, лише для Android
                 String id = String.valueOf(f.path("id").asInt());
                 if (!ids.add(id)) continue;
                 ModrinthBrowse.PackVersion v = new ModrinthBrowse.PackVersion();
@@ -777,6 +793,14 @@ public final class CurseBrowse {
                 v.number = v.name;
                 v.type = f.path("type").asText("release");
                 v.date = f.path("date").asText("");
+                v.fileName = f.path("fileName").asText("");
+                v.size = f.path("length").asLong(0);
+                for (JsonNode d : f.path("deps")) {
+                    String type = d.path("type").asText("");
+                    if (("required".equals(type) || "incompatible".equals(type)) && d.path("modId").asInt() > 0) {
+                        v.deps.add(new String[]{ID_PREFIX + d.path("modId").asInt(), type, null});
+                    }
+                }
                 if (game != null) v.games.add(game);
                 if (l != null) v.loaders.add(l);
                 out.add(v);
@@ -817,8 +841,12 @@ public final class CurseBrowse {
     /** Номер версії з назви файлу CurseForge («kotlinforforge-6.0.0-all.jar» → 6.0.0). */
     private static final java.util.regex.Pattern FILE_VERSION = java.util.regex.Pattern.compile("(\\d+\\.\\d+(?:\\.\\d+)*)");
 
+    private static final java.util.regex.Pattern ANDROID = java.util.regex.Pattern.compile("(?i)[-_.+]android(?=[-_.+])");
+
     /** 12.12.2026: {@link com.gummer.launcher.manage.KnownBadVersions} для файлу CurseForge (за slug і за назвою мода). */
-    private static boolean knownBad(ModrinthBrowse.Hit hit, String fileName, String game, String loader) {
+    public static boolean knownBad(ModrinthBrowse.Hit hit, String fileName, String game, String loader) {
+        // 25.12.2026 (тікет #669): e4all має на CurseForge окремий файл для Android, і для NeoForge лишився тільки він
+        if (ANDROID.matcher(fileName).find()) return true;
         java.util.regex.Matcher m = FILE_VERSION.matcher(fileName);
         if (!m.find()) return false;
         String v = m.group(1);
@@ -940,8 +968,20 @@ public final class CurseBrowse {
      */
     private static void download(CurseForge.FileInfo info, CurseForge.ModrinthCopy exact, File part, String title)
             throws IOException, InterruptedException {
+        IOException gone = null;
         if (info.downloadUrl != null) {
-            HttpRequest.get(CurseForge.fileUrl(info.downloadUrl)).execute().expectResponseCode(200).saveContent(part);
+            try {
+                HttpRequest.get(CurseForge.fileUrl(info.downloadUrl)).execute().expectResponseCode(200).saveContent(part);
+            } catch (IOException e) {
+                // 25.12.2026 (тікет #669): автор прибрав файл з CurseForge: лишається точна копія на Modrinth
+                if (!CurseForge.gone(e) || info.sha1 == null) throw e;
+                exact = CurseForge.modrinthCopies(Collections.singletonList(info.sha1)).get(info.sha1.toLowerCase(java.util.Locale.ROOT));
+                if (exact == null) throw e;
+                gone = e;
+            }
+        }
+        if (info.downloadUrl != null && gone == null) {
+            // уже в part
         } else if (exact != null) {
             HttpRequest.get(new URL(exact.url)).execute().expectResponseCode(200).saveContent(part);
             if (!CurseForge.sha512(part).equalsIgnoreCase(exact.sha512)) throw new IOException("sha512 mismatch for " + info.fileName);

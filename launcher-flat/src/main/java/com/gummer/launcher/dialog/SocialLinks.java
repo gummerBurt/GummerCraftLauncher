@@ -4,12 +4,12 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.formdev.flatlaf.util.UIScale;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.skcraft.launcher.swing.SwingHelper;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -116,7 +116,7 @@ final class SocialLinks {
     /** Кнопки соцмереж гравця в рядок (з переносом); порожньо: null. */
     static JComponent row(Map<String, String> soc) {
         if (soc == null || soc.isEmpty()) return null;
-        JPanel p = new JPanel(new MigLayout("insets 0, gap 6 6, wrap 2, fillx", "[0:0:,grow,fill][0:0:,grow,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 0, gap 6 6, wrap 2, fillx", "[0:0:,grow,fill][0:0:,grow,fill]", ""));
         p.setOpaque(false);
         for (String k : KEYS) {
             final String v = soc.get(k);
@@ -146,7 +146,7 @@ final class SocialLinks {
         private final java.util.Map<String, JLabel> label = new java.util.LinkedHashMap<String, JLabel>();
 
         Fields() {
-            super(new MigLayout("insets 0, wrap 2, fillx, gap 8 5", "[0:0:,grow,fill,sg s][0:0:,grow,fill,sg s]", ""));
+            super(Mig.of("insets 0, wrap 2, fillx, gap 8 5", "[0:0:,grow,fill,sg s][0:0:,grow,fill,sg s]", ""));
             setOpaque(false);
             for (String k : KEYS) {
                 JLabel l = new JLabel(name(k), icon(k, 16), SwingConstants.LEFT);
@@ -157,7 +157,7 @@ final class SocialLinks {
                 JTextField f = AccountUi.field(new JTextField(), tr("profile.soc.hint." + k));
                 ((javax.swing.text.AbstractDocument) f.getDocument()).setDocumentFilter(new CommunityDock.Limit(120));
                 field.put(k, f);
-                JPanel cell = new JPanel(new MigLayout("insets 0, wrap 1, fillx, gap 0 3", "[0:0:,grow,fill]", ""));
+                JPanel cell = new JPanel(Mig.of("insets 0, wrap 1, fillx, gap 0 3", "[0:0:,grow,fill]", ""));
                 cell.setOpaque(false);
                 cell.add(l);
                 cell.add(f, "h 34!, wmin 0");

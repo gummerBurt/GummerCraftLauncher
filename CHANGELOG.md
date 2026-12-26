@@ -4,6 +4,28 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.48.2
+
+- **Перший запуск лаунчера.** Після першого встановлення лаунчер знайде на твоєму комп'ютері збірки та світи з інших лаунчерів і запропонує перенести їх або створити нову збірку. Коли збірка буде готова, ти побачиш коротку інструкцію, як додати до неї ще модів.
+- **Скріншоти в загальному чаті.** В загальний чат тепер також можна надіслати скріншот: прикріпити з комп'ютера, через Ctrl + V або перетягнувши файл у поле вводу. Якщо клацнути по скріншоту, він відкриється у повному розмірі. Скріншоти також шлються в Discord - синхронізація двостороння.
+- **Переклад на відкритій сторінці.** Якщо опис мода або повідомлення в чаті ще не перекладено, спершу ти побачиш оригінал, а переклад з'явиться на його місці, щойно буде готовий. Відкривати сторінку ще раз більше не потрібно, навіть якщо спершу не було зв'язку із сервером перекладу. Під описом, який ще не перекладено, ти знайдеш кнопку «Перекласти вже» - вона поставить цей переклад першим в черзі.
+- **Переклад особистих повідомлень.** Під іншомовним повідомленням в особистих та в чаті приватного лоббі з'явилась кнопка «Перекласти». Якщо ти часто переписуєшся з кимсь іншою мовою, в меню з трьома крапками можна увімкнути автоматичний переклад усього діалогу. Без твого дозволу особисті повідомлення не надсилаються на переклад.
+- **Сторінки модів зі збірок гравців.** У списку модів збірки зі «Спільноти» тепер можна клацнути по назві мода, і в браузері відкриється його сторінка на Modrinth або CurseForge.
+- **Фільтри та встановлення кількох модів одразу.** У пошуку модів з'явилась кнопка «Фільтри». Ти можеш відобразити моди для клієнта чи сервера, моди з відкритим кодом та одразу кілька категорій, а у своїй збірці ще й сховати вже встановлені. На CurseForge можна обрати лише одну категорію. Кнопкою «+» ти можеш зібрати список модів з Modrinth та CurseForge, переглянути його разом із залежностями та розміром і встановити все одним натисканням.
+- **«Гра з другом» на Forge та Minecraft 26.4.** Тепер ти можеш грати з другом через інтернет і на Forge для Minecraft 1.20.6 - 26.4.1, а на Minecraft 26.4 та 26.4.1 - також на Fabric і NeoForge. Друг зможе зайти у твій світ навіть без ліцензії. Тепер ми використовуємо форк мода для мультиплеєра та будемо тримати його актуальним.
+- **«Гра з другом» більше не заважає іншим модам.** У деяких збірках на Forge після встановлення мода для гри через інтернет гра писала, що бракує MixinExtras, і не запускалась. Тепер лаунчер обере версію мода, яка підходить твоїй збірці, а якщо збірка вже не запускається через це, відкрий «Помічник» та натисни «Полагодити збірку».
+- **Мова лаунчера перемикається всюди.** Якщо ти зміниш мову лаунчера, вже отримані сповіщення теж з'являться новою мовою.
+- **Відповіді підтримки в оверлеї.** В оверлеї поверх гри з'явилась вкладка «Підтримка» з усією вашою перепискою. Відповідь адміністрації можна прочитати повністю, не виходячи з гри, а потім одразу написати у відповідь або додати скріншот.
+- **Менше блокувань від антивірусів.** Ми оптимізували копіювання системних файлів на Windows 10 та 11, необхідних для роботи лаунчера. Деякі антивіруси, особливо 360 Total Security, через них забороняли запускати гру.
+- **Точніші причини вильотів.** Якщо світ не створюється через два моди, які змінюють ті самі біоми, лаунчер назве їх та запропонує вимкнути один з них. Для Vanilla (Rust) він пояснить, чи закрилась гра через стару відеокарту, збій її драйвера, нестачу пам'яті або запуск через Wine. Збій драйвера відеокарти лаунчер тепер розпізнає і тоді, коли гра закрилась без жодного звіту. Якщо в моді бракує файлу через помилку його автора, лаунчер назве цей мод та запропонує вимкнути його.
+- **Збірки з видаленими модами.** Якщо автор одного з модів прибрав свій файл з CurseForge, збірка друга або модпак однаково встановиться. Лаунчер пошукає такий самий файл на Modrinth, а якщо його немає, запропонує продовжити без цього мода. Раніше через один такий файл не встановлювалась вся збірка.
+- **Перенесення старих клієнтів з інших лаунчерів.** Лаунчер тепер визначає версію гри у збірках з власною назвою, наприклад BatMod. Раніше така збірка переносилась, але не встановлювалась.
+- **Підказка «Друг не бачить гру?».** Для гри поруч, в одній мережі, вона радила вводити порт 25565, і зайти за такою адресою не вдавалось. Тепер вона пояснює, яку адресу та порт потрібно ввести. Також вона підкаже, що через інтернет можна грати, навіть коли ви поруч.
+- **Скасування запуску.** Якщо скасувати запуск збірки в останню мить, гра більше не залишиться працювати у фоні. Раніше через це наступний запуск міг закінчитись помилкою «Windows не дає грі записувати файли».
+- **Запуск гри після перенесення на інший диск.** Іноді після перенесення теки лаунчера гра не запускалась, бо в Java бракувало файлу. Тепер лаунчер помітить це та завантажить файл перед запуском.
+- **Стара адреса світу друга.** Якщо друг вже закрив свій світ або відкрив його заново, лаунчер повідомить про це ще до запуску гри.
+- **Вимкнений мод для гри з другом.** Якщо у твоїй збірці він є, але вимкнений, лаунчер скаже увімкнути його. Раніше оверлей писав, що мода для цієї версії немає. А без інтернету він більше не пише «Наразі немає» про версії, для яких мод є.
+
 ## 1.48.1
 
 - **«Головна» - великий "дороговказ" лаунчера.** На «Головній» з'явився новий розділ - «Додати в гру». В ньому зібрано все, що лаунчер вміє робити з твоїми збірками: кнопки «Мапи», «Моди», «Модпаки», «Шейдери», «Ресурспаки» та «Схематики» одразу відкривають потрібний каталог. Під ними ти знайдеш зміну скіна, гру з другом та перенесення збірок з іншого лаунчера. Все це можна знайти і через Ctrl+K, щоб не шукати потрібний функціонал по всьому лаунчеру.
@@ -957,6 +979,28 @@
 ---
 
 ## English changelog
+
+**1.48.2:**
+
+- **The first start of the launcher.** After the first installation, the launcher finds builds and worlds from other launchers on your computer and offers to move them or to create a new build. When the build is ready, you will see short instructions on how to add more mods to it.
+- **Screenshots in the main chat.** You can now send a screenshot to the main chat too: attach it from your computer, use Ctrl + V or drag the file into the text field. Click a screenshot to open it in full size. Screenshots are also sent to Discord - the sync works both ways.
+- **Translations on the open page.** If a mod description or a chat message has not been translated yet, you will see the original first, and the translation will replace it as soon as it is ready. You no longer need to open the page again, even if the translation server could not be reached at first. Under a description that has not been translated yet you will find the "Translate now" button, which moves this translation to the front of the queue.
+- **Translating private messages.** A message in another language now has a "Translate" button under it, both in private messages and in the chat of a private lobby. If you often write with someone in another language, the menu with three dots lets you turn on automatic translation for the whole conversation. Without your permission, private messages are not sent for translation.
+- **Mod pages from players' builds.** In the mod list of a build from "Community" you can now click the name of a mod to open its page on Modrinth or CurseForge in your browser.
+- **Filters and installing several mods at once.** The mod search has a new "Filters" button. You can show mods for the client or the server, open source mods and several categories at once, and in your own build also hide the mods you already have. CurseForge allows only one category. With the "+" button you can put together a list of mods from Modrinth and CurseForge, look through it with dependencies and size, and install everything with one click.
+- **"Play with a friend" on Forge and Minecraft 26.4.** You can now play with a friend over the internet on Forge for Minecraft 1.20.6 - 26.4.1 too, and on Minecraft 26.4 and 26.4.1 also on Fabric and NeoForge. Your friend can join your world even without a license. We now use a fork of the multiplayer mod and will keep it up to date.
+- **"Play with a friend" no longer gets in the way of other mods.** In some Forge builds, after the mod for playing over the internet was installed, the game said that MixinExtras was missing and did not start. The launcher now picks a version of the mod that fits your build, and if a build already does not start because of this, open the "Helper" and press "Fix the build".
+- **The launcher language switches everywhere.** If you change the launcher language, the notifications you already have appear in the new language too.
+- **Support replies in the overlay.** The overlay on top of the game has a new "Support" tab with your whole conversation. You can read the full reply without leaving the game, then write back or add a screenshot right away.
+- **Fewer antivirus blocks.** We optimized the copying of system files the launcher needs on Windows 10 and 11. Because of them, some antivirus programs, especially 360 Total Security, did not let the game start.
+- **More accurate crash reasons.** If a world cannot be created because two mods change the same biomes, the launcher names them and offers to turn one of them off. For Vanilla (Rust) it explains whether the game closed because of an old graphics card, a driver failure, a lack of memory or because it was started through Wine. The launcher now also recognises a graphics driver failure when the game closed without any report. If a mod is missing a file because of its author's mistake, the launcher names the mod and offers to turn it off.
+- **Builds with removed mods.** If the author of a mod removed its file from CurseForge, your friend's build or the modpack still installs. The launcher looks for the same file on Modrinth, and if there is none, offers to continue without this mod. Before, one such file stopped the whole build from installing.
+- **Importing old clients from other launchers.** The launcher now detects the game version of builds with their own name, such as BatMod. Before, such a build was imported but could not be installed.
+- **Tips when a friend can't see your world.** For playing nearby, on the same network, they told you to use port 25565, and that address did not work. Now they explain which address and port to enter. They also point out that you can play over the internet even when you are next to each other.
+- **Cancelling a launch.** If you cancel the launch of a build at the last moment, the game no longer stays running in the background. Before, this could make the next launch fail with the error "Windows does not let the game write files".
+- **Starting the game after moving to another drive.** Sometimes the game did not start after the launcher folder was moved, because Java was missing a file. The launcher now notices this and downloads the file before the launch.
+- **An old address of a friend's world.** If your friend has already closed the world or opened it again, the launcher tells you before the game starts.
+- **The play-together mod is turned off.** If your build has it but it is turned off, the launcher tells you to turn it on. Before, the overlay said there was no such mod for this version. And without internet it no longer says "Not yet" about versions that do have the mod.
 
 **1.48.1:**
 

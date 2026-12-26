@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.account.FriendJoin;
@@ -22,7 +23,6 @@ import com.gummer.launcher.prefs.LauncherPrefs;
 import com.gummer.launcher.ui.UiHooks;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -96,9 +96,9 @@ final class PartyView extends DockView {
         all.setBorder(new EmptyBorder(10, 0, 0, 0));
         pages.add(all, "lobby");
 
-        JPanel top = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 8, fillx, hidemode 3", "[0:0:,grow,fill]", ""));
+        JPanel top = new JPanel(Mig.of("insets 0, wrap 1, gap 0 8, fillx, hidemode 3", "[0:0:,grow,fill]", ""));
         top.setOpaque(false);
-        JPanel head = new JPanel(new MigLayout("insets 6 14 0 8, gap 6 0, fillx, hidemode 3", "[pref:pref:,shrink 100][][][grow][]", "[26!]"));
+        JPanel head = new JPanel(Mig.of("insets 6 14 0 8, gap 6 0, fillx, hidemode 3", "[pref:pref:,shrink 100][][][grow][][]", "[26!]"));
         head.setOpaque(false);
         head.add(title, "wmin 0");
         head.add(edit, "cell 1 0"); // місця сталі: схований годинник зсував «Вийти з лоббі» вліво
@@ -119,6 +119,22 @@ final class PartyView extends DockView {
             }, r -> goBack());
         });
         head.add(leave, "cell 4 0");
+        final DockUi.Round[] etc = new DockUi.Round[1]; // 25.12.2026: переклад чату лоббі, як у меню особистого діалогу
+        etc[0] = new DockUi.Round(MessagesPanel.dots(), 26, null, tr("friends.msg.more"), null, () -> {
+            Party p = party();
+            if (p == null) return;
+            JPopupMenu m = DockUi.menu();
+            PrivateSay.alwaysItem(m, "party:" + p.id, true, on -> {
+                if (!on) {
+                    List<String> was = new ArrayList<String>();
+                    for (Party.Line l : chat) was.add(ShareCards.words(l.text));
+                    com.gummer.launcher.look.Say.forget(was);
+                }
+                showChat(false);
+            });
+            DockUi.showInside(m, etc[0], etc[0].getWidth() - m.getPreferredSize().width, etc[0].getHeight() + 2);
+        });
+        head.add(etc[0], "cell 5 0");
         top.add(head);
         top.add(people);
         game.setOpaque(false);
@@ -222,7 +238,7 @@ final class PartyView extends DockView {
             if (FriendPlay.hasFriendMod(in)) return 1;
             // 21.12.2026 (перевірка на 26.4): мода під цю версію може ще не бути ні на Modrinth, ні на CurseForge, і тоді
             // гра закривалась даремно, а встановлення падало з «Запрошення не надіслано». Спершу пошук, потім кнопка
-            return FriendPlay.netModExists(in) ? 0 : 4;
+            return FriendPlay.netModExists(in) ? 0 : FriendPlay.netModOff(in) ? 5 : 4;
         }, state -> showGameBar(g, state), ex -> gameBar.setVisible(false));
     }
 
@@ -235,9 +251,9 @@ final class PartyView extends DockView {
             return;
         }
         LookTheme.Palette pal = LookTheme.palette();
-        DockUi.Box c = new DockUi.Box(new MigLayout("insets 10 12 10 12, gap 10 0, fillx, hidemode 3", "[][0:0:,grow,fill]", "[]0[]"),
+        DockUi.Box c = new DockUi.Box(Mig.of("insets 10 12 10 12, gap 10 0, fillx, hidemode 3", "[][0:0:,grow,fill]", "[]0[]"),
                 DockUi.alpha(Color.WHITE, 16), 18, null);
-        String key = state == 1 ? "overlay.party.has" : state == 2 ? "overlay.party.vanilla" : state == 4 ? "overlay.party.noMod" : "overlay.party.none";
+        String key = state == 1 ? "overlay.party.has" : state == 2 ? "overlay.party.vanilla" : state == 4 ? "overlay.party.noMod" : state == 5 ? "overlay.party.off" : "overlay.party.none";
         c.add(FunIcon.label(state == 1 ? FunIcon.Kind.CHECK : state == 0 ? FunIcon.Kind.PARTY : FunIcon.Kind.CONFUSED, 30), "spany 2");
         c.add(DockUi.plain(tr(key, g.title), 13f, true, pal.text), "wmin 0, wrap");
         JTextArea sub = new JTextArea(tr(key + "Sub"));
@@ -459,7 +475,7 @@ final class PartyView extends DockView {
         RoomRow(final Party p) {
             super(new BorderLayout(), DockUi.alpha(Color.WHITE, 16), 18, null);
             LookTheme.Palette pal = LookTheme.palette();
-            DockUi.Row r = new DockUi.Row(new MigLayout("insets 11 14 11 14, gap 12 0, fillx, hidemode 3", "[][0:0:,grow,fill][]", "[]0[]"), () -> enter(p.id));
+            DockUi.Row r = new DockUi.Row(Mig.of("insets 11 14 11 14, gap 12 0, fillx, hidemode 3", "[][0:0:,grow,fill][]", "[]0[]"), () -> enter(p.id));
             List<Party.Member> who = new ArrayList<Party.Member>();
             int on = 0;
             for (Party.Member m : p.members) {
@@ -510,7 +526,7 @@ final class PartyView extends DockView {
     /** «Sonya запрошує в лоббі»: прийти чи відмовитись. */
     private final class CallCard extends DockUi.Box {
         CallCard(final Party.Call c) {
-            super(new MigLayout("insets 12 14 12 14, gap 10 4, fillx", "[][0:0:,grow,fill]", "[]0[]8[]"), DockUi.alpha(LookTheme.palette().accentText, 34), 18, null);
+            super(Mig.of("insets 12 14 12 14, gap 10 4, fillx", "[][0:0:,grow,fill]", "[]0[]8[]"), DockUi.alpha(LookTheme.palette().accentText, 34), 18, null);
             LookTheme.Palette p = LookTheme.palette();
             add(FunIcon.label(FunIcon.Kind.PARTY, 36), "spany 2, aligny top");
             add(DockUi.plain(tr("community.party.call", c.from), 13.5f, true, p.text), "wrap, wmin 0");
@@ -583,7 +599,7 @@ final class PartyView extends DockView {
         people.repaint();
 
         game.removeAll();
-        JPanel cards = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 6, fillx", "[0:0:,grow,fill]", ""));
+        JPanel cards = new JPanel(Mig.of("insets 0, wrap 1, gap 0 6, fillx", "[0:0:,grow,fill]", ""));
         cards.setOpaque(false);
         cards.add(gameCard(p));
         JComponent when = planCard(p);
@@ -684,7 +700,7 @@ final class PartyView extends DockView {
 
     private JComponent gameCard(final Party p) {
         LookTheme.Palette pal = LookTheme.palette();
-        DockUi.Box c = new DockUi.Box(new MigLayout("insets 10 12 10 12, gap 10 0, fillx", "[][0:0:,grow,fill][]", "[]0[]"), DockUi.alpha(Color.WHITE, 16), 18, null);
+        DockUi.Box c = new DockUi.Box(Mig.of("insets 10 12 10 12, gap 10 0, fillx", "[][0:0:,grow,fill][]", "[]0[]"), DockUi.alpha(Color.WHITE, 16), 18, null);
         Party.Game g = p.game;
         boolean server = g != null && ("main".equals(g.kind) || "staldayz".equals(g.kind));
         c.add(FunIcon.label(g == null ? FunIcon.Kind.CONFUSED : server ? FunIcon.Kind.GLOBE : FunIcon.Kind.BOX, 32), "spany 2");
@@ -735,7 +751,7 @@ final class PartyView extends DockView {
     private JComponent planCard(final Party p) {
         LookTheme.Palette pal = LookTheme.palette();
         if (p.plan == null) return null;
-        DockUi.Box c = new DockUi.Box(new MigLayout("insets 10 12 10 12, gap 10 3, fillx", "[shrink 0][0:400:,grow,fill][shrink 0]", ""), DockUi.alpha(pal.accentText, 30), 18, null);
+        DockUi.Box c = new DockUi.Box(Mig.of("insets 10 12 10 12, gap 10 3, fillx", "[shrink 0][0:400:,grow,fill][shrink 0]", ""), DockUi.alpha(pal.accentText, 30), 18, null);
         c.add(FunIcon.label(FunIcon.Kind.CLOCK, 30), "spany 2, aligny top");
         if (p.plan.at > 0) {
             c.add(DockUi.plain(day(p.plan.at), 14f, true, pal.text), "wmin 0");
@@ -812,7 +828,7 @@ final class PartyView extends DockView {
         private final JComboBox<String> day, hour;
 
         DayHour() {
-            super(new MigLayout("insets 0, gap 8 0, fillx", "[0:0:,grow,fill][90!,fill]", ""));
+            super(Mig.of("insets 0, gap 8 0, fillx", "[0:0:,grow,fill][90!,fill]", ""));
             setOpaque(false);
             List<String> names = new ArrayList<String>();
             for (int i = 0; i < 14; i++) {
@@ -854,7 +870,7 @@ final class PartyView extends DockView {
         final JPanel chosen = WrapRow.panel();
         final DayHour pick = new DayHour();
         final JButton add = LookUi.secondary(new JButton(tr("community.plan.add")));
-        JPanel line = new JPanel(new MigLayout("insets 0, gap 8 0, fillx", "[0:0:,grow,fill][]", ""));
+        JPanel line = new JPanel(Mig.of("insets 0, gap 8 0, fillx", "[0:0:,grow,fill][]", ""));
         line.setOpaque(false);
         line.add(pick);
         line.add(add, "h 34!");
@@ -1074,7 +1090,7 @@ final class PartyView extends DockView {
         CommunityDock.Rows list = new CommunityDock.Rows();
         LookTheme.Palette pal = LookTheme.palette();
         for (final Friends.Friend f : fs) {
-            JPanel r = new JPanel(new MigLayout("insets 5 4 5 8, gap 10 0, fillx", "[][0:0:,grow,fill][]", "[]0[]"));
+            JPanel r = new JPanel(Mig.of("insets 5 4 5 8, gap 10 0, fillx", "[][0:0:,grow,fill][]", "[]0[]"));
             r.setOpaque(false);
             r.add(new JLabel(new AccountUi.Avatar(f, 32, f.online, false)), "spany 2");
             r.add(DockUi.plain(f.nick, 13.5f, true, pal.text), "wmin 0");
@@ -1183,6 +1199,9 @@ final class PartyView extends DockView {
         CommunityDock.badgesChanged();
     }
 
+    /** Одне посилання на всі запити перекладу: кілька відповідей поспіль перемальовують чат раз. */
+    private final Runnable again = () -> showChat(false);
+
     private void showChat(boolean down) {
         final JScrollBar b = scroll.getVerticalScrollBar();
         boolean atEnd = b.getValue() + b.getVisibleAmount() >= b.getMaximum() - 30;
@@ -1190,20 +1209,35 @@ final class PartyView extends DockView {
         int max = Math.max(160, Math.min(520, builtW - 90));
         LookTheme.Palette p = LookTheme.palette();
         Font f = UIManager.getFont("Label.font").deriveFont(13.5f);
+        if (!chatId.isEmpty() && PrivateSay.always("party:" + chatId)) {
+            // останні рядки, а не всі 200: приватне сервер не зберігає, тож лоббі щоразу перекладалось би заново
+            List<String> need = new ArrayList<String>();
+            for (Party.Line l : chat.subList(Math.max(0, chat.size() - 30), chat.size())) {
+                String own = ShareCards.words(l.text);
+                if (!l.mine && com.gummer.launcher.look.Say.offer(own)) need.add(own);
+            }
+            com.gummer.launcher.look.Say.always(need, again);
+        }
         lines.removeAll();
         Party.Line was = null;
         for (Party.Line l : chat) {
             boolean same = was != null && was.nick.equals(l.nick) && l.at - was.at < 300;
-            JPanel r = new JPanel(new MigLayout("insets " + (same ? 1 : 7) + " 14 1 6, gap 0 2, wrap 1, fillx", l.mine ? "[grow,right]" : "[grow,left]", ""));
+            JPanel r = new JPanel(Mig.of("insets " + (same ? 1 : 7) + " 14 1 6, gap 0 2, wrap 1, fillx", l.mine ? "[grow,right]" : "[grow,left]", ""));
             r.setOpaque(false);
             if (!same && !l.mine) r.add(DockUi.plain(l.nick, 11.5f, true, p.accentText));
             final String own = ShareCards.words(l.text), words = l.mine ? own : com.gummer.launcher.look.Say.secret(own);
             if (!l.img.isEmpty() || !words.isEmpty()) {
-                DockUi.Box box = new DockUi.Box(new MigLayout("insets 6 11 6 11", "", ""), l.mine ? p.accent : p.surface2, 16, null);
+                DockUi.Box box = new DockUi.Box(Mig.of("insets 6 11 6 11", "", ""), l.mine ? p.accent : p.surface2, 16, null);
                 if (!l.img.isEmpty()) box.add(ChatPics.pic(l.img), words.isEmpty() ? "" : "wrap"); // 21.12.2026
-                if (!words.isEmpty()) box.add(DockUi.text(words, f, l.mine ? Color.WHITE : p.text, max - 22));
+                JLabel link = l.mine || own.isEmpty() ? null : PrivateSay.link(own, p.accentText, 11f, again);
+                if (!words.isEmpty()) {
+                    JComponent t = DockUi.text(words, f, l.mine ? Color.WHITE : p.text, max - 22);
+                    boolean wait = !l.mine && com.gummer.launcher.look.Say.waiting(own);
+                    box.add(wait ? new WaitDots(t.getPreferredSize(), p.text2, tr("community.loading")) : t, link == null ? "" : "wrap");
+                }
+                if (link != null) box.add(link);
                 box.setToolTipText(CommunityDock.time(l.at));
-                if (!l.mine) PrivateSay.on(box, own, () -> showChat(false));
+                if (!l.mine) PrivateSay.on(box, own, again);
                 r.add(box);
             }
             for (JComponent card : ShareCards.cards(l.text)) r.add(card, ShareCards.wide(card, Math.min(400, max)));

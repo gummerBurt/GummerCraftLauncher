@@ -32,7 +32,30 @@ public final class GameSupportWatch {
     private static volatile boolean dirty = true;
     private static volatile long checkedAt;
 
+    /** Непрочитані відповіді під час гри: число на «Підтримці» в оверлеї. Лише потік Swing. */
+    private static int unread;
+
     private GameSupportWatch() {
+    }
+
+    /** Розмова гравця для розділу в оверлеї ({@link SupportView}); null: підтримку не налаштовано. */
+    static SupportService service() {
+        return service;
+    }
+
+    static int unread() {
+        return unread;
+    }
+
+    /** Відповіді прочитано в оверлеї. */
+    static void read() {
+        count(0);
+    }
+
+    private static void count(int n) {
+        if (n == unread) return;
+        unread = n;
+        CommunityDock.supportChanged();
     }
 
     public static synchronized void start(Launcher launcher) {
@@ -45,11 +68,14 @@ public final class GameSupportWatch {
             dirty = true;
             SwingUtilities.invokeLater(GameSupportWatch::check);
         });
-        SupportService.addSwitchListener(() -> dirty = true); // 19.12.2026: інший акаунт, інша розмова
+        SupportService.addSwitchListener(() -> { // 19.12.2026: інший акаунт, інша розмова
+            dirty = true;
+            SwingUtilities.invokeLater(() -> count(0));
+        });
     }
 
     private static void check() {
-        if (busy || com.gummer.launcher.util.Uninstall.RUNNING_GAMES.get() <= 0) return;
+        if (service == null || busy || com.gummer.launcher.util.Uninstall.RUNNING_GAMES.get() <= 0) return;
         long now = System.currentTimeMillis();
         if (!dirty && com.gummer.launcher.account.Push.support() && now - checkedAt < SupportUnread.PUSH_SAFETY_MS) return;
         service.reload();
@@ -64,6 +90,8 @@ public final class GameSupportWatch {
                 final boolean hot = SupportUnread.hot(all, System.currentTimeMillis());
                 SwingUtilities.invokeLater(() -> timer.setDelay(hot ? HOT_MS : EVERY_MS));
                 List<SupportMessage> unread = SupportUnread.unread(all, service.getState().lastSeenMessageId);
+                final int n = unread.size();
+                SwingUtilities.invokeLater(() -> count(CommunityDock.looking(CommunityDock.Section.SUPPORT) ? 0 : n));
                 if (unread.isEmpty()) return;
                 SupportMessage newest = unread.get(unread.size() - 1);
                 if (newest.id <= notifiedId) return;
@@ -71,8 +99,11 @@ public final class GameSupportWatch {
                 log.info("Support: new reply " + newest.id + " during the game: corner card");
                 String body = newest.content == null ? "" : newest.content.trim().replaceAll("\\s+", " ");
                 if (body.length() > 140) body = body.substring(0, 140) + "...";
-                final String text = (body.isEmpty() ? "" : "«" + body + "» ") + tr("notify.supportLater");
-                SwingUtilities.invokeLater(() -> SupportUnread.card(Toasts.show(FunIcon.Kind.CHAT, tr("notify.supportTitle"), text, null)));
+                final String text = (body.isEmpty() ? "" : "«" + body + "» ") + (GameOverlay.enabled() ? tr("notify.supportOverlay", GameOverlay.keyLabel()) : tr("notify.supportLater"));
+                SwingUtilities.invokeLater(() -> {
+                    if (CommunityDock.looking(CommunityDock.Section.SUPPORT)) return; // розмова в оверлеї перед очима
+                    SupportUnread.card(Toasts.show(FunIcon.Kind.CHAT, tr("notify.supportTitle"), text, GameOverlay.enabled() ? CommunityDock::openSupport : null));
+                });
             } catch (Exception e) {
                 dirty = true;
                 log.log(Level.FINE, "Support check during the game failed", e);

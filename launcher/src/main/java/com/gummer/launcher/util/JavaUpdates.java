@@ -225,6 +225,7 @@ public final class JavaUpdates {
                 JavaFileDownload raw = jf.getDownloads() != null ? jf.getDownloads().getRaw() : null;
                 if (raw == null || raw.getHash() == null) return false;
                 File f = base.resolve(en.getKey()).normalize().toFile();
+                if (com.gummer.launcher.install.SystemDlls.unneeded(f)) continue;
                 String have;
                 try {
                     have = f.isFile() ? FileUtils.getShaHash(f) : null;
@@ -416,6 +417,10 @@ public final class JavaUpdates {
             if (!"file".equals(jf.getType())) continue;
             JavaFileDownload raw = jf.getDownloads() != null ? jf.getDownloads().getRaw() : null;
             if (raw == null) throw new IOException("No raw download for " + jf.getPath());
+            if (com.gummer.launcher.install.SystemDlls.unneeded(out)) {
+                done += Math.max(1, raw.getSize());
+                continue;
+            }
             try {
                 if (!out.isFile() || raw.getHash() != null && !raw.getHash().equalsIgnoreCase(FileUtils.getShaHash(out))) {
                     out.getParentFile().mkdirs();

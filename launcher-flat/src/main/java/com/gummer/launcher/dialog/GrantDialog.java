@@ -7,7 +7,7 @@ package com.gummer.launcher.dialog;
 import com.gummer.launcher.account.Cosmetics;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
-import net.miginfocom.swing.MigLayout;
+import com.gummer.launcher.swing.Mig;
 
 import javax.swing.*;
 import java.awt.*;
@@ -53,25 +53,38 @@ final class GrantDialog {
         this.after = after;
         d = DockUi.dialog(owner, tr("cos.grant.title", nick), true);
         LookTheme.Palette p = LookTheme.palette();
-        JPanel root = new JPanel(new MigLayout("insets 18 20 16 20, wrap 1, gap 0 12", "[" + W + "!,fill]", "[][][grow,fill][]"));
+        JPanel root = new JPanel(Mig.of("insets 18 20 16 20, wrap 1, gap 0 12", "[" + W + "!,fill]", "[][][][][][grow,fill][]"));
         root.add(DockUi.head(FunIcon.Kind.STAR, tr("cos.grant.title", nick), tr("cos.grant.sub"), W));
-        root.add(terms(p, term, DAYS));
+        // 25.12.2026 (гаммер: «А чому двічі можна обрати строк? Трішки плутанина»): строк прикрас стояв над «Меценатом» без
+        // підпису. Тепер у кожного свій заголовок, і обидва строки видно завжди, а гортаються лише прикраси
+        // 25.12.2026 (гаммер: «варто показувати те що в гравця вже є»): строк чинного «Мецената» у заголовку, а видані
+        // прикраси першою групою списку, а не лише рамкою на плитках по всіх розділах
+        Long patron = g.until.get("patron");
+        root.add(DockUi.plain(patron == null ? tr("cos.grant.patronNone") : patron == 0 ? tr("cos.grant.patronForever")
+                : tr("cos.grant.patronTill", day(patron)), 14.5f, true, patron == null ? p.text : p.accentText));
+        JPanel pr = new JPanel(Mig.of("insets 0, gap 12 8, wrap 2", "[][0:0:,grow,fill]", "[grow][]"));
+        pr.setOpaque(false);
+        pr.add(tile(g, "", "patron"), "spany 2");
+        pr.add(KidUi.text(tr("cos.grant.patronText"), 13f, true), "wmin 0");
+        pr.add(terms(p, patronTerm, PATRON_DAYS), "wmin 0");
+        root.add(pr, "gaptop -6");
+        root.add(DockUi.plain(tr("cos.title"), 14.5f, true, p.text));
+        root.add(terms(p, term, DAYS), "gaptop -6");
 
         JPanel all = new ProfileWindow.Body();
-        all.setLayout(new MigLayout("insets 0 0 4 0, wrap 1, gap 0 6, fillx", "[0:0:,grow,fill]", ""));
-        all.add(DockUi.plain(tr("cos.grant.patron"), 14.5f, true, p.text));
-        JPanel pr = new JPanel(new MigLayout("insets 0, gap 12 0", "[][0:0:,grow,fill]", ""));
-        pr.setOpaque(false);
-        pr.add(tile(g, "", "patron"));
-        pr.add(KidUi.text(tr("cos.grant.patronText"), 13f, true), "wmin 0");
-        all.add(pr);
-        all.add(terms(p, patronTerm, PATRON_DAYS));
+        all.setLayout(Mig.of("insets 0 0 4 0, wrap 1, gap 0 6, fillx", "[0:0:,grow,fill]", ""));
+        JPanel has = tiles();
+        for (Cosmetics.Item i : g.items) if (g.until.containsKey(i.id)) has.add(tile(g, i.slot, i.id));
+        int n = has.getComponentCount();
+        all.add(DockUi.plain(n == 0 ? tr("cos.grant.hasNone") : tr("cos.grant.has", n), 13f, true, n == 0 ? p.text3 : p.accentText));
+        if (n > 0) all.add(has);
         for (String slot : Wardrobe.GROUPS) {
-            JPanel r = new JPanel(new MigLayout("insets 0, gap 7 8, wrap 7", "", ""));
-            r.setOpaque(false);
-            for (Cosmetics.Item i : g.items) if (Wardrobe.in(slot, i) && i.fits(nick)) r.add(tile(g, i.slot, i.id));
+            JPanel r = tiles();
+            for (Cosmetics.Item i : g.items) {
+                if (Wardrobe.in(slot, i) && i.fits(nick) && !g.until.containsKey(i.id)) r.add(tile(g, i.slot, i.id));
+            }
             if (r.getComponentCount() == 0) continue;
-            all.add(DockUi.plain(tr("cos.slot." + slot), 14.5f, true, p.text), "gaptop 6");
+            all.add(DockUi.plain(tr("cos.slot." + slot), 13f, true, p.text2), "gaptop 6");
             all.add(r);
         }
         JScrollPane sp = new JScrollPane(all, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
@@ -80,13 +93,23 @@ final class GrantDialog {
         sp.getViewport().setOpaque(false);
         sp.getVerticalScrollBar().setUnitIncrement(24);
         SmoothWheel.attach(sp);
-        root.add(sp, "h 200:470:");
+        root.add(sp, "h 160:330:");
         JButton cancel = LookUi.secondary(new JButton(tr("button.cancel")));
         cancel.addActionListener(e -> d.dispose());
         save.addActionListener(e -> save());
         save.setEnabled(false);
         root.add(DockUi.buttons(cancel, save));
         DockUi.show(d, root, owner);
+    }
+
+    private static JPanel tiles() {
+        JPanel r = new JPanel(Mig.of("insets 0, gap 7 8, wrap 7", "", ""));
+        r.setOpaque(false);
+        return r;
+    }
+
+    private static String day(long at) {
+        return new SimpleDateFormat("dd.MM.yy").format(new Date(at * 1000));
     }
 
     private Tile tile(Cosmetics.Given g, String slot, String id) {
@@ -96,7 +119,7 @@ final class GrantDialog {
     }
 
     private JPanel terms(LookTheme.Palette p, JToggleButton[] to, int[] days) {
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 6 0, fillx", "[grow,fill][grow,fill][grow,fill][grow,fill]", ""));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 6 0, fillx", "[grow,fill][grow,fill][grow,fill][grow,fill]", ""));
         row.setOpaque(false);
         ButtonGroup g = new ButtonGroup();
         for (int i = 0; i < days.length; i++) {
@@ -202,10 +225,10 @@ final class GrantDialog {
             // 23.12.2026: чинний «Меценат» продовжується від свого кінця, а не від сьогодні
             int days = days(slot.isEmpty());
             if (act == GIVE && days > 0 && slot.isEmpty() && until != null && until > 0) {
-                return tr("cos.grant.till", new SimpleDateFormat("dd.MM.yy").format(new Date((until + days * 86400L) * 1000)));
+                return tr("cos.grant.till", day(until + days * 86400L));
             }
             if (act == GIVE) return days == 0 ? tr("community.mod.term.forever") : tr("community.modpage.nDays", days);
-            return until == null ? "" : until == 0 ? tr("community.mod.term.forever") : tr("cos.grant.till", new SimpleDateFormat("dd.MM.yy").format(new Date(until * 1000)));
+            return until == null ? "" : until == 0 ? tr("community.mod.term.forever") : tr("cos.grant.till", day(until));
         }
 
         @Override

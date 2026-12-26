@@ -43,19 +43,24 @@ public final class ModSwap {
      * IOException з текстом для гравця, якщо мода немає на Modrinth чи підхожої версії немає.
      */
     public static String swap(File jar, boolean stable, String game, String[] loaders, String buildTitle) throws IOException, InterruptedException {
+        return swap(jar, stable, game, loaders, buildTitle, MAX_TRIES);
+    }
+
+    /** Те саме, але пробувати до {@code tries} версій ({@link HiddenMixinExtras}: підхожа буває за кілька випусків). */
+    static String swap(File jar, boolean stable, String game, String[] loaders, String buildTitle, int maxTries) throws IOException, InterruptedException {
         if (game == null || loaders == null || loaders.length == 0) throw new IOException(com.skcraft.launcher.util.SharedLocale.tr("crash.swapMod.notModrinth"));
         // 13.12.2026 (гаммер: «курсфордж має страхувати модрінт і навпаки, завжди і всюди»): мода немає на Modrinth
         // чи там немає підхожої версії: те саме на CurseForge
         try {
-            return swapModrinth(jar, stable, game, loaders);
+            return swapModrinth(jar, stable, game, loaders, maxTries);
         } catch (IOException e) {
-            String cf = swapCurse(jar, stable, game, loaders, buildTitle);
+            String cf = swapCurse(jar, stable, game, loaders, buildTitle, maxTries);
             if (cf != null) return cf;
             throw e;
         }
     }
 
-    private static String swapModrinth(File jar, boolean stable, String game, String[] loaders) throws IOException, InterruptedException {
+    private static String swapModrinth(File jar, boolean stable, String game, String[] loaders, int maxTries) throws IOException, InterruptedException {
         String sha1 = ModSides.sha1Cached(jar);
         JsonNode now;
         try {
@@ -94,7 +99,7 @@ public final class ModSwap {
         List<DepRanges.Cond> conds = DepRanges.onJar(jar, loaders[0], game);
         int tries = 0;
         for (JsonNode v : cands) {
-            if (tries >= MAX_TRIES) break;
+            if (tries >= maxTries) break;
             DepRanges.Cond no = DepRanges.rejecting(conds, DepRanges.modrinthVersion(v.path("version_number").asText(""), game));
             if (no != null) {
                 log.info("Mod swap: " + v.path("version_number").asText("?") + " skipped, " + no);
@@ -126,7 +131,7 @@ public final class ModSwap {
      * скачка з курсфорджа в папку завантажені»): якщо жодна версія, яку можна скачати, не підійшла, перша версія «лише з
      * сайту» через вікно «Скачай з CurseForge» ({@code buildTitle} у вікні), як у {@link LoaderChoice}.</p>
      */
-    private static String swapCurse(File jar, boolean stable, String game, String[] loaders, String buildTitle) throws InterruptedException {
+    private static String swapCurse(File jar, boolean stable, String game, String[] loaders, String buildTitle, int maxTries) throws InterruptedException {
         int[] hit = CurseFit.locate(jar, game, loaders); // 20.12.2026: і за назвою, не лише за відбитком
         if (hit == null) return null;
         List<com.gummer.launcher.curseforge.CurseBrowse.Pick> all = new ArrayList<com.gummer.launcher.curseforge.CurseBrowse.Pick>();
@@ -160,7 +165,7 @@ public final class ModSwap {
         int tries = 0;
         List<com.gummer.launcher.curseforge.CurseBrowse.Pick> site = new ArrayList<com.gummer.launcher.curseforge.CurseBrowse.Pick>();
         for (com.gummer.launcher.curseforge.CurseBrowse.Pick p : cands) {
-            if (tries >= MAX_TRIES) break;
+            if (tries >= maxTries) break;
             File part;
             try {
                 part = com.gummer.launcher.curseforge.CurseBrowse.fetchQuiet(p, dir);
@@ -177,6 +182,7 @@ public final class ModSwap {
                     continue;
                 }
                 DepRanges.Cond no = DepRanges.rejecting(conds, info.forLoader(loaders[0], game).version);
+                if (no == null) no = HiddenMixinExtras.adding(part, dir, loaders[0], game);
                 if (no != null) {
                     log.info("Mod swap: CurseForge " + p.fileName + " skipped, " + no);
                     continue;
@@ -198,7 +204,7 @@ public final class ModSwap {
         if (part == null) return null; // гравець закрив вікно
         try {
             ModInfo info = ModInfo.of(part);
-            if (lv != null && !lv.fits(info, dir)) {
+            if (lv != null && !lv.fits(info, dir) || HiddenMixinExtras.adding(part, dir, loaders[0], game) != null) {
                 log.info("Mod swap: CurseForge site file " + p.fileName + " does not fit the build");
                 return null;
             }

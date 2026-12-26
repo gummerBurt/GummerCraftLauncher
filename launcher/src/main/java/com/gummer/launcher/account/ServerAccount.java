@@ -438,6 +438,13 @@ public final class ServerAccount {
         return l;
     }
 
+    /** 25.12.2026 (тікет #679): прибрати з історії скін {@code tex} або всі ({@code null}), окрім того, що зараз на гравці. Що лишилось. */
+    public List<SkinCatalog.Past> forgetSkin(Target target, Login login, String tex) throws IOException {
+        List<SkinCatalog.Past> l = SkinCatalog.history(post(target, "status", form("token", login.token, "history", "1", "forget", tex == null ? "all" : tex), TIMEOUT_MS));
+        if (l == null) throw new AccountException("not_available", 0, null);
+        return l;
+    }
+
     /** Вдягнути скін з історії: підпис Mojang зберігся на сервері, тож MineSkin нічого не генерує. */
     public void wearPast(Target target, Login login, String tex) throws IOException {
         ready(post(target, "skin", form("token", login.token, "hist", tex), SKIN_TIMEOUT_MS), login);

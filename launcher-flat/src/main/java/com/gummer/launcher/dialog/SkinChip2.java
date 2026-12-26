@@ -1,8 +1,8 @@
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.swing.SwingHelper;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -25,7 +25,7 @@ final class SkinChip2 extends JPanel {
 
     SkinChip2(Runnable onClick) {
         // редизайн 2: друга за важливістю дія, тому зелений контур, а не суцільна заливка (суцільна лише в «Грати»)
-        super(new MigLayout("insets 0 12 0 12, gap 8", "push[][]push", "[grow,center]"));
+        super(Mig.of("insets 0 12 0 12, gap 8", "push[][]push", "[grow,center]"));
         setOpaque(false);
         putClientProperty(com.gummer.launcher.look.UiPlace.WHOLE, Boolean.TRUE); // 18.12.2026: обводка редактора на всю плашку
         JLabel icon = new JLabel(com.skcraft.launcher.swing.CrispIcon.of(Launcher.class, "default_skin.png", 20, 20));

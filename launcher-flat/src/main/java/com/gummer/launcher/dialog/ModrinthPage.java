@@ -6,6 +6,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
@@ -13,7 +14,6 @@ import com.gummer.launcher.manage.ModrinthBrowse;
 import com.gummer.launcher.popup.Notification;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.swing.SwingHelper;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
@@ -74,7 +74,6 @@ public final class ModrinthPage extends JPanel {
         return curse || k == ModrinthBrowse.Kind.WORLD;
     }
     /** Категорії CurseForge {id, назва} для поточної вкладки, довантажуються при її першому показі. */
-    private List<Object[]> curseCategories = new java.util.ArrayList<Object[]>();
     /** Модпак встановлено: назва нової збірки (вікно перечитує список і вибирає її). */
     private final Consumer<String> installed;
     /** «Грати»: назва збірки, яку вибрати і запустити. */
@@ -91,9 +90,15 @@ public final class ModrinthPage extends JPanel {
         return headerSlot;
     }
     private final WrapText hint;
-    private final JComboBox<String> categoryBox = new JComboBox<String>();
+    /** 25.12.2026 (ідея №42): замість списку з однією категорією. */
+    private final ModFilters filter;
+    /** 25.12.2026 (ідея №42): «Обрані моди», спільні для сторінок Modrinth і CurseForge. */
+    private final com.gummer.launcher.manage.ModCart cart = com.gummer.launcher.manage.ModCart.of("add+");
+    private final ModCartUi.Bar cartBar;
+    private final Runnable cartChanged = () -> results().repaint();
+    /** Скільки сторінок поспіль довантажено саме, бо все на них сховано («Не показувати встановлені»). */
+    private int autoPages;
     private final JComboBox<String> sortBox = new JComboBox<String>();
-    private String[] categories = ModrinthBrowse.MODPACK_CATEGORIES;
     private boolean adjusting;
 
     private final JTextField search = com.gummer.launcher.look.SearchFocus.of(new JTextField());
@@ -101,7 +106,7 @@ public final class ModrinthPage extends JPanel {
     private final JComboBox<String> gameBox = new JComboBox<String>();
     // 17.11.2026: список тягнеться рівно по ширині видимої області (Scrollable), тож висота описів рахується від
     // справжньої ширини (див. WrapText)
-    private final JPanel results = new WidthTrack(new MigLayout("insets 0 0 8 0, gap 0 8, wrap 1, fillx", "[grow,fill]", ""));
+    private final JPanel results = new WidthTrack(Mig.of("insets 0 0 8 0, gap 0 8, wrap 1, fillx", "[grow,fill]", ""));
     private final JScrollPane scroll;
     /** 06.12.2026: «Завантажую» з крапками, що біжать (гаммер: «хоча б якийсь "індикатор завантаження"»). */
     private final com.gummer.launcher.look.Loading.Dots status = new com.gummer.launcher.look.Loading.Dots();
@@ -154,7 +159,7 @@ public final class ModrinthPage extends JPanel {
         final int floor = page == null || page.total == 0 ? 0 : 2; // щось знайшлось і тут: другий сайт лише з точною назвою
         int rank = floor;
         try {
-            for (ModrinthBrowse.Hit h : query(!curse, k, q, loader, game, null, null, ModrinthBrowse.Sort.BEST, 0).hits) {
+            for (ModrinthBrowse.Hit h : query(!curse, k, q, loader, game, null, null, ModrinthBrowse.Filter.POPULAR, false, ModrinthBrowse.Sort.BEST, 0).hits) {
                 int t = com.gummer.launcher.manage.SmartSearch.tier(h, qs);
                 if (t > rank) {
                     rank = t;
@@ -177,7 +182,7 @@ public final class ModrinthPage extends JPanel {
         for (ModrinthBrowse.Hit h : best) b.append(b.length() > 0 ? ", " : "").append(tr("mpage.other.name", LookUi.plainText(h.title)));
         final String names = b.toString();
         String site = curse ? "Modrinth" : "CurseForge";
-        otherRow = new JPanel(new MigLayout("insets 6 12 6 8, gap 12, fillx", "[grow,fill][]", "[]"));
+        otherRow = new JPanel(Mig.of("insets 6 12 6 8, gap 12, fillx", "[grow,fill][]", "[]"));
         otherRow.setOpaque(false);
         JLabel text = new JLabel(tr("mpage.other.found", site, names));
         text.setForeground(LookTheme.palette().text);
@@ -203,7 +208,7 @@ public final class ModrinthPage extends JPanel {
     public ModrinthPage(Launcher launcher, boolean curse, Consumer<String> installed, Consumer<String> play) {
         // рядки: заголовок, підказка, фільтри, «Знайдено», результати. 17.11.2026: після появи підказки розтягувався рядок
         // «Знайдено» (на весь екран «Знайдено: 1» посередині, картки внизу), тепер росте лише список результатів
-        super(new MigLayout("insets 20 22 14 18, gap 0, wrap 1, fill", "[grow,fill]", "[][]12[]8[][grow,fill]"));
+        super(Mig.of("insets 20 22 14 18, gap 0, wrap 1, fill, hidemode 3", "[grow,fill]", "[][]12[]8[][grow,fill][]"));
         this.launcher = launcher;
         this.curse = curse;
         this.installed = installed;
@@ -225,7 +230,7 @@ public final class ModrinthPage extends JPanel {
         // 17.11.2026: з категоріями і сортуванням рядок став ширшим за сторінку (сторінка виїжджала за край, обрізались
         // «Популярні» і підказка): пошук тепер стискається, списки заповнюють свої колонки (без дірок між ними), ширина
         // списку за його найдовшим пунктом, але не більше 150-170 (раніше фіксовані 130 обрізали «Усі завантажувачі»)
-        JPanel filters = new JPanel(new MigLayout("insets 0, gap 8", "[grow,fill,100::][pref:pref:170,fill][pref:pref:150,fill][pref:pref:170,fill][pref:pref:170,fill]", "[34!]"));
+        JPanel filters = new JPanel(Mig.of("insets 0, gap 8", "[grow,fill,100::][pref:pref:170,fill][pref:pref:150,fill][pref:pref:170,fill][pref:pref:170,fill]", "[34!]"));
         filters.setOpaque(false);
         search.putClientProperty("JTextField.placeholderText", tr(curse ? "cpage.placeholder" : "mpage.placeholder"));
         search.putClientProperty("JTextField.showClearButton", true);
@@ -239,13 +244,9 @@ public final class ModrinthPage extends JPanel {
         gameBox.setFocusable(false);
         gameBox.setMaximumRowCount(16);
         filters.add(gameBox, "cell 2 0, wmin 60"); // інакше мінімум = найдовший пункт, і список виїжджає за рядок
-        fillCategories();
-        categoryBox.setFocusable(false);
-        categoryBox.setMaximumRowCount(20);
-        // 06.12.2026: категорії CurseForge приходять з мережі, і список розширювався до 170 px, стискаючи пошук на очах;
-        // зразок задає ширину одразу (довгі назви все одно влазять до 170, як і раніше)
-        if (curse) categoryBox.setPrototypeDisplayValue("Miscellaneous Technology");
-        filters.add(categoryBox, "cell 3 0, wmin 60"); // інакше мінімум = найдовший пункт, і список виїжджає за рядок
+        filter = new ModFilters(launcher, false, this::reload);
+        filter.kind(kind, cf());
+        filters.add(filter, "cell 3 0, wmin 60, h " + loaderBox.getPreferredSize().height + "!"); // інакше мінімум = найдовший пункт, і список виїжджає за рядок
         sortBox.addItem(tr("mpage.sort.best"));
         sortBox.addItem(tr("mpage.sort.new"));
         sortBox.addItem(tr("mpage.sort.updated"));
@@ -267,6 +268,9 @@ public final class ModrinthPage extends JPanel {
         scroll.getVerticalScrollBar().setUnitIncrement(24);
         scroll.getVerticalScrollBar().putClientProperty("FlatLaf.style", "width: 8; thumbArc: 999; trackArc: 999");
         add(scroll, "grow, hmin 0");
+        cartBar = new ModCartUi.Bar(cart, this::openCart);
+        add(cartBar, "wmin 0");
+        cart.listen(cartChanged);
 
         more.addActionListener(e -> fetch(generation, offset));
 
@@ -300,9 +304,6 @@ public final class ModrinthPage extends JPanel {
         gameBox.addActionListener(e -> {
             if (gamesLoaded && !adjusting) reload();
         });
-        categoryBox.addActionListener(e -> {
-            if (!adjusting) reload();
-        });
         sortBox.addActionListener(e -> {
             if (!adjusting) reload();
         });
@@ -332,7 +333,7 @@ public final class ModrinthPage extends JPanel {
             loaderBox.setSelectedIndex(0);
             if (gameBox.getItemCount() > 0) gameBox.setSelectedIndex(0);
             sortBox.setSelectedIndex(0);
-            if (categoryBox.getItemCount() > 0) categoryBox.setSelectedIndex(0);
+            filter.clear();
             search.setText(like == null ? LookUi.plainText(h.title) : (String) like[0]);
             if (like != null) {
                 loaderBox.setSelectedIndex((Integer) like[2]);
@@ -408,14 +409,14 @@ public final class ModrinthPage extends JPanel {
         ModrinthBrowse.Kind k = pendingKind;
         pendingKind = null;
         boolean clean = search.getText().trim().isEmpty() && loaderBox.getSelectedIndex() <= 0 && gameBox.getSelectedIndex() <= 0
-                && categoryBox.getSelectedIndex() <= 0 && sortBox.getSelectedIndex() <= 0;
+                && filter.count() == 0 && sortBox.getSelectedIndex() <= 0;
         if (kind == k && clean) return false;
         debounce.stop();
         adjusting = true;
         search.setText("");
         loaderBox.setSelectedIndex(0);
         if (gameBox.getItemCount() > 0) gameBox.setSelectedIndex(0);
-        if (categoryBox.getItemCount() > 0) categoryBox.setSelectedIndex(0);
+        filter.clear();
         sortBox.setSelectedIndex(0);
         adjusting = false;
         debounce.stop();
@@ -447,14 +448,7 @@ public final class ModrinthPage extends JPanel {
         }
         loaderBox.setVisible(loaderMatters(k));
         search.repaint();
-        categories = k == ModrinthBrowse.Kind.MOD ? ModrinthBrowse.MOD_CATEGORIES : k == ModrinthBrowse.Kind.RESOURCEPACK
-                ? ModrinthBrowse.RESOURCEPACK_CATEGORIES : k == ModrinthBrowse.Kind.SHADER ? ModrinthBrowse.SHADER_CATEGORIES
-                : ModrinthBrowse.MODPACK_CATEGORIES;
-        if (cf()) {
-            curseCategories = new java.util.ArrayList<Object[]>();
-            loadCurseCategories(k);
-        }
-        fillCategories();
+        filter.kind(k, cf());
         reload();
     }
 
@@ -523,49 +517,6 @@ public final class ModrinthPage extends JPanel {
         }
     }
 
-    /** Категорії CurseForge цього виду у фоні; поки вкладка та сама, список оновлюється. */
-    private void loadCurseCategories(final ModrinthBrowse.Kind k) {
-        ModrinthBrowse.POOL.submit(() -> {
-            try {
-                final List<Object[]> cats = com.gummer.launcher.curseforge.CurseBrowse.categories(launcher, k);
-                SwingUtilities.invokeLater(() -> {
-                    if (k != kind) return;
-                    curseCategories = cats;
-                    fillCategories();
-                });
-            } catch (Exception e) {
-                log.log(Level.INFO, "No CurseForge categories", e);
-            }
-        });
-    }
-
-    private void fillCategories() {
-        adjusting = true;
-        try {
-            categoryBox.removeAllItems();
-            categoryBox.addItem(tr("mpage.cat.all"));
-            if (cf()) {
-                for (Object[] c : curseCategories) categoryBox.addItem((String) c[1]);
-            } else {
-                for (String c : categories) categoryBox.addItem(tr("mpage.cat." + c));
-            }
-            categoryBox.setSelectedIndex(0);
-        } finally {
-            adjusting = false;
-        }
-    }
-
-    /** 1.40.0: категорія CurseForge (id), або null. */
-    private Integer curseCategoryFilter() {
-        int i = categoryBox.getSelectedIndex();
-        return i > 0 && i - 1 < curseCategories.size() ? (Integer) curseCategories.get(i - 1)[0] : null;
-    }
-
-    private String categoryFilter() {
-        int i = categoryBox.getSelectedIndex();
-        return i > 0 && i - 1 < categories.length ? categories[i - 1] : null;
-    }
-
     private ModrinthBrowse.Sort sortFilter() {
         int i = sortBox.getSelectedIndex();
         return i == 1 ? ModrinthBrowse.Sort.NEWEST : i == 2 ? ModrinthBrowse.Sort.UPDATED : ModrinthBrowse.Sort.BEST;
@@ -599,9 +550,9 @@ public final class ModrinthPage extends JPanel {
             return;
         }
         loadedOnce = true;
+        filter.load();
         if (pendingFocus != null) applyFocus();
         else if (pendingKind == null || !applyKind()) reload();
-        if (curse) loadCurseCategories(kind);
         ModrinthBrowse.POOL.submit(() -> {
             try {
                 List<com.gummer.launcher.vanilla.VanillaVersions.Release> all = com.gummer.launcher.vanilla.VanillaVersions.releases(launcher);
@@ -630,7 +581,7 @@ public final class ModrinthPage extends JPanel {
     /** Що шукається зараз: вид, джерело, запит і фільтри (див. {@link #reloadIfChanged}). */
     private String searchKey() {
         return kind + "|" + curse + "|" + search.getText().trim() + "|" + loaderBox.getSelectedIndex() + "|" + gameBox.getSelectedIndex()
-                + "|" + categoryBox.getSelectedIndex() + "|" + sortBox.getSelectedIndex();
+                + "|" + filter.key() + "|" + sortBox.getSelectedIndex();
     }
 
     private String lastKey;
@@ -643,6 +594,7 @@ public final class ModrinthPage extends JPanel {
     private void reload() {
         generation++;
         offset = 0;
+        autoPages = 0;
         lastKey = searchKey();
         // 06.12.2026 (гаммер: «моди та модпаки з модрінта і курсфорджа в списку "додати" ... підгрузка до пів секунди, і
         // гравець її БАЧИТЬ»): список не очищається до приходу нового (заміна одним кадром, show), а перший раз на місці
@@ -665,8 +617,10 @@ public final class ModrinthPage extends JPanel {
         final String query = search.getText();
         final String loader = loaderFilter();
         final String game = gameFilter();
-        final String category = cf() ? null : categoryFilter();
-        final Integer curseCat = cf() ? curseCategoryFilter() : null;
+        final String category = cf() ? null : filter.categories();
+        final Integer curseCat = cf() ? filter.curseCategory() : null;
+        final ModrinthBrowse.Filter side = filter.side();
+        final boolean open = filter.open();
         final ModrinthBrowse.Sort sort = sortFilter();
         final ModrinthBrowse.Kind k = kind;
         // 06.12.2026 (гаммер: «все підвантажуватись має або наперед, або так щоб гравець ніколи цього не помітив»): перша
@@ -676,7 +630,7 @@ public final class ModrinthPage extends JPanel {
         if (from == 0 && (query.trim().length() < 2 || sort != ModrinthBrowse.Sort.BEST && query.trim().length() < 3)) {
             ModrinthBrowse.Page cached = null;
             try {
-                cached = ModrinthBrowse.cachedOnly(() -> query(cf(k), k, query, loader, game, category, curseCat, sort, 0));
+                cached = ModrinthBrowse.cachedOnly(() -> query(cf(k), k, query, loader, game, category, curseCat, side, open, sort, 0));
             } catch (Exception ignored) {
                 // немає в пам'яті: як звичайно, з мережі
             }
@@ -697,7 +651,7 @@ public final class ModrinthPage extends JPanel {
         ModrinthBrowse.POOL.submit(() -> {
             ModrinthBrowse.Page found = null;
             try {
-                found = query(cf(k), k, query, loader, game, category, curseCat, sort, from);
+                found = query(cf(k), k, query, loader, game, category, curseCat, side, open, sort, from);
                 markInstalled(found, k);
                 ModrinthBrowse.preloadIcons(found.hits, ICON_WAIT_MS); // 19.12.2026 (тест 1.46, 62): іконки під крапками
             } catch (Exception e) {
@@ -775,18 +729,19 @@ public final class ModrinthPage extends JPanel {
 
     /** Одна сторінка пошуку (не з потоку інтерфейсу); результати пам'ятаються в ModrinthBrowse / CurseBrowse. */
     private ModrinthBrowse.Page query(final boolean cf, ModrinthBrowse.Kind k, String query, final String loader, final String game,
-                                      final String category, final Integer curseCat, final ModrinthBrowse.Sort sort, int from)
+                                      final String category, final Integer curseCat, final ModrinthBrowse.Filter side, final boolean open,
+                                      final ModrinthBrowse.Sort sort, int from)
             throws java.io.IOException, InterruptedException {
         // 05.12.2026: розумний пошук (помилки, «IBEEditor», спершу збіг назви, під ним опис), див. SmartSearch
         return com.gummer.launcher.manage.SmartSearch.search(
-                (cf ? "cf|" + curseCat : "mr|" + category) + "|page|" + game + "|" + loader, k, query, from,
+                (cf ? "cf|" + curseCat : "mr|" + category + "|" + side + "|" + open) + "|page|" + game + "|" + loader, k, query, from,
                 sort == ModrinthBrowse.Sort.BEST, (qq, off) -> cf
                         ? com.gummer.launcher.curseforge.CurseBrowse.search(launcher, k, qq, game, loader, curseCat,
                         sort == ModrinthBrowse.Sort.NEWEST ? com.gummer.launcher.curseforge.CurseBrowse.Sort.NEWEST
                                 : sort == ModrinthBrowse.Sort.UPDATED ? com.gummer.launcher.curseforge.CurseBrowse.Sort.UPDATED
                                 : com.gummer.launcher.curseforge.CurseBrowse.Sort.BEST, off)
                         : ModrinthBrowse.search(k, qq, game,
-                        loader != null ? new String[]{loader} : k == ModrinthBrowse.Kind.SHADER ? SHADER_LOADERS : null, off, ModrinthBrowse.Filter.POPULAR, sort, category));
+                        loader != null ? new String[]{loader} : k == ModrinthBrowse.Kind.SHADER ? SHADER_LOADERS : null, off, side, sort, category, open));
     }
 
     /** Шейдери, які лаунчер уміє ставити в збірку. */
@@ -836,15 +791,17 @@ public final class ModrinthPage extends JPanel {
         final String q = search.getText();
         final String loader = loaderFilter();
         final String game = gameFilter();
-        final String category = cf() ? null : categoryFilter();
-        final Integer curseCat = cf() ? curseCategoryFilter() : null;
+        final String category = cf() ? null : filter.categories();
+        final Integer curseCat = cf() ? filter.curseCategory() : null;
+        final ModrinthBrowse.Filter side = filter.side();
+        final boolean open = filter.open();
         final ModrinthBrowse.Sort sort = sortFilter();
         final ModrinthBrowse.Kind k = kind;
         final boolean cf = cf(k);
         ModrinthBrowse.POOL.submit(() -> {
             long t0 = System.nanoTime();
             try {
-                ModrinthBrowse.Page page = query(cf, k, q, loader, game, category, curseCat, sort, 0);
+                ModrinthBrowse.Page page = query(cf, k, q, loader, game, category, curseCat, side, open, sort, 0);
                 markInstalled(page, k); // позначки «Встановлено» теж наперед: сторінка покажеться з пам'яті одразу з ними
                 int n = 0;
                 for (ModrinthBrowse.Hit h : page.hits) {
@@ -879,6 +836,7 @@ public final class ModrinthPage extends JPanel {
         // скільки видно у вікні, решта порціями наступними подіями, під краєм вікна, тож гравець їх появи не бачить
         final java.util.List<ModrinthBrowse.Hit> todo = new java.util.ArrayList<ModrinthBrowse.Hit>();
         for (ModrinthBrowse.Hit h : page.hits) {
+            if (filter.hidden() && h.installed) continue;
             if (want != null && want.id != null && want.id.equals(h.id)) continue;
             todo.add(h);
         }
@@ -896,6 +854,11 @@ public final class ModrinthPage extends JPanel {
             results.add(more, "growx 0, alignx center, gaptop 4");
         }
         settle();
+        // 25.12.2026: «Не показувати встановлені» сховало майже всю сторінку: наступна вантажиться без кліку, до 5 поспіль
+        if (hasMore && filter.hidden() && todo.size() < 6 && autoPages < 5) {
+            autoPages++;
+            fetch(generation, offset);
+        }
         if (first < todo.size()) {
             final int gen = generation;
             final ModrinthBrowse.Kind k = kind;
@@ -1080,7 +1043,7 @@ public final class ModrinthPage extends JPanel {
     }
 
     /** Іконка модпака: з пам'яті одразу, інакше довантажується в пулі Modrinth. */
-    private static final class PackIcon extends JComponent {
+    static final class PackIcon extends JComponent {
         private Image image;
         private final String letter;
 
@@ -1094,12 +1057,35 @@ public final class ModrinthPage extends JPanel {
             repaint();
         }
 
+        /** Готова заокруглена іконка у фізичних пікселях: фігурне обрізання на кожен кадр прокрутки дороге для відеокарти. */
+        private static final java.util.Map<Image, BufferedImage> READY = new java.util.WeakHashMap<Image, BufferedImage>();
+
+        private static BufferedImage ready(Image image, int px, double arc) {
+            BufferedImage was = READY.get(image);
+            if (was != null && was.getWidth() == px) return was;
+            BufferedImage i = new BufferedImage(px, px, BufferedImage.TYPE_INT_ARGB_PRE);
+            Graphics2D b = i.createGraphics();
+            b.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            b.fill(new java.awt.geom.RoundRectangle2D.Double(0, 0, px, px, arc, arc));
+            b.setComposite(AlphaComposite.SrcIn);
+            b.drawImage(com.gummer.launcher.look.DevicePixels.resize(image, px, px, true), 0, 0, null);
+            b.dispose();
+            READY.put(image, i);
+            return i;
+        }
+
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             int s = Math.min(getWidth(), getHeight());
+            if (s > 0 && image instanceof BufferedImage && com.gummer.launcher.look.DevicePixels.plain(g2.getTransform())) {
+                double k = com.gummer.launcher.look.DevicePixels.scale(g2);
+                com.gummer.launcher.look.DevicePixels.draw(g2, ready(image, com.gummer.launcher.look.DevicePixels.px(s, k), 12 * k), 0, 0, s, s);
+                g2.dispose();
+                return;
+            }
             // 17.11.2026: clip, а не setClip: setClip скидав межу прокрутки, і іконка картки під низом списку
             // малювалась поверх вікна («запікалась»)
             g2.clip(new java.awt.geom.RoundRectangle2D.Float(0, 0, s, s, 12, 12));
@@ -1122,9 +1108,9 @@ public final class ModrinthPage extends JPanel {
     private final class Card extends JPanel {
         private final ModrinthBrowse.Hit hit;
         private final ModrinthBrowse.Kind cardKind;
-        private final JPanel versions = new JPanel(new MigLayout("insets 6 0 0 0, gap 0 4, wrap 1, fillx", "[grow,fill]", ""));
+        private final JPanel versions = new JPanel(Mig.of("insets 6 0 0 0, gap 0 4, wrap 1, fillx", "[grow,fill]", ""));
         private final JButton versionsButton = LookUi.secondary(new JButton(tr("mpage.versions")));
-        private final JPanel actions = new JPanel(new MigLayout("insets 0, gap 6", "[][][]", "[]"));
+        private final JPanel actions = new JPanel(Mig.of("insets 0, gap 6", "[][][]", "[]"));
         private List<ModrinthBrowse.PackVersion> loaded;
         /** Кнопка «Встановити» картки мода (для {@link #focusMod}), для модпаків null. */
         private JButton modInstall;
@@ -1145,7 +1131,7 @@ public final class ModrinthPage extends JPanel {
                 });
             }
             JLabel name = LookUi.title(LookUi.plainText(h.title), 15f);
-            JPanel head = new JPanel(new MigLayout("insets 0, gap 8", "[]", "[]"));
+            JPanel head = new JPanel(Mig.of("insets 0, gap 8", "[]", "[]"));
             head.setOpaque(false);
             head.add(name, "wmin 0");
             if (h.installed) {
@@ -1160,6 +1146,7 @@ public final class ModrinthPage extends JPanel {
                 final JButton install = LookUi.primary(new JButton(tr("mpage.mod.install")));
                 install.putClientProperty("FlatLaf.styleClass", null);
                 install.addActionListener(e -> modMenu(install));
+                actions.add(new ModCartUi.Plus(cart, h), "w 30!, h 30!");
                 actions.add(install, "h 30!");
                 modInstall = install;
             } else if (cardKind == ModrinthBrowse.Kind.WORLD) {
@@ -1206,7 +1193,7 @@ public final class ModrinthPage extends JPanel {
                     SwingHelper.openURL(url, ModrinthPage.this);
                 }
             });
-            JPanel metaRow = new JPanel(new MigLayout("insets 0, gap 10", "[][][]", "[]"));
+            JPanel metaRow = new JPanel(Mig.of("insets 0, gap 10", "[][][]", "[]"));
             metaRow.setOpaque(false);
             metaRow.add(meta, "wmin 0");
             metaRow.add(site);
@@ -1300,7 +1287,7 @@ public final class ModrinthPage extends JPanel {
         }
 
         private JComponent versionRow(final ModrinthBrowse.PackVersion v) {
-            JPanel row = new JPanel(new MigLayout("insets 4 8 4 4, gap 10", "[grow,fill][]", "[]")) {
+            JPanel row = new JPanel(Mig.of("insets 4 8 4 4, gap 10", "[grow,fill][]", "[]")) {
                 @Override
                 protected void paintComponent(Graphics g) {
                     Graphics2D g2 = (Graphics2D) g.create();
@@ -1372,19 +1359,6 @@ public final class ModrinthPage extends JPanel {
         }
 
         // ------------------------------------------------------------ моди
-
-        /** Збірки, у які лаунчер уміє ставити моди: встановлені, з відомою грою і завантажувачем. */
-        private java.util.List<com.skcraft.launcher.Instance> modTargets() {
-            java.util.List<com.skcraft.launcher.Instance> out = new java.util.ArrayList<com.skcraft.launcher.Instance>();
-            synchronized (launcher.getInstances()) {
-                for (com.skcraft.launcher.Instance i : launcher.getInstances().getInstances()) {
-                    if (com.skcraft.launcher.swing.InstanceTableModel.isBrowser(i) || !i.isLocal() || !i.isInstalled()) continue;
-                    if (ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, i) == null || ModrinthBrowse.gameVersionOf(i) == null) continue;
-                    out.add(i);
-                }
-            }
-            return out;
-        }
 
         /** «Встановити» мода: версії мода і підхожі збірки у фоні, потім меню. */
         private void modMenu(final JButton button) {
@@ -1605,7 +1579,7 @@ public final class ModrinthPage extends JPanel {
             for (Object[] o : options) box.addItem(loaderTitle((String) o[1]) + " " + o[2]);
             box.setMaximumRowCount(16);
             JTextField name = new JTextField(LookUi.plainText(hit.title));
-            JPanel form = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
+            JPanel form = new JPanel(Mig.of("insets 0, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
             form.add(LookUi.body(tr("mpage.mod.newBuildHint", LookUi.plainText(hit.title)), true), "w 380!");
             form.add(new JLabel(tr("mpage.mod.newBuildVersion")), "gaptop 6");
             form.add(box);
@@ -1709,6 +1683,37 @@ public final class ModrinthPage extends JPanel {
             results.revalidate();
             results.repaint();
         }
+    }
+
+    /** Збірки, у які лаунчер уміє ставити моди: встановлені, з відомою грою і завантажувачем. */
+    private java.util.List<com.skcraft.launcher.Instance> modTargets() {
+        java.util.List<com.skcraft.launcher.Instance> out = new java.util.ArrayList<com.skcraft.launcher.Instance>();
+        synchronized (launcher.getInstances()) {
+            for (com.skcraft.launcher.Instance i : launcher.getInstances().getInstances()) {
+                if (com.skcraft.launcher.swing.InstanceTableModel.isBrowser(i) || !i.isLocal() || !i.isInstalled()) continue;
+                if (ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, i) == null || ModrinthBrowse.gameVersionOf(i) == null) continue;
+                out.add(i);
+            }
+        }
+        return out;
+    }
+
+    private JPanel results() {
+        return results;
+    }
+
+    /** 25.12.2026 (ідея №42): список обраного перед завантаженням; збірку обирають у ньому. */
+    private void openCart() {
+        java.util.List<ModCartUi.Target> targets = new java.util.ArrayList<ModCartUi.Target>();
+        for (com.skcraft.launcher.Instance i : modTargets()) {
+            ModCartUi.Target t = new ModCartUi.Target(i);
+            if (t.ok()) targets.add(t);
+        }
+        if (targets.isEmpty()) {
+            toast(Notification.Type.WARNING, tr("cart.noBuilds"));
+            return;
+        }
+        new ModCartUi.Window(SwingUtilities.getWindowAncestor(this), launcher, cart, targets, w -> { }).setVisible(true);
     }
 
     private void toast(Notification.Type type, String text) {

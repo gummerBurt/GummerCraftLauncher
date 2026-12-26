@@ -92,11 +92,14 @@ public final class ModPanel {
         public final String kind, reporter, target, reason, text;
         /** Що видаляти через {@link Community#modRemove} (порожньо: скарга на гравця, а не на щось одне). */
         public final String del, id;
+        /** 25.12.2026: картинка в повідомленні чату, на яке скаржаться, або порожньо. */
+        public final String img;
         /** Цього вже немає, або воно сховане. */
         public final boolean gone;
         public final long at;
 
         Report(JsonNode r) {
+            img = r.path("img").asText("");
             del = r.path("del").asText("");
             id = r.path("id").asText("");
             gone = r.path("gone").asBoolean(false);
@@ -126,12 +129,13 @@ public final class ModPanel {
     /** Повідомлення гравця в загальному чаті. */
     public static final class Line {
         public final long at;
-        public final String text;
+        public final String text, img;
         public final boolean hidden;
 
         Line(JsonNode r) {
             at = r.path("at").asLong(0);
             text = r.path("text").asText("");
+            img = r.path("img").asText("");
             hidden = r.path("hidden").asBoolean(false);
         }
     }

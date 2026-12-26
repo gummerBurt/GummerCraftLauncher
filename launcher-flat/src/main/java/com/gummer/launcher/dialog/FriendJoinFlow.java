@@ -7,10 +7,10 @@ import com.gummer.launcher.account.FriendJoin;
 import com.gummer.launcher.account.Friends;
 import com.gummer.launcher.account.Friends.Friend;
 import com.gummer.launcher.account.Friends.Playing;
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.ui.UiHooks;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -110,7 +110,7 @@ final class FriendJoinFlow {
             }
         });
         if (friends != null && installed.contains(friends)) box.setSelectedItem(friends);
-        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, fillx", "[380:380:,grow,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 0, wrap 1, fillx", "[380:380:,grow,fill]", ""));
         String ver = playing.ver;
         p.add(new JLabel("<html>" + com.skcraft.launcher.swing.SwingHelper.htmlEscape(
                 ver.isEmpty() ? tr("friends.joinChooseAny", nick) : tr("friends.joinChoose", nick, ver)) + "</html>"));

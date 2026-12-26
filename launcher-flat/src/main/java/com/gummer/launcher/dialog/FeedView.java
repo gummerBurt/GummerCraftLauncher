@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Feed;
 import com.gummer.launcher.account.Friends;
@@ -11,7 +12,6 @@ import com.gummer.launcher.account.ServerAccount;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.prefs.LauncherPrefs;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -338,7 +338,7 @@ final class FeedView extends DockView {
         private final JTextArea text;
 
         Card(final Feed.Event e, List<String> others) {
-            super(new MigLayout("insets 10 12 8 12, gap 10 2, fillx", "[][0:0:,grow,fill][pref!][pref!]", "[][]4[]"));
+            super(Mig.of("insets 10 12 8 12, gap 10 2, fillx", "[][0:0:,grow,fill][pref!][pref!]", "[][]4[]"));
             setOpaque(false);
             LookTheme.Palette p = LookTheme.palette();
             AccountUi.Face head = new AccountUi.Face(new AccountUi.Avatar(e.nick, 34, null, false, e.uuid, e.avatar), null);
@@ -365,7 +365,7 @@ final class FeedView extends DockView {
             if ("publish".equals(e.kind) && !e.pub.isEmpty()) { // нова публікація одразу з картинкою
                 for (JComponent c : ShareCards.cards("[gcpub:" + e.pub + "]")) add(c, "skip 1, spanx 3, growx, wmin 0, gaptop 4, wrap");
             }
-            JPanel acts = new JPanel(new MigLayout("insets 0, gap 6 0, fillx", "[][grow][]", "[28!]"));
+            JPanel acts = new JPanel(Mig.of("insets 0, gap 6 0, fillx", "[][grow][]", "[28!]"));
             acts.setOpaque(false);
             acts.add(new HeartButton(e.liked, e.likes, on -> {
                 e.liked = on;

@@ -14,12 +14,12 @@ import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.manage.ModrinthBrowse;
 import com.gummer.launcher.modrinth.MrpackPacks;
 import com.gummer.launcher.prefs.LauncherPrefs;
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.ui.UiHooks;
 import com.skcraft.concurrency.ObservableFuture;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.dialog.ProgressDialog;
 import com.skcraft.launcher.util.SwingExecutor;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -50,7 +50,7 @@ final class CloudDialog {
     private final JDialog d;
     private final Launcher launcher;
     private final JLabel state = DockUi.plain(" ", 13f, false, LookTheme.palette().text2);
-    private final JPanel rows = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 6, fillx", "[0:0:,grow,fill]", ""));
+    private final JPanel rows = new JPanel(Mig.of("insets 0, wrap 1, gap 0 6, fillx", "[0:0:,grow,fill]", ""));
 
     static void open(Window owner) {
         Launcher l = BuildShare.launcher;
@@ -192,7 +192,7 @@ final class CloudDialog {
             }), "wmin 0");
         }
         rows.add(DockUi.plain(want.isEmpty() ? tr("cloud.allHere") : tr("cloud.builds", want.size()), 14f, true, LookTheme.palette().text), "gaptop 6, wmin 0");
-        JPanel list = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 6, fillx", "[0:0:,grow,fill]", ""));
+        JPanel list = new JPanel(Mig.of("insets 0, wrap 1, gap 0 6, fillx", "[0:0:,grow,fill]", ""));
         list.setOpaque(false);
         for (final Cloud.Build b : want) {
             String from = "mr".equals(b.kind) ? "Modrinth" : "cf".equals(b.kind) ? "CurseForge" : "hub".equals(b.kind) ? tr("community.sec.hub.name") : tr("cloud.own");

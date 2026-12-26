@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Hub;
 import com.gummer.launcher.look.LookTheme;
@@ -19,7 +20,6 @@ import com.gummer.launcher.util.RunningGame;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.swing.InstanceTableModel;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -105,7 +105,7 @@ final class SchemUi {
         Schem schem;
 
         Pick(int width, final String first, Listener listener, Runnable resized) {
-            super(new MigLayout("insets 0, gap 0 6, wrap 1", "[" + width + "!]", ""));
+            super(Mig.of("insets 0, gap 0 6, wrap 1", "[" + width + "!]", ""));
             this.listener = listener;
             this.resized = resized;
             setOpaque(false);
@@ -126,7 +126,7 @@ final class SchemUi {
                 auto = false;
                 read();
             });
-            JPanel line = new JPanel(new MigLayout("insets 0, gap 8 0, fillx", "[grow,fill][]", ""));
+            JPanel line = new JPanel(Mig.of("insets 0, gap 8 0, fillx", "[grow,fill][]", ""));
             line.setOpaque(false);
             line.add(box, "w 0:100:, growx, h 36!");
             file = LookUi.secondary(new JButton(tr("community.schem.file")));
@@ -550,7 +550,7 @@ final class SchemUi {
     private static void steps(JPanel c, String mod, String name, int w) {
         String kind = SchemInstall.CREATE.equals(mod) ? "create" : SchemInstall.WORLDEDIT.equals(mod) ? "worldedit" : "litematica";
         for (int n = 1; n <= 3; n++) {
-            JPanel step = new JPanel(new MigLayout("insets 0, gap 12 0, fillx", "[][0:0:,grow,fill]", ""));
+            JPanel step = new JPanel(Mig.of("insets 0, gap 12 0, fillx", "[][0:0:,grow,fill]", ""));
             step.setOpaque(false);
             step.add(new JLabel(FunIcon.number(n, 26)), "aligny top");
             step.add(DockUi.fixed(KidUi.text(tr("community.schem.how." + kind + "." + n, name), 13.5f, false), w - 38), "wmin 0, aligny center");

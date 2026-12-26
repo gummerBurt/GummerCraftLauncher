@@ -55,6 +55,8 @@ public final class BuildDoctor {
         MODS,
         /** Моду потрібна новіша версія іншого мода ({@link ModVersionFix}). */
         DEP_OLD,
+        /** 25.12.2026 (тікет #675): мод ховає MixinExtras від інших модів ({@link HiddenMixinExtras}). */
+        HIDDEN_LIB,
         /** Модам потрібен новіший завантажувач ({@link LoaderVersion}). */
         LOADER_OLD,
         /**
@@ -303,6 +305,12 @@ public final class BuildDoctor {
         try {
             File v = instance.getVersionPath();
             if (!v.isFile()) return true;
+            // 26.12.2026 (тікет #683): після перенесення на інший диск у Java бракувало lib/modules, гра не стартувала
+            File jvm = javaDir(launcher, instance);
+            if (com.gummer.launcher.util.BundledJava.incomplete(jvm)) {
+                log.info("Java at " + jvm + " has no class library, downloading the missing files before the launch");
+                return true;
+            }
             com.skcraft.launcher.model.minecraft.VersionManifest vm =
                     GAME_MAPPER.readValue(v, com.skcraft.launcher.model.minecraft.VersionManifest.class);
             return !launcher.getAssets().getIndexPath(vm).isFile();
@@ -345,6 +353,15 @@ public final class BuildDoctor {
             }
         } catch (RuntimeException e) {
             log.log(Level.WARNING, "Helper: dependency version check failed", e);
+        }
+        // 2a. мод ховає MixinExtras від інших модів
+        try {
+            HiddenMixinExtras.Found hid = HiddenMixinExtras.find(instance);
+            if (hid != null) for (File h : hid.hiders) {
+                r.findings.add(new Finding(Kind.HIDDEN_LIB, tr("helper.find.hiddenLib", HiddenMixinExtras.nameOf(h), hid.wantsName), true, false));
+            }
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "Helper: MixinExtras check failed", e);
         }
         // 3. завантажувач застарий для модів
         try {
@@ -421,7 +438,7 @@ public final class BuildDoctor {
         // 7. Java гри без java: лише тоді перевстановлюється
         try {
             File jvm = javaDir(launcher, instance);
-            if (jvm != null && jvm.isDirectory() && !com.gummer.launcher.util.BundledJava.hasJavaBinary(jvm)) {
+            if (jvm != null && jvm.isDirectory() && !com.gummer.launcher.util.BundledJava.usable(jvm)) {
                 r.javaBroken = true;
                 r.findings.add(new Finding(Kind.JAVA, tr("helper.find.java", instance.getJavaRuntime()), true, false));
             }
@@ -955,6 +972,7 @@ public final class BuildDoctor {
             }
             if (!changed) break;
         }
+        HiddenMixinExtras.fix(instance, res.done, res.failed, say); // 25.12.2026 (тікет #675): після модів, бо вони могли оновитись
         // 06.12.2026 (власник, RLCraft: «тисну полагодити, нічо не відбувається»): що так і лишилось, гравець бачить
         // прямо, а не той самий екран знову
         try {
@@ -1610,6 +1628,8 @@ public final class BuildDoctor {
         try {
             for (PreLaunchCheck.Issue is : PreLaunchCheck.find(i)) n.add(HelperSeen.key(is));
             for (ModVersionFix.Problem p : ModVersionFix.find(i)) n.add(HelperSeen.line("dep|" + p));
+            HiddenMixinExtras.Found hid = HiddenMixinExtras.find(i); // 25.12.2026 (тікет #675)
+            if (hid != null) for (File h : hid.hiders) n.add("hidden|" + h.getName());
             List<String> configs = ConfigRepair.findFast(i); // 15.12.2026: без повторного читання незмінених
             if (!configs.isEmpty()) n.add(HelperSeen.line("config|" + configs));
             // 13.12.2026 (статистика: 63 тихі вильоти «пошкоджені файли» за тиждень): битий jar видно до запуску
@@ -1621,7 +1641,7 @@ public final class BuildDoctor {
             }
             if (blankFile(new File(i.getContentDir(), "options.txt"))) n.add("options");
             File jvm = javaDir(launcher, i);
-            if (jvm != null && jvm.isDirectory() && !com.gummer.launcher.util.BundledJava.hasJavaBinary(jvm)) n.add("java");
+            if (jvm != null && jvm.isDirectory() && !com.gummer.launcher.util.BundledJava.usable(jvm)) n.add("java");
         } catch (RuntimeException e) {
             log.log(Level.FINE, "Helper check for " + i.getName() + " failed", e);
         }

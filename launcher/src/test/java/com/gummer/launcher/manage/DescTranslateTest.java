@@ -28,6 +28,10 @@ public class DescTranslateTest {
     private HttpServer server;
     private final List<JsonNode> asked = new CopyOnWriteArrayList<JsonNode>();
     private File file;
+    /** Бодя переклав і те, на що не вистачило ліміту. */
+    private volatile boolean bodya;
+    /** Сервер лежить. */
+    private volatile boolean down;
 
     /** Підставний сервер: «X» -> «[uk] X»; тексту зі словом limit не перекладає. */
     @Before
@@ -38,11 +42,16 @@ public class DescTranslateTest {
         server.createContext("/", x -> {
             JsonNode in = new ObjectMapper().readTree(x.getRequestBody());
             asked.add(in);
+            if (down) {
+                x.sendResponseHeaders(503, -1);
+                x.close();
+                return;
+            }
             StringBuilder b = new StringBuilder("{\"ok\":true,\"tr\":[");
             for (int i = 0; i < in.path("items").size(); i++) {
                 String t = in.path("items").path(i).path("t").asText();
                 if (i > 0) b.append(',');
-                b.append(t.contains("limit") ? "null" : new ObjectMapper().writeValueAsString("[" + in.path("lang").asText() + "] " + t));
+                b.append(t.contains("limit") && !bodya ? "null" : new ObjectMapper().writeValueAsString("[" + in.path("lang").asText() + "] " + t));
             }
             byte[] out = b.append("]}").toString().getBytes(StandardCharsets.UTF_8);
             x.sendResponseHeaders(200, out.length);
@@ -97,6 +106,20 @@ public class DescTranslateTest {
         assertTrue("російське перекладається, хай хто його написав", DescTranslate.foreign("привет как дела", true, "uk"));
     }
 
+    /** Гаммер: «Перекласти» «тільки під іншомовними ніж мова лаунчера повідомленнями». */
+    @Test
+    public void translateIsOfferedOnlyUnderForeignMessages() {
+        for (String s : new String[]{"how are you", "do you want to play", "привет как дела", "Это не работает", "jak se máš", "привіт\nwhere are you now"})
+            assertTrue(s, DescTranslate.offer(s));
+        for (String s : new String[]{"привіт, як справи", "gg wp", "nice build", "Sodium Lithium Create Better Combat", "ok", "https://modrinth.com/mod/sodium", "😀 😀 gg wp", ""})
+            assertFalse(s, DescTranslate.offer(s));
+        assertTrue("права кнопка перекладе і це", DescTranslate.can("nice build", DescTranslate.PRIVATE));
+        use(false);
+        assertTrue(DescTranslate.offer("привіт"));
+        assertTrue(DescTranslate.offer("привет"));
+        assertFalse(DescTranslate.offer("how are you"));
+    }
+
     @Test
     public void sameWordsOfTwoPeople() {
         String s = "good night everybody";
@@ -149,6 +172,125 @@ public class DescTranslateTest {
         assertFalse(DescTranslate.missing(s, DescTranslate.TALK));
         ask(DescTranslate.TALK, s);
         assertEquals(1, asked.size());
+    }
+
+    private static final java.util.concurrent.atomic.AtomicInteger arrived = new java.util.concurrent.atomic.AtomicInteger();
+
+    static {
+        DescTranslate.onArrived(arrived::incrementAndGet);
+    }
+
+    private static void wait(int was) throws Exception {
+        for (int i = 0; i < 700 && arrived.get() == was; i++) Thread.sleep(10);
+        assertEquals(was + 1, arrived.get());
+    }
+
+    /** 25.12.2026 (гаммер: «Про обсервер чув?»): переклад приходить сам, а не з наступним відкриттям сторінки. */
+    @Test
+    public void lateTranslationComesByItself() throws Exception {
+        String s = "this one is over the limit today", d = "Adds a  limit to hoppers";
+        CountDownLatch done = new CountDownLatch(1);
+        ask(DescTranslate.TALK, s);
+        DescTranslate.request(d, "Hopper", x -> done.countDown());
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertTrue(DescTranslate.awaited(s, DescTranslate.TALK));
+        assertNull(DescTranslate.cached(d, "Hopper"));
+        int before = asked.size(), was = arrived.get();
+        bodya = true;
+        DescTranslate.arrived("uk", Arrays.asList("0123456789abcdef")); // чуже
+        DescTranslate.arrived("en", Arrays.asList(DescTranslate.print(s))); // не наша мова
+        Thread.sleep(400);
+        assertEquals(before, asked.size());
+        DescTranslate.arrived("uk", Arrays.asList("0123456789abcdef", DescTranslate.print("Adds a limit to hoppers")));
+        wait(was);
+        assertEquals("[uk] Adds a limit to hoppers", DescTranslate.cached(d, "Hopper"));
+        assertEquals("лише своє і одним запитом", before + 1, asked.size());
+        assertEquals("Hopper", asked.get(before).path("items").path(0).path("n").asText());
+        assertTrue("на решту чекаємо далі", DescTranslate.awaited(s, DescTranslate.TALK));
+        DescTranslate.arrived("uk", Arrays.asList(DescTranslate.print(s)));
+        wait(was + 1);
+        assertEquals("[uk] " + s, DescTranslate.cachedAll(s, DescTranslate.TALK));
+        assertFalse(DescTranslate.awaited(s, DescTranslate.TALK));
+        DescTranslate.arrived("uk", Arrays.asList(DescTranslate.print(s)));
+        Thread.sleep(400);
+        assertEquals("те саме вдруге не питаємо", before + 2, asked.size());
+    }
+
+    /** Зв'язку не було, підказка пройшла повз: питаємо раз, коли він з'явився. Ще не готове: чекаємо далі. */
+    @Test
+    public void afterReconnectAskedOnce() throws Exception {
+        String s = "another text over the limit now";
+        ask(DescTranslate.TALK, s);
+        ask(DescTranslate.PRIVATE, "secret over the limit");
+        assertFalse("приватне на сервері не зберігається", DescTranslate.awaited("secret over the limit", DescTranslate.PRIVATE));
+        int before = asked.size(), was = arrived.get();
+        DescTranslate.reconnected();
+        for (int i = 0; i < 700 && asked.size() == before; i++) Thread.sleep(10);
+        Thread.sleep(300);
+        assertEquals(before + 1, asked.size());
+        assertEquals("перекладу ще немає: перемальовувати нічого", was, arrived.get());
+        assertTrue(DescTranslate.awaited(s, DescTranslate.TALK));
+        bodya = true;
+        DescTranslate.arrived("uk", Arrays.asList(DescTranslate.print(s)));
+        wait(was);
+        assertEquals("[uk] " + s, DescTranslate.cachedAll(s, DescTranslate.TALK));
+        DescTranslate.reconnected();
+        Thread.sleep(300);
+        assertEquals("чекати нема на що", before + 2, asked.size());
+    }
+
+    private static final java.util.concurrent.atomic.AtomicInteger revived = new java.util.concurrent.atomic.AtomicInteger();
+
+    static {
+        DescTranslate.onRevived(revived::incrementAndGet);
+    }
+
+    /** 25.12.2026 (макбук гаммера): невдалий запит не лишає чат чужою мовою на 5 хвилин, після паузи питаємо самі. */
+    @Test
+    public void failedRequestIsRepeatedByItself() throws Exception {
+        long[] was = DescTranslate.pauses;
+        DescTranslate.pauses = new long[]{200, 400};
+        try {
+            String s = "the server was down when i asked about this", later = "and this one was shown while it was down";
+            down = true;
+            int n = revived.get();
+            ask(DescTranslate.TALK, s);
+            assertNull(DescTranslate.cachedAll(s, DescTranslate.TALK));
+            assertTrue(DescTranslate.offline());
+            assertFalse(DescTranslate.missing(later, DescTranslate.TALK));
+            assertTrue(DescTranslate.lacks(later, DescTranslate.TALK));
+            for (int i = 0; i < 500 && asked.size() < 2; i++) Thread.sleep(10); // повтор теж не вдався
+            assertEquals(n, revived.get());
+            down = false;
+            for (int i = 0; i < 700 && revived.get() == n; i++) Thread.sleep(10);
+            assertEquals(n + 1, revived.get());
+            assertEquals("[uk] " + s, DescTranslate.cachedAll(s, DescTranslate.TALK));
+            assertTrue(DescTranslate.missing(later, DescTranslate.TALK));
+            int all = asked.size();
+            Thread.sleep(700);
+            assertEquals("сервер ожив: більше не питаємо", all, asked.size());
+        } finally {
+            DescTranslate.pauses = was;
+        }
+    }
+
+    @Test
+    public void newLanguageIsAskedRightAfterAFailure() throws Exception {
+        down = true;
+        ask(DescTranslate.TALK, "nobody answers this question here");
+        assertTrue(DescTranslate.offline());
+        down = false;
+        use(false);
+        assertFalse(DescTranslate.offline());
+        String s = "старі повідомлення чату";
+        ask(DescTranslate.TALK, s);
+        assertEquals("[en] " + s, DescTranslate.cachedAll(s, DescTranslate.TALK));
+    }
+
+    /** Відбиток такий самий, як у launcherTranslate.php: hash('sha256', 'Adds trains'). */
+    @Test
+    public void printIsTheSameAsOnTheServer() {
+        assertEquals("48886010425c27d6", DescTranslate.print("Adds\u00a0 trains "));
     }
 
     @Test

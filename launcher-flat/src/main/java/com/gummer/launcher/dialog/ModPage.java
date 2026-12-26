@@ -4,11 +4,11 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.ModPanel;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -47,7 +47,7 @@ final class ModPage {
     private final JComboBox<String> swearDays = new JComboBox<String>(), reportDays = new JComboBox<String>();
     private final JTextField logNick = AccountUi.field(new JTextField(), tr("community.modpage.nick")), who = AccountUi.field(new JTextField(), tr("community.modpage.nick"));
     private final JButton logMore = LookUi.secondary(new JButton(tr("community.modpage.more")));
-    private final JPanel player = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 8, fillx", "[grow,fill]", ""));
+    private final JPanel player = new JPanel(Mig.of("insets 0, wrap 1, gap 0 8, fillx", "[grow,fill]", ""));
     /** 25.12.2026: підказки ніків, як у «Додати друга». */
     private final NickHints whoHints = new NickHints(who, com.gummer.launcher.account.Community::search, n -> {
         if (!n.isEmpty()) showPlayer(n);
@@ -113,7 +113,7 @@ final class ModPage {
                 tab(tr("community.modpage.hint.reports"), reports, remove, reportDays, refresh(this::loadReports)));
         JButton go = LookUi.primary(new JButton(tr("community.modpage.find")));
         go.addActionListener(e -> whoHints.go());
-        JPanel top = new JPanel(new MigLayout("insets 0, gap 8 0", "[220!][]", ""));
+        JPanel top = new JPanel(Mig.of("insets 0, gap 8 0", "[220!][]", ""));
         top.setOpaque(false);
         top.add(who, "growx, h 34!");
         top.add(go, "h 34!");
@@ -164,7 +164,7 @@ final class ModPage {
         JPanel p = new JPanel(new BorderLayout(0, 8));
         p.setOpaque(false);
         p.setBorder(new EmptyBorder(12, 12, 12, 12));
-        JPanel top = new JPanel(new MigLayout("insets 0, gap 8 0, fillx", "[grow,fill]" + repeat(tools.length), ""));
+        JPanel top = new JPanel(Mig.of("insets 0, gap 8 0, fillx", "[grow,fill]" + repeat(tools.length), ""));
         top.setOpaque(false);
         top.add(KidUi.text(hint, 12.5f, true), "wmin 0");
         for (JComponent c : tools) top.add(c, c instanceof JTextField ? "w 200!, h 34!" : "h 34!");
@@ -274,7 +274,7 @@ final class ModPage {
                 : tr(x.punish.ban() ? "community.modpage.kind.ban" : "community.modpage.kind.mute") + " " + ModTools.until(x.punish.until, x.punish.forever)
                 + (x.punish.by.isEmpty() ? "" : ", " + tr("community.modpage.byWho", x.punish.by)) + (x.punish.reason.isEmpty() ? "" : ": " + x.punish.reason));
         player.add(KidUi.text(String.join("\n", facts), 13f, false));
-        JPanel bs = new JPanel(new MigLayout("insets 0, gap 8 0", "", ""));
+        JPanel bs = new JPanel(Mig.of("insets 0, gap 8 0", "", ""));
         bs.setOpaque(false);
         Runnable again = () -> showPlayer(x.nick);
         if (!x.mod) {
@@ -310,9 +310,9 @@ final class ModPage {
         section(tr("community.modpage.sec.log", x.log.size()));
         for (ModPanel.Entry e : x.log) line(when(e.at) + "  ·  " + e.mod, op(e.op, e.minutes) + (e.text.isEmpty() ? "" : ": " + said(e.op, e.text)), p);
         section(tr("community.modpage.sec.reports", x.reports.size()));
-        for (ModPanel.Report r : x.reports) line(when(r.at) + "  ·  " + where(r.kind) + "  ·  " + r.reporter, r.reason + (r.text.isEmpty() ? "" : "\n«" + r.text + "»"), p);
+        for (ModPanel.Report r : x.reports) line(when(r.at) + "  ·  " + where(r.kind) + "  ·  " + r.reporter, r.reason + (r.text.isEmpty() ? "" : "\n«" + r.text + "»"), r.img, p);
         section(tr("community.modpage.sec.chat", x.chat.size()));
-        for (ModPanel.Line l : x.chat) line(when(l.at) + (l.hidden ? "  ·  " + tr("community.modpage.hidden") : ""), l.text, p);
+        for (ModPanel.Line l : x.chat) line(when(l.at) + (l.hidden ? "  ·  " + tr("community.modpage.hidden") : ""), l.text, l.img, p);
         player.revalidate();
         player.repaint();
     }
@@ -325,13 +325,19 @@ final class ModPage {
     }
 
     private void line(String head, String text, LookTheme.Palette p) {
-        JPanel r = new JPanel(new MigLayout("insets 6 10 6 10, wrap 1, gap 0 2, fillx", "[grow,fill]", ""));
+        line(head, text, "", p);
+    }
+
+    /** {@code img}: картинка з загального чату (модератору сервер віддає і сховану) або порожньо. */
+    private void line(String head, String text, String img, LookTheme.Palette p) {
+        JPanel r = new JPanel(Mig.of("insets 6 10 6 10, wrap 1, gap 0 2, fillx", "[grow,fill]", ""));
         r.setBackground(p.surface2);
         JLabel h = new JLabel(head);
         h.setFont(h.getFont().deriveFont(11.5f));
         h.setForeground(p.text3);
         r.add(h);
-        r.add(KidUi.text(text, 12.5f, false), "wmin 0");
+        if (!text.isEmpty() || img.isEmpty()) r.add(KidUi.text(text, 12.5f, false), "wmin 0");
+        if (!img.isEmpty()) r.add(ChatPics.pic(img), "growx 0");
         player.add(r);
     }
 

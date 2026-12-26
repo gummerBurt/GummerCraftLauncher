@@ -109,6 +109,12 @@ public final class DiscordPresence {
         p.kick();
     }
 
+    /** 25.12.2026: мову лаунчера перемкнули, підписи в Discord теж новою мовою. */
+    public static void refresh() {
+        DiscordPresence p = instance;
+        if (p != null) p.kick();
+    }
+
     /** Перемикач у налаштуваннях. */
     public static void setEnabled(boolean on) {
         DiscordPresence p = instance;

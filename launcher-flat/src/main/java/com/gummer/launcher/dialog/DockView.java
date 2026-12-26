@@ -183,13 +183,22 @@ abstract class DockView extends JPanel {
 
     /** Прокрутка списку, як у чаті: без тла (з 20.12.2026 без місця під язичком, його над панеллю немає). */
     static JScrollPane scroll(JComponent list) {
+        return SmoothWheel.attach(still(list));
+    }
+
+    /** Те саме для довгих сторінок ({@link SmoothWheel#quick}). */
+    static JScrollPane quickScroll(JComponent list) {
+        return SmoothWheel.quick(still(list));
+    }
+
+    private static JScrollPane still(JComponent list) {
         JScrollPane sp = new JScrollPane(list, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         sp.setOpaque(false);
         sp.getViewport().setOpaque(false);
         sp.setBorder(new EmptyBorder(0, 0, 0, 0));
         sp.getVerticalScrollBar().setUnitIncrement(24);
         ChatScroll.wideBar(sp.getVerticalScrollBar());
-        return SmoothWheel.attach(sp);
+        return sp;
     }
 
     /** Порожньо: картинка, текст і одна велика кнопка (або без неї). */

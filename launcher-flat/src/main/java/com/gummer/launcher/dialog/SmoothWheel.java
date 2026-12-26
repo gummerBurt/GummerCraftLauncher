@@ -20,9 +20,13 @@ final class SmoothWheel {
     /** 21.12.2026: рух під кадр монітора замість таймера Swing ({@link Glide}). */
     private final Glide glide;
 
-    private SmoothWheel(JScrollPane sp) {
+    /** Скільки px за рядок коліщатка (рядків на поділку зазвичай три). */
+    private final int line;
+
+    private SmoothWheel(JScrollPane sp, int line, double speed) {
+        this.line = line;
         bar = sp.getVerticalScrollBar();
-        glide = new Glide(sp);
+        glide = new Glide(sp, speed);
         sp.setWheelScrollingEnabled(false);
         sp.addMouseWheelListener(this::wheel);
         bar.addMouseListener(new MouseAdapter() {
@@ -34,7 +38,13 @@ final class SmoothWheel {
     }
 
     static JScrollPane attach(JScrollPane sp) {
-        new SmoothWheel(sp);
+        new SmoothWheel(sp, 28, Glide.W);
+        return sp;
+    }
+
+    /** Довгі сторінки, які гортають: поділка в півтора раза довша і доїжджає майже вдвічі швидше ({@link Glide#QUICK}). */
+    static JScrollPane quick(JScrollPane sp) {
+        new SmoothWheel(sp, 44, Glide.QUICK);
         return sp;
     }
 
@@ -42,7 +52,7 @@ final class SmoothWheel {
         if (e.isControlDown() || !bar.isVisible()) return;
         e.consume();
         double px = e.getScrollType() == MouseWheelEvent.WHEEL_BLOCK_SCROLL ? e.getPreciseWheelRotation() * (bar.getVisibleAmount() - 32)
-                : e.getPreciseWheelRotation() * Math.max(1, e.getScrollAmount()) * 28;
+                : e.getPreciseWheelRotation() * Math.max(1, e.getScrollAmount()) * line;
         glide.by(px); // різко назад: старе не докочується
     }
 

@@ -43,7 +43,7 @@ public final class ChatNotices {
 
     private static void mention(Community.Message m) {
         if (!NotifyPrefs.on(NotifyPrefs.MENTION)) return;
-        final String own = BuildShare.plain(m.text);
+        final String own = ChatPics.said(m);
         com.gummer.launcher.manage.DescTranslate.wrote(m.lang, own);
         com.gummer.launcher.look.Say.once(java.util.Collections.singletonList(own), () -> mention(m, com.gummer.launcher.look.Say.now(own, com.gummer.launcher.manage.DescTranslate.TALK)));
     }

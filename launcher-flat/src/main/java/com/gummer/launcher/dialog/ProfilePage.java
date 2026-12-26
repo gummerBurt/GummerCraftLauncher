@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.account.Friends;
@@ -14,7 +15,6 @@ import com.gummer.launcher.account.Shots;
 import com.gummer.launcher.look.DevicePixels;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -105,15 +105,15 @@ final class ProfilePage extends JPanel {
         rw = two ? Math.min(in - cw - 18, 760) : in;
         ww = cw;
         removeAll();
-        setLayout(new MigLayout("insets 18 " + side + " 16 " + side + ", gap 18 10" + (two ? "" : ", wrap 1"), two ? "[" + cw + "!,fill][" + rw + "!,fill]" : "[" + in + "!,fill]", "[top]"));
+        setLayout(Mig.of("insets 18 " + side + " 16 " + side + ", gap 18 10" + (two ? "" : ", wrap 1"), two ? "[" + cw + "!,fill][" + rw + "!,fill]" : "[" + in + "!,fill]", "[top]"));
         card = new PlayerCard.View(host, Community.known(nick), own, cw);
         Community.Card was = Community.cardNow(nick);
         if (was != null) card.fill(was);
         else if (asked) card.load(); // відповідь пішла в картку попередньої ширини
-        right = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 10", "[" + rw + "!,fill]", ""));
+        right = new JPanel(Mig.of("insets 0, wrap 1, gap 0 10", "[" + rw + "!,fill]", ""));
         right.setOpaque(false);
         if (two) {
-            JPanel left = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 16", "[" + cw + "!,fill]", ""));
+            JPanel left = new JPanel(Mig.of("insets 0, wrap 1, gap 0 16", "[" + cw + "!,fill]", ""));
             left.setOpaque(false);
             left.add(card.root);
             left.add(wallBox);
@@ -442,7 +442,7 @@ final class ProfilePage extends JPanel {
 
     private JPanel form(final Profile.Mine m) {
         JPanel c = section(tr("profile.section.bio"));
-        JPanel two = new JPanel(new MigLayout("insets 0, wrap 2, fillx, gap 8 5", "[0:0:,grow,fill,sg p][0:0:,grow,fill,sg p]", ""));
+        JPanel two = new JPanel(Mig.of("insets 0, wrap 2, fillx, gap 8 5", "[0:0:,grow,fill,sg p][0:0:,grow,fill,sg p]", ""));
         two.setOpaque(false);
         two.add(AccountUi.label(tr("profile.edit.name")));
         two.add(AccountUi.label(tr("profile.edit.place")));
@@ -540,7 +540,7 @@ final class ProfilePage extends JPanel {
         JPanel c = section(tr("profile.section.recent"));
         if (info.recent.isEmpty()) c.add(note(tr(own ? "profile.recent.emptyMine" : "profile.recent.empty")), "wmin 0");
         for (Profile.Recent r : info.recent) {
-            JPanel row = new JPanel(new MigLayout("insets 2 0 2 0, gap 10 0, fillx", "[][0:0:,grow,fill]", "[]0[]"));
+            JPanel row = new JPanel(Mig.of("insets 2 0 2 0, gap 10 0, fillx", "[][0:0:,grow,fill]", "[]0[]"));
             row.setOpaque(false);
             JLabel pic = new JLabel();
             com.skcraft.launcher.Instance local = local(r);
@@ -583,7 +583,7 @@ final class ProfilePage extends JPanel {
             c.add(note(tr("profile.friends.empty")), "wmin 0");
             return c;
         }
-        JPanel grid = new JPanel(new MigLayout("insets 0, wrap " + Math.max(2, (rw - 28 + 5) / 79) + ", gap 5 8", "[74!,center]", ""));
+        JPanel grid = new JPanel(Mig.of("insets 0, wrap " + Math.max(2, (rw - 28 + 5) / 79) + ", gap 5 8", "[74!,center]", ""));
         grid.setOpaque(false);
         final int first = 2 * Math.max(2, (rw - 28 + 5) / 79);
         boolean more = info.friends.size() > first;
@@ -611,7 +611,7 @@ final class ProfilePage extends JPanel {
             return c;
         }
         final int cols = Math.max(1, Math.min(3, (rw - 28 + 8) / (SHOT_MIN + 8))), sw = (rw - 28 - 8 * (cols - 1)) / cols, sh = sw * 9 / 16;
-        JPanel grid = new JPanel(new MigLayout("insets 0, wrap " + cols + ", gap 8 10", "[" + sw + "!]", "[]"));
+        JPanel grid = new JPanel(Mig.of("insets 0, wrap " + cols + ", gap 8 10", "[" + sw + "!]", "[]"));
         grid.setOpaque(false);
         for (int n = 0; n < info.shots.size(); n++) {
             final int at = n;
@@ -627,7 +627,7 @@ final class ProfilePage extends JPanel {
             });
             // 20.12.2026 (гаммер: «лайкати та коментувати скріншоти можна було і прямо в гравця, під кожним скріншотом»):
             // ті самі лайки і коментарі, що в «Скріншотах спільноти»
-            JPanel one = new JPanel(new MigLayout("insets 0, gap 0 2, wrap 1", "[" + sw + "!]", "[" + sh + "!][]"));
+            JPanel one = new JPanel(Mig.of("insets 0, gap 0 2, wrap 1", "[" + sw + "!]", "[" + sh + "!][]"));
             one.setOpaque(false);
             one.add(cell, "w " + sw + "!, h " + sh + "!");
             one.add(shotBar(sid), "w " + sw + "!");
@@ -664,7 +664,7 @@ final class ProfilePage extends JPanel {
 
     /** Серце і коментарі під скріном; клік по коментарях відкриває скрін з коментарями окремим вікном. */
     private JPanel shotBar(final String sid) {
-        JPanel bar = new JPanel(new MigLayout("insets 0, gap 1 0", "[pref!][pref!][pref!]push", "[28!]"));
+        JPanel bar = new JPanel(Mig.of("insets 0, gap 1 0", "[pref!][pref!][pref!]push", "[28!]"));
         bar.setOpaque(false);
         final FeedView.HeartButton heart = new FeedView.HeartButton(Shots.liked(sid), Shots.likes(sid, 0), on -> CommunityDock.background(
                 () -> Shots.like(sid, on), x -> {
@@ -721,7 +721,7 @@ final class ProfilePage extends JPanel {
         JPanel c = section(tr("profile.section.works"));
         if (info.works.isEmpty()) c.add(note(tr(own ? "profile.works.emptyMine" : "profile.works.empty")), "wmin 0");
         for (final Hub.Item i : info.works) {
-            JPanel row = new JPanel(new MigLayout("insets 4 0 4 0, gap 10 0, fillx", "[][0:0:,grow,fill]", "[]0[]"));
+            JPanel row = new JPanel(Mig.of("insets 4 0 4 0, gap 10 0, fillx", "[][0:0:,grow,fill]", "[]0[]"));
             row.setOpaque(false);
             row.add(FunIcon.label(HubView.icon(i.kind), 28), "spany 2, aligny center");
             row.add(DockUi.plain(HubView.name(i), 13.5f, true, LookTheme.palette().accentText), "wrap, wmin 0");
@@ -768,7 +768,7 @@ final class ProfilePage extends JPanel {
             } else {
                 c.add(note(why, ww - 28), "wmin 0, gapbottom 6");
             }
-            posts = new JPanel(new MigLayout("insets 0, wrap 1, fillx, gap 0 6", "[0:0:,grow,fill]", ""));
+            posts = new JPanel(Mig.of("insets 0, wrap 1, fillx, gap 0 6", "[0:0:,grow,fill]", ""));
             posts.setOpaque(false);
             c.add(posts, "wmin 0");
             wallBox.removeAll();
@@ -814,7 +814,7 @@ final class ProfilePage extends JPanel {
         final JPanel row = LookUi.card("insets 8 10 8 10, gap 10 2, fillx", "[][0:0:,grow,fill]", "[]2[]");
         AccountUi.Face face = new AccountUi.Face(new AccountUi.Avatar(p.by.nick, 34, null, false, p.by.uuid, p.by.avatar), () -> host.open(p.by.nick));
         row.add(face, "spany 2, aligny top, " + face.at());
-        JPanel head = new JPanel(new MigLayout("insets 0, gap 8 0", "[][grow]", "[]"));
+        JPanel head = new JPanel(Mig.of("insets 0, gap 8 0", "[][grow]", "[]"));
         head.setOpaque(false);
         JLabel who = DockUi.plain(p.by.nick, 13f, true, ProfileBadges.nickColor(p.by.badges, LookTheme.palette().text));
         who.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -847,7 +847,7 @@ final class ProfilePage extends JPanel {
     private JComponent talk(final Profile.Post p, int w) {
         final boolean may = wallWhy == null;
         if (p.comments.isEmpty() && !may) return null;
-        JPanel c = new JPanel(new MigLayout("insets 0, wrap 1, fillx, gap 0 5", "[0:0:,grow,fill]", ""));
+        JPanel c = new JPanel(Mig.of("insets 0, wrap 1, fillx, gap 0 5", "[0:0:,grow,fill]", ""));
         c.setOpaque(false);
         int from = unfolded.contains(p.wid) ? 0 : Math.max(0, p.comments.size() - SAID);
         if (from > 0) {
@@ -895,11 +895,11 @@ final class ProfilePage extends JPanel {
 
     /** Коментар під записом: кошик (свій, на своїй стіні, модератор) або прапорець для скарги. */
     private JPanel said(final Hub.Comment x, int w) {
-        JPanel r = new JPanel(new MigLayout("insets 0, gap 8 0, fillx", "[][0:0:,grow,fill][pref!]", "[]0[]"));
+        JPanel r = new JPanel(Mig.of("insets 0, gap 8 0, fillx", "[][0:0:,grow,fill][pref!]", "[]0[]"));
         r.setOpaque(false);
         AccountUi.Face face = new AccountUi.Face(new AccountUi.Avatar(x.by.nick, 24, null, false, x.by.uuid, x.by.avatar), () -> host.open(x.by.nick));
         r.add(face, "spany 2, aligny top, gaptop 2, " + face.at());
-        JPanel head = new JPanel(new MigLayout("insets 0, gap 8 0", "[][grow]", "[]"));
+        JPanel head = new JPanel(Mig.of("insets 0, gap 8 0", "[][grow]", "[]"));
         head.setOpaque(false);
         JLabel who = DockUi.plain(x.by.nick, 12.5f, true, ProfileBadges.nickColor(x.by.badges, LookTheme.palette().text));
         click(who, () -> host.open(x.by.nick));

@@ -8,9 +8,9 @@ import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.manage.ModSets;
 import com.gummer.launcher.manage.ModrinthBrowse;
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.swing.SwingHelper;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -64,16 +64,16 @@ final class ModSetsPage extends JPanel {
         this.owner = owner;
         this.instance = instance;
         this.changed = changed;
-        grid = new JPanel(new MigLayout("insets 4 0 0 0, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
+        grid = new JPanel(Mig.of("insets 4 0 0 0, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
         grid.setOpaque(false);
-        JPanel head = new JPanel(new MigLayout("insets 0, gap 14 2, fillx", "[][grow,fill]", "[]0[]"));
+        JPanel head = new JPanel(Mig.of("insets 0, gap 14 2, fillx", "[][grow,fill]", "[]0[]"));
         head.setOpaque(false);
         head.add(FunIcon.label(FunIcon.Kind.BOX, 44), "spany 2, aligny top");
         head.add(LookUi.title(tr("sets.title"), 18f), "wrap");
         head.add(LookUi.body(tr("sets.kid.sub"), true), "wmin 0");
         grid.add(head, "wmin 0");
 
-        JPanel tiles = new JPanel(new MigLayout("insets 0, wrap 3, gap 10 10, fillx",
+        JPanel tiles = new JPanel(Mig.of("insets 0, wrap 3, gap 10 10, fillx",
                 "[grow,fill,sg t][grow,fill,sg t][grow,fill,sg t]", "[fill]"));
         tiles.setOpaque(false);
         if (friend != null) {
@@ -108,7 +108,7 @@ final class ModSetsPage extends JPanel {
             rm.setFocusable(false);
             rm.setToolTipText(tr("sets.friend.removeTip"));
             rm.addActionListener(e -> removeFriendMods());
-            JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[]push", "[30!]"));
+            JPanel row = new JPanel(Mig.of("insets 0, gap 8", "[]push", "[30!]"));
             row.setOpaque(false);
             row.add(rm, "h 30!");
             grid.add(row, "wmin 0");
@@ -123,7 +123,7 @@ final class ModSetsPage extends JPanel {
 
     /** Відкрити набір (замість сітки): «Назад», заголовок з іконкою (якщо є) і вміст. */
     private void open(FunIcon.Kind icon, String title, String text, JComponent body) {
-        JPanel p = new JPanel(new MigLayout("insets 4 0 0 0, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 4 0 0 0, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
         p.setOpaque(false);
         JButton back = KidUi.iconButton(LookUi.secondary(new JButton(tr("sets.kid.back"))), FunIcon.Kind.BACK);
         back.setFocusable(false);
@@ -133,7 +133,7 @@ final class ModSetsPage extends JPanel {
         });
         p.add(back, "h 32!, growx 0");
         if (icon != null) {
-            JPanel head = new JPanel(new MigLayout("insets 0, gap 14 2, fillx", "[][grow,fill]", "[]0[]"));
+            JPanel head = new JPanel(Mig.of("insets 0, gap 14 2, fillx", "[][grow,fill]", "[]0[]"));
             head.setOpaque(false);
             head.add(FunIcon.label(icon, 44), "spany 2, aligny top");
             head.add(LookUi.title(title, 18f), "wrap");
@@ -256,7 +256,7 @@ final class ModSetsPage extends JPanel {
     private final class SetCard extends JPanel {
         final String id;
         final JTextArea status;
-        final JPanel rows = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 2, fillx", "[grow,fill]", ""));
+        final JPanel rows = new JPanel(Mig.of("insets 0, wrap 1, gap 0 2, fillx", "[grow,fill]", ""));
         final JButton install = com.gummer.launcher.look.Loading.autoDots(LookUi.primary(new JButton(tr("sets.install")))); // 14.12.2026
         final JButton remove = LookUi.secondary(new JButton(tr("sets.remove")));
         final Map<String, JCheckBox> boxes = new LinkedHashMap<String, JCheckBox>();
@@ -277,7 +277,7 @@ final class ModSetsPage extends JPanel {
             // 09.12.2026: смужка завантаження, поки набір перевіряється
             c.add(com.gummer.launcher.look.Loading.stripWhile(status, tr("sets.checking")), "h 6!, gaptop 4, hidemode 3");
             c.add(status, "wmin 0, gaptop 2, hidemode 3");
-            JPanel actions = new JPanel(new MigLayout("insets 0, gap 8, hidemode 3", "[][]push", "[32!]"));
+            JPanel actions = new JPanel(Mig.of("insets 0, gap 8, hidemode 3", "[][]push", "[32!]"));
             actions.setOpaque(false);
             install.setEnabled(false);
             install.setFocusable(false);

@@ -4,13 +4,13 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.curseforge.CurseForge;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.skcraft.launcher.swing.SwingHelper;
 import com.skcraft.launcher.util.SharedLocale;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -50,21 +50,24 @@ public final class CurseBlockedDialog {
     private static void show(String packTitle, List<CurseForge.Blocked> files, CountDownLatch closed) {
         Window owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
         final boolean map = files.size() == 1 && files.get(0).map;
+        boolean g = false;
+        for (CurseForge.Blocked b : files) g |= b.gone;
+        final boolean gone = g; // 25.12.2026 (тікет #669)
         final String title = SharedLocale.tr(map ? "curseforge.blocked.titleMap" : "curseforge.blocked.title");
         final JDialog d = new com.gummer.launcher.look.SizedDialog(owner, title, Dialog.ModalityType.APPLICATION_MODAL);
         d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         LookTheme.Palette pal = LookTheme.palette();
-        JPanel root = new JPanel(new MigLayout("insets 18 20 16 20, wrap 1, gap 0 8, fill", "[grow,fill]", "[][][grow,fill][][]"));
+        JPanel root = new JPanel(Mig.of("insets 18 20 16 20, wrap 1, gap 0 8, fill", "[grow,fill]", "[][][grow,fill][][]"));
         root.setBackground(pal.surface);
         root.add(LookUi.title(title, 16f));
-        root.add(LookUi.body(SharedLocale.tr(map ? "curseforge.blocked.hintMap" : "curseforge.blocked.hint", packTitle, files.size()), true), "w 560!, wmin 0");
+        root.add(LookUi.body(SharedLocale.tr(map ? "curseforge.blocked.hintMap" : gone ? "curseforge.blocked.hintGone" : "curseforge.blocked.hint", packTitle, files.size()), true), "w 560!, wmin 0");
 
-        JPanel list = new JPanel(new MigLayout("insets 4, wrap 2, gap 8 6, fillx", "[grow,fill][]", ""));
+        JPanel list = new JPanel(Mig.of("insets 4, wrap 2, gap 8 6, fillx", "[grow,fill][]", ""));
         list.setOpaque(false);
         final List<JLabel> states = new ArrayList<JLabel>();
         final List<JButton> buttons = new ArrayList<JButton>();
         for (CurseForge.Blocked b : files) {
-            JPanel text = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 0, fillx", "[grow,fill]", ""));
+            JPanel text = new JPanel(Mig.of("insets 0, wrap 1, gap 0 0, fillx", "[grow,fill]", ""));
             text.setOpaque(false);
             JLabel name = new JLabel(b.file.title());
             name.setFont(Fonts.derive(name.getFont(), Font.BOLD));
@@ -80,7 +83,7 @@ public final class CurseBlockedDialog {
             state.setForeground(new Color(0x22B35E));
             state.setFont(Fonts.derive(state.getFont(), Font.BOLD));
             state.setVisible(false);
-            JPanel right = new JPanel(new MigLayout("insets 0, gap 0", "[]", "[]"));
+            JPanel right = new JPanel(Mig.of("insets 0, gap 0", "[]", "[]"));
             right.setOpaque(false);
             right.add(open, "h 30!, hidemode 3");
             right.add(state, "hidemode 3");
@@ -102,7 +105,7 @@ public final class CurseBlockedDialog {
         JButton openAll = LookUi.secondary(new JButton(SharedLocale.tr("curseforge.blocked.openAll")));
         JButton skip = LookUi.secondary(new JButton(SharedLocale.tr(map ? "button.cancel" : "curseforge.blocked.skip")));
         JButton folder = LookUi.secondary(new JButton(SharedLocale.tr("curseforge.blocked.folder")));
-        JPanel bottom = new JPanel(new MigLayout("insets 0, gap 8", "[][]push[]", "[34!]"));
+        JPanel bottom = new JPanel(Mig.of("insets 0, gap 8", "[][]push[]", "[34!]"));
         bottom.setOpaque(false);
         if (!map) bottom.add(openAll, "h 34!");
         bottom.add(folder, map ? "h 34!, span 2" : "h 34!");

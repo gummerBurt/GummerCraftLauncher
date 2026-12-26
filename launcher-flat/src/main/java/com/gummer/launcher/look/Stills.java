@@ -87,7 +87,7 @@ public final class Stills {
     private final Ahead ahead;
 
     private Point place() {
-        return SwingUtilities.convertPoint(c, 0, 0, SwingUtilities.getRootPane(c));
+        return Within.point(c, 0, 0, SwingUtilities.getRootPane(c));
     }
 
     private Ahead ahead() {
@@ -224,7 +224,7 @@ public final class Stills {
     public boolean freeze() {
         if (frozen) return true;
         if (LookTheme.LITE || !c.isShowing() || c.getWidth() <= 0 || c.getHeight() <= 0) return false;
-        Point at = SwingUtilities.convertPoint(c, 0, 0, SwingUtilities.getRootPane(c));
+        Point at = Within.point(c, 0, 0, SwingUtilities.getRootPane(c));
         Still now = new Still();
         boolean ok;
         if (on && !holding) { // посеред переходу: те, що зараз на екрані
@@ -409,7 +409,7 @@ public final class Stills {
 
     private boolean takeBoth() {
         long t0 = System.nanoTime();
-        Point at = SwingUtilities.convertPoint(c, 0, 0, SwingUtilities.getRootPane(c));
+        Point at = Within.point(c, 0, 0, SwingUtilities.getRootPane(c));
         boolean ok, given = holding && ahead.give(a);
         taking = true;
         try {
@@ -483,7 +483,7 @@ public final class Stills {
         if (PROBE && on && !swap && b.ready() && f > 0.35f && !probed) {
             probed = true;
             log.info("Stills probe " + c.getClass().getSimpleName() + " at " + f + ": "
-                    + Still.compare(c, SwingUtilities.convertPoint(c, 0, 0, SwingUtilities.getRootPane(c)), real, g -> frame(() -> paint(g)), live) + ", live " + live.size());
+                    + Still.compare(c, Within.point(c, 0, 0, SwingUtilities.getRootPane(c)), real, g -> frame(() -> paint(g)), live) + ", live " + live.size());
         }
     }
 
@@ -508,7 +508,7 @@ public final class Stills {
         flush();
         if (stale) return;
         live(r);
-        Point at = SwingUtilities.convertPoint(c, 0, 0, SwingUtilities.getRootPane(c));
+        Point at = Within.point(c, 0, 0, SwingUtilities.getRootPane(c));
         taking = true;
         try {
             for (Rectangle k : live) if (!a.patch(c, at, real, k)) stale = true;
@@ -540,7 +540,7 @@ public final class Stills {
             double[] f = Still.fractionOf(g);
             if (f != null) {
                 liveFrac = f;
-                liveAt = SwingUtilities.convertPoint(c, 0, 0, SwingUtilities.getRootPane(c));
+                liveAt = Within.point(c, 0, 0, SwingUtilities.getRootPane(c));
             }
         }
         if (taking || aside > 0) return false;

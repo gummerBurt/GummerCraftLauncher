@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Cosmetics;
 import com.gummer.launcher.account.ServerAccount;
@@ -12,7 +13,6 @@ import com.gummer.launcher.look.Fireworks;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.look.Pacer;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -56,14 +56,15 @@ final class XmasGift extends JComponent {
     }
 
     /**
-     * Свято: з 24 грудня до 21:00 27 грудня за Києвом. 24.12.2026 (гаммер: «Відкриємо це діло вже сьогодні і на 3 дні, до
-     * вечора 27 грудня»). Ті самі межі на сервері: {@code LC_XMAS_FROM}, {@code LC_XMAS_TO}.
+     * Свято: з 24 грудня до кінця 3 січня за Києвом. 26.12.2026 (гаммер: «Потримай ялинку до числа 3 січня, щоб через
+     * свята вона там була. І подарунки тим хто ще не отримав нехай роздає»); спершу було до 21:00 27 грудня. Ті самі
+     * межі на сервері: {@code LC_XMAS_FROM}, {@code LC_XMAS_TO}.
      */
     static boolean season(long ms) {
         Calendar c = Calendar.getInstance(TimeZone.getTimeZone("Europe/Kyiv".equals(TimeZone.getTimeZone("Europe/Kyiv").getID()) ? "Europe/Kyiv" : "Europe/Kiev"));
         c.setTimeInMillis(ms);
         int d = c.get(Calendar.DAY_OF_MONTH);
-        return c.get(Calendar.MONTH) == Calendar.DECEMBER && d >= 24 && (d < 27 || d == 27 && c.get(Calendar.HOUR_OF_DAY) < 21);
+        return c.get(Calendar.MONTH) == Calendar.DECEMBER && d >= 24 || c.get(Calendar.MONTH) == Calendar.JANUARY && d <= 3;
     }
 
     /** Лаунчер прикрашено: від початку свята до закриття лаунчера, щоб нічого не зникало на очах. */
@@ -291,11 +292,12 @@ final class XmasGift extends JComponent {
         }
         int lw = lp.getWidth(), lh = lp.getHeight();
         Component area = anchor;
-        while (area.getParent() != null && area.getParent() != lp && area.getWidth() < lw * .45) area = area.getParent();
+        while (area.getParent() != null && area.getParent() != lp && area.getWidth() < lw * .5) area = area.getParent();
         Rectangle in = SwingUtilities.convertRectangle(area.getParent(), area.getBounds(), lp);
         int from = Math.max(0, in.x), to = Math.min(in.x + in.width, SwingUtilities.convertPoint(anchor, anchor.getWidth(), 0, lp).x + 12);
         double big = Math.min(1, lh / 800.0);
         int[] gap = gap(lp, from, to, (int) (lh - 96 * big));
+        if (gap != null && anchor instanceof AbstractButton && gap[1] - gap[0] < 118) gap = null; // вужче за ялинку: лягла б на кнопки
         // місця немає зовсім («Бібліотека»: внизу полиця збірок): правий край
         k = gap == null ? Math.min(big, .72) : Math.max(.72, Math.min(big, (gap[1] - gap[0] - 10) / (double) W));
         int w = (int) Math.round(W * k), h = (int) Math.round(H * k) + TAG, tag = tagWidth() + 4;
@@ -303,7 +305,9 @@ final class XmasGift extends JComponent {
         int x = Math.max(from, (gap == null ? to : gap[1] - 5) - w), wide = Math.max(w, tag);
         shift = Math.max(0, Math.min(wide - w, (wide - w) / 2));
         if (x - shift + wide > to) shift = x + wide - to;
-        Rectangle r = new Rectangle(x - shift, lh - h, wide, h);
+        // 26.12.2026 (#690): унизу все зайнято кнопками: ялинка стає на кнопку запуску зверху, а не перед нею
+        int floor = gap == null && anchor instanceof AbstractButton ? SwingUtilities.convertPoint(anchor, 0, 0, lp).y + 4 : lh;
+        Rectangle r = new Rectangle(x - shift, floor - h, wide, h);
         if (!r.equals(getBounds())) setBounds(r);
         Rectangle s = new Rectangle(0, lh - GROUND, lw, GROUND);
         if (!s.equals(ground.getBounds())) ground.setBounds(s);
@@ -346,6 +350,10 @@ final class XmasGift extends JComponent {
             if (!x.isVisible() || x instanceof Box.Filler) continue;
             Rectangle r = SwingUtilities.convertRectangle(c, x.getBounds(), lp);
             if (!r.intersects(band)) continue;
+            if (x instanceof JComboBox) { // 26.12.2026 (#690): всередині лише стрілка, і ялинка ставала на список версій
+                out.add(new int[]{r.x, r.x + r.width, 1});
+                continue;
+            }
             if (!(x instanceof AbstractButton) && x instanceof Container && ((Container) x).getComponentCount() > 0) {
                 taken((Container) x, lp, band, out);
                 continue;
@@ -476,7 +484,7 @@ final class XmasGift extends JComponent {
         final JDialog d = DockUi.dialog(owner, tr("xmas.title"), true);
         final Stage stage = new Stage(me == null ? "" : me.nick);
         final CardLayout cards = new CardLayout();
-        final JPanel text = new JPanel(cards), root = new JPanel(new MigLayout("insets 16 18 16 18, wrap 1, gap 0 12", "[" + SW + "!,fill]", ""));
+        final JPanel text = new JPanel(cards), root = new JPanel(Mig.of("insets 16 18 16 18, wrap 1, gap 0 12", "[" + SW + "!,fill]", ""));
         text.setOpaque(false);
 
         // до відкриття
@@ -533,7 +541,7 @@ final class XmasGift extends JComponent {
     }
 
     private static JPanel page(String title, String say) {
-        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 8, fill", "[grow,center]", "push[]" + "[]push[]"));
+        JPanel p = new JPanel(Mig.of("insets 0, wrap 1, gap 0 8, fill", "[grow,center]", "push[]" + "[]push[]"));
         p.setOpaque(false);
         p.add(title(title));
         p.add(center(say, SW - 40));
@@ -607,7 +615,7 @@ final class XmasGift extends JComponent {
                 CommunityDock.toastError(ex);
             });
         });
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 10 0", "", "[40!,fill]"));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 10 0", "", "[40!,fill]"));
         row.setOpaque(false);
         row.add(ok, "wmin 120");
         row.add(wear, "wmin 160");

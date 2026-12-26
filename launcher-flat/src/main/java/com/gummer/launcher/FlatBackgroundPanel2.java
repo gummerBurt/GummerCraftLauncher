@@ -817,7 +817,7 @@ public class FlatBackgroundPanel2 extends JPanel {
                 Rectangle l = logoRect(sceneRect(), current);
                 if (l == null) return null;
                 l = com.gummer.launcher.look.UiPlace.turned(l, current.logoAngle(), l.getCenterX(), l.getCenterY());
-                return SwingUtilities.convertRectangle(FlatBackgroundPanel2.this, l, in);
+                return com.gummer.launcher.look.Within.rect(FlatBackgroundPanel2.this, l, in);
             }
 
             @Override

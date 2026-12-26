@@ -31,7 +31,11 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
 @Log
 public class FancyLauncher {
 
-    public static void main(final String[] args) {
+    public static void main(final String[] all) {
+        // 26.12.2026: «Відкрити в ГК лаунчері» на сайті: лаунчер вже працює, то посилання бере він
+        final String[] args = com.gummer.launcher.util.OpenLink.without(all);
+        final String link = com.gummer.launcher.util.OpenLink.of(all);
+        if (link != null && com.gummer.launcher.util.OpenLink.handOver(baseDirFromArgs(args), link)) System.exit(0);
         // ПЕРШИМ ділом, до будь-якого класу FlatLaf: на Windows FlatLaf вантажить свою DLL уже при першому зверненні до
         // com.formdev.flatlaf.util.SystemInfo, тож flatlaf.nativeLibraryPath має бути виставлений раніше (інакше DLL іде в %TEMP%).
         useNativesFromLauncherDir(args);
@@ -115,6 +119,7 @@ public class FancyLauncher {
                     // 18.12.2026: згадки і відповіді в загальному чаті (картка або сповіщення Windows)
                     com.gummer.launcher.dialog.ChatNotices.start();
                     com.gummer.launcher.dialog.GameSupportWatch.start(launcher);
+                    com.gummer.launcher.dialog.HostTalk.start(launcher); // 25.12.2026: розмова з підтримкою ГК хоста
                     // і класи вікна «Акаунт ГК» у фоні через 3 с після старту: перше відкриття на ~130 мс швидше (проба 29.11)
                     Thread warm = new Thread(() -> {
                         try {
@@ -368,6 +373,11 @@ public class FancyLauncher {
 
     /** Закрити поточне головне вікно і відкрити нове (після зміни вигляду в налаштуваннях). */
     public static void reopenLauncherWindow(Launcher launcher, Window current) {
+        reopenLauncherWindow(launcher, current, null);
+    }
+
+    /** {@code after} отримує нове вікно, коли воно вже на екрані, а старе закрито. */
+    public static void reopenLauncherWindow(Launcher launcher, Window current, java.util.function.Consumer<Window> after) {
         SwingUtilities.invokeLater(() -> {
             quickReopen = true; // нове вікно візьме вже завантажений список збірок (див. takeQuickReopen)
             reopenFrom = current;
@@ -387,6 +397,7 @@ public class FancyLauncher {
                 if (current != null) current.dispose(); // старе закриваємо після показу нового: без миготіння
                 next.toFront();
                 next.requestFocus();
+                if (after != null) after.accept(next);
             });
             show.setRepeats(false);
             show.start();
@@ -431,7 +442,7 @@ public class FancyLauncher {
                 if (!owner.isShowing()) return;
                 com.gummer.launcher.dialog.ConfigurationDialogFlat d =
                         new com.gummer.launcher.dialog.ConfigurationDialogFlat(owner, launcher, (JFrame) owner);
-                d.pack();
+                d.prewarmSheets();
                 d.dispose();
             } catch (Throwable ex) {
                 log.log(Level.FINE, "Options prewarm failed", ex);

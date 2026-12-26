@@ -1,0 +1,171 @@
+/*
+ * Copyright (C) 2021-2026 GummerCraft <http://gummercraft.fun>
+ */
+
+package com.gummer.launcher.dialog;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.gummer.launcher.support.SupportMessage;
+import org.junit.Test;
+
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Properties;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+/** 25.12.2026: «Мій сервер» у лаунчері: які збірки підходять серверу, адреси запитів, розмова з підтримкою і тексти. */
+public class HostWindowTest {
+
+    private static JsonNode json(String s) throws Exception {
+        return new ObjectMapper().readTree(s.replace('\'', '"'));
+    }
+
+    @Test
+    public void moddedServerNeedsItsLoader() {
+        assertTrue(HostWindow.fits("fabric", false, "Fabric"));
+        assertFalse(HostWindow.fits("fabric", false, "Forge"));
+        assertFalse("vanilla cannot join a modded server", HostWindow.fits("forge", true, "Forge"));
+        assertTrue(HostWindow.fits("mohist", false, "Forge"));
+        assertTrue(HostWindow.fits("youer", false, "NeoForge"));
+        assertFalse(HostWindow.fits("youer", false, "Forge"));
+        assertTrue(HostWindow.fits("arclight-neoforge", false, "NeoForge"));
+        assertFalse("neoforge is not forge", HostWindow.fits("neoforge", false, "Forge"));
+    }
+
+    @Test
+    public void pluginServerTakesAnyBuild() {
+        assertTrue(HostWindow.fits("paper", true, "Vanilla"));
+        assertTrue(HostWindow.fits("paper", false, "Fabric"));
+        assertTrue(HostWindow.fits("vanilla", false, "Forge"));
+    }
+
+    @Test
+    public void addressesOfRequests() {
+        assertEquals("/api/servers/a1/players", HostWindow.url("a1", "players"));
+        assertEquals("/api/servers/a1/addons?type=mod", HostWindow.url("a1", "addons:mod"));
+        assertEquals("/api/servers/a1/addons/picks?type=plugin", HostWindow.url("a1", "picks:plugin"));
+        assertEquals("/api/servers/a1/addons/search?type=mod&q=a%3Ab", HostWindow.url("a1", "search:type=mod&q=a%3Ab"));
+    }
+
+    /** «Класична панель» відкриває Pterodactyl за посиланням сервісу, а не сторінку сайту. */
+    @Test
+    public void classicPanelIsTheAddressOfTheService() throws Exception {
+        assertEquals("https://host-panel.gummercraft.fun/gc-enter?t=a.b", HostWindow.classicUrl(json("{'url':'https://host-panel.gummercraft.fun/gc-enter?t=a.b'}")));
+        for (String bad : new String[]{"{}", "{'url':'http://host-panel.gummercraft.fun'}", "{'url':'file:///C:/a.exe'}"}) {
+            try {
+                HostWindow.classicUrl(json(bad));
+            } catch (java.io.IOException expected) {
+                continue; // без адреси браузер не відкривається
+            }
+            org.junit.Assert.fail(bad);
+        }
+    }
+
+    @Test
+    public void gameVersions() {
+        assertTrue(HostPages.older("1.21.9", "1.21.10"));
+        assertTrue(HostPages.older("1.21.11", "26.1"));
+        assertFalse(HostPages.older("26.4.1", "26.4.1"));
+        assertFalse(HostPages.older("1.21", "1.21.0"));
+        assertFalse("snapshot does not break it", HostPages.older("26w14a", "26w14a"));
+    }
+
+    @Test
+    public void wordsOfTheService() throws Exception {
+        assertEquals("Create і 3 інші", HostPages.filled("{0} і {1} інші", json("['Create', 3]")));
+        assertEquals("без слів", HostPages.filled("без слів", json("null")));
+    }
+
+    @Test
+    public void pageOfAnAddon() throws Exception {
+        assertEquals("https://modrinth.com/project/create", HostPages.page(json("{'source':'modrinth','project':'create'}")));
+        assertEquals("https://hangar.papermc.io/EssentialsX/Essentials", HostPages.page(json("{'source':'hangar','project':'EssentialsX/Essentials'}")));
+        assertNull(HostPages.page(json("{'source':'modrinth','project':'../../evil?x'}")));
+        assertNull(HostPages.page(json("{'source':'file','project':'create'}")));
+    }
+
+    @Test
+    public void talkWithSupport() throws Exception {
+        List<SupportMessage> l = HostTalk.read(json("{'talk':true,'unread':1,'items':[{'id':7,'type':0,'text':'Привіт','at':100,'who':'','files':[]},"
+                + "{'id':8,'type':1,'text':null,'at':200,'who':'Гаммер','files':['https://support.gummercraft.fun/a.png']}]}"));
+        assertEquals(2, l.size());
+        assertEquals("Привіт", l.get(0).content);
+        assertEquals("seconds from the service, milliseconds here", 100000L, l.get(0).createdAt);
+        assertEquals(1, l.get(1).messageType);
+        assertEquals("", l.get(1).content);
+        assertEquals(1, l.get(1).attachments.size());
+        assertTrue("no talk yet", HostTalk.read(json("{'talk':false,'items':[]}")).isEmpty());
+    }
+
+    /** Кнопки описує сервіс (ui.json, buttons): лаунчер показує їх за тими самими умовами, що і сайт. */
+    @Test
+    public void buttonsComeFromTheService() throws Exception {
+        JsonNode on = json("{'state':'running','asleep':false,'types':['plugin']}"), off = json("{'state':'offline','asleep':true,'types':['mod']}");
+        JsonNode ui = json("{'open':true,'support':'','gate':null}");
+        JsonNode stop = json("{'id':'stop','at':'state','state':['running'],'do':'power:stop'}");
+        assertTrue(HostHome.shown(stop, "state", on, ui, false));
+        assertFalse(HostHome.shown(stop, "state", off, ui, false));
+        assertFalse("other place", HostHome.shown(stop, "nav", on, ui, false));
+        assertFalse(HostHome.shown(json("{'at':'state','only':'site'}"), "state", on, ui, true));
+        assertTrue(HostHome.shown(json("{'at':'state','only':'launcher'}"), "state", on, ui, true));
+        assertTrue(HostHome.shown(json("{'at':'state','asleep':true}"), "state", off, ui, false));
+        assertFalse(HostHome.shown(json("{'at':'state','asleep':true}"), "state", on, ui, false));
+        assertTrue(HostHome.shown(json("{'at':'state','type':'mod'}"), "state", off, ui, false));
+        assertFalse(HostHome.shown(json("{'at':'state','type':'mod'}"), "state", on, ui, false));
+        assertFalse(HostHome.shown(json("{'at':'state','staff':true}"), "state", on, ui, false));
+        assertTrue(HostHome.shown(json("{'at':'state','needs':'open'}"), "state", on, ui, false));
+        assertFalse(HostHome.shown(json("{'at':'state','needs':'gate'}"), "state", on, ui, false));
+        assertFalse(HostHome.shown(json("{'at':'state','needs':'nothing'}"), "state", on, ui, false));
+    }
+
+    @Test
+    public void ukrainianCounts() throws Exception {
+        JsonNode f = json("['гравець','гравці','гравців']");
+        assertEquals("1 гравець", HostHome.count(1, f));
+        assertEquals("3 гравці", HostHome.count(3, f));
+        assertEquals("11 гравців", HostHome.count(11, f));
+        assertEquals("22 гравці", HostHome.count(22, f));
+        assertEquals("112 гравців", HostHome.count(112, f));
+    }
+
+    /** Обличчя за ніком таке саме, як на сайті: числа взято з art.js у браузері. */
+    @Test
+    public void faceIsTheSameAsOnTheSite() {
+        HostSkin.Face a = new HostSkin.Face("Notch", 8), b = new HostSkin.Face("notch", 8);
+        assertEquals(a.skin, b.skin);
+        assertEquals(a.wear, b.wear);
+        assertEquals(new java.awt.Color(0xE5B088), a.skin);
+    }
+
+    @Test
+    public void bothLanguagesHaveTheSameWords() throws Exception {
+        Properties uk = lang("uk_ua"), en = lang("en_us");
+        int n = 0;
+        for (String k : uk.stringPropertyNames()) {
+            if (!k.startsWith("host.") && !k.startsWith("community.sec.server")) continue;
+            n++;
+            assertTrue("en: " + k, en.containsKey(k));
+            for (int i = 0; i < 4; i++) {
+                String a = "{" + i + "}";
+                assertEquals(k + " " + a, uk.getProperty(k).contains(a), en.getProperty(k).contains(a));
+            }
+        }
+        for (String k : en.stringPropertyNames()) if (k.startsWith("host.")) assertTrue("uk: " + k, uk.containsKey(k));
+        assertTrue(n > 150);
+    }
+
+    private static Properties lang(String id) throws Exception {
+        Properties p = new Properties();
+        try (InputStream in = HostWindow.class.getResourceAsStream("/com/gummer/launcher/lang/Launcher_" + id + ".properties")) {
+            p.load(new InputStreamReader(in, StandardCharsets.UTF_8));
+        }
+        return p;
+    }
+}

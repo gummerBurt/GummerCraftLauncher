@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.look;
 
+import com.gummer.launcher.swing.Mig;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
@@ -375,7 +376,7 @@ public final class Loading {
      * 8 px), і напис під нею. Ставиться замість напису «Завантажую...» там, де дані йдуть з мережі чи диска.
      */
     public static JPanel busy(String text) {
-        JPanel p = new JPanel(new net.miginfocom.swing.MigLayout("insets 6 0 6 0, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 6 0 6 0, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
         p.setOpaque(false);
         p.add(strip(), "h 8!");
         if (text != null && !text.isEmpty()) {

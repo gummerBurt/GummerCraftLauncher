@@ -7,6 +7,7 @@
 
 package com.skcraft.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.skcraft.concurrency.ObservableFuture;
 import com.skcraft.launcher.Instance;
@@ -21,7 +22,6 @@ import com.skcraft.launcher.util.SwingExecutor;
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.extern.java.Log;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import javax.swing.event.TableModelEvent;
@@ -88,7 +88,7 @@ public class LauncherFrame extends JFrame {
     //private void initComponents() {
     private void initComponents() {
         JPanel container = createContainerPanel();
-        container.setLayout(new MigLayout("fill, insets dialog", "[][]push[][]", "[grow][]"));
+        container.setLayout(Mig.of("fill, insets dialog", "[][]push[][]", "[grow][]"));
 
         webView = createNewsPanel();
         splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, instanceScroll, webView);

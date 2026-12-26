@@ -58,7 +58,9 @@ public final class ModPages {
             } catch (Exception e) {
                 continue;
             }
-            String known = known(h);
+            // 25.12.2026: своя збірка мода (OwnMods): на сайтах її немає, але це не «невідомий мод» у збірці від друга
+            String known = OwnMods.page(h);
+            if (known == null) known = known(h);
             if (known == null) todo.put(h, f);
             else if (!known.isEmpty()) out.put(f, known);
         }

@@ -273,7 +273,13 @@ public final class UiLayout {
 
     /** Ім'я своєї картинки в теці картинок: лише літери, цифри, «_.-», без крапки спереду (без шляхів і ../). */
     public static boolean imageName(String file) {
-        return file != null && file.matches("[A-Za-z0-9_.-]{1,80}") && !file.startsWith(".");
+        // 25.12.2026: без регулярного виразу, бо питають на кожне малювання зміненої кнопки
+        if (file == null || file.isEmpty() || file.length() > 80 || file.charAt(0) == '.') return false;
+        for (int i = 0; i < file.length(); i++) {
+            char c = file.charAt(i);
+            if (!(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-')) return false;
+        }
+        return true;
     }
 
     /**

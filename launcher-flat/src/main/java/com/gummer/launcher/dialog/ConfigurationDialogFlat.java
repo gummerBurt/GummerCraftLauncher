@@ -4,13 +4,13 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.formdev.flatlaf.util.SystemInfo;
 import com.gummer.launcher.i18n.I18n;
 import com.gummer.launcher.i18n.Lang;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
-import net.miginfocom.swing.MigLayout;
 import com.gummer.launcher.popup.Notification;
 import com.gummer.launcher.shared.BootstrapConfig;
 import com.gummer.launcher.swing.SwingExtras;
@@ -192,12 +192,20 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
         initialMaxMemory = config.getMaxMemory();
     }
 
+    private Runnable allSheets;
+
+    /** 25.12.2026: прогрів після старту розкладає і сторінки, яких гравець ще не бачив (перше відкриття кожної без затупу). */
+    public void prewarmSheets() {
+        allSheets.run();
+        pack();
+    }
+
     /** 22.11.2026: пам'ять до відкриття вікна; змінена гравцем стає точною для всіх збірок (Configuration.memoryChosen). */
     private int initialMaxMemory;
 
     /** 24.12.2026: «Зняти різдвяні прикраси»; без ялинки в куточку невідкритий подарунок чекає тут. */
     private JComponent xmasRow() {
-        JPanel all = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 6, fillx, hidemode 3", "[0:0:,grow,fill]", ""));
+        JPanel all = new JPanel(Mig.of("insets 0, wrap 1, gap 0 6, fillx, hidemode 3", "[0:0:,grow,fill]", ""));
         all.setOpaque(false);
         final JCheckBox plain = new JCheckBox();
         plain.setSelected(XmasGift.plain());
@@ -294,7 +302,7 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
         java.add(memCard);
 
         JPanel jvmCard = section(SharedLocale.tr("settings.java.title"), SharedLocale.tr("settings.java.desc"));
-        JPanel jvmGrid = new JPanel(new MigLayout("insets 0, gap 12 8, fillx", "[][grow,fill]", ""));
+        JPanel jvmGrid = new JPanel(Mig.of("insets 0, gap 12 8, fillx", "[][grow,fill]", ""));
         jvmGrid.setOpaque(false);
         jvmGrid.add(label(SharedLocale.tr("settings.java.runtime")));
         jvmGrid.add(jvmRuntime, "wmin 0, wrap");
@@ -335,11 +343,24 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
         gameKeyText.putClientProperty("JTextField.placeholderText", SharedLocale.tr("options.devBetaPlaceholder"));
         betaCard.add(gameKeyText, "gaptop 6, h 32!, wmin 0");
         adv.add(betaCard);
+        // 26.12.2026 (гаммер: «поки не хочу аби цей розділ хтось бачив»): без доступу картку відкривають п'ять кліків
+        // по номеру версії нижче
+        final JPanel hostCard = createHostCard();
+        hostCard.setVisible(com.gummer.launcher.manage.ServerMaker.open());
+        adv.add(hostCard, "hidemode 3");
 
         JPanel aboutCard = section(SharedLocale.tr("settings.about.title"), null);
-        JPanel about = new JPanel(new MigLayout("insets 0, gap 16 4, fillx", "[][grow,fill]", ""));
+        JPanel about = new JPanel(Mig.of("insets 0, gap 16 4, fillx", "[][grow,fill]", ""));
         about.setOpaque(false);
         aboutRow(about, SharedLocale.tr("options.buidinfo.version"), launcherProps.getProperty("version", "N/A"));
+        about.getComponent(1).addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() < 5 || hostCard.isVisible()) return;
+                hostCard.setVisible(true);
+                adv.revalidate();
+            }
+        });
         aboutRow(about, SharedLocale.tr("options.buidinfo.commit"), launcherProps.getProperty("commit", "N/A"));
         aboutRow(about, SharedLocale.tr("options.buidinfo.branch"), launcherProps.getProperty("branch", "N/A"));
         aboutRow(about, SharedLocale.tr("options.buidinfo.pipeline"), launcherProps.getProperty("pipelineId", "N/A"));
@@ -355,25 +376,31 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
         final CardLayout pages = new CardLayout();
         final JPanel pageHost = new JPanel(pages);
         pageHost.setOpaque(false);
-        pageHost.add(scroll(general), "0");
-        pageHost.add(scroll(java), "1");
-        pageHost.add(scroll(notify), "2");
-        pageHost.add(scroll(createPrivacyPage()), "3");
-        pageHost.add(scroll(adv), "4");
+        // 25.12.2026 (замір: вікно відкривалось 134-250 мс одним шматком): CardLayout рахував розкладку всіх п'яти сторінок,
+        // хоч видно одну. Тепер сторінка стає у вікно, коли її відкрили вперше
+        final JPanel[] sheets = {general, java, notify, createPrivacyPage(), adv};
+        final JScrollPane[] made = new JScrollPane[sheets.length];
+        final java.util.function.IntFunction<JScrollPane> sheet = i -> {
+            if (made[i] == null) pageHost.add(made[i] = scroll(sheets[i]), String.valueOf(i));
+            return made[i];
+        };
+        allSheets = () -> {
+            for (int i = 0; i < sheets.length; i++) sheet.apply(i);
+        };
         LookUi.Nav nav = new LookUi.Nav(new String[]{SharedLocale.tr("settings.nav.general"),
                 SharedLocale.tr("settings.nav.java"), SharedLocale.tr("settings.nav.notify"), SharedLocale.tr("settings.nav.privacy"),
                 SharedLocale.tr("settings.nav.advanced")},
                 i -> {
+                    JScrollPane shown = sheet.apply(i);
                     pages.show(pageHost, String.valueOf(i));
                     // 19.11.2026: прихована сторінка рахувала висоту текстів з нульовою шириною (порожнє місце під
-                    // списком Java); після показу розкласти її ще раз
-                    Component shown = pageHost.getComponent(i);
-                    if (shown instanceof JScrollPane) InstanceManageDialog.relayoutLater(((JScrollPane) shown).getViewport().getView());
+                    // списком Java); після показу розкласти її ще раз. 25.12.2026: до малювання, без кадру з чужими висотами
+                    InstanceManageDialog.settleNow(shown);
                 });
 
-        JPanel body = new JPanel(new MigLayout("insets 14 14 0 14, gap 14 0, fill", "[170!][grow,fill]", "[grow,fill]"));
+        JPanel body = new JPanel(Mig.of("insets 14 14 0 14, gap 14 0, fill", "[170!][grow,fill]", "[grow,fill]"));
         body.setOpaque(false);
-        JPanel navCol = new JPanel(new MigLayout("insets 0, wrap 1, fillx", "[grow,fill]", "[]push[]"));
+        JPanel navCol = new JPanel(Mig.of("insets 0, wrap 1, fillx", "[grow,fill]", "[]push[]"));
         navCol.setOpaque(false);
         navCol.add(nav, "growx");
         JLabel version = new JLabel(launcher.getVersion());
@@ -389,7 +416,7 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
         cancelButton.putClientProperty("FlatLaf.styleClass", null);
         LookUi.primary(okButton);
         LookUi.secondary(cancelButton);
-        buttonsPanel.setLayout(new MigLayout("insets 12 16 14 16, gap 8", "push[][]", "[34!]"));
+        buttonsPanel.setLayout(Mig.of("insets 12 16 14 16, gap 8", "push[][]", "[34!]"));
         buttonsPanel.setOpaque(false);
         buttonsPanel.add(cancelButton, "w 120!");
         buttonsPanel.add(okButton, "w 140!");
@@ -533,7 +560,7 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
         overlayCheck.addActionListener(e -> pick.setEnabled(overlayCheck.isSelected()));
         pick.setEnabled(overlayCheck.isSelected());
         done.run();
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 8 0", "[][][]", ""));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 8 0", "[][][]", ""));
         row.setOpaque(false);
         row.add(label(SharedLocale.tr("settings.overlay.key")));
         row.add(pick, "h 30!, wmin 150");
@@ -588,7 +615,7 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
         card.add(offNote, "gaptop 2, wmin 0, hidemode 3");
         javaAutoUpdateCheck.addItemListener(e -> offNote.setVisible(!javaAutoUpdateCheck.isSelected()));
         SwingUtilities.invokeLater(() -> offNote.setVisible(!javaAutoUpdateCheck.isSelected()));
-        final JPanel rows = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
+        final JPanel rows = new JPanel(Mig.of("insets 0, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
         rows.setOpaque(false);
         card.add(rows, "gaptop 10, wmin 0");
         reloadJavaRows(rows);
@@ -620,7 +647,7 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
     }
 
     private JPanel javaRow(final JPanel rows, final com.gummer.launcher.util.JavaUpdates.Entry e) {
-        JPanel r = new JPanel(new MigLayout("insets 0, gap 8 2, fillx", "[grow,fill][][]", "[][]"));
+        JPanel r = new JPanel(Mig.of("insets 0, gap 8 2, fillx", "[grow,fill][][]", "[][]"));
         r.setOpaque(false);
         String title = e.isLauncher() ? SharedLocale.tr("settings.javaUpd.launcher")
                 : SharedLocale.tr("settings.javaUpd.game", e.component);
@@ -755,7 +782,7 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
             c.setEnabled(false);
             acc.add(c, "gaptop 6, wmin 0");
         }
-        JPanel wallRow = new JPanel(new MigLayout("insets 0, gap 8 0", "[][]", ""));
+        JPanel wallRow = new JPanel(Mig.of("insets 0, gap 8 0", "[][]", ""));
         wallRow.setOpaque(false);
         wallRow.add(label(SharedLocale.tr("settings.privacy.wall")));
         wall.setEnabled(false);
@@ -766,7 +793,7 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
         final JComboBox<String> soc = new JComboBox<String>();
         for (String w : socs) soc.addItem(SharedLocale.tr("settings.privacy.soc." + w));
         // 23.12.2026: довгий варіант («YouTube та Twitch бачать усі, ...») поруч з підписом вилазив за картку, тож список під підписом
-        JPanel socRow = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 6", "[]", ""));
+        JPanel socRow = new JPanel(Mig.of("insets 0, wrap 1, gap 0 6", "[]", ""));
         socRow.setOpaque(false);
         socRow.add(label(SharedLocale.tr("settings.privacy.soc")));
         soc.setEnabled(false);
@@ -837,7 +864,7 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
 
     /** Сторінка розділу: картки одна під одною. */
     private static JPanel page() {
-        JPanel p = new JPanel(new MigLayout("insets 0 0 14 4, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 0 0 14 4, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
         p.setOpaque(false);
         return p;
     }
@@ -900,7 +927,7 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
         JPanel c = section(SharedLocale.tr("settings.danger.title"), SharedLocale.tr("settings.danger.desc"));
         JButton builds = LookUi.danger(new JButton(SharedLocale.tr("settings.danger.builds")));
         JButton all = LookUi.danger(new JButton(SharedLocale.tr("settings.danger.all")));
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 8 8", "", ""));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 8 8", "", ""));
         row.setOpaque(false);
         row.add(builds);
         row.add(all);
@@ -962,6 +989,52 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
                 if (p != null) p.startEdit();
             });
         });
+        c.add(go, "growx 0, gaptop 8");
+        return c;
+    }
+
+    /** 25.12.2026 (гаммер: «Вставляй в лаунчер сторінку гк хоста, але поки лише з доступом за ключем»): ключ перевіряє сервіс, у лаунчері його немає. */
+    private JPanel createHostCard() {
+        final JPanel c = section(SharedLocale.tr("host.keyTitle"), SharedLocale.tr("host.keyText"));
+        final JTextField key = new JTextField();
+        key.putClientProperty("JTextField.placeholderText", SharedLocale.tr("host.keyHint"));
+        key.getAccessibleContext().setAccessibleName(SharedLocale.tr("host.keyHint"));
+        final JTextArea status = LookUi.body(" ", true);
+        final boolean[] open = {com.gummer.launcher.manage.ServerMaker.open()};
+        status.setText(SharedLocale.tr("host.keyDone"));
+        status.setVisible(open[0]);
+        key.setVisible(!open[0]);
+        final JButton go = LookUi.secondary(new JButton(SharedLocale.tr(open[0] ? "host.open" : "host.keyGo")));
+        final Runnable run = () -> {
+            if (open[0]) {
+                HostWindow.open(this, null, null);
+                return;
+            }
+            final String k = key.getText().trim();
+            if (k.isEmpty() || !go.isEnabled() || !CommunityDock.needLogin()) return;
+            go.setEnabled(false);
+            CommunityDock.background(() -> {
+                com.gummer.launcher.manage.HostApi.key(k);
+                return true;
+            }, ok -> {
+                open[0] = com.gummer.launcher.manage.ServerMaker.open();
+                go.setEnabled(true);
+                key.setVisible(!open[0]);
+                if (open[0]) go.setText(SharedLocale.tr("host.open"));
+                status.setText(SharedLocale.tr(open[0] ? "host.keyDone" : "host.failed"));
+                status.setVisible(true);
+                c.revalidate();
+            }, e -> {
+                go.setEnabled(true);
+                status.setText(HostWindow.failText(e));
+                status.setVisible(true);
+                c.revalidate();
+            });
+        };
+        go.addActionListener(e -> run.run());
+        key.addActionListener(e -> run.run());
+        c.add(key, "gaptop 6, h 32!, wmin 0, hidemode 3");
+        c.add(status, "gaptop 4, wmin 0, hidemode 3");
         c.add(go, "growx 0, gaptop 8");
         return c;
     }
@@ -1039,7 +1112,7 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
                 SharedLocale.tr("options.look.library")};
         final String[] subs = {SharedLocale.tr("settings.look.kid.glass"), SharedLocale.tr("settings.look.kid.classic"),
                 SharedLocale.tr("settings.look.kid.library")};
-        JPanel grid = new JPanel(new MigLayout("insets 0, gap 10 10, fillx", "[grow,fill,sg l][grow,fill,sg l][grow,fill,sg l]", "[fill]"));
+        JPanel grid = new JPanel(Mig.of("insets 0, gap 10 10, fillx", "[grow,fill,sg l][grow,fill,sg l][grow,fill,sg l]", "[fill]"));
         grid.setOpaque(false);
         final java.util.List<KidUi.Tile> tiles = new ArrayList<>();
         for (int i = 0; i < ids.length; i++) {
@@ -1069,7 +1142,7 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
      */
     private JComponent createLangTiles() {
         final Lang[] langs = Lang.values();
-        JPanel grid = new JPanel(new MigLayout("insets 0, gap 10 10, fillx", "[grow,fill,sg g][grow,fill,sg g][grow,fill,sg g]", "[fill]"));
+        JPanel grid = new JPanel(Mig.of("insets 0, gap 10 10, fillx", "[grow,fill,sg g][grow,fill,sg g][grow,fill,sg g]", "[fill]"));
         grid.setOpaque(false);
         final java.util.List<KidUi.Tile> tiles = new ArrayList<>();
         for (Lang l : langs) {

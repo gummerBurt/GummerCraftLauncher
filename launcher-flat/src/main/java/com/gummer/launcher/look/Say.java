@@ -1,8 +1,8 @@
 package com.gummer.launcher.look;
 
 import com.gummer.launcher.manage.DescTranslate;
+import com.gummer.launcher.swing.Mig;
 
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -26,7 +26,10 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  * і {@code then}, щойно він прийде (чекає не довше, ніж сказано, далі оригінал). Тож текст не міняється на очах. Далі
  * {@link #now} дає те, що показати, а {@link #note} рядок «Машинний переклад / Показати оригінал».
  *
- * <p>Приватне не перекладається, доки гравець сам не натисне «Перекласти» ({@link #ask}).
+ * <p>Сервер ще не переклав: показано оригінал, а щойно переклад буде, сторінка перемалюється сама ({@link #LATER}).
+ *
+ * <p>Приватне не перекладається, доки гравець сам не натисне «Перекласти» ({@link #ask}) чи не ввімкне переклад усього
+ * діалогу ({@link #always}).
  */
 public final class Say {
 
@@ -38,11 +41,78 @@ public final class Say {
     /** Тексти, на переклад яких уже чекають: до якого часу. Пізніше показується оригінал. */
     private static final java.util.Map<String, Long> WAIT = new java.util.HashMap<String, Long>();
 
+    /** 25.12.2026: чим перемалювати, коли прийде переклад цих текстів. Небагато: кожне тримає свою сторінку в пам'яті. */
+    private static final java.util.Map<Runnable, Later> LATER = new java.util.LinkedHashMap<Runnable, Later>() {
+        @Override
+        protected boolean removeEldestEntry(java.util.Map.Entry<Runnable, Later> eldest) {
+            return size() > 8;
+        }
+    };
+
+    private static final class Later {
+        final Set<String> texts = new HashSet<String>();
+        final String kind;
+
+        Later(String kind) {
+            this.kind = kind;
+        }
+    }
+
+    static {
+        DescTranslate.onArrived(Say::arrived);
+        DescTranslate.onRevived(Say::revived);
+    }
+
     private Say() {
+    }
+
+    /** Після відповіді сервера: чого він ще не переклав, те показати, коли переклад прийде. */
+    private static void later(Collection<String> texts, String kind, Runnable then) {
+        Later l = LATER.get(then);
+        for (String t : texts) {
+            if (!DescTranslate.awaited(t, kind)) continue;
+            if (l == null) LATER.put(then, l = new Later(kind));
+            l.texts.add(t);
+        }
+    }
+
+    /** Сервер не відповідав, показано оригінал: намалювати ще раз, коли він оживе. */
+    private static boolean whenRevived(Collection<String> texts, String kind, Runnable then) {
+        for (String t : texts) {
+            if (!DescTranslate.lacks(t, kind)) continue;
+            if (!LATER.containsKey(then)) LATER.put(then, new Later(kind));
+            return true;
+        }
+        return false;
+    }
+
+    private static void revived() {
+        for (Runnable r : new java.util.ArrayList<Runnable>(LATER.keySet())) {
+            if (LATER.get(r).texts.isEmpty()) LATER.remove(r); // решта ще чекає на свій переклад
+            soon(r);
+        }
+    }
+
+    private static void arrived() {
+        for (java.util.Map.Entry<Runnable, Later> e : new java.util.ArrayList<java.util.Map.Entry<Runnable, Later>>(LATER.entrySet())) {
+            Later l = e.getValue();
+            if (!l.texts.removeIf(t -> !DescTranslate.awaited(t, l.kind))) continue;
+            if (l.texts.isEmpty()) LATER.remove(e.getKey());
+            soon(e.getKey());
+        }
     }
 
     /** {@code true}: можна малювати зараз. {@code false}: {@code then} покличеться, коли буде що показати. */
     public static boolean ready(Collection<String> texts, String kind, int maxMs, final Runnable then) {
+        return ready(texts, kind, maxMs, then, true);
+    }
+
+    /** {@code stays}: сторінка лишається на екрані, тож переклад, що прийде згодом, на ній треба показати. */
+    private static boolean ready(Collection<String> texts, final String kind, int maxMs, final Runnable then, final boolean stays) {
+        if (DescTranslate.offline()) {
+            if (stays) whenRevived(texts, kind, then);
+            return true;
+        }
         final java.util.List<String> need = new java.util.ArrayList<String>();
         long now = System.currentTimeMillis();
         for (String t : texts) {
@@ -58,6 +128,7 @@ public final class Say {
         DescTranslate.requestAll(need, kind, () -> {
             limit.stop();
             WAIT.keySet().removeAll(need);
+            if (stays) later(need, kind, then);
             then.run(); // і тоді, коли оригінал уже показано: краще пізно, ніж чужою мовою до перезапуску
         });
         return false;
@@ -87,6 +158,10 @@ public final class Say {
      */
     public static void fetch(java.util.List<String> texts, String kind, int maxMs, final Runnable changed) {
         long now = System.currentTimeMillis();
+        if (DescTranslate.offline()) {
+            if (whenRevived(texts, kind, changed)) for (String t : texts) if (DescTranslate.lacks(t, kind)) DOTS.putIfAbsent(talk(t), now);
+            return;
+        }
         boolean late = false, dots = false;
         for (String k : ASKING) {
             Long till = DOTS.get(k);
@@ -102,6 +177,7 @@ public final class Say {
             }
             DescTranslate.requestAll(Collections.singletonList(t), kind, () -> {
                 ASKING.remove(k);
+                later(Collections.singletonList(t), kind, changed);
                 soon(changed);
             });
         }
@@ -135,7 +211,48 @@ public final class Say {
     /** Що показати: переклад, якщо він є і гравець не просив оригінал. */
     public static String now(String text, String kind) {
         String s = ORIGINAL.contains(text) ? null : DescTranslate.cachedAll(text, kind);
-        return s == null ? text : s;
+        if (s == null) return text;
+        if (!DescTranslate.PRIVATE.equals(kind)) {
+            synchronized (BACK) {
+                BACK.put(s, new String[]{text, kind});
+            }
+        }
+        return s;
+    }
+
+    /** 25.12.2026: показаний переклад публічного → {оригінал, вид}: сповіщення з ним після зміни мови береться з оригіналу. */
+    private static final java.util.Map<String, String[]> BACK = new java.util.LinkedHashMap<String, String[]>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(java.util.Map.Entry<String, String[]> e) {
+            return size() > 200;
+        }
+    };
+
+    /** Переклади, які є в цих рядках: {показане, оригінал, вид}. */
+    public static java.util.List<String[]> origins(String... shown) {
+        java.util.List<String[]> out = new java.util.ArrayList<String[]>();
+        synchronized (BACK) {
+            for (java.util.Map.Entry<String, String[]> e : BACK.entrySet()) {
+                String s = cut(e.getKey());
+                if (s.length() < 3) continue;
+                for (String x : shown) {
+                    if (!x.contains(s)) continue;
+                    out.add(new String[]{s, e.getValue()[0], e.getValue()[1]});
+                    break;
+                }
+            }
+        }
+        java.util.Collections.sort(out, (a, b) -> b[0].length() - a[0].length()); // довше першим: коротке може бути його шматком
+        return out;
+    }
+
+    /** Той самий текст мовою, що зараз, у розмірі сповіщення. */
+    public static String again(String original, String kind) {
+        return cut(now(original, kind));
+    }
+
+    private static String cut(String s) {
+        return s.length() > 140 ? s.substring(0, 140) + "…" : s;
     }
 
     /**
@@ -166,7 +283,7 @@ public final class Say {
             did[0] = true;
             show.run();
         };
-        if (ready(texts, DescTranslate.POST, 2500, one)) one.run();
+        if (ready(texts, DescTranslate.POST, 2500, one, false)) one.run();
     }
 
     /** {@link #note} під публікацією: перемикає опис, а в англійському лаунчері і назву. */
@@ -200,6 +317,44 @@ public final class Say {
         DescTranslate.requestAll(Collections.singletonList(text), DescTranslate.PRIVATE, then);
     }
 
+    /**
+     * 25.12.2026: діалог, який гравець попросив перекладати завжди. Те саме, що {@link #ask}, але разом, з крапками замість
+     * тексту до півтори секунди, як у загальному чаті. {@code true}: щось пішло на переклад.
+     */
+    public static boolean always(java.util.List<String> texts, Runnable changed) {
+        java.util.List<String> need = new java.util.ArrayList<String>();
+        for (String t : texts) if (ASKED.add(t) || DescTranslate.missing(t, DescTranslate.PRIVATE) && !asking(t)) need.add(t);
+        if (need.isEmpty()) return false;
+        fetch(need, DescTranslate.PRIVATE, 1500, changed);
+        return true;
+    }
+
+    /** Переклад діалогу вимкнено: знову оригінали. */
+    public static void forget(Collection<String> texts) {
+        ASKED.removeAll(texts);
+        ORIGINAL.removeAll(texts);
+    }
+
+    /** Приватне іншою мовою, ще не перекладене: під ним місце для «Перекласти». */
+    public static boolean offer(String text) {
+        return DescTranslate.offer(text) && !asked(text);
+    }
+
+    /** Напис, по якому клацають; {@code click} null: просто напис. */
+    public static JLabel link(String text, Color color, float size, final Runnable click) {
+        JLabel l = label(text, color);
+        l.setFont(l.getFont().deriveFont(size));
+        if (click == null) return l;
+        l.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        l.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (javax.swing.SwingUtilities.isLeftMouseButton(e)) click.run();
+            }
+        });
+        return l;
+    }
+
     /** Приватне повідомлення: переклад лише після {@link #ask}. */
     public static String secret(String text) {
         return ASKED.contains(text) ? now(text, DescTranslate.PRIVATE) : text;
@@ -225,7 +380,7 @@ public final class Say {
         for (String t : texts) any |= has(t, kind);
         if (!any) return null;
         LookTheme.Palette p = LookTheme.palette();
-        JPanel r = new JPanel(new MigLayout("insets 0, gap 6, hidemode 3", "[][]", "[]"));
+        JPanel r = new JPanel(Mig.of("insets 0, gap 6, hidemode 3", "[][]", "[]"));
         r.setOpaque(false);
         boolean original = ORIGINAL.contains(texts[0]);
         if (!original) r.add(label(tr("desc.auto"), p.text3)); // над оригіналом примітка була б неправдою

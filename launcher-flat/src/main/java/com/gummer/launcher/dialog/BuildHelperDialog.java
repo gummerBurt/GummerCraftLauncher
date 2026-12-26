@@ -8,10 +8,10 @@ import com.gummer.launcher.crash.DiskCheck;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.manage.BuildDoctor;
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.swing.SwingHelper;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -39,13 +39,13 @@ public final class BuildHelperDialog {
     private final Runnable changed;
     private final JDialog d;
     private final JPanel stepHolder = new JPanel(new BorderLayout());
-    private final JPanel body = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 8, fillx", "[grow,fill]", ""));
+    private final JPanel body = new JPanel(Mig.of("insets 0, wrap 1, gap 0 8, fillx", "[grow,fill]", ""));
     /**
      * Ряд кнопок: ліві («Повернути як було», «Надіслати звіт») і праві. 01.12.2026 (власник: «між кнопками не рівна
      * відстань»): розпірка між ними була голим {@code push} без мінімуму, і коли кнопки ширші за текст вікна (англійська,
      * більший шрифт Linux чи масштаб), вона стискалась до нуля. Тепер не менше тих самих 8, а вікно розширюється під кнопки.
      */
-    private final JPanel buttons = new JPanel(new MigLayout("insets 0, gap 8", "[]8:push[][]", "[34!]"));
+    private final JPanel buttons = new JPanel(Mig.of("insets 0, gap 8", "[]8:push[][]", "[34!]"));
     private final String[] steps = {tr("helper.step1"), tr("helper.step2"), tr("helper.step3")};
     /** Останній скан до лагодження і підсумок лагодження: для «Поділитися звітом». */
     private BuildDoctor.Report lastFound;
@@ -243,7 +243,7 @@ public final class BuildHelperDialog {
     /** Рядок знахідки: іконка за видом, текст і, де є, кнопка дії (виліт, місце, пам'ять). */
     private JPanel findingRow(BuildDoctor.Finding f, BuildDoctor.Report r) {
         FunIcon.Kind icon = f.warning ? FunIcon.Kind.CONFUSED : f.fixable ? FunIcon.Kind.WRENCH : FunIcon.Kind.HAND;
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 10 0, fillx", "[][grow,fill][]", "[top]"));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 10 0, fillx", "[][grow,fill][]", "[top]"));
         row.setOpaque(false);
         row.add(FunIcon.label(icon, 22));
         JButton action = null;
@@ -291,14 +291,14 @@ public final class BuildHelperDialog {
      */
     private JPanel choiceRow(BuildDoctor.Finding f) {
         final com.gummer.launcher.manage.PreLaunchCheck.Issue is = f.issue;
-        JPanel row = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
+        JPanel row = new JPanel(Mig.of("insets 0, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
         row.setOpaque(false);
-        JPanel top = new JPanel(new MigLayout("insets 0, gap 10 0, fillx", "[][grow,fill]", "[top]"));
+        JPanel top = new JPanel(Mig.of("insets 0, gap 10 0, fillx", "[][grow,fill]", "[top]"));
         top.setOpaque(false);
         top.add(FunIcon.label(FunIcon.Kind.HAND, 22));
         top.add(KidUi.text(tr("helper.choice", is.mod, is.detail), 13.5f, false), "w " + (KidUi.W - 40) + "!, wmin 0, gaptop 2");
         row.add(top, "wmin 0");
-        JPanel pick = new JPanel(new MigLayout("insets 0 32 0 0, gap 8", "[][]", "[30!]"));
+        JPanel pick = new JPanel(Mig.of("insets 0 32 0 0, gap 8", "[][]", "[30!]"));
         pick.setOpaque(false);
         JButton keepA = LookUi.secondary(new JButton(tr("helper.keep", is.mod)));
         JButton keepB = LookUi.secondary(new JButton(tr("helper.keep", is.detail)));
@@ -329,7 +329,7 @@ public final class BuildHelperDialog {
 
     /** Ліві кнопки ряду: «Повернути як було» (якщо є знімок) і «Поділитися звітом» (якщо є підтримка). */
     private JPanel leftButtons() {
-        JPanel p = new JPanel(new MigLayout("insets 0, gap 8", "[][]", "[34!]"));
+        JPanel p = new JPanel(Mig.of("insets 0, gap 8", "[][]", "[34!]"));
         p.setOpaque(false);
         p.add(restoreButton(), "h 34!, hidemode 3");
         final com.gummer.launcher.ui.UiHooks.Support support = com.gummer.launcher.ui.UiHooks.support;
@@ -528,12 +528,12 @@ public final class BuildHelperDialog {
         if (!d.isDisplayable()) return;
         trialSkip = false;
         final int limit = com.gummer.launcher.manage.TrialLaunch.timeoutSeconds(instance);
-        final JPanel box = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 4, fillx", "[grow,fill]", ""));
+        final JPanel box = new JPanel(Mig.of("insets 0, wrap 1, gap 0 4, fillx", "[grow,fill]", ""));
         box.setOpaque(false);
         JProgressBar bar = new JProgressBar();
         bar.setIndeterminate(true);
         box.add(bar, "h 8!, gaptop 4");
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 10 0, fillx", "[grow,fill][]", "[30!]"));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 10 0, fillx", "[grow,fill][]", "[30!]"));
         row.setOpaque(false);
         final JLabel status = com.gummer.launcher.look.Loading.autoDots(new JLabel(tr("helper.trial.preparing")));
         status.setForeground(LookTheme.palette().text2);
@@ -627,7 +627,7 @@ public final class BuildHelperDialog {
     /** Виліт на пробі, який помічник сам не лагодить: причина і кнопка «Що сталося» (вікно вильоту). */
     private void trialCrashRow(String title, final com.gummer.launcher.manage.TrialLaunch.Result r) {
         for (Component c : body.getComponents()) if ("busyRow".equals(c.getName())) body.remove(c);
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 10 0, fillx", "[][grow,fill][]", "[top]"));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 10 0, fillx", "[][grow,fill][]", "[top]"));
         row.setOpaque(false);
         row.add(FunIcon.label(FunIcon.Kind.CONFUSED, 22));
         JButton why = null;
@@ -647,7 +647,7 @@ public final class BuildHelperDialog {
     }
 
     private JPanel busyRow(String text) {
-        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 4, fillx", "[grow,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 0, wrap 1, gap 0 4, fillx", "[grow,fill]", ""));
         p.setOpaque(false);
         p.setName("busyRow");
         JProgressBar bar = new JProgressBar();

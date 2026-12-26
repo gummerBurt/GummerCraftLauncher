@@ -3,10 +3,10 @@
  */
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -36,7 +36,7 @@ final class BellMenu {
         JPanel root = new JPanel(new BorderLayout());
         root.setOpaque(false);
 
-        JPanel top = new JPanel(new MigLayout("insets 6 12 8 8, gap 6 0, fillx", "[0:0:,grow,fill][][]", "[]"));
+        JPanel top = new JPanel(Mig.of("insets 6 12 8 8, gap 6 0, fillx", "[0:0:,grow,fill][][]", "[]"));
         top.setOpaque(false);
         top.add(LookUi.title(tr("notify.bellLabel"), 15f), "wmin 0");
         JButton dnd = CommunityDock.flat(new JButton(tr(quiet ? "notify.dndOff" : "notify.dndOn")));
@@ -89,7 +89,7 @@ final class BellMenu {
 
     private static JComponent row(final JPopupMenu m, final Toasts.Note x, final boolean fresh) {
         final LookTheme.Palette p = LookTheme.palette();
-        JPanel r = new JPanel(new MigLayout("insets 8 12 8 12, gap 10 2, fillx", "[][0:0:,grow,fill][]", "")) {
+        JPanel r = new JPanel(Mig.of("insets 8 12 8 12, gap 10 2, fillx", "[][0:0:,grow,fill][]", "")) {
             @Override
             protected void paintComponent(Graphics g0) {
                 if (!fresh) return;

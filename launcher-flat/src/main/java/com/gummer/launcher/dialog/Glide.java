@@ -31,7 +31,13 @@ final class Glide {
      * плавно, при безперервному крученні вона майже стала, а поділка доїжджає за ~0,2 с без перельоту.
      */
     /** Жорсткість пружини, 1/мс (поділка доїжджає за ~4/W мс). */
-    private static final double W = 0.021;
+    static final double W = 0.021;
+    /**
+     * 25.12.2026 (гаммер: «скрол (головна і налаштування) дуже повільний»): для сторінок «Мого сервера», де гортають, а не
+     * читають підряд. Кадри там були рівні, 155 на секунду, але поділка доїжджала ~0,2 с.
+     */
+    static final double QUICK = 0.036;
+    private final double w;
 
     private final JScrollPane pane;
     private final JScrollBar bar;
@@ -43,10 +49,16 @@ final class Glide {
     /** Замір для -Dgc.paceLog=true: кадри, малювання, найдовший проміжок між кадрами. */
     private long t0, paintNs, paintMax, gapMax, lastFrame;
     private int frames;
+    private long stepNs;
     private boolean running;
     private int gen;
 
     Glide(JScrollPane pane) {
+        this(pane, W);
+    }
+
+    Glide(JScrollPane pane, double w) {
+        this.w = w;
         this.pane = pane;
         this.bar = pane.getVerticalScrollBar();
     }
@@ -89,10 +101,23 @@ final class Glide {
         }
     }
 
+    /** Скільки ще рядків про прокрутку можна написати в журнал за цей запуск. */
+    private static int lines = 40;
+
+    /**
+     * 25.12.2026: погану прокрутку (кадрів менше ніж пів частоти монітора або пауза від 60 мс) журнал пам'ятає завжди, а
+     * названу ({@link java.awt.Component#setName}) і тоді, коли все добре: у пісочниці того, що бачить гравець, не видно.
+     */
     private void report() {
-        if (!Boolean.getBoolean("gc.paceLog") || frames == 0) return;
-        log.info(String.format(java.util.Locale.ROOT, "Glide: %d frames in %d ms, paint avg %.1f ms, longest %.1f ms, longest gap %.1f ms", frames,
-                (System.nanoTime() - t0) / 1_000_000L, paintNs / 1e6 / frames, paintMax / 1e6, gapMax / 1e6));
+        if (frames == 0) return;
+        double ms = (System.nanoTime() - t0) / 1e6;
+        if (!Boolean.getBoolean("gc.paceLog")) {
+            boolean slow = frames >= 5 && (ms / frames > 2.0 * stepNs / 1e6 || gapMax > 60e6);
+            if (!slow && pane.getName() == null || lines <= 0) return;
+            lines--;
+        }
+        log.info(String.format(java.util.Locale.ROOT, "Glide%s: %d frames in %.0f ms, paint avg %.1f ms, longest %.1f ms, longest gap %.1f ms",
+                pane.getName() == null ? "" : " (" + pane.getName() + ")", frames, ms, paintNs / 1e6 / frames, paintMax / 1e6, gapMax / 1e6));
     }
 
     /** Прокрутка, що їде зараз: її кадри малюють усе, що в списку, і все, що під ним. */
@@ -120,7 +145,7 @@ final class Glide {
         frames = 0;
         paintNs = paintMax = gapMax = 0;
         final int g = ++gen;
-        final long stepNs = Pacer.frameNs(pane);
+        final long stepNs = this.stepNs = Pacer.frameNs(pane);
         Thread t = new Thread(() -> {
             final boolean[] go = {true};
             long next = System.nanoTime();
@@ -165,14 +190,14 @@ final class Glide {
             target += d;
         }
         long now = System.nanoTime();
-        double ms = Math.min(34, (now - last) / 1e6);
+        double ms = Math.min(80, (now - last) / 1e6); // 25.12.2026: було 34, і на рідких кадрах список їхав ще й повільніше
         last = now;
         int max = max();
         target = Math.max(0, Math.min(max, target));
         // точний розв'язок критично згасаючої пружини за ms: без дрижання від нерівних кадрів
-        double x = pos - target, e = Math.exp(-W * ms), k = vel + W * x;
+        double x = pos - target, e = Math.exp(-w * ms), k = vel + w * x;
         double nx = (x + k * ms) * e;
-        vel = (vel - W * k * ms) * e;
+        vel = (vel - w * k * ms) * e;
         // останні пікселі пружина проходила б по одному раз на 20-60 мс (на око смикання): тут не повільніше 0,1 px/мс
         double floor = 0.1 * ms;
         if (Math.abs(x) < 8 && Math.abs(nx - x) < floor && x * nx >= 0) {

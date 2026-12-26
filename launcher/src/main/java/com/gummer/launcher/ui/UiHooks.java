@@ -90,6 +90,16 @@ public final class UiHooks {
     public static volatile LaunchHelper launchHelper;
 
     /**
+     * 26.12.2026: у збірки сервера ГК хоста є новіша версія. Модальне вікно з потоку інтерфейсу. true: запускати гру далі, false:
+     * вікно закрито або збірка оновлюється, і гра запуститься після цього.
+     */
+    public interface ServerNews {
+        boolean ask(Window owner, com.skcraft.launcher.Instance instance, com.gummer.launcher.modrinth.HostPack.News news);
+    }
+
+    public static volatile ServerNews serverNews;
+
+    /**
      * 28.11.2026 (власник: «під час встановлення збірки версії чи лоадера запитати, чи хоче ... встановити якийсь набір
      * модів»): опитувальник перед першим встановленням збірки. Повертає, що зробити після встановлення (null: нічого,
      * {@link #CANCEL}: гравець закрив вікно, не встановлювати).

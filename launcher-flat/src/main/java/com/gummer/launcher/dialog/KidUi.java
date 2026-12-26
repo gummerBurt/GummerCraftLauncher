@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
@@ -24,11 +25,16 @@ final class KidUi {
     private KidUi() {
     }
 
+    private static final String SIZED = "gc.sized";
+
     /**
      * Розмір під поточну сторінку. Тексти з переносом (JTextArea) знають свою висоту лише після першої розкладки на
      * потрібну ширину, тож перший pack дає зайве місце внизу; другий уже точний.
      */
     static void refit(JDialog d) {
+        // 25.12.2026: вікно закрили, поки у фоні йшла робота, а pack() створював його наново, вже невидимим назавжди
+        if (Boolean.TRUE.equals(d.getRootPane().getClientProperty(SIZED)) && !d.isDisplayable()) return;
+        d.getRootPane().putClientProperty(SIZED, Boolean.TRUE);
         d.pack();
         d.validate();
         // 26.11.2026 (власник: «тут вікно занадто велике»): коли вікно вже показане, другий pack брав закешовані
@@ -141,7 +147,7 @@ final class KidUi {
 
     /** Заголовок сторінки: велика іконка, назва і підзаголовок. */
     static JPanel header(FunIcon.Kind icon, String title, String sub) {
-        JPanel h = new JPanel(new MigLayout("insets 0, gap 14 2, fillx", "[][grow,fill]", "[]0[]"));
+        JPanel h = new JPanel(Mig.of("insets 0, gap 14 2, fillx", "[][grow,fill]", "[]0[]"));
         h.setOpaque(false);
         h.add(FunIcon.label(icon, 52), "spany 2, aligny top");
         h.add(LookUi.title(title, 21f), "wrap");
@@ -150,7 +156,7 @@ final class KidUi {
     }
 
     static JPanel column() {
-        JPanel p = new JPanel(new MigLayout("insets 20 22 18 22, wrap 1, gap 0 10, fillx", "[grow,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 20 22 18 22, wrap 1, gap 0 10, fillx", "[grow,fill]", ""));
         p.setOpaque(false);
         return p;
     }
@@ -205,7 +211,7 @@ final class KidUi {
         // [0] миша над карткою, [1] фокус прийшов з клавіатури (перший автоматичний фокус вікна рамкою не малюється)
         final boolean[] hover = {false, false};
         final int[] focusCount = {0};
-        final JPanel c = new JPanel(new MigLayout("insets 16 14 16 14, wrap 1, gap 0 6, align center top", "[center]", "")) {
+        final JPanel c = new JPanel(Mig.of("insets 16 14 16 14, wrap 1, gap 0 6, align center top", "[center]", "")) {
             @Override
             protected void paintComponent(Graphics g0) {
                 Graphics2D g = (Graphics2D) g0.create();
@@ -300,7 +306,7 @@ final class KidUi {
      */
     static JPanel dangerRow(String title, String sub, final JCheckBox box, int width) {
         final Color red = LookTheme.palette().danger;
-        JPanel r = new JPanel(new MigLayout("insets 10 14 10 14, gap 14 2, fillx", "[grow,fill][]", "[]0[]")) {
+        JPanel r = new JPanel(Mig.of("insets 10 14 10 14, gap 14 2, fillx", "[grow,fill][]", "[]0[]")) {
             @Override
             protected void paintComponent(Graphics g0) {
                 Graphics2D g = (Graphics2D) g0.create();
@@ -342,7 +348,7 @@ final class KidUi {
     /** 16.12.2026: вибір з двох плиток поруч, спершу вибрано першу. */
     static JPanel choice(Tile first, Tile second) {
         Tile.radio(java.util.Arrays.asList(first, second), 0);
-        JPanel p = new JPanel(new MigLayout("insets 0, gap 10 0, fillx", "[grow,fill,sg c][grow,fill,sg c]", "[fill]"));
+        JPanel p = new JPanel(Mig.of("insets 0, gap 10 0, fillx", "[grow,fill,sg c][grow,fill,sg c]", "[fill]"));
         p.setOpaque(false);
         p.add(first, "wmin 0");
         p.add(second, "wmin 0");
@@ -382,7 +388,7 @@ final class KidUi {
 
     /** Крок у грі: кольорова цифра, іконка і одне-два речення. */
     static JPanel stepRow(int n, FunIcon.Kind icon, String s) {
-        JPanel r = new JPanel(new MigLayout("insets 0, gap 10 0, fillx", "[][][grow,fill]", "[top]"));
+        JPanel r = new JPanel(Mig.of("insets 0, gap 10 0, fillx", "[][][grow,fill]", "[top]"));
         r.setOpaque(false);
         r.add(new JLabel(FunIcon.number(n, 28)));
         r.add(FunIcon.label(icon, 28));
@@ -392,7 +398,7 @@ final class KidUi {
 
     /** Порада з іконкою (сторінка «Друг не бачить гру?» і нотатки під кроками). */
     static JPanel tipRow(FunIcon.Kind icon, String s) {
-        JPanel r = new JPanel(new MigLayout("insets 0, gap 10 0, fillx", "[][grow,fill]", "[top]"));
+        JPanel r = new JPanel(Mig.of("insets 0, gap 10 0, fillx", "[][grow,fill]", "[top]"));
         r.setOpaque(false);
         r.add(FunIcon.label(icon, 22));
         r.add(text(s, 13.5f, false), "w " + (W - 50) + "!, wmin 0, gaptop 2");
@@ -477,7 +483,7 @@ final class KidUi {
 
         /** 28.11.2026: плитка з довільною картинкою замість іконки (мініатюра вигляду лаунчера, прапор мови). */
         Tile(JComponent picture, String title, String sub, int width) {
-            super(new MigLayout("insets 14 10 12 10, wrap 1, gap 0 4, align center top", "[center]", ""));
+            super(Mig.of("insets 14 10 12 10, wrap 1, gap 0 4, align center top", "[center]", ""));
             setOpaque(false);
             setFocusable(true);
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -540,7 +546,7 @@ final class KidUi {
         }
 
         private static Tile squeeze(Tile t) {
-            ((MigLayout) t.getLayout()).setLayoutConstraints("insets 8 10 7 10, wrap 1, gap 0 1, align center top");
+            Mig.layout((MigLayout) t.getLayout(), "insets 8 10 7 10, wrap 1, gap 0 1, align center top");
             return t;
         }
 

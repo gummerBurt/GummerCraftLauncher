@@ -19,11 +19,11 @@ import javax.swing.JPanel;
 import javax.swing.KeyStroke;
 import javax.swing.WindowConstants;
 
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.swing.ActionListeners;
 import com.skcraft.launcher.util.SharedLocale;
 
-import net.miginfocom.swing.MigLayout;
 
 public class LanguageDialog extends JDialog {
     public LanguageDialog(Window parent, Launcher launcher) {
@@ -38,7 +38,7 @@ public class LanguageDialog extends JDialog {
 
     private void initComponents(Launcher launcher) {
         JPanel container = new JPanel();
-        container.setLayout(new MigLayout("insets dialog"));
+        container.setLayout(Mig.of("insets dialog"));
         Lang lang = Lang.getFromName(launcher.getConfig().getLang());
         String[] stl = new String[Lang.values().length];
 

@@ -3,6 +3,7 @@
  */
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.ServerAccount;
 import com.gummer.launcher.look.LookTheme;
@@ -58,7 +59,12 @@ public final class Toasts {
     /** Запис історії сповіщень. {@code click}: що робити по кліку (після перезапуску лаунчера немає). */
     static final class Note {
         final FunIcon.Kind icon;
-        final String title, text;
+        /** Мовою {@link #lang}: після перемикання мови лаунчера складаються заново ({@link #relang}). */
+        String title, text;
+        /** 25.12.2026: якою мовою складено; порожньо: запис зі старої версії, мова невідома. */
+        String lang = com.gummer.launcher.i18n.Relang.lang();
+        /** Перекладене з чужих слів у цьому сповіщенні: {показане, оригінал, вид}. */
+        List<String[]> said = new ArrayList<String[]>();
         final long at;
         final Runnable click;
         /** 22.12.2026: куди веде («dm:нік», «pub:номер», {@link NoteAct}); живе і після перезапуску лаунчера. */
@@ -97,6 +103,7 @@ public final class Toasts {
     /** Нові вгорі. */
     static synchronized List<Note> history() {
         readHistory();
+        relang();
         return new ArrayList<Note>(history);
     }
 
@@ -180,6 +187,7 @@ public final class Toasts {
 
     static synchronized Note remember(FunIcon.Kind icon, String title, String text, Runnable click, String act) {
         readHistory();
+        relang();
         // те саме місце ще раз (три повідомлення від одного друга): один рядок з останнім текстом
         if (act != null && NoteAct.single(act)) {
             // 23.12.2026: в одного лоббі різні новини (хоче зайти, питає): запитання не має стирати прохання, збігатись має і заголовок
@@ -188,6 +196,7 @@ public final class Toasts {
         }
         Note n = new Note(icon, title, text, System.currentTimeMillis(), click, act);
         n.seen = NoteAct.onScreen(n.act);
+        n.said = com.gummer.launcher.look.Say.origins(n.title, n.text);
         history.add(0, n);
         while (history.size() > HISTORY_MAX) history.remove(history.size() - 1);
         save();
@@ -195,11 +204,87 @@ public final class Toasts {
         return n;
     }
 
+    /**
+     * 25.12.2026 (гаммер: «Якшо переключити мову на українську сповіщення лишаються англійською»): історія зберігає готовий
+     * текст, тож після перемикання мови кожне сповіщення складається заново новою мовою. Слова гравців лишаються їхніми,
+     * а перекладене з них знову береться з оригіналу.
+     */
+    private static void relang() {
+        String now = com.gummer.launcher.i18n.Relang.lang();
+        boolean any = false;
+        for (Note x : history) {
+            if (now.equals(x.lang)) continue;
+            for (String[] s : x.said) {
+                String fresh = com.gummer.launcher.look.Say.again(s[1], s[2]);
+                x.title = x.title.replace(s[0], fresh);
+                x.text = x.text.replace(s[0], fresh);
+                s[0] = fresh;
+            }
+            x.title = com.gummer.launcher.i18n.Relang.say(x.title, x.lang);
+            x.text = com.gummer.launcher.i18n.Relang.say(x.text, x.lang, NoteAct.words(x.act));
+            x.lang = now;
+            any = true;
+        }
+        if (any) save();
+    }
+
+    /** Мову перемкнули: історія і картки, що зараз на екрані. Потік Swing. */
+    public static void relang(String from) {
+        synchronized (Toasts.class) {
+            readHistory();
+            relang();
+        }
+        List<JWindow> now;
+        synchronized (shown) {
+            now = new ArrayList<JWindow>(shown);
+        }
+        for (JWindow w : now) {
+            com.gummer.launcher.i18n.Relang.window(w, from);
+            Object n = w.getRootPane().getClientProperty(NOTE), a = w.getRootPane().getClientProperty(AREAS);
+            if (a == null) continue;
+            JTextArea[] areas = (JTextArea[]) a;
+            if (n != null) {
+                areas[0].setText(((Note) n).title);
+                areas[1].setText(((Note) n).text);
+            }
+            for (JTextArea t : areas) t.setSize(TEXT_W, Short.MAX_VALUE);
+            JPanel row = (JPanel) w.getRootPane().getClientProperty(ROW);
+            if (row != null) buttons((JPanel) row.getParent(), row);
+            w.pack();
+        }
+        layout();
+        fire();
+    }
+
+    /** Текстові поля картки і ряд її кнопок: для {@link #relang(String)}. */
+    private static final String AREAS = "gc.areas", ROW = "gc.row";
+
+    /**
+     * 25.12.2026 (Vemchik: «Не показува»): «Переглянути» і «Не показувати» разом ширші за текст, і край другої обрізало.
+     * Тоді ряд займає і місце під значком, а якщо і цього мало, кнопки стають одна під одною.
+     */
+    private static void buttons(JPanel card, JPanel row) {
+        Component[] all = row.getComponents();
+        int need = 0;
+        for (Component b : all) need += b.getPreferredSize().width + (need > 0 ? 8 : 0);
+        boolean wide = need > TEXT_W, column = need > TEXT_W + ICON_W;
+        MigLayout l = Mig.of("insets 6 0 0 0, gap 8" + (column ? ", wrap 1" : ""), wide ? "[grow,fill]" : "", "");
+        row.removeAll(); // MigLayout знає лише те, що додали при ньому
+        row.setLayout(l);
+        for (Component b : all) row.add(b, "h 32!" + (column ? ", wmax " + (TEXT_W + ICON_W) : ""));
+        MigLayout c = (MigLayout) card.getLayout();
+        c.setComponentConstraints(card.getComponent(0), "spany " + (wide ? 2 : 3) + ", aligny top");
+        c.setComponentConstraints(row, wide ? "span 2, growx, wmin 0" : "wmin 0");
+    }
+
     private static void save() {
         try {
             com.fasterxml.jackson.databind.ObjectMapper m = new com.fasterxml.jackson.databind.ObjectMapper();
             com.fasterxml.jackson.databind.node.ArrayNode a = m.createArrayNode();
-            for (Note x : history) a.addObject().put("i", x.icon.name()).put("t", x.title).put("x", x.text).put("at", x.at).put("a", x.act).put("s", x.seen);
+            for (Note x : history) {
+                com.fasterxml.jackson.databind.node.ObjectNode o = a.addObject().put("i", x.icon.name()).put("t", x.title).put("x", x.text).put("at", x.at).put("a", x.act).put("s", x.seen).put("l", x.lang);
+                if (!x.said.isEmpty()) o.set("o", m.valueToTree(x.said));
+            }
             LauncherPrefs.set(ServerAccount.own(HISTORY), m.writeValueAsString(a));
         } catch (Exception e) {
             log.log(Level.INFO, "notify history", e);
@@ -294,6 +379,8 @@ public final class Toasts {
                 }
                 Note x = new Note(k, n.path("t").asText(""), n.path("x").asText(""), n.path("at").asLong(0), null, n.path("a").asText(""));
                 x.seen = n.path("s").asBoolean(false);
+                x.lang = n.path("l").asText("");
+                for (com.fasterxml.jackson.databind.JsonNode o : n.path("o")) x.said.add(new String[]{o.path(0).asText(""), o.path(1).asText(""), o.path(2).asText("")});
                 history.add(x);
             }
         } catch (Exception e) {
@@ -349,7 +436,7 @@ public final class Toasts {
         w.setType(Window.Type.POPUP); // без кнопки на панелі задач
         w.setAlwaysOnTop(true);
         w.setFocusableWindowState(false);
-        JPanel card = new JPanel(new MigLayout("insets 12 14 12 14, gap 12 4, wrap 2", "[][" + TEXT_W + "!]", "")) {
+        JPanel card = new JPanel(Mig.of("insets 12 14 12 14, gap 12 4, wrap 2", "[][" + TEXT_W + "!]", "")) {
             @Override
             protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
@@ -360,11 +447,8 @@ public final class Toasts {
         };
         card.setOpaque(false);
         JPanel row = buttons == null ? null : new JPanel();
-        boolean wide = false; // кнопки ширші за колонку тексту
         if (buttons != null) {
             row.setOpaque(false);
-            List<JButton> all = new ArrayList<JButton>();
-            int need = 0;
             for (int i = 0; i < buttons.length; i++) {
                 final int k = i;
                 JButton b = i == 0 ? com.gummer.launcher.look.LookUi.primary(new JButton(buttons[i])) : com.gummer.launcher.look.LookUi.secondary(new JButton(buttons[i]));
@@ -373,21 +457,19 @@ public final class Toasts {
                     settled(w);
                     if (onButton != null) onButton.accept(k);
                 });
-                all.add(b);
-                need += b.getPreferredSize().width + (i > 0 ? 8 : 0);
+                row.add(b);
             }
-            // 25.12.2026 (Vemchik: «Не показува»): «Переглянути» і «Не показувати» разом ширші за текст, і край другої обрізало.
-            // Тоді ряд займає і місце під значком, а якщо і цього мало, кнопки стають одна під одною
-            wide = need > TEXT_W;
-            boolean column = need > TEXT_W + ICON_W;
-            row.setLayout(new MigLayout("insets 6 0 0 0, gap 8" + (column ? ", wrap 1" : ""), wide ? "[grow,fill]" : "", ""));
-            for (JButton b : all) row.add(b, "h 32!" + (column ? ", wmax " + (TEXT_W + ICON_W) : ""));
         }
-        card.add(FunIcon.label(icon, 40), "spany " + (buttons == null || wide ? 2 : 3) + ", aligny top");
+        card.add(FunIcon.label(icon, 40), "spany 2, aligny top");
         JTextArea headArea = wrapped(title, p.text, Font.BOLD, 14f), bodyArea = wrapped(text == null ? "" : text, p.text2, Font.PLAIN, 12.5f);
         card.add(headArea, "w " + TEXT_W + "!");
         card.add(bodyArea, "w " + TEXT_W + "!");
-        if (buttons != null) card.add(row, wide ? "span 2, growx, wmin 0" : "wmin 0");
+        if (buttons != null) {
+            card.add(row);
+            buttons(card, row);
+        }
+        w.getRootPane().putClientProperty(AREAS, new JTextArea[]{headArea, bodyArea});
+        w.getRootPane().putClientProperty(ROW, row);
         MouseAdapter click = new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {

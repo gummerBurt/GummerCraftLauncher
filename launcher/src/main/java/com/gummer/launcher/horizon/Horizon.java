@@ -78,8 +78,18 @@ public final class Horizon {
     public static final String GROUP = "horizon";
     /** Одна збірка розділу (тека {@code instances/horizon}). */
     public static final String NAME = "horizon";
-    /** Версія Minecraft, яку вимагає Horizon, якщо його збірки ще немає (з {@code horizon-prepare --launch-api}). */
-    public static final String DEFAULT_MINECRAFT = "26.3";
+    /**
+     * Версія Minecraft, яку вимагає Horizon, якщо його збірки ще немає (з {@code horizon-prepare --launch-api}).
+     * 26.12.2026 (тікет #689): з nightly-2026-12-24 це 26.4.1. Зі старою версією тут лаунчер спершу встановлював 26.3, а
+     * перед першим запуском ще раз 26.4.1.
+     */
+    public static final String DEFAULT_MINECRAFT = "26.4.1";
+    private static volatile String shown = DEFAULT_MINECRAFT;
+
+    /** Версія Minecraft для напису на фоні «Vanilla (Rust)»: остання, яку назвав {@link #minecraft}. */
+    public static String shownMinecraft() {
+        return shown;
+    }
 
     private static final String REPO = "https://github.com/horizon-rust/horizon/releases/download/nightly/";
     private static final String TAG_MESSAGE = "horizon release nightly\n";
@@ -184,7 +194,10 @@ public final class Horizon {
             File f = new File(root(launcher), "minecraft.txt");
             if (f.isFile()) {
                 String v = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim();
-                if (v.matches("[0-9A-Za-z._-]+")) return v;
+                if (v.matches("[0-9A-Za-z._-]+")) {
+                    shown = v;
+                    return v;
+                }
             }
         } catch (IOException e) {
             log.log(Level.FINE, "Could not read the Horizon Minecraft version", e);
@@ -603,6 +616,7 @@ public final class Horizon {
             pb.environment().put("HORIZON_OFFLINE_SKIN", skin[0]);
             pb.environment().put("HORIZON_OFFLINE_SKIN_MODEL", skin[1]);
         }
+        com.gummer.launcher.util.Wine.horizon(pb.environment(), com.gummer.launcher.util.Wine.version()); // тікет #689
         Process p = pb.start();
         try (OutputStream in = p.getOutputStream()) {
             in.write(sessionJson(session).getBytes(StandardCharsets.UTF_8));

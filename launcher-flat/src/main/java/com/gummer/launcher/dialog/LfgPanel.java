@@ -14,9 +14,9 @@ import com.gummer.launcher.account.ServerAccount;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.modrinth.MrpackExport;
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -203,7 +203,7 @@ final class LfgPanel extends JPanel {
 
     private final class CardBox extends DockUi.Box {
         CardBox(final Plus.Card c, List<Plus.Ask> asks) {
-            super(new MigLayout("insets 10 12 10 12, gap 8 3, fillx, hidemode 3", "[30!][0:0:,grow,fill][pref!]", ""), c.mine ? DockUi.alpha(LookTheme.palette().accentText, 34) : DockUi.alpha(Color.WHITE, 16), 16, null);
+            super(Mig.of("insets 10 12 10 12, gap 8 3, fillx, hidemode 3", "[30!][0:0:,grow,fill][pref!]", ""), c.mine ? DockUi.alpha(LookTheme.palette().accentText, 34) : DockUi.alpha(Color.WHITE, 16), 16, null);
             LookTheme.Palette p = LookTheme.palette();
             AccountUi.Face face = new AccountUi.Face(new AccountUi.Avatar(c.nick, 30, null, false, c.uuid, c.avatar), null);
             MouseAdapter open = new MouseAdapter() {
@@ -276,7 +276,7 @@ final class LfgPanel extends JPanel {
     }
 
     private JComponent ask(final Plus.Card c, final Plus.Ask a) {
-        JPanel r = new JPanel(new MigLayout("insets 4 0 0 0, gap 8 0, fillx", "[][0:0:,grow,fill][][]", ""));
+        JPanel r = new JPanel(Mig.of("insets 4 0 0 0, gap 8 0, fillx", "[][0:0:,grow,fill][][]", ""));
         r.setOpaque(false);
         AccountUi.Face face = new AccountUi.Face(new AccountUi.Avatar(a.nick, 24, null, false, a.uuid, a.avatar), () -> PlayerCard.open(CommunityDock.mainWindow(), a.nick));
         r.add(face, face.at());

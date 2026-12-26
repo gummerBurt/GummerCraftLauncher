@@ -10,6 +10,12 @@ import java.awt.*;
 /** Вікно, яке можна тягнути за край: найменший розмір тримається і з масштабом Windows ({@link MinTrack}). */
 public class SizedDialog extends JDialog {
 
+    // 25.12.2026: хрестик JDialog типово лише ховає вікно, і «Гра з другом» та «Налаштування збірки» лишались у пам'яті
+    // з кожним відкриттям. Кому треба інакше, ставить своє після створення
+    {
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+    }
+
     public SizedDialog(Window owner) {
         super(owner);
     }

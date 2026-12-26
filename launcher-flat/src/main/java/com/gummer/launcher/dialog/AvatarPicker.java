@@ -3,6 +3,7 @@
  */
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.formdev.flatlaf.util.UIScale;
 import com.gummer.launcher.account.AccountCache;
@@ -11,7 +12,6 @@ import com.gummer.launcher.account.Friends;
 import com.gummer.launcher.account.ServerAccount.Target;
 import com.gummer.launcher.look.LookTheme;
 import lombok.extern.java.Log;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import javax.swing.event.AncestorEvent;
@@ -43,7 +43,7 @@ final class AvatarPicker extends JPanel {
     private String pending;
 
     AvatarPicker() {
-        super(new MigLayout("insets 0, wrap 2, gap 6 4, fillx", "[0:0:,grow,fill,sg t][0:0:,grow,fill,sg t]", ""));
+        super(Mig.of("insets 0, wrap 2, gap 6 4, fillx", "[0:0:,grow,fill,sg t][0:0:,grow,fill,sg t]", ""));
         setOpaque(false);
         JLabel title = new JLabel(tr("serverAccount.avatarTitle"));
         title.setFont(Fonts.derive(title.getFont(), Font.BOLD, 12.5f));

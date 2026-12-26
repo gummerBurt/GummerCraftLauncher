@@ -1,9 +1,9 @@
 package com.gummer.launcher.dialog;
 
 import com.gummer.launcher.account.ServerAccount;
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.swing.SwingHelper;
-import net.miginfocom.swing.MigLayout;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -41,7 +41,7 @@ final class AccountChip2 extends JPanel {
     AccountChip2(Launcher launcher, Runnable onClick) {
         // редизайн 2: картка профілю в рейці, 232x56: голова 32, підпис і нік (стрілка «>» не влазила разом з підписом)
         // 17.11.2026: у верхньому ряду кнопок, висота 36: голова 22, дрібний підпис «Акаунт ГК» і нік
-        super(new MigLayout("insets 0 10 0 12, gap 8 0", "[][grow]", "[grow,center]"));
+        super(Mig.of("insets 0 10 0 12, gap 8 0", "[][grow]", "[grow,center]"));
         this.launcher = launcher;
         setOpaque(false);
         putClientProperty(com.gummer.launcher.look.UiPlace.WHOLE, Boolean.TRUE); // 18.12.2026: обводка редактора на всю плашку
@@ -52,7 +52,7 @@ final class AccountChip2 extends JPanel {
         caption.setFont(com.gummer.launcher.ui2.Ui.font(Font.PLAIN, 11f));
         icon.setHorizontalAlignment(SwingConstants.CENTER);
         add(icon, "w 22!, h 22!");
-        JPanel lines = new JPanel(new MigLayout("insets 0, gap 0, wrap 1", "[grow,fill]", "[]0[]"));
+        JPanel lines = new JPanel(Mig.of("insets 0, gap 0, wrap 1", "[grow,fill]", "[]0[]"));
         lines.setOpaque(false);
         lines.add(caption, "wmin 0");
         lines.add(text, "wmin 0");

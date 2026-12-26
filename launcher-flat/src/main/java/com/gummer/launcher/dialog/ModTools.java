@@ -7,7 +7,7 @@ package com.gummer.launcher.dialog;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
-import net.miginfocom.swing.MigLayout;
+import com.gummer.launcher.swing.Mig;
 
 import javax.swing.*;
 import javax.swing.text.AbstractDocument;
@@ -64,7 +64,7 @@ final class ModTools {
         group(c, kind, "community.mod.kind.muteTip", "community.mod.kind.banTip");
         final JToggleButton[] term = new JToggleButton[TERMS.length];
         for (int i = 0; i < TERMS.length; i++) term[i] = pill(p, tr(TERM_KEYS[i]), null);
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 6 0, fillx", "[grow,fill][grow,fill][grow,fill][grow,fill]", ""));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 6 0, fillx", "[grow,fill][grow,fill][grow,fill][grow,fill]", ""));
         row.setOpaque(false);
         ButtonGroup tg = new ButtonGroup();
         for (JToggleButton b : term) {
@@ -104,7 +104,7 @@ final class ModTools {
     }
 
     private static void group(JPanel c, JToggleButton[] bs, String... tips) {
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 6 0, fillx", "[grow,fill][grow,fill]", ""));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 6 0, fillx", "[grow,fill][grow,fill]", ""));
         row.setOpaque(false);
         ButtonGroup g = new ButtonGroup();
         for (int i = 0; i < bs.length; i++) {

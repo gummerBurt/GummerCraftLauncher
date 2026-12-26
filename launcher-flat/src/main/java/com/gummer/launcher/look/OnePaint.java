@@ -98,7 +98,7 @@ public final class OnePaint {
             for (Rectangle r : spots.get(c)) {
                 Rectangle v = r.intersection(seen);
                 if (v.isEmpty()) continue;
-                at.add(SwingUtilities.convertRectangle(c, v, root));
+                at.add(Within.rect(c, v, root));
                 who.add(c);
             }
         }
@@ -121,7 +121,7 @@ public final class OnePaint {
             Rectangle seen = c.getVisibleRect();
             for (Rectangle r : spots.get(c)) {
                 Rectangle v = r.intersection(seen);
-                if (!v.isEmpty()) root.paintImmediately(even(SwingUtilities.convertRectangle(c, v, root), sx, sy));
+                if (!v.isEmpty()) root.paintImmediately(even(Within.rect(c, v, root), sx, sy));
             }
         });
     }

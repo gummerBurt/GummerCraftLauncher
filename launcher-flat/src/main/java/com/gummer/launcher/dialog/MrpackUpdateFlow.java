@@ -12,13 +12,13 @@ import com.gummer.launcher.manage.ModrinthBrowse;
 import com.gummer.launcher.modrinth.MrpackPacks;
 import com.gummer.launcher.modrinth.MrpackUpdate;
 import com.gummer.launcher.popup.Notification;
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.concurrency.ObservableFuture;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.dialog.ProgressDialog;
 import com.skcraft.launcher.swing.SwingHelper;
 import com.skcraft.launcher.util.SwingExecutor;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -81,7 +81,8 @@ public final class MrpackUpdateFlow {
                     : "installed " + c.currentNumber + ", newest " + (c.newest == null ? "-" : c.newest.number)));
             com.gummer.launcher.manage.UpdateBadges.recheck(inst, badges);
             if (c != null && c.gone) {
-                SwingHelper.showMessageDialog(owner, tr("mrpack.hub.gone"), tr("mrpack.update.title"), null, JOptionPane.INFORMATION_MESSAGE);
+                SwingHelper.showMessageDialog(owner, tr(com.gummer.launcher.modrinth.HostPack.is(inst) ? "mrpack.host.gone" : "mrpack.hub.gone"),
+                        tr("mrpack.update.title"), null, JOptionPane.INFORMATION_MESSAGE);
             } else if (c == null) {
                 SwingHelper.showMessageDialog(owner, tr("mrpack.check.unknown", title), tr("mrpack.update.title"),
                         null, JOptionPane.INFORMATION_MESSAGE);
@@ -142,6 +143,16 @@ public final class MrpackUpdateFlow {
     /** Оновити збірку до {@code target}. {@code done} отримує збірку після успіху (вікно доставляє гру і завантажувач). */
     public static void start(final Window owner, final Launcher launcher, final Instance instance,
                              final ModrinthBrowse.PackVersion target, final Consumer<Instance> done) {
+        start(owner, launcher, instance, target, done, false);
+    }
+
+    /** 26.12.2026: гравець вже бачив, що нового на сервері ГК хоста, і погодився. Вдруге питаємо лише про файли, які він змінював. */
+    static void fromServer(Window owner, Launcher launcher, Instance instance, ModrinthBrowse.PackVersion target, Consumer<Instance> done) {
+        if (!ProgressDialog.refuseWhileBusy(owner)) start(owner, launcher, instance, target, done, true);
+    }
+
+    private static void start(final Window owner, final Launcher launcher, final Instance instance,
+                              final ModrinthBrowse.PackVersion target, final Consumer<Instance> done, final boolean agreed) {
         if (!signedFor(instance)) return;
         final MrpackUpdate up = new MrpackUpdate(launcher, instance);
         final com.google.common.util.concurrent.ListenableFuture<MrpackUpdate.Plan> task =
@@ -162,7 +173,8 @@ public final class MrpackUpdateFlow {
                 SwingHelper.showErrorDialog(owner, msg, tr("mrpack.update.title"));
                 return;
             }
-            if (!confirm(owner, title, plan)) {
+            boolean doubt = plan.report != null && plan.report.doubtful();
+            if (doubt && !FriendInvite.trust(owner, plan.report, tr("mrpack.update.title")) || !(agreed && plan.conflicts().isEmpty()) && !confirm(owner, title, plan)) {
                 plan.discard();
                 return;
             }
@@ -269,7 +281,7 @@ public final class MrpackUpdateFlow {
     /** Вікно «що зміниться»: підсумок, конфлікти з галочками. true - оновлювати. */
     static boolean confirm(Window owner, String title, MrpackUpdate.Plan plan) {
         LookTheme.Palette p = LookTheme.palette();
-        JPanel panel = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
+        JPanel panel = new JPanel(Mig.of("insets 0, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
         panel.setOpaque(false);
         int upd = plan.count(MrpackUpdate.Change.Type.UPDATE), add = plan.count(MrpackUpdate.Change.Type.ADD),
                 rem = plan.count(MrpackUpdate.Change.Type.REMOVE), gone = plan.count(MrpackUpdate.Change.Type.DELETED_BY_YOU);
@@ -307,7 +319,7 @@ public final class MrpackUpdateFlow {
             JTextArea c = LookUi.body(tr("mrpack.update.conflicts", conflicts.size()), true);
             c.setForeground(p.warn);
             panel.add(c, "wmin 0, w 460!, gaptop 6");
-            JPanel list = new JPanel(new MigLayout("insets 4 0 4 0, wrap 1, gap 0 2, fillx", "[grow,fill]", ""));
+            JPanel list = new JPanel(Mig.of("insets 4 0 4 0, wrap 1, gap 0 2, fillx", "[grow,fill]", ""));
             list.setOpaque(false);
             for (Map.Entry<String, List<MrpackUpdate.Change>> g : groups.entrySet()) {
                 List<MrpackUpdate.Change> items = g.getValue();

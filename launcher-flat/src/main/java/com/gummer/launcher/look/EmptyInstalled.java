@@ -4,8 +4,8 @@
 
 package com.gummer.launcher.look;
 
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.launcher.util.SharedLocale;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 
@@ -19,7 +19,7 @@ public final class EmptyInstalled extends JPanel {
 
     /** @param importOther 19.11.2026: «Імпортувати з іншого лаунчера» (ImportOtherDialog), null: без кнопки */
     public EmptyInstalled(final Runnable showAll, final Runnable importOther) {
-        super(new MigLayout("insets 0, fill", "push[460!]push", "push[]push"));
+        super(Mig.of("insets 0, fill", "push[460!]push", "push[]push"));
         setOpaque(false);
         JPanel card = LookUi.card("insets 22 24 22 24, wrap 1, gap 0 8, fillx", "[grow,fill]", "");
         card.add(LookUi.title(SharedLocale.tr("launcher.emptyInstalled.title"), 17f));
@@ -32,7 +32,7 @@ public final class EmptyInstalled extends JPanel {
         } else {
             JButton imp = LookUi.secondary(new JButton(SharedLocale.tr("import.emptyButton")));
             imp.addActionListener(e -> importOther.run());
-            JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[][]push", "[36!]"));
+            JPanel row = new JPanel(Mig.of("insets 0, gap 8", "[][]push", "[36!]"));
             row.setOpaque(false);
             row.add(go, "h 36!");
             row.add(imp, "h 36!");

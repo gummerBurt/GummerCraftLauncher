@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "comment": "Набори модів лаунчера GummerCraft. Запасна копія в jar, свіжа на CDN (modSetsUrl). pick: варіанти по черзі, перший, у якому всі slug є під цю гру і завантажувач (Modrinth, інакше CurseForge); same: id модів у jar, з якими група вже є; exclusive: моди, що не стоять разом; badFiles: файл мода, що падає на цих версіях гри, не ставити.",
+  "comment": "Набори модів лаунчера GummerCraft. Запасна копія в jar, свіжа на CDN (modSetsUrl). pick: варіанти по черзі, перший, у якому всі slug є під цю гру і завантажувач (Modrinth, інакше CurseForge); same: id модів у jar, з якими група вже є; exclusive: моди, що не стоять разом; badFiles: файл мода, що падає на цих версіях гри, не ставити; own: моди, які роздаємо самі (лише наш CDN і збіг sha512), для версій, де на сайтах нічого немає.",
   "sets": [
     {"id": "comfort", "groups": [
       {"id": "recipes", "pick": [["jei"], ["rei"]], "same": ["jei", "roughlyenoughitems", "emi", "nei", "notenoughitems"]},
@@ -28,6 +28,13 @@
     "MouseTweaks-forge-mc26.4-2.32.jar": {"games": ["26.4", "26.4.1"], "why": "Forge 67.0.6 removed MinecraftForge.registerConfigScreen, tickets 492 and 509"},
     "InventoryProfilesNext-forge-26.4-2.3.9.jar": {"games": ["26.4", "26.4.1"], "why": "Forge 67.0.6 removed MinecraftForge.EVENT_BUS, ticket 509"},
     "libIPN-forge-26.4-6.10.0.jar": {"games": ["26.4", "26.4.1"], "why": "Forge 67.0.6 removed MinecraftForge.EVENT_BUS, ticket 509"}
+  },
+  "own": {
+    "e4all": [
+      {"loaders": ["forge"], "games": ["1.20.6", "1.21", "1.21.1", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2", "26.2", "26.3", "26.4", "26.4.1"], "file": "e4all-forge-modern-2.6.1-gc1.jar", "sha1": "869c3b3241ad221822adef4a4359a510b1ff9bd8", "sha512": "86105ae860ac1bf6004c77bd603dc3f81a1cb4c010fd32689802a1e125f8c34665fb46de15a767a5d47fb719493b4034753b00fd88864a16ff5bde24313fbbe9", "page": "https://github.com/Synquox/e4all", "urls": ["https://cdn.gummercraft.fun/launcher/mods/e4all-forge-modern-2.6.1-gc1.jar", "https://cdn.gummer.cc/launcher/mods/e4all-forge-modern-2.6.1-gc1.jar"]},
+      {"loaders": ["fabric", "quilt"], "games": ["26.4", "26.4.1"], "file": "e4all-fabric-2.6.1-gc1-modern.jar", "sha1": "d99326f5c50e30fb93314e2b7e6ad0d85dd37122", "sha512": "5403439e6b72324157d56ad1c1aaee85b63d57dbf6b021b0a7fddd49cc67ffbabdf743a0a0318aac6812e7596d732e548b48863923fbb826aecfa5fe912cdbbb", "page": "https://github.com/Synquox/e4all", "urls": ["https://cdn.gummercraft.fun/launcher/mods/e4all-fabric-2.6.1-gc1-modern.jar", "https://cdn.gummer.cc/launcher/mods/e4all-fabric-2.6.1-gc1-modern.jar"]},
+      {"loaders": ["neoforge"], "games": ["26.4", "26.4.1"], "file": "e4all-neoforge-2.6.1-gc1.jar", "sha1": "a48ead44df25c0452fe8dfb4860fcfe9cbf3119c", "sha512": "c81b52db160c19da879d01aca61cbed1a5c8b68637d287eaecd3d51a129ab8de8f6d96996842bf4b388b26adb11751e9e5f4f90a1c0c1f7c2706c1acd2372f2b", "page": "https://github.com/Synquox/e4all", "urls": ["https://cdn.gummercraft.fun/launcher/mods/e4all-neoforge-2.6.1-gc1.jar", "https://cdn.gummer.cc/launcher/mods/e4all-neoforge-2.6.1-gc1.jar"]}
+    ]
   },
   "notWithOptifine": ["iris", "oculus", "sodium", "embeddium", "rubidium", "magnesium"]
 }

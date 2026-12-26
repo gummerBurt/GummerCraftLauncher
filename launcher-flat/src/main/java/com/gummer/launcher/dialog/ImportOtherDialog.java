@@ -7,6 +7,7 @@ package com.gummer.launcher.dialog;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.manage.LauncherImport;
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.concurrency.ObservableFuture;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.dialog.ProgressDialog;
@@ -226,7 +227,7 @@ public final class ImportOtherDialog {
         root.add(stepHolder, "gaptop 4");
         root.add(LookUi.title(SharedLocale.tr("import.kid.what"), 16f), "gaptop 2");
 
-        final JPanel list = new JPanel(new MigLayout("insets 2, wrap 1, gap 0 8, fillx", "[grow,fill]", ""));
+        final JPanel list = new JPanel(Mig.of("insets 2, wrap 1, gap 0 8, fillx", "[grow,fill]", ""));
         list.setOpaque(false);
         final Map<LauncherImport.Found, JCheckBox> boxes = new LinkedHashMap<LauncherImport.Found, JCheckBox>();
         final Map<LauncherImport.Found, JLabel> subs = new java.util.concurrent.ConcurrentHashMap<LauncherImport.Found, JLabel>();
@@ -250,7 +251,7 @@ public final class ImportOtherDialog {
         allShown.setOpaque(false);
         final JLabel count = new JLabel();
         count.setForeground(pal.text3);
-        final JPanel tools = new JPanel(new MigLayout("insets 0, gap 8, fillx", "[grow,fill][][][]", "[32!]4[]"));
+        final JPanel tools = new JPanel(Mig.of("insets 0, gap 8, fillx", "[grow,fill][][][]", "[32!]4[]"));
         tools.setOpaque(false);
         tools.add(search, "wmin 0, h 32!");
         tools.add(loaderBox, "h 32!");
@@ -348,7 +349,10 @@ public final class ImportOtherDialog {
                 subs.put(f, sub);
                 rows.put(f, buildRow(f, b, sub, refreshGo, worldButtons, w -> {
                     d.dispose();
-                    WorldImportDialog.showWorldsOf(owner, launcher, w, onImported);
+                    WorldImportDialog.showWorldsOf(owner, launcher, w, name -> {
+                        NewBuildQuiz.moved(launcher, name, 0, true);
+                        onImported.accept(name);
+                    });
                 }));
                 played.put(f, LauncherImport.playedOf(f));
                 // .minecraft часто спільна на всі версії: лише якщо гравець сам вибере; знайдено багато чи вже переносили: теж сам
@@ -383,7 +387,7 @@ public final class ImportOtherDialog {
         final Runnable sized = () -> {
             if (sortBox.getSelectedIndex() == 3) relayout.run();
         };
-        JPanel searching = new JPanel(new MigLayout("insets 6 0 6 0, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
+        JPanel searching = new JPanel(Mig.of("insets 6 0 6 0, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
         searching.setOpaque(false);
         JProgressBar bar = new JProgressBar();
         bar.setIndeterminate(true);
@@ -457,7 +461,7 @@ public final class ImportOtherDialog {
         packFile.setToolTipText(SharedLocale.tr("import.packFileTip"));
         JButton cancel = LookUi.secondary(new JButton(SharedLocale.tr("button.cancel")));
         cancel.putClientProperty("FlatLaf.styleClass", null);
-        JPanel buttons = new JPanel(new MigLayout("insets 0, gap 8", "[][]push[][]", "[34!]"));
+        JPanel buttons = new JPanel(Mig.of("insets 0, gap 8", "[][]push[][]", "[34!]"));
         buttons.setOpaque(false);
         buttons.add(pick, "h 34!");
         buttons.add(packFile, "h 34!");
@@ -722,6 +726,7 @@ public final class ImportOtherDialog {
             try {
                 String name = task.get();
                 if (name != null) launcher.getConfig().setLastInstance(name);
+                NewBuildQuiz.moved(launcher, name, 0, false);
                 onImported.accept(name);
             } catch (Exception ignored) {
                 onImported.accept(null); // помилку вже показав addErrorDialogCallback
@@ -744,6 +749,7 @@ public final class ImportOtherDialog {
         future.addListener(() -> {
             try {
                 String name = task.get();
+                NewBuildQuiz.moved(launcher, name, chosen.size() - 1, false);
                 if (name != null) onImported.accept(name);
             } catch (Exception ignored) {
                 // помилку вже показав addErrorDialogCallback; збірки до помилки вже створено, тож список перечитати

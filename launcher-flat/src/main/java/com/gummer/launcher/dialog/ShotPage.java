@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Friends;
 import com.gummer.launcher.account.Hub;
@@ -12,7 +13,6 @@ import com.gummer.launcher.account.ServerAccount;
 import com.gummer.launcher.account.Shots;
 import com.gummer.launcher.look.DevicePixels;
 import com.gummer.launcher.look.LookTheme;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -199,8 +199,8 @@ final class ShotPage extends JPanel {
 
         // 23.12.2026: у вікні скріна і вузькій панелі нік обривався до «Va...»: серце і зірки там окремим рядком нижче
         tight = side != null || getWidth() > 0 && getWidth() < TIGHT;
-        JPanel by = new JPanel(tight ? new MigLayout("insets 0, gap 8 0, fillx", "[][0:0:,grow,fill][pref!]", "[]0[]")
-                : new MigLayout("insets 0, gap 8 0, fillx", "[][0:0:,grow,fill][pref!][pref!][pref!]", "[]0[]"));
+        JPanel by = new JPanel(tight ? Mig.of("insets 0, gap 8 0, fillx", "[][0:0:,grow,fill][pref!]", "[]0[]")
+                : Mig.of("insets 0, gap 8 0, fillx", "[][0:0:,grow,fill][pref!][pref!][pref!]", "[]0[]"));
         by.setOpaque(false);
         AccountUi.Face face = new AccountUi.Face(new AccountUi.Avatar(s.by.nick, 32, null, false, s.by.uuid, s.by.avatar), null);
         by.add(face, "spany 2");
@@ -240,7 +240,7 @@ final class ShotPage extends JPanel {
         nick.addMouseListener(profile);
         rows.add(by);
         if (tight) {
-            JPanel votes = new JPanel(new MigLayout("insets 0, gap 8 0", "[pref!][pref!]", "[]"));
+            JPanel votes = new JPanel(Mig.of("insets 0, gap 8 0", "[pref!][pref!]", "[]"));
             votes.setOpaque(false);
             votes.add(heart, "h 36!");
             votes.add(stars, "h 36!");
@@ -305,7 +305,7 @@ final class ShotPage extends JPanel {
      */
     private void editTags(final boolean mod) {
         final Shots.Shot s = info.shot;
-        JPanel c = new JPanel(new net.miginfocom.swing.MigLayout("insets 0, wrap 1, gap 0 6, fillx", "[400!]"));
+        JPanel c = new JPanel(Mig.of("insets 0, wrap 1, gap 0 6, fillx", "[400!]"));
         c.setOpaque(false);
         c.add(DockUi.plain(tr("community.utag.label"), 12.5f, true, LookTheme.palette().text2));
         final JTextField tags = HubFilters.tagField(s.utags, false);
@@ -407,7 +407,7 @@ final class ShotPage extends JPanel {
         private final javax.swing.text.JTextComponent text;
 
         Said(final Hub.Comment c) {
-            super(new MigLayout("insets 8 10 8 10, gap 8 1, fillx", "[][0:0:,grow,fill][pref!]", "[]1[]"));
+            super(Mig.of("insets 8 10 8 10, gap 8 1, fillx", "[][0:0:,grow,fill][pref!]", "[]1[]"));
             setOpaque(false);
             LookTheme.Palette p = LookTheme.palette();
             AccountUi.Face face = new AccountUi.Face(new AccountUi.Avatar(c.by.nick, 28, null, false, c.by.uuid, c.by.avatar), () -> player(c.by.nick));

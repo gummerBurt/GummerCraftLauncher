@@ -32,6 +32,7 @@ final class ChatInput extends JPanel {
     /** 21.12.2026: картинки до надсилання (лише якщо викликано {@link #images}); рядок з ними ставить сама панель над полем. */
     final java.util.List<java.io.File> pics = new java.util.ArrayList<java.io.File>();
     final JLabel picLine = new JLabel(" ");
+    private int maxPics;
     private JPanel row;
     private final JScrollPane scroll;
     private int lastH;
@@ -123,9 +124,16 @@ final class ChatInput extends JPanel {
 
     /*
      * 21.12.2026 (гаммер: картинки в особисті повідомлення і чат паті): кнопка з камерою (останні скріншоти гри або
-     * файл), Ctrl + V скріна з буфера і перетягування картинки мишею, як у «Обговоренні». У загальному чаті цього немає.
+     * файл), Ctrl + V скріна з буфера і перетягування картинки мишею, як у «Обговоренні».
+     * 25.12.2026 (гаммер: «Гравці дуже просять дозволити кидати скріни в загальний чат»): у загальному чаті теж, по одній.
      */
     ChatInput images() {
+        return images(ChatPics.MAX);
+    }
+
+    /** {@code max} 1: нова картинка замінює попередню. */
+    ChatInput images(int max) {
+        maxPics = max;
         final JButton cam = CommunityDock.flat(new JButton(new FunIcon(FunIcon.Kind.CAMERA, 18)));
         cam.setToolTipText(tr("community.forum.attachShotTip"));
         cam.setFocusable(false);
@@ -150,7 +158,13 @@ final class ChatInput extends JPanel {
     }
 
     private void addPic(java.io.File f) {
-        if (!CommunityDock.needLogin() || !ForumCompose.addShot(pics, f)) return;
+        if (!CommunityDock.needLogin()) return;
+        java.util.List<java.io.File> next = maxPics == 1 ? new java.util.ArrayList<java.io.File>() : pics;
+        if (!ForumCompose.addShot(next, f)) return;
+        if (next != pics) {
+            pics.clear();
+            pics.addAll(next);
+        }
         picsChanged();
         area.requestFocusInWindow();
     }

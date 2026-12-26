@@ -140,7 +140,34 @@ public final class ServerPing {
         return new String[]{address, "25565"};
     }
 
+    /**
+     * 26.12.2026 (тікет #620): світ друга за адресою ретранслятора (e4mc, e4all) вже закрито чи відкрито заново. Сам
+     * ретранслятор тоді відповідає замість світу: 0 місць і «Unknown server. Check address and try again.». Немає
+     * відповіді чи помилка мережі: false, гру не зупиняємо. Блокує до ~8 с, лише не з EDT.
+     */
+    public static boolean relayLost(String address) {
+        if (address == null || address.trim().isEmpty()) return false;
+        String host = split(address.trim())[0].toLowerCase(java.util.Locale.ROOT);
+        if (isOurHost(host) || !host.matches(".*[a-z].*")) return false; // ретранслятор дає ім'я, гра поруч іде за IP
+        try {
+            return relayLost(ask(address.trim()));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    static boolean relayLost(JsonNode status) {
+        return status.path("players").path("max").asInt(-1) == 0 && status.path("description").toString().contains("Unknown server");
+    }
+
     private static Status ping(String address) throws IOException {
+        JsonNode players = ask(address).path("players");
+        if (!players.has("online")) return null;
+        return new Status(players.path("online").asInt(), players.path("max").asInt());
+    }
+
+    /** Відповідь сервера на запит стану (Server List Ping), як вона є. */
+    private static JsonNode ask(String address) throws IOException {
         String[] hp = split(address);
         String host = hp[0];
         int port = Integer.parseInt(hp[1]);
@@ -174,9 +201,7 @@ public final class ServerPing {
             if (len <= 0 || len > 1 << 20) throw new IOException("Bad status length " + len);
             byte[] json = new byte[len];
             in.readFully(json);
-            JsonNode players = Json.newMapper().readTree(json).path("players");
-            if (!players.has("online")) return null;
-            return new Status(players.path("online").asInt(), players.path("max").asInt());
+            return Json.newMapper().readTree(json);
         }
     }
 

@@ -1,5 +1,6 @@
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.AccountCache;
 import com.gummer.launcher.account.ServerAccount;
@@ -20,7 +21,6 @@ import com.skcraft.launcher.swing.SwingHelper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.formdev.flatlaf.util.UIScale;
 import lombok.extern.java.Log;
-import net.miginfocom.swing.MigLayout;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -209,7 +209,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         Object[] opts = {tr("serverAccount.msOffer.yes"), tr("serverAccount.msOffer.no")};
         JTextArea text = wrapText(tr("serverAccount.msOffer.text", s.getName()), false);
         text.setColumns(36);
-        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1", "[420!,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 0, wrap 1", "[420!,fill]", ""));
         p.setOpaque(false);
         p.add(text);
         LookUi.freeze(p); // 23.12.2026: без цього NPE «xTotal is null», і вікно не відкривалось зовсім
@@ -303,7 +303,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             register.setSelected(true);
         };
         // плитки стовпчиком ліворуч, форма праворуч: так і реєстрація з трьома полями влазить без прокрутки
-        JPanel choice = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 10, fillx", "[grow,fill]", ""));
+        JPanel choice = new JPanel(Mig.of("insets 0, wrap 1, gap 0 10, fillx", "[grow,fill]", ""));
         choice.setOpaque(false);
         choice.add(login, "sg tile");
         choice.add(register, "sg tile");
@@ -324,7 +324,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     }
 
     private JPanel buildLogin() {
-        JPanel box = new JPanel(new MigLayout("insets 0, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", ""));
+        JPanel box = new JPanel(Mig.of("insets 0, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", ""));
         box.setOpaque(false);
         JPanel p = formCard();
         p.add(AccountUi.label(tr("serverAccount.nick")));
@@ -361,7 +361,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     }
 
     private JPanel buildRegister() {
-        JPanel box = new JPanel(new MigLayout("insets 0, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", ""));
+        JPanel box = new JPanel(Mig.of("insets 0, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", ""));
         box.setOpaque(false);
         JPanel p = formCard();
         p.add(AccountUi.label(tr("serverAccount.nick")));
@@ -480,7 +480,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
      */
     private void msLinkAsk(String nick, String proof) {
         JPasswordField pass = new JPasswordField(18);
-        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 8", "[420!,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 0, wrap 1, gap 0 8", "[420!,fill]", ""));
         p.setOpaque(false);
         JTextArea text = wrapText(tr("serverAccount.ms.linkText", nick), false);
         text.setColumns(36);
@@ -596,7 +596,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         // 22.12.2026 (гаммер: «"Аккаунт ГК" та все що ти щойно додав якось "не уживаються" між собою»): вкладки «Друзі»,
         // «Заявки в друзі», «Запрошення в гру» і «Повідомлення» повторювали розділи «Спільноти». Друзі тепер лише там,
         // а тут кнопки до них; вікно лише про сам акаунт.
-        JPanel shell = new JPanel(new MigLayout("insets 16 20 14 20, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", "[][][grow,fill][]"));
+        JPanel shell = new JPanel(Mig.of("insets 16 20 14 20, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", "[][][grow,fill][]"));
         shell.setOpaque(false);
         JLabel head = new JLabel(new AccountUi.Avatar(login.nick, 52, null, false));
         headLabel = head;
@@ -604,7 +604,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         shownOwn = null;
         shownProfile = null;
         cabinetFailed = false;
-        JPanel top = new JPanel(new MigLayout("insets 0, gap 14 0, fillx", "[][grow,fill]", "[]0[]"));
+        JPanel top = new JPanel(Mig.of("insets 0, gap 14 0, fillx", "[][grow,fill]", "[]0[]"));
         top.setOpaque(false);
         top.add(head, "spany 2, aligny center");
         top.add(LookUi.title(login.nick, 21f), "wrap");
@@ -659,9 +659,9 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
 
     /** Сторінка скінів: заголовок з іконкою, дві картки серверів, «Назад до кабінету». */
     private JPanel buildSkins(Login login) {
-        JPanel p = new JPanel(new MigLayout("insets 16 20 14 20, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 16 20 14 20, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", ""));
         p.setOpaque(false);
-        JPanel h = new JPanel(new MigLayout("insets 0, gap 14 2, fillx", "[][0:0:,grow,fill][]", "[]0[]"));
+        JPanel h = new JPanel(Mig.of("insets 0, gap 14 2, fillx", "[][0:0:,grow,fill][]", "[]0[]"));
         h.setOpaque(false);
         h.add(FunIcon.label(FunIcon.Kind.PALETTE, 52), "spany 2, aligny top");
         h.add(LookUi.title(tr("serverAccount.kid.skinsTitle"), 21f), "wrap");
@@ -671,13 +671,13 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         h.add(toCapes, "cell 2 0 1 2, aligny center, h 34!, hidemode 3");
         p.add(h);
 
-        nickTip = new JPanel(new MigLayout("insets 0, fillx", "[0:0:,grow,fill]", ""));
+        nickTip = new JPanel(Mig.of("insets 0, fillx", "[0:0:,grow,fill]", ""));
         nickTip.setOpaque(false);
         p.add(nickTip, "wmin 0, hidemode 3");
         refreshNickTip(login);
 
         // картки однакової ширини, висота кожної за своїм вмістом (без скіна картка коротка)
-        JPanel skins = new JPanel(new MigLayout("insets 0, gap 12 0, fillx", "[0:0:,grow,fill,sg c][0:0:,grow,fill,sg c]", "[top]"));
+        JPanel skins = new JPanel(Mig.of("insets 0, gap 12 0, fillx", "[0:0:,grow,fill,sg c][0:0:,grow,fill,sg c]", "[top]"));
         skins.setOpaque(false);
         for (Target t : new Target[]{Target.GUMMERCRAFT, Target.STALDAYZ}) { // 25.12.2026: скін для гри першим, його шукають частіше
             SkinPanel sp = new SkinPanel(t, login);
@@ -760,7 +760,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         // 30.11.2026 (тікет #186, Vemchik на Linux: «всі плитки поз'їжджали»): колонка була рівно 236 («236!»), а
         // картка не стискається вужче за свій найширший рядок. Зі шрифтом Linux «Вийти на всіх пристроях» ширше, картка
         // вилазила за колонку на ~20 px і налазила на плитки праворуч. «236:min»: не менше 236, але й не менше вмісту.
-        JPanel p = new JPanel(new MigLayout("insets 2 0 0 0, gap 8 0, fill", "[236:min,fill][0:0:,grow,fill]", "[top]"));
+        JPanel p = new JPanel(Mig.of("insets 2 0 0 0, gap 8 0, fill", "[236:min,fill][0:0:,grow,fill]", "[top]"));
         p.setOpaque(false);
 
         JPanel me = LookUi.card("insets 14 12 14 12, wrap 1, gap 0 8, fillx", "[grow,fill]", "");
@@ -799,7 +799,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         me.add(everywhere, "growx 0, alignx center");
         p.add(tall(me), "growy");
 
-        JPanel body = new JPanel(new MigLayout("insets 0 0 4 0, wrap 1, fillx, gap 0 8", "[0:0:,grow,fill]", ""));
+        JPanel body = new JPanel(Mig.of("insets 0 0 4 0, wrap 1, fillx, gap 0 8", "[0:0:,grow,fill]", ""));
         body.setOpaque(false);
         cabinetBody = body;
         JScrollPane scroll = new JScrollPane(body, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
@@ -861,7 +861,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         body.removeAll();
         if (myProfile != null) body.add(myProfile);
         boolean stats = n.path("stats").asBoolean(false);
-        JPanel facts = new JPanel(new MigLayout("insets 0, gap 8 8, fillx, wrap 2", "[0:0:,grow,fill,sg f][0:0:,grow,fill,sg f]", ""));
+        JPanel facts = new JPanel(Mig.of("insets 0, gap 8 8, fillx, wrap 2", "[0:0:,grow,fill,sg f][0:0:,grow,fill,sg f]", ""));
         facts.setOpaque(false);
         // 14.11.2026: «Акаунт створено» прибрано. Сервер з 14.11 сам кладе в first_join найранішу з дат Plan і реєстрації
         // AuthMe, тож окремий рядок реєстрації лише плутав (у gummer реєстрація 2025, а перший вхід 2020). Без Plan
@@ -885,7 +885,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             } else {
                 long max = 1;
                 for (JsonNode s : servers) max = Math.max(max, s.path("ms").asLong());
-                JPanel t = new JPanel(new MigLayout("insets 0, wrap 2, gap 10 2, fillx", "[][0:0:,grow,fill]", ""));
+                JPanel t = new JPanel(Mig.of("insets 0, wrap 2, gap 10 2, fillx", "[][0:0:,grow,fill]", ""));
                 t.setOpaque(false);
                 for (JsonNode s : servers) {
                     long ms = s.path("ms").asLong();
@@ -953,7 +953,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         in.sort((a, b) -> Long.compare(b.getPlaySeconds(), a.getPlaySeconds()));
         JPanel c = sectionCard(FunIcon.Kind.CLOCK, tr("serverAccount.cabinetBuilds"));
         c.add(muted(tr("serverAccount.cabinetBuildsTotal", com.gummer.launcher.util.PlayTime.duration(all), in.size())), "span, wmin 0");
-        JPanel t = new JPanel(new MigLayout("insets 0, wrap 2, gap 10 2, fillx", "[34!][0:0:,grow,fill]", ""));
+        JPanel t = new JPanel(Mig.of("insets 0, wrap 2, gap 10 2, fillx", "[34!][0:0:,grow,fill]", ""));
         t.setOpaque(false);
         long max = in.get(0).getPlaySeconds();
         for (com.skcraft.launcher.Instance x : in.subList(0, Math.min(6, in.size()))) {
@@ -1114,7 +1114,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         private byte[] chosenBytes;
 
         SkinPanel(Target target, Login login) {
-            super(new MigLayout("insets 12 14 14 14, wrap 1, fillx, gap 0 6", "[0:0:,grow,fill]", ""));
+            super(Mig.of("insets 12 14 14 14, wrap 1, fillx, gap 0 6", "[0:0:,grow,fill]", ""));
             setOpaque(false);
             this.target = target;
             this.login = login;
@@ -1128,7 +1128,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             desc.setFont(desc.getFont().deriveFont(12.5f));
             desc.setForeground(LookTheme.palette().text3);
             add(desc, "wmin 0, growx, gapbottom 2");
-            JPanel preview = new JPanel(new MigLayout("insets 0, gap 6 0, al center", "[60:110:110][60:110:110]", "[200!]"));
+            JPanel preview = new JPanel(Mig.of("insets 0, gap 6 0, al center", "[60:110:110][60:110:110]", "[200!]"));
             preview.setOpaque(false);
             back.view.yaw = Math.PI + front.view.yaw;
             for (SkinFigure f : new SkinFigure[]{front, back}) {
@@ -1253,7 +1253,12 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         }
 
         private void openHistory() {
-            SkinCatalogWindow.history(ServerAccountDialog.this, target.title, () -> api.skinHistory(target, login), new SkinCatalogWindow.Use() {
+            SkinCatalogWindow.history(ServerAccountDialog.this, target.title, () -> api.skinHistory(target, login), tex -> {
+                List<com.gummer.launcher.account.SkinCatalog.Past> left = api.forgetSkin(target, login, tex);
+                // забутий скін міг бути «попереднім»: кнопка повернення про нього вже не знає
+                AccountCache.refresh();
+                return left;
+            }, new SkinCatalogWindow.Use() {
                 @Override
                 public void wear(com.gummer.launcher.account.SkinCatalog.Item item, byte[] png, boolean thin) {
                     choose(png, thin);
@@ -1723,7 +1728,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     /** 23.12.2026: на низькому екрані гортається, а де місце є, виглядає як без прокрутки. Вужче за вміст не стає. */
     private static JComponent tall(final JComponent c) {
         JPanel in = new ProfileWindow.Body();
-        in.setLayout(new MigLayout("insets 0, fillx", "[grow,fill]", "[top]"));
+        in.setLayout(Mig.of("insets 0, fillx", "[grow,fill]", "[top]"));
         in.add(c);
         JScrollPane sp = new JScrollPane(in, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER) {
             private int bar() {

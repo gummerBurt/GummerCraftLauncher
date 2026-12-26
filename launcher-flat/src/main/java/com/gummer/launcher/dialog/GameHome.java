@@ -8,9 +8,9 @@ import com.gummer.launcher.account.Friends;
 import com.gummer.launcher.account.ServerAccount;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.RunningGame;
 import com.skcraft.launcher.Instance;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -167,7 +167,7 @@ final class GameHome extends DockView {
     }
 
     private static DockUi.Box box(String cols, String rows) {
-        return new DockUi.Box(new MigLayout("insets 14 16 14 16, gap 12 6, fillx", cols, rows), DockUi.alpha(Color.WHITE, 16), 18, null);
+        return new DockUi.Box(Mig.of("insets 14 16 14 16, gap 12 6, fillx", cols, rows), DockUi.alpha(Color.WHITE, 16), 18, null);
     }
 
     private static JLabel caption(String s) {
@@ -228,7 +228,7 @@ final class GameHome extends DockView {
         friends.removeAll();
         LookTheme.Palette p = LookTheme.palette();
         for (final Friends.Friend f : on.subList(0, Math.min(8, on.size()))) {
-            JPanel r = new JPanel(new MigLayout("insets 4 0 4 0, gap 9 0, fillx", "[][0:0:,grow,fill][]", "[]0[]"));
+            JPanel r = new JPanel(Mig.of("insets 4 0 4 0, gap 9 0, fillx", "[][0:0:,grow,fill][]", "[]0[]"));
             r.setOpaque(false);
             r.add(new JLabel(new AccountUi.Avatar(f, 32, true, false)), "spany 2");
             r.add(DockUi.plain(f.nick, 13.5f, true, p.text), "wmin 0");

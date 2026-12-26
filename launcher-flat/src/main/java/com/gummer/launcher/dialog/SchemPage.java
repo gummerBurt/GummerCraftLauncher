@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Find;
 import com.gummer.launcher.account.FriendTransfer;
@@ -27,7 +28,6 @@ import com.gummer.launcher.util.IdlePool;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.swing.SwingHelper;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -114,7 +114,7 @@ final class SchemPage {
             JPanel c = LookUi.card("insets 11 18 12 18, gap 12 0, fillx, hidemode 3", "[][0:0:,grow,fill][]", "[]0[]");
             c.add(FunIcon.label(FunIcon.Kind.BLUEPRINT, 44), "spany 2, aligny center");
             c.add(LookUi.title(tr("manage.schem.mod.title"), 15f), "wmin 0");
-            JPanel b = new JPanel(new MigLayout("insets 0, gap 0, hidemode 3", "[]", "[]"));
+            JPanel b = new JPanel(Mig.of("insets 0, gap 0, hidemode 3", "[]", "[]"));
             b.setOpaque(false);
             b.add(install, "h 34!");
             b.add(fix, "h 34!, gapright 8");
@@ -237,7 +237,7 @@ final class SchemPage {
         private final Loading.Dots status = new Loading.Dots();
         /** Довге пояснення замість рядка стану: переноситься, а не обрізається. */
         private final JTextArea note = LookUi.body(" ", true);
-        private final JPanel results = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 2, fillx", "[grow,fill]", ""));
+        private final JPanel results = new JPanel(Mig.of("insets 0, wrap 1, gap 0 2, fillx", "[grow,fill]", ""));
         private final JButton more = LookUi.secondary(new JButton(tr("manage.browse.more")));
         private final JButton hub = LookUi.secondary(new JButton(tr("manage.schem.openHub")));
         /** Каталог «Спільноти», а не MineMev. */
@@ -265,7 +265,7 @@ final class SchemPage {
             c.add(hint, "wmin 0");
 
             JButton go = LookUi.secondary(new JButton(tr("manage.browse.search")));
-            JPanel row = new JPanel(new MigLayout("insets 0, gap 8, fillx, hidemode 3", "[grow,fill][]", "[32!]"));
+            JPanel row = new JPanel(Mig.of("insets 0, gap 8, fillx, hidemode 3", "[grow,fill][]", "[32!]"));
             row.setOpaque(false);
             query.putClientProperty("JTextField.placeholderText", tr("manage.schem.placeholder"));
             query.putClientProperty("JTextField.showClearButton", Boolean.TRUE);
@@ -293,7 +293,7 @@ final class SchemPage {
             c.add(note, "wmin 0, gaptop 2, hidemode 3");
             results.setOpaque(false);
             c.add(results, "wmin 0, gaptop 4");
-            JPanel moreRow = new JPanel(new MigLayout("insets 0, fillx, hidemode 3", "push[]push", "[]"));
+            JPanel moreRow = new JPanel(Mig.of("insets 0, fillx, hidemode 3", "push[]push", "[]"));
             moreRow.setOpaque(false);
             moreRow.add(more, "h 32!");
             more.setVisible(false);
@@ -550,7 +550,7 @@ final class SchemPage {
             private boolean busy;
 
             Row(Hit h) {
-                super(new MigLayout("insets 8 0 8 0, gap 12 2, fillx, hidemode 3", "[" + TW + "!][0:0:,grow,fill][]", "[]"));
+                super(Mig.of("insets 8 0 8 0, gap 12 2, fillx, hidemode 3", "[" + TW + "!][0:0:,grow,fill][]", "[]"));
                 this.h = h;
                 setOpaque(false);
                 add(new Thumb(h), "spany 4, aligny top, w " + TW + "!, h " + TH + "!");
@@ -585,7 +585,7 @@ final class SchemPage {
                     w.setForeground(pal.warn);
                     add(w, "skip 1, wmin 0, wrap");
                 }
-                JPanel meta = new JPanel(new MigLayout("insets 0, gap 10", "[]", "[]"));
+                JPanel meta = new JPanel(Mig.of("insets 0, gap 10", "[]", "[]"));
                 meta.setOpaque(false);
                 StringBuilder b = new StringBuilder();
                 b.append(tr(h.item != null ? "community.schem.got" : "manage.schem.downloads", InstanceManageDialog.downloads(h.count)));

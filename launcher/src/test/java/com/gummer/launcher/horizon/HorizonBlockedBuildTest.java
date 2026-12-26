@@ -59,7 +59,7 @@ public class HorizonBlockedBuildTest {
     }
 
     private static JsonNode api() throws IOException {
-        return new ObjectMapper().readTree("{\"launch_api\":\"0.1.0\",\"horizon\":\"nightly-2026-12-23\",\"minecraft\":\"26.3\"}");
+        return new ObjectMapper().readTree("{\"launch_api\":\"0.1.0\",\"horizon\":\"nightly-2026-12-23\",\"minecraft\":\"" + Horizon.DEFAULT_MINECRAFT + "\"}");
     }
 
     /** Windows блокує програму {@code name} нової збірки. */

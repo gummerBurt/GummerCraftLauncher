@@ -105,4 +105,16 @@ public class Tickets2412Test {
         assertFalse(CrashAnalyzer.horizonNoAnswer("Horizon renderer: asking Vulkan for a graphics device\n"));
         assertFalse(CrashAnalyzer.horizonNoAnswer(null));
     }
+
+    /** 25.12.2026, тікет #668: драйвер скинув відеокарту посеред гри. */
+    @Test
+    public void horizonLostTheGraphicsCard() {
+        String lost = "Horizon: first frame after 59 ms%nHorizon renderer: the graphics device was lost (Unknown: Unexpected error variant (driver implementation is at fault))%n"
+                .replace("%n", "@").replace('@', (char) 10);
+        String rebuilt = lost + "Horizon: rebuilding the renderer after graphics device loss" + (char) 10 + "Horizon renderer: device ready; configuring the surface";
+        assertTrue(CrashAnalyzer.horizonDeviceLost(rebuilt));
+        assertFalse("гра пішла далі", CrashAnalyzer.horizonDeviceLost(rebuilt + (char) 10 + "Horizon: first frame after 40 ms"));
+        assertFalse(CrashAnalyzer.horizonDeviceLost("Horizon: first frame after 59 ms"));
+        assertFalse(CrashAnalyzer.horizonDeviceLost(null));
+    }
 }

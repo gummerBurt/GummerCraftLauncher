@@ -388,7 +388,7 @@ public class Updater extends BaseUpdater implements Callable<Instance>, Progress
             // Немає запису про потрібну Java: або маніфест Java не завантажився (javaVersions порожній), або для цієї
             // платформи такої версії немає. До 1.32 тут був NullPointerException. Якщо ця Java вже встановлена,
             // оновлюємо модпак на ній; якщо ні, зрозуміла помилка замість стектрейсу.
-            if (BundledJava.hasJavaBinary(jvmDir)) {
+            if (BundledJava.usable(jvmDir)) {
                 log.warning("No Java manifest entry for runtime \"" + instance.getJavaRuntime()
                         + "\", keeping the installed one at " + jvmDir.getAbsolutePath());
             } else if (javaVersions.isEmpty()) {
@@ -398,7 +398,7 @@ public class Updater extends BaseUpdater implements Callable<Instance>, Progress
                 throw new LauncherException("No Java runtime \"" + instance.getJavaRuntime() + "\" for this platform",
                         SharedLocale.tr("errors.javaRuntimeUnavailable", instance.getJavaRuntime()));
             }
-        } else if (BundledJava.hasJavaBinary(jvmDir)
+        } else if (BundledJava.usable(jvmDir) // 26.12.2026 (тікет #683): неповну Java докачуємо і з вимкненим автооновленням
                 && com.gummer.launcher.util.JavaUpdates.keepInstalled(launcher, instance.getJavaRuntime(), runtimeOs)) {
             // 1.36.3: автооновлення Java вимкнено або гравець відкотив цю Java: наявну не чіпаємо
             log.info("Java auto-update off or runtime pinned, keeping " + jvmDir.getAbsolutePath());

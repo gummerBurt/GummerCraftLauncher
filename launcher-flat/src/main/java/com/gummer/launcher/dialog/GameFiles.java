@@ -6,9 +6,9 @@ package com.gummer.launcher.dialog;
 
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.ShotThumbs;
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -89,7 +89,7 @@ final class GameFiles {
 
         /** {@code shown}: диск прочитано, мініатюри (якщо вони є) вже в рядку. */
         Strip(Consumer<File> pick, Runnable shown) {
-            super(new MigLayout("insets 0, gap 7 5, hidemode 3", "", ""));
+            super(Mig.of("insets 0, gap 7 5, hidemode 3", "", ""));
             this.pick = pick;
             this.shown = shown;
             setOpaque(false);

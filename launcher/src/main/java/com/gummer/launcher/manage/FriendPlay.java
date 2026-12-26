@@ -29,7 +29,8 @@ import java.util.concurrent.TimeUnit;
  * <li>одна мережа: LAN World Plug-n-Play ({@code mcwifipnp}, Fabric і Forge 1.15.2+, NeoForge 1.20+), де його немає,
  * Allow Offline Lan Join (Forge 1.8.9-1.12.2), далі EasyLAN (Forge 1.7.10);</li>
  * <li>через інтернет: e4all (форк e4mc з офлайн-акаунтами і голосом), запасний e4mc; Forge 1.7.10-1.16 лише e4mc Retro з
- * CurseForge, автор заборонив сторонні завантаження: лише сторінка мода;</li>
+ * CurseForge, автор заборонив сторонні завантаження: лише сторінка мода; 25.12.2026: e4all з сайтів прибрано, тож там, де
+ * немає e4mc (Forge 1.21+, Minecraft 26.4+), своя збірка e4all ({@link OwnMods});</li>
  * <li>голос: Simple Voice Chat обом гравцям.</li>
  * </ul>
  * Список перебирається по черзі: перший мод, для якого Modrinth має версію під цю гру і завантажувач, ставиться (так
@@ -114,6 +115,7 @@ public final class FriendPlay {
         File dir = InstanceMods.modsDir(instance);
         dir.mkdirs();
         dropKnownBad(instance, game, loaders, r);
+        dropHider(instance, r);
         Set<String> have = installedIds(instance);
         String[] ids = mode == Mode.LAN ? LAN_IDS : NET_IDS;
         String already = firstPresent(have, ids);
@@ -150,6 +152,12 @@ public final class FriendPlay {
                     r.slug = slug;
                     break;
                 }
+            }
+            // 25.12.2026: e4all з Modrinth прибрано, а e4mc немає для Forge 1.21+ і Minecraft 26.4+: своя збірка e4all
+            OwnMods.Own own = r.mod == null && mode == Mode.INTERNET && quicOwner == null && !disabledHere(dir, "e4all") ? OwnMods.find("e4all", game, loaders) : null;
+            if (own != null && OwnMods.install(own, dir)) {
+                r.mod = r.slug = own.slug;
+                r.installedFiles.add(own.file);
             }
             if (r.mod == null && mode == Mode.INTERNET && "forge".equalsIgnoreCase(loaders[0]) && minorOf(game) > 0 && minorOf(game) <= 16) {
                 r.manualPage = E4MC_RETRO_PAGE;
@@ -503,6 +511,7 @@ public final class FriendPlay {
      * а гравець дізнавався про це лише після встановлення чи відправки збірки. Тепер відповідь шукається у фоні наперед і
      * запам'ятовується за версією гри та модлоадером: «є» на годину, «немає» на 10 хв (сайти могли бути недоступні).
      */
+    /** Версія гри та модлоадер -> {@link #netRemember}. */
     private static final java.util.concurrent.ConcurrentHashMap<String, long[]> NET_BY_VERSION = new java.util.concurrent.ConcurrentHashMap<String, long[]>();
     private static final java.util.concurrent.ConcurrentHashMap<String, String> NET_KEY_OF = new java.util.concurrent.ConcurrentHashMap<String, String>();
     private static final Set<String> NET_ASKED = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -525,7 +534,7 @@ public final class FriendPlay {
         String key = NET_KEY_OF.get(dir);
         long[] v = key == null ? null : NET_BY_VERSION.get(key);
         long now = System.currentTimeMillis();
-        if (v != null && now - v[1] < (v[0] == 1 ? 3600_000L : 600_000L)) return v[0] == 1;
+        if (v != null && now < v[1]) return netAnswer(v);
         if (NET_ASKED.add(dir)) {
             Thread t = new Thread(() -> {
                 try {
@@ -536,10 +545,13 @@ public final class FriendPlay {
                     String k = game + "|" + loaders[0].toLowerCase(Locale.ROOT);
                     NET_KEY_OF.put(dir, k);
                     long[] had = NET_BY_VERSION.get(k);
-                    if (had == null || System.currentTimeMillis() - had[1] >= (had[0] == 1 ? 3600_000L : 600_000L)) {
-                        boolean ok = netModExists(instance);
-                        NET_BY_VERSION.put(k, new long[]{ok ? 1 : 0, System.currentTimeMillis()});
-                        log.info("Friend play mod for " + k + ": " + (ok ? "found" : "none on Modrinth or CurseForge"));
+                    if (had == null || System.currentTimeMillis() >= had[1]) {
+                        // 26.12.2026 (#634): вимкнений у цій збірці мод під версію гри є, а відповідь спільна для всіх збірок версії
+                        long since = System.currentTimeMillis();
+                        boolean ok = netModExists(instance, true);
+                        boolean silent = !ok && ModSources.failedSince(since);
+                        NET_BY_VERSION.put(k, netRemember(had, ok, silent, System.currentTimeMillis()));
+                        log.info("Friend play mod for " + k + ": " + (ok ? "found" : silent ? "not known, the sites did not answer" : "none on Modrinth or CurseForge"));
                     }
                     for (Runnable r : NET_LISTENERS) r.run();
                 } catch (InterruptedException e) {
@@ -553,7 +565,22 @@ public final class FriendPlay {
             t.setDaemon(true);
             t.start();
         }
-        return v == null ? null : v[0] == 1; // застаріла відповідь, доки шукаємо нову
+        return netAnswer(v); // застаріла відповідь, доки шукаємо нову
+    }
+
+    /**
+     * Що запам'ятати після пошуку: {відповідь, доки вона дійсна}. Відповідь 1 є, 0 немає, 2 невідомо. 26.12.2026 (#692): без
+     * інтернету пошук теж дає «немає», і наклейка казала «Наразі немає» про версію, для якої мод є. Тепер це «невідомо» на
+     * хвилину, а знайдене раніше «є» лишається.
+     */
+    static long[] netRemember(long[] had, boolean ok, boolean silent, long now) {
+        if (ok) return new long[]{1, now + 3600_000L};
+        if (silent) return new long[]{had != null && had[0] == 1 ? 1 : 2, now + 60_000L};
+        return new long[]{0, now + 600_000L};
+    }
+
+    static Boolean netAnswer(long[] v) {
+        return v == null || v[0] == 2 ? null : Boolean.valueOf(v[0] == 1);
     }
 
     /** Версія гри збірки для тексту попередження («26.4»), без диска, якщо вже питали {@link #netModKnown}. */
@@ -569,16 +596,28 @@ public final class FriendPlay {
      * Мережа, не з потоку інтерфейсу.
      */
     public static boolean netModExists(Instance instance) throws InterruptedException {
+        return netModExists(instance, false);
+    }
+
+    /** 26.12.2026 (#634): мод для гри через інтернет у цій збірці є, але вимкнений, тож {@link #setup} його не встановить. */
+    public static boolean netModOff(Instance instance) {
+        File dir = InstanceMods.modsDir(instance);
+        for (String slug : NET_MODS) if (disabledHere(dir, slug)) return true;
+        return false;
+    }
+
+    /** {@code off}: рахувати і той мод, який у цій збірці вимкнено. */
+    private static boolean netModExists(Instance instance, boolean off) throws InterruptedException {
         File dir = InstanceMods.modsDir(instance);
         String[] quic = quicElsewhere(dir);
         if (quic != null && quic[1] != null) return true; // Luna несе e4mc у собі
         String game = ModrinthBrowse.gameVersionOf(instance);
         String[] loaders = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, instance);
         for (String slug : NET_MODS) {
-            if (disabledHere(dir, slug)) continue;
+            if (!off && disabledHere(dir, slug)) continue;
             if (ModSources.find(slug, ModrinthBrowse.Kind.MOD, game, loaders) != null) return true;
         }
-        return false;
+        return (off || !disabledHere(dir, "e4all")) && OwnMods.find("e4all", game, loaders) != null;
     }
 
     /**
@@ -632,6 +671,23 @@ public final class FriendPlay {
             if (m.file.delete()) {
                 log.info("Friend play: removed " + m.file.getName() + " (" + info.id + " " + info.version + " does not work on " + game + ")");
                 r.notes.add(SharedLocale.tr("friend.badVersionReplaced", info.name != null ? info.name : info.id, info.version));
+            }
+        }
+    }
+
+    /**
+     * 25.12.2026 (тікети #651, #675): e4mc з 6.0.6 ховає MixinExtras від модів збірки, і гра з ним не запускається: прибрати,
+     * щоб далі встановилась версія, яка підходить ({@link HiddenMixinExtras#adding}, для e4mc це 6.0.5).
+     */
+    static void dropHider(Instance instance, Result r) {
+        HiddenMixinExtras.Found f = HiddenMixinExtras.find(instance);
+        if (f == null) return;
+        for (File h : f.hiders) {
+            ModInfo info = ModInfo.of(h);
+            if (info.id == null || !(info.id.startsWith("e4mc") || info.id.startsWith("e4all"))) continue;
+            if (h.delete()) {
+                log.info("Friend play: removed " + h.getName() + ", it hides MixinExtras from " + f.wantsName);
+                r.notes.add(SharedLocale.tr("friend.hiddenLibReplaced", info.name != null ? info.name : info.id, info.version, f.wantsName));
             }
         }
     }

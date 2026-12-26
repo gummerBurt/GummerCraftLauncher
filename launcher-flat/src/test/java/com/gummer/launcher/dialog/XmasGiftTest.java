@@ -18,11 +18,12 @@ import static org.junit.Assert.assertTrue;
 public class XmasGiftTest {
 
     @Test
-    public void fromTheEveToTheEveningOf27InKyiv() {
-        // 24.12.2026 00:00 за Києвом = 23.12.2026 22:00 UTC; кінець 27.12.2026 21:00
-        long from = 1798063200000L, to = from + (3 * 24 + 21) * 3600000L;
+    public void fromTheEveToTheEndOfJanuary3InKyiv() {
+        // 24.12.2026 00:00 за Києвом = 23.12.2026 22:00 UTC; кінець 04.01.2027 00:00
+        long from = 1798063200000L, to = from + 11 * 24 * 3600000L;
         assertFalse(XmasGift.season(from - 1000));
         assertTrue(XmasGift.season(from));
+        assertTrue("New Year's night", XmasGift.season(from + 8 * 24 * 3600000L));
         assertTrue(XmasGift.season(to - 1000));
         assertFalse(XmasGift.season(to));
     }
@@ -55,7 +56,7 @@ public class XmasGiftTest {
     @Test
     public void everyItemHasNameAndSlot() throws Exception {
         List<String> all = Trinkets.all();
-        assertEquals("same number of items as LC_ITEMS on the server", 61, all.size());
+        assertEquals("same number of items as LC_ITEMS on the server", 66, all.size());
         for (String lang : new String[]{"uk_ua", "en_us"}) {
             Properties p = new Properties();
             try (InputStream in = new java.io.FileInputStream("../launcher/src/main/resources/com/gummer/launcher/lang/Launcher_" + lang + ".properties")) {

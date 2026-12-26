@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.look;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.formdev.flatlaf.ui.FlatOptionPaneUI;
 import net.miginfocom.swing.MigLayout;
@@ -93,7 +94,7 @@ public final class DialogSkin extends FlatOptionPaneUI {
     @Override
     protected Container createMessageArea() {
         Container body = super.createMessageArea();
-        JPanel p = new JPanel(new MigLayout("insets 6 6 4 6, gap 16 6, fillx, hidemode 3", "[][grow,fill]", "[][]"));
+        JPanel p = new JPanel(Mig.of("insets 6 6 4 6, gap 16 6, fillx, hidemode 3", "[][grow,fill]", "[][]"));
         p.setOpaque(false);
         p.setAlignmentX(Component.CENTER_ALIGNMENT); // MigLayout каже BoxLayout «ліворуч», і текст з'їжджав праворуч від середини
         Icon icon = getIcon();

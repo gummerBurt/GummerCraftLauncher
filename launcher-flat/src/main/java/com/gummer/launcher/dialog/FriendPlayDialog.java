@@ -8,11 +8,11 @@ import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.manage.FriendPlay;
 import com.gummer.launcher.manage.InstanceCopies;
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.util.SharedLocale;
 import lombok.extern.java.Log;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -76,7 +76,7 @@ public final class FriendPlayDialog {
     }
 
     private static JPanel page(LookTheme.Palette pal, String title, String text, JComponent bottom) {
-        JPanel p = new JPanel(new MigLayout("insets 20 22 18 22, wrap 1, gap 0 10, fillx", "[grow,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 20 22 18 22, wrap 1, gap 0 10, fillx", "[grow,fill]", ""));
         p.setOpaque(false);
         p.add(LookUi.title(title, 18f));
         if (text != null) p.add(LookUi.body(text, false), "w 520!, wmin 0");
@@ -85,7 +85,7 @@ public final class FriendPlayDialog {
     }
 
     private static JPanel closeRow(JDialog d) {
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "push[]", ""));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 8", "push[]", ""));
         row.setOpaque(false);
         JButton ok = LookUi.secondary(new JButton(SharedLocale.tr("friend.close")));
         ok.addActionListener(e -> d.dispose());
@@ -122,7 +122,7 @@ public final class FriendPlayDialog {
         // жалілись»): під цю версію мода для гри через інтернет немає, сказати до вибору, а не після встановлення
         final boolean noNet = Boolean.FALSE.equals(FriendPlay.netModKnown(instance));
         if (noNet) {
-            DockUi.Box warn = new DockUi.Box(new MigLayout("insets 10 12 10 12, gap 10 0, fillx", "[][0:0:,grow,fill]", ""),
+            DockUi.Box warn = new DockUi.Box(Mig.of("insets 10 12 10 12, gap 10 0, fillx", "[][0:0:,grow,fill]", ""),
                     new Color(0xD8, 0x2A, 0x2A, 46), 14, null);
             warn.add(FunIcon.label(FunIcon.Kind.CONFUSED, 26));
             JTextArea t = new JTextArea(SharedLocale.tr("friend.kid.noNet", FriendPlay.netVersionOf(instance)));
@@ -180,7 +180,7 @@ public final class FriendPlayDialog {
             }.execute();
         };
 
-        JPanel two = new JPanel(new MigLayout("insets 0, gap 12, fillx", "[264!,fill][264!,fill]", "[fill]"));
+        JPanel two = new JPanel(Mig.of("insets 0, gap 12, fillx", "[264!,fill][264!,fill]", "[fill]"));
         two.setOpaque(false);
         two.add(choiceCard(FunIcon.Kind.HOUSE, SharedLocale.tr("friend.kid.near"), SharedLocale.tr("friend.kid.nearSub"),
                 () -> go.accept(FriendPlay.Mode.LAN)));
@@ -214,7 +214,7 @@ public final class FriendPlayDialog {
     }
 
     private static JPanel backRow(JDialog d, CardLayout cards, JPanel root, JPanel back) {
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[]push[]", ""));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 8", "[]push[]", ""));
         row.setOpaque(false);
         JButton b = iconButton(LookUi.secondary(new JButton(SharedLocale.tr("friend.kid.back"))), FunIcon.Kind.BACK);
         b.addActionListener(e -> show(d, cards, root, back, "back"));
@@ -236,7 +236,7 @@ public final class FriendPlayDialog {
             String why = r != null && r.manualPage != null ? SharedLocale.tr("friend.noneRetro") : SharedLocale.tr(lan ? "friend.noneLan" : "friend.noneNet");
             p.add(header(FunIcon.Kind.CONFUSED, SharedLocale.tr("friend.noneTitle"), null));
             p.add(text(why, 14f, false), "w " + W + "!, wmin 0");
-            JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[]push[]", ""));
+            JPanel row = new JPanel(Mig.of("insets 0, gap 8", "[]push[]", ""));
             row.setOpaque(false);
             if (r != null && r.manualPage != null) {
                 JButton page = LookUi.primary(new JButton(SharedLocale.tr("friend.openModPage")));
@@ -295,7 +295,7 @@ public final class FriendPlayDialog {
             state.setForeground(pal.text3);
             final JButton allow = LookUi.primary(new JButton(SharedLocale.tr("friend.kid.fwAllow")));
             allow.setToolTipText(SharedLocale.tr("friend.fwAllowTip"));
-            JPanel row = new JPanel(new MigLayout("insets 0, gap 10, fillx", "[]push[]", ""));
+            JPanel row = new JPanel(Mig.of("insets 0, gap 10, fillx", "[]push[]", ""));
             row.setOpaque(false);
             row.add(state);
             row.add(allow, "h 34!");
@@ -337,7 +337,7 @@ public final class FriendPlayDialog {
         }
 
         final JPanel[] self = new JPanel[1];
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[][]push[]", ""));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 8", "[][]push[]", ""));
         row.setOpaque(false);
         JButton help = iconButton(LookUi.secondary(new JButton(SharedLocale.tr("friend.kid.cantSee"))), FunIcon.Kind.CONFUSED);
         help.addActionListener(e -> show(d, cards, root, helpPage(d, cards, root, lan, self[0]), "help"));
@@ -379,7 +379,7 @@ public final class FriendPlayDialog {
     private static JPanel helpPage(JDialog d, CardLayout cards, JPanel root, boolean lan, JPanel back) {
         JPanel p = column();
         p.add(header(FunIcon.Kind.CONFUSED, SharedLocale.tr("friend.kid.helpTitle"), SharedLocale.tr("friend.kid.helpSub")));
-        String[] keys = lan ? new String[]{"friend.kid.h.same", "friend.kid.h.open", "friend.kid.h.wifi", "friend.kid.h.fw", "friend.kid.h.direct", "friend.kid.h.license"}
+        String[] keys = lan ? new String[]{"friend.kid.h.same", "friend.kid.h.open", "friend.kid.h.wifi", "friend.kid.h.fw", "friend.kid.h.direct", "friend.kid.h.license", "friend.kid.h.net"}
                 : new String[]{"friend.kid.h.same", "friend.kid.h.open", "friend.kid.h.addr", "friend.kid.h.again", "friend.kid.h.license"};
         boolean first = true;
         for (String k : keys) {
@@ -427,7 +427,7 @@ public final class FriendPlayDialog {
     private static JPanel vanillaPage(JDialog d, LookTheme.Palette pal, Launcher launcher, Instance instance,
                                       Runnable share, Consumer<String> switchTo) {
         final String mc = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance); // 23.12.2026: і для ванілі з .mrpack
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[]push[]", ""));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 8", "[]push[]", ""));
         row.setOpaque(false);
         final Instance base = loaderFor(launcher, mc);
         final String loaderTitle = base == null ? "" : InstanceCopies.kindTitleOf(base);

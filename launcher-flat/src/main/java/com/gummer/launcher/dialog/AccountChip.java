@@ -1,5 +1,6 @@
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.ServerAccount;
 import com.skcraft.launcher.Launcher;
@@ -45,7 +46,7 @@ final class AccountChip extends JPanel {
     private final java.awt.image.BufferedImage userImage;
 
     AccountChip(Launcher launcher, Runnable onClick) {
-        super(new MigLayout("insets 0 8 0 8, gap 6 0", "[][grow]", "[grow, center]"));
+        super(Mig.of("insets 0 8 0 8, gap 6 0", "[][grow]", "[grow, center]"));
         this.launcher = launcher;
         setOpaque(false);
         putClientProperty(com.gummer.launcher.look.UiPlace.WHOLE, Boolean.TRUE); // 18.12.2026: обводка редактора на всю плашку
@@ -65,7 +66,7 @@ final class AccountChip extends JPanel {
         add(icon, "w 22!, h 22!");
         textFont = text.getFont();
         captionFont = caption.getFont();
-        JPanel lines = new JPanel(new MigLayout("insets 0, gap 0, wrap 1", "[grow]", "[]0[]"));
+        JPanel lines = new JPanel(Mig.of("insets 0, gap 0, wrap 1", "[grow]", "[]0[]"));
         lines.setOpaque(false);
         lines.add(caption, "wmin 0");
         lines.add(text, "wmin 0");
@@ -103,7 +104,7 @@ final class AccountChip extends JPanel {
         zoom = z;
         int head = (int) Math.round(HEAD * z), pad = (int) Math.round(8 * z);
         MigLayout lay = (MigLayout) getLayout();
-        lay.setLayoutConstraints("insets 0 " + pad + " 0 " + pad + ", gap " + (int) Math.round(6 * z) + " 0");
+        Mig.layout(lay, "insets 0 " + pad + " 0 " + pad + ", gap " + (int) Math.round(6 * z) + " 0");
         lay.setComponentConstraints(icon, "w " + head + "!, h " + head + "!");
         text.setFont(textFont.deriveFont((float) (textFont.getSize2D() * z)));
         caption.setFont(captionFont.deriveFont((float) (captionFont.getSize2D() * z)));

@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.modrinth.HubPack;
 import com.gummer.launcher.account.Feed;
@@ -23,7 +24,6 @@ import com.gummer.launcher.ui.UiHooks;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.InstanceList;
 import com.skcraft.launcher.Launcher;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -801,7 +801,7 @@ final class HubView extends DockView {
             super(new BorderLayout());
             setOpaque(false);
             LookTheme.Palette p = LookTheme.palette();
-            DockUi.Row r = new DockUi.Row(new MigLayout("insets 6 10 6 10, gap 10 0, fillx", "[72!][0:0:,grow,fill]", "[]1[]"), () -> openItem(x.pub.id));
+            DockUi.Row r = new DockUi.Row(Mig.of("insets 6 10 6 10, gap 10 0, fillx", "[72!][0:0:,grow,fill]", "[]1[]"), () -> openItem(x.pub.id));
             final JComponent pic = new JComponent() {
                 @Override
                 protected void paintComponent(Graphics g0) {
@@ -1829,7 +1829,7 @@ final class HubView extends DockView {
         private FeedView.StarsBar stars;
         private boolean busy, sending, again, toEnd;
         /** 21.12.2026: назви модів (null: ще не питали) і чи розгорнуто їх список; чи показано всі версії. */
-        private List<String> mods;
+        private List<Hub.Mod> mods;
         private boolean modsOpen, modsBusy, allNews;
 
         ItemPage(String id) {
@@ -1938,7 +1938,7 @@ final class HubView extends DockView {
             if (!"live".equals(i.state)) rows.add(new Text(tr("gone".equals(i.state) ? "community.saved.goneLong" : "community.saved.hiddenLong"), 13f, true,
                     "gone".equals(i.state) ? p.text2 : p.danger));
 
-            JPanel by = new JPanel(new MigLayout("insets 0, gap 8 0, fillx", "[][0:0:,grow,fill]", "[]0[]"));
+            JPanel by = new JPanel(Mig.of("insets 0, gap 8 0, fillx", "[][0:0:,grow,fill]", "[]0[]"));
             by.setOpaque(false);
             by.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             by.add(new JLabel(new AccountUi.Avatar(i.by.nick, 32, null, false, i.by.uuid, i.by.avatar)), "spany 2");
@@ -1988,6 +1988,7 @@ final class HubView extends DockView {
                     modsOpen = !modsOpen;
                     build();
                 })));
+                if (on && HubMods.pages(mods)) rows.add(new Text(tr("community.hub.modsTip"), 12f, false, p.text3));
                 if (on) rows.add(new HubMods(mods, search.getText()));
             }
             if (!i.missing.isEmpty()) rows.add(new Text(tr("community.hub.missing", i.missing), 12.5f, false, p.text2));
@@ -2316,7 +2317,7 @@ final class HubView extends DockView {
             private final javax.swing.text.JTextComponent text;
 
             Said(final Hub.Comment c) {
-                super(new MigLayout("insets 8 10 8 10, gap 8 1, fillx", "[][0:0:,grow,fill][pref!]", "[]1[]"));
+                super(Mig.of("insets 8 10 8 10, gap 8 1, fillx", "[][0:0:,grow,fill][pref!]", "[]1[]"));
                 setOpaque(false);
                 LookTheme.Palette p = LookTheme.palette();
                 AccountUi.Face face = new AccountUi.Face(new AccountUi.Avatar(c.by.nick, 28, null, false, c.by.uuid, c.by.avatar), () -> PlayerCard.open(window(), c.by.nick));

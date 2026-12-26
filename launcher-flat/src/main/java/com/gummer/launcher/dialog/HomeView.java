@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Find;
 import com.gummer.launcher.account.Forum;
@@ -246,7 +247,7 @@ final class HomeView extends DockView {
             super(new BorderLayout());
             setOpaque(false);
             DockUi.Box b = box();
-            DockUi.Row r = new DockUi.Row(new MigLayout("insets 9 12 9 12, gap 11 0, fillx", "[][0:0:,grow,fill][]", ""), () -> Wardrobe.open(window()));
+            DockUi.Row r = new DockUi.Row(Mig.of("insets 9 12 9 12, gap 11 0, fillx", "[][0:0:,grow,fill][]", ""), () -> Wardrobe.open(window()));
             com.gummer.launcher.account.Community.Player me = com.gummer.launcher.account.Community.known(who);
             r.setToolTipText(tr("cos.homeSub"));
             r.add(new JLabel(new AccountUi.Avatar(who, 36, null, false, me.uuid, me.avatar)), "spany 2");
@@ -462,7 +463,7 @@ final class HomeView extends DockView {
                 same.put(id, new Tiles(id.equals(Hub.BUILD) ? pubs : id.equals(Hub.SCHEM) ? schems : looks));
                 continue;
             }
-            JPanel box = new JPanel(new MigLayout("insets 0, gap 0 0, fillx, wrap 1", "[0:0:,grow,fill]", ""));
+            JPanel box = new JPanel(Mig.of("insets 0, gap 0 0, fillx, wrap 1", "[0:0:,grow,fill]", ""));
             box.setOpaque(false);
             List<Forum.Topic> l = id.equals(TALK) ? talks : news;
             for (Forum.Topic x : l.subList(0, Math.min(TALKS, l.size()))) box.add(topic(x));
@@ -537,7 +538,7 @@ final class HomeView extends DockView {
         if (bad > 0) what.add(tr("community.home.careBad", bad));
         String text = String.join(" · ", what);
         DockUi.Box b = box();
-        DockUi.Row r = new DockUi.Row(new MigLayout("insets 11 12 11 12, gap 8 0, fillx", "[][0:0:,grow,fill][]", ""), () -> {
+        DockUi.Row r = new DockUi.Row(Mig.of("insets 11 12 11 12, gap 8 0, fillx", "[][0:0:,grow,fill][]", ""), () -> {
             careOpen = !careOpen;
             build();
         });
@@ -836,7 +837,7 @@ final class HomeView extends DockView {
         private static JComponent tile(Icon icon, String name, String sub, String tip, Runnable go) {
             LookTheme.Palette p = LookTheme.palette();
             DockUi.Box b = box();
-            DockUi.Row r = new DockUi.Row(new MigLayout("insets 0 10 0 6, gap 9 0, fill", "[][0:0:,grow,fill]", "push[]1[]push"), go);
+            DockUi.Row r = new DockUi.Row(Mig.of("insets 0 10 0 6, gap 9 0, fill", "[][0:0:,grow,fill]", "push[]1[]push"), go);
             r.setToolTipText(tip);
             JLabel face = new JLabel(icon);
             r.add(face, "spany 2");
@@ -855,7 +856,7 @@ final class HomeView extends DockView {
             if (small == (face.getIcon() != big)) return;
             face.setIcon(small ? LaunchBar.sized(big, 22) : big);
             Container r = face.getParent();
-            ((MigLayout) r.getLayout()).setLayoutConstraints(small ? "insets 0 7 0 2, gap 6 0, fill" : "insets 0 10 0 6, gap 9 0, fill");
+            Mig.layout((MigLayout) r.getLayout(), small ? "insets 0 7 0 2, gap 6 0, fill" : "insets 0 10 0 6, gap 9 0, fill");
             r.invalidate();
         }
 
@@ -896,7 +897,7 @@ final class HomeView extends DockView {
             if (u != null && u.pack != null) what.add(tr("community.home.packNew", u.pack));
             if (u != null && u.mods > 0) what.add(tr("community.home.modsNew", u.mods));
             DockUi.Box b = box();
-            DockUi.Row r = new DockUi.Row(new MigLayout("insets 10 12 10 12, gap 12 0, fillx", "[][0:0:,grow,fill][]", "[]1[]"), () -> CommunityDock.openBuild(in));
+            DockUi.Row r = new DockUi.Row(Mig.of("insets 10 12 10 12, gap 12 0, fillx", "[][0:0:,grow,fill][]", "[]1[]"), () -> CommunityDock.openBuild(in));
             Icon face = LaunchBar.iconOf(in);
             r.add(new JLabel(face == null ? new FunIcon(FunIcon.Kind.BOX, 38) : LaunchBar.sized(face, 38)), "spany 2");
             String name = LaunchBar.titleOf(in), sub = String.join(" · ", what);
@@ -1079,7 +1080,7 @@ final class HomeView extends DockView {
     private JComponent friend(Friends.State s, final Friends.Friend f) {
         LookTheme.Palette p = LookTheme.palette();
         DockUi.Box b = box();
-        DockUi.Row r = new DockUi.Row(new MigLayout("insets 9 12 9 12, gap 11 0, fillx", "[][0:0:,grow,fill][]", "[]1[]"),
+        DockUi.Row r = new DockUi.Row(Mig.of("insets 9 12 9 12, gap 11 0, fillx", "[][0:0:,grow,fill][]", "[]1[]"),
                 () -> PlayerCard.open(CommunityDock.mainWindow(), f.nick));
         r.add(new JLabel(new AccountUi.Avatar(f, 38, true, false)), "spany 2");
         r.add(DockUi.plain(f.nick, 14f, true, p.text), "wmin 0");
@@ -1092,7 +1093,7 @@ final class HomeView extends DockView {
     private JComponent topic(final Forum.Topic t) {
         LookTheme.Palette p = LookTheme.palette();
         DockUi.Box b = box();
-        DockUi.Row r = new DockUi.Row(new MigLayout("insets 11 14 11 14, gap 0 0, fillx", "[0:0:,grow,fill]", "[]3[]"), () -> CommunityDock.openTopic(t.tid));
+        DockUi.Row r = new DockUi.Row(Mig.of("insets 11 14 11 14, gap 0 0, fillx", "[0:0:,grow,fill]", "[]3[]"), () -> CommunityDock.openTopic(t.tid));
         String title = ForumView.name(t);
         r.setToolTipText(title);
         r.add(DockUi.plain(title, 14f, true, p.text), "wmin 0, wrap");

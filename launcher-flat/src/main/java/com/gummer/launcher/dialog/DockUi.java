@@ -4,11 +4,11 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -572,7 +572,7 @@ final class DockUi {
 
     /** Порожній список: велика іконка і текст по центру (вужчий за {@link AccountUi#empty}). */
     static JPanel empty(FunIcon.Kind icon, String text) {
-        JPanel p = new JPanel(new MigLayout("insets 40 16 20 16, wrap 1, fillx, gap 0 10", "[grow,center]", ""));
+        JPanel p = new JPanel(Mig.of("insets 40 16 20 16, wrap 1, fillx, gap 0 10", "[grow,center]", ""));
         p.setOpaque(false);
         p.add(FunIcon.label(icon, 56));
         // 23.12.2026: рядки по центру під значком (поле з переносом тулило кілька рядків до лівого краю)
@@ -691,12 +691,12 @@ final class DockUi {
 
     /** Колонка вмісту шириною {@code w}. */
     static JPanel column(int w) {
-        return new JPanel(new MigLayout("insets 18 20 16 20, wrap 1, gap 0 10", "[" + w + "!,fill]", ""));
+        return new JPanel(Mig.of("insets 18 20 16 20, wrap 1, gap 0 10", "[" + w + "!,fill]", ""));
     }
 
     /** Заголовок вікна: іконка, назва, підпис (null: без). */
     static JPanel head(FunIcon.Kind icon, String title, String sub, int w) {
-        JPanel h = new JPanel(new MigLayout("insets 0, gap 12 2, fillx", "[][0:0:,grow,fill]", "[]0[]"));
+        JPanel h = new JPanel(Mig.of("insets 0, gap 12 2, fillx", "[][0:0:,grow,fill]", "[]0[]"));
         h.setOpaque(false);
         h.add(FunIcon.label(icon, 42), sub == null ? "" : "spany 2, aligny top");
         JLabel t = LookUi.title(title, 18f);
@@ -721,7 +721,7 @@ final class DockUi {
 
     /** Кнопки праворуч знизу. */
     static JPanel buttons(JButton... bs) {
-        JPanel p = new JPanel(new MigLayout("insets 4 0 0 0, gap 8 0, alignx right", "", ""));
+        JPanel p = new JPanel(Mig.of("insets 4 0 0 0, gap 8 0, alignx right", "", ""));
         p.setOpaque(false);
         p.putClientProperty(BUTTONS, Boolean.TRUE);
         for (JButton b : bs) p.add(b, "h 34!");

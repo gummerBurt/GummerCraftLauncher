@@ -195,11 +195,26 @@ public final class LangFlags extends JComponent {
     private void select(Lang lang) {
         if (lang == current || switching) return;
         switching = true;
+        final String from = com.gummer.launcher.i18n.Relang.lang();
         I18n.changeLang(lang, launcher);
         Persistence.commitAndForget(launcher.getConfig());
         I18n.load(launcher);
         Window w = SwingUtilities.getWindowAncestor(this);
-        com.gummer.launcher.FancyLauncher.reopenLauncherWindow(launcher, w);
+        com.gummer.launcher.FancyLauncher.reopenLauncherWindow(launcher, w, next -> elsewhere(next, from));
+    }
+
+    /**
+     * 25.12.2026 (гаммер: «ПЕРЕМИКАННЯ МОВИ має її перемикати ВСЮДИ»): головне вікно вже нове, а це все пережило перемикання:
+     * історія сповіщень і картки, консоль гри, значок біля годинника, статус у Discord. Оверлей гри будується заново сам.
+     */
+    static void elsewhere(Window next, String from) {
+        com.gummer.launcher.dialog.Toasts.relang(from);
+        for (Window x : Window.getWindows()) {
+            if (x == next || !x.isDisplayable() || x instanceof javax.swing.JWindow || x.getOwner() == next) continue;
+            com.gummer.launcher.i18n.Relang.window(x, from);
+        }
+        com.gummer.launcher.i18n.Relang.tray(from);
+        com.gummer.launcher.discord.DiscordPresence.refresh();
     }
 
     private static String code(Lang l) {

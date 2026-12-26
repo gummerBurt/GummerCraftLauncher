@@ -6,6 +6,7 @@
 
 package com.skcraft.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.google.common.util.concurrent.FutureCallback;
 import com.google.common.util.concurrent.Futures;
@@ -124,10 +125,10 @@ public class ProgressDialog extends JDialog {
         logText.setFont(new JLabel().getFont());
 
         textAreaPanel.add(logScroll, BorderLayout.CENTER);
-        JPanel p = new JPanel(new net.miginfocom.swing.MigLayout("insets 20 22 16 22, gap 0 0, hidemode 3", "[0:0:,grow,fill]", "[]6[]10[]14[grow,fill,0:0:]0[]"));
+        JPanel p = new JPanel(Mig.of("insets 20 22 16 22, gap 0 0, hidemode 3", "[0:0:,grow,fill]", "[]6[]10[]14[grow,fill,0:0:]0[]"));
         // 22.12.2026 (гаммер, скріншот: кнопки обрізані, «Будь...»): місце кожного рядка назване прямо. Прихований журнал
         // свого рядка не займав, і кнопки ставали в його рядок нульової висоти, а їхня ширина забирала місце в тексту
-        JPanel line = new JPanel(new net.miginfocom.swing.MigLayout("insets 0, gap 12 0, hidemode 3", "[0:0:,grow,fill][]", ""));
+        JPanel line = new JPanel(Mig.of("insets 0, gap 12 0, hidemode 3", "[0:0:,grow,fill][]", ""));
         line.setOpaque(false);
         line.add(label, "wmin 0");
         line.add(percent);
@@ -135,7 +136,7 @@ public class ProgressDialog extends JDialog {
         p.add(line, "cell 0 1");
         p.add(progressBar, "cell 0 2, h 8!");
         p.add(textAreaPanel, "cell 0 3, grow, gapbottom 12");
-        JPanel row = new JPanel(new net.miginfocom.swing.MigLayout("insets 0, gap 4 0, hidemode 3, fillx", "[][]push[]", ""));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 4 0, hidemode 3, fillx", "[][]push[]", ""));
         row.setOpaque(false);
         row.add(detailsButton, "h 34!");
         row.add(logButton, "h 34!");

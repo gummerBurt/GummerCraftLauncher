@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.ServerAccount;
 import com.gummer.launcher.account.ServerAccount.Login;
@@ -11,7 +12,6 @@ import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.util.SharedLocale;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -72,7 +72,7 @@ final class NewPasswordDialog {
         final JPasswordField pass = AccountUi.field(new JPasswordField(18), null);
         final JPasswordField pass2 = AccountUi.field(new JPasswordField(18), null);
         final char echo = pass.getEchoChar();
-        JPanel form = new JPanel(new MigLayout("insets 0, wrap 1, fillx, gap 0 6", "[grow,fill]", ""));
+        JPanel form = new JPanel(Mig.of("insets 0, wrap 1, fillx, gap 0 6", "[grow,fill]", ""));
         form.setOpaque(false);
         form.add(AccountUi.label(tr("serverAccount.password")));
         form.add(pass, "h 38!");
@@ -96,7 +96,7 @@ final class NewPasswordDialog {
 
         final JButton save = KidUi.iconButton(LookUi.primary(new JButton(tr("serverAccount.newPasswordSave"))), FunIcon.Kind.CHECK);
         final JButton cancel = LookUi.secondary(new JButton(tr("button.cancel")));
-        JPanel buttons = new JPanel(new MigLayout("insets 0, gap 8", "push[][]", "[34!]"));
+        JPanel buttons = new JPanel(Mig.of("insets 0, gap 8", "push[][]", "[34!]"));
         buttons.setOpaque(false);
         buttons.add(cancel, "h 34!");
         buttons.add(save, "h 34!");

@@ -1,0 +1,306 @@
+diff --git a/build.gradle b/build.gradle
+index d766f4d..0c70a99 100644
+--- a/build.gradle
++++ b/build.gradle
+@@ -94,7 +94,7 @@ allprojects {
+         }
+         maven { url = "https://maven.neoforged.net/releases/" }
+         maven { url = 'https://repo.sleeping.town/' }
+-        maven { url = 'https://maven.is-quite.gay/' }
++        maven { url = 'https://maven.is-quite.gay/'; content { excludeGroupByRegex 'net[.](fabricmc|minecraftforge|neoforged).*'; excludeGroupByRegex 'dev[.]architectury.*' } }
+         maven { url = "https://maven.maxhenkel.de/repository/public" }
+     }
+ 
+diff --git a/common/src/main/java/link/e4all/mixin/E4allMixinPlugin.java b/common/src/main/java/link/e4all/mixin/E4allMixinPlugin.java
+index 13e6e99..e87d471 100644
+--- a/common/src/main/java/link/e4all/mixin/E4allMixinPlugin.java
++++ b/common/src/main/java/link/e4all/mixin/E4allMixinPlugin.java
+@@ -23,6 +23,10 @@ public class E4allMixinPlugin implements IMixinConfigPlugin {
+     private static final boolean HAS_MODERN_PAYLOAD_CODEC_TARGETS;
+     private static final boolean IS_FABRIC_RUNTIME = isFabricRuntime();
+     private static final boolean HAS_REGISTER_VANILLA_COMMANDS = hasRegisterVanillaCommands();
++    // GummerCraft build: 26.4 dropped ClientboundHelloPacket and util.Crypt, and Forge refuses a mixin that mentions a missing class
++    private static final boolean NO_LEGACY_CRYPT;
++    // GummerCraft build: the log-only IdDispatchCodecMixin has a wrong signature on 1.20.6 and crashes it
++    private static final boolean HAS_CODEC_CAUSE;
+     private static final boolean HAS_LEGACY_GUI_MESSAGE_TAG;
+     private static final boolean HAS_MODERN_GUI_MESSAGE_TAG;
+     private static final int MC_GENERATION = detectMinecraftGeneration();
+@@ -74,6 +78,10 @@ public class E4allMixinPlugin implements IMixinConfigPlugin {
+         }
+         HAS_MODERN_PAYLOAD_CODEC_TARGETS = hasPayloadCodecTargets;
+ 
++        NO_LEGACY_CRYPT = cl.getResource("net/minecraft/network/protocol/login/ServerboundHelloPacket.class") != null
++                && cl.getResource("net/minecraft/network/protocol/login/ClientboundHelloPacket.class") == null;
++        HAS_CODEC_CAUSE = cl.getResource("net/minecraft/network/protocol/common/ClientboundCustomReportDetailsPacket.class") != null;
++
+         HAS_LEGACY_GUI_MESSAGE_TAG = cl.getResource("net/minecraft/client/GuiMessageTag.class") != null;
+         HAS_MODERN_GUI_MESSAGE_TAG =
+                 cl.getResource("net/minecraft/client/multiplayer/chat/GuiMessageTag.class") != null;
+@@ -175,10 +183,17 @@ public class E4allMixinPlugin implements IMixinConfigPlugin {
+             return HAS_WORLD_OPTIONS_SCREEN;
+         }
+ 
+-        if (mixinClassName.endsWith("CustomPayloadDispatchCodecMixin")
+-                || mixinClassName.endsWith("IdDispatchCodecMixin")) {
++        if (mixinClassName.endsWith("CustomPayloadDispatchCodecMixin")) {
+             return HAS_MODERN_PAYLOAD_CODEC_TARGETS;
+         }
++        if (mixinClassName.endsWith("IdDispatchCodecMixin")) {
++            return HAS_MODERN_PAYLOAD_CODEC_TARGETS && HAS_CODEC_CAUSE;
++        }
++        if (mixinClassName.endsWith("ClientHandshakePacketListenerImplMixin")
++                || mixinClassName.endsWith("ServerboundKeyPacketMixin")
++                || mixinClassName.endsWith("ServerLoginCryptMixin")) {
++            return !NO_LEGACY_CRYPT;
++        }
+ 
+         if (mixinClassName.endsWith("ClientboundCustomPayloadPacketMixin")
+                 || mixinClassName.endsWith("DiscardedPayloadMixin")
+diff --git a/common/src/main/java/link/e4all/mixin/ServerLoginCryptMixin.java b/common/src/main/java/link/e4all/mixin/ServerLoginCryptMixin.java
+new file mode 100644
+index 0000000..aedc543
+--- /dev/null
++++ b/common/src/main/java/link/e4all/mixin/ServerLoginCryptMixin.java
+@@ -0,0 +1,56 @@
++package link.e4all.mixin;
++
++import link.e4all.DialtoneConnectionExtensions;
++import link.e4all.dialtone.DialtoneAddress;
++import net.minecraft.network.Connection;
++import net.minecraft.network.protocol.login.ServerboundKeyPacket;
++import net.minecraft.server.network.ServerLoginPacketListenerImpl;
++import net.minecraft.util.Crypt;
++import net.minecraft.util.CryptException;
++import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
++import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
++import org.spongepowered.asm.mixin.Final;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.Shadow;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Redirect;
++
++import javax.crypto.Cipher;
++import javax.crypto.SecretKey;
++import java.nio.charset.StandardCharsets;
++import java.security.Key;
++import java.security.PrivateKey;
++import java.security.PublicKey;
++
++// GummerCraft build: split out of ServerLoginPacketListenerImplMixin. net.minecraft.util.Crypt is gone in 26.4, and Forge
++// refuses a mixin that mentions a missing class, so this part is applied only where the class exists
++@Mixin(ServerLoginPacketListenerImpl.class)
++public class ServerLoginCryptMixin {
++    @Shadow @Final
++    Connection connection;
++
++    @Redirect(method = "handleKey", at = @At(value = "INVOKE", target = "Lnet/minecraft/network/protocol/login/ServerboundKeyPacket;getSecretKey(Ljava/security/PrivateKey;)Ljavax/crypto/SecretKey;"), require = 0)
++    private SecretKey getSecretKey(ServerboundKeyPacket instance, PrivateKey privateKey) throws CryptException {
++        if (connection.getRemoteAddress() instanceof DialtoneAddress) {
++            return null;
++        }
++        return instance.getSecretKey(privateKey);
++    }
++
++    @WrapOperation(method = "handleKey", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Crypt;getCipher(ILjava/security/Key;)Ljavax/crypto/Cipher;"), require = 0)
++    private Cipher getCipher(int i, Key key, Operation<Cipher> original) throws CryptException {
++        if (connection.getRemoteAddress() instanceof DialtoneAddress) {
++            return null;
++        }
++        return original.call(i, key);
++    }
++
++    @Redirect(method = "handleKey", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Crypt;digestData(Ljava/lang/String;Ljava/security/PublicKey;Ljavax/crypto/SecretKey;)[B"), require = 0)
++    private byte[] digestData(String string, PublicKey publicKey, SecretKey secretKey) throws CryptException {
++        if (connection.getRemoteAddress() instanceof DialtoneAddress) {
++            return ((DialtoneConnectionExtensions) connection).e4mc$exportKeyingMaterial("EXPERIMENTAL mojang authentication".getBytes(StandardCharsets.UTF_8), new byte[0], 20);
++        }
++        return Crypt.digestData(string, publicKey, secretKey);
++    }
++}
++
+diff --git a/common/src/main/java/link/e4all/mixin/ServerLoginPacketListenerImplMixin.java b/common/src/main/java/link/e4all/mixin/ServerLoginPacketListenerImplMixin.java
+index 86ba651..bfe8463 100644
+--- a/common/src/main/java/link/e4all/mixin/ServerLoginPacketListenerImplMixin.java
++++ b/common/src/main/java/link/e4all/mixin/ServerLoginPacketListenerImplMixin.java
+@@ -2,7 +2,6 @@ package link.e4all.mixin;
+ 
+ import com.mojang.authlib.GameProfile;
+ import link.e4all.Config;
+-import link.e4all.DialtoneConnectionExtensions;
+ import link.e4all.Mirror;
+ import link.e4all.UuidFixer;
+ import link.e4all.dialtone.DialtoneAddress;
+@@ -12,8 +11,6 @@ import net.minecraft.network.protocol.login.ServerboundHelloPacket;
+ import net.minecraft.network.protocol.login.ServerboundKeyPacket;
+ import net.minecraft.server.MinecraftServer;
+ import net.minecraft.server.network.ServerLoginPacketListenerImpl;
+-import net.minecraft.util.Crypt;
+-import net.minecraft.util.CryptException;
+ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+ import org.spongepowered.asm.mixin.Final;
+@@ -26,9 +23,6 @@ import org.spongepowered.asm.mixin.injection.Redirect;
+ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+ 
+ import javax.crypto.Cipher;
+-import javax.crypto.SecretKey;
+-import java.nio.charset.StandardCharsets;
+-import java.security.Key;
+ import java.security.PrivateKey;
+ import java.security.PublicKey;
+ import java.util.Arrays;
+@@ -161,22 +155,6 @@ public class ServerLoginPacketListenerImplMixin {
+         return Arrays.equals(lhs, rhs);
+     }
+ 
+-    @Redirect(method = "handleKey", at = @At(value = "INVOKE", target = "Lnet/minecraft/network/protocol/login/ServerboundKeyPacket;getSecretKey(Ljava/security/PrivateKey;)Ljavax/crypto/SecretKey;"), require = 0)
+-    private SecretKey getSecretKey(ServerboundKeyPacket instance, PrivateKey privateKey) throws CryptException {
+-        if (connection.getRemoteAddress() instanceof DialtoneAddress) {
+-            return null;
+-        }
+-        return instance.getSecretKey(privateKey);
+-    }
+-
+-    @WrapOperation(method = "handleKey", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Crypt;getCipher(ILjava/security/Key;)Ljavax/crypto/Cipher;"), require = 0)
+-    private Cipher getCipher(int i, Key key, Operation<Cipher> original) throws CryptException {
+-        if (connection.getRemoteAddress() instanceof DialtoneAddress) {
+-            return null;
+-        }
+-        return original.call(i, key);
+-    }
+-
+     @WrapOperation(method = "handleKey", at = @At(value = "INVOKE", target = "Lnet/minecraft/network/Connection;setEncryptionKey(Ljavax/crypto/Cipher;Ljavax/crypto/Cipher;)V"), require = 0)
+     private void e4all$setEncryptionKey(Connection instance, Cipher decrypt, Cipher encrypt, Operation<Void> original) {
+         if (connection.getRemoteAddress() instanceof DialtoneAddress) {
+@@ -186,13 +164,4 @@ public class ServerLoginPacketListenerImplMixin {
+             original.call(instance, decrypt, encrypt);
+         }
+     }
+-
+-    @Redirect(method = "handleKey", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Crypt;digestData(Ljava/lang/String;Ljava/security/PublicKey;Ljavax/crypto/SecretKey;)[B"), require = 0)
+-    private byte[] digestData(String string, PublicKey publicKey, SecretKey secretKey) throws CryptException {
+-        if (connection.getRemoteAddress() instanceof DialtoneAddress) {
+-            return ((DialtoneConnectionExtensions) connection).e4mc$exportKeyingMaterial("EXPERIMENTAL mojang authentication".getBytes(StandardCharsets.UTF_8), new byte[0], 20);
+-        }
+-        return Crypt.digestData(string, publicKey, secretKey);
+-    }
+ }
+-
+diff --git a/common/src/main/resources/LICENSE-e4all.txt b/common/src/main/resources/LICENSE-e4all.txt
+new file mode 100644
+index 0000000..fadac2a
+--- /dev/null
++++ b/common/src/main/resources/LICENSE-e4all.txt
+@@ -0,0 +1,21 @@
++MIT License
++
++Copyright (c) 2026 Synquox
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
+diff --git a/common/src/main/resources/e4all.mixins.json b/common/src/main/resources/e4all.mixins.json
+index 1a59358..1911946 100644
+--- a/common/src/main/resources/e4all.mixins.json
++++ b/common/src/main/resources/e4all.mixins.json
+@@ -21,6 +21,7 @@
+     "ServerCommonPacketListenerImplAccessor",
+     "ServerCommonPacketListenerImplMixin",
+     "ServerConnectionListenerMixin",
++    "ServerLoginCryptMixin",
+     "ServerLoginPacketListenerImplMixin",
+     "ServerPlayerMixin",
+     "WhitelistCommandMixin",
+diff --git a/fabric/src/main/resources-modern/fabric.mod.json b/fabric/src/main/resources-modern/fabric.mod.json
+index 0010342..2627356 100644
+--- a/fabric/src/main/resources-modern/fabric.mod.json
++++ b/fabric/src/main/resources-modern/fabric.mod.json
+@@ -3,7 +3,7 @@
+   "id": "e4all",
+   "version": "${version}+modern",
+   "name": "e4all",
+-  "description": "The e4mc fork that lets anyone join your LAN world from anywhere, even with offline accounts.",
++  "description": "The e4mc fork that lets anyone join your LAN world from anywhere, even with offline accounts. Unofficial GummerCraft build of 2.6.1, original: github.com/Synquox/e4all",
+   "authors": [
+     "JustPixel"
+   ],
+diff --git a/fabric/src/main/resources/fabric.mod.json b/fabric/src/main/resources/fabric.mod.json
+index 80c566c..77e9945 100644
+--- a/fabric/src/main/resources/fabric.mod.json
++++ b/fabric/src/main/resources/fabric.mod.json
+@@ -3,7 +3,7 @@
+   "id": "e4all",
+   "version": "${version}",
+   "name": "e4all",
+-  "description": "The e4mc fork that lets anyone join your LAN world from anywhere, even with offline accounts.",
++  "description": "The e4mc fork that lets anyone join your LAN world from anywhere, even with offline accounts. Unofficial GummerCraft build of 2.6.1, original: github.com/Synquox/e4all",
+   "authors": [
+     "JustPixel"
+   ],
+diff --git a/forge-legacy/src/main/resources/META-INF/mods.toml b/forge-legacy/src/main/resources/META-INF/mods.toml
+index 3eb5a06..e4fa8e2 100644
+--- a/forge-legacy/src/main/resources/META-INF/mods.toml
++++ b/forge-legacy/src/main/resources/META-INF/mods.toml
+@@ -10,7 +10,7 @@ logoFile = "e4all_icon.png"
+ credits = "skyevg (original e4mc)"
+ authors = "JustPixel"
+ description = '''
+-The e4mc fork that lets anyone join your LAN world from anywhere, even with offline accounts.
++The e4mc fork that lets anyone join your LAN world from anywhere, even with offline accounts. Unofficial GummerCraft build of 2.6.1, original: github.com/Synquox/e4all
+ '''
+ 
+ [[mixins]]
+diff --git a/forge-modern/src/main/resources/META-INF/mods.toml b/forge-modern/src/main/resources/META-INF/mods.toml
+index 3eb5a06..e4fa8e2 100644
+--- a/forge-modern/src/main/resources/META-INF/mods.toml
++++ b/forge-modern/src/main/resources/META-INF/mods.toml
+@@ -10,7 +10,7 @@ logoFile = "e4all_icon.png"
+ credits = "skyevg (original e4mc)"
+ authors = "JustPixel"
+ description = '''
+-The e4mc fork that lets anyone join your LAN world from anywhere, even with offline accounts.
++The e4mc fork that lets anyone join your LAN world from anywhere, even with offline accounts. Unofficial GummerCraft build of 2.6.1, original: github.com/Synquox/e4all
+ '''
+ 
+ [[mixins]]
+diff --git a/gradle.properties b/gradle.properties
+index 303d971..75efdf4 100644
+--- a/gradle.properties
++++ b/gradle.properties
+@@ -5,7 +5,7 @@ enabled_platforms=fabric,forge-legacy,forge-modern,neoforge
+ loom.allowMismatchedPlatformVersion=true
+ 
+ archives_base_name=e4all
+-mod_version=2.6.1-beta
++mod_version=2.6.1-gc1
+ maven_group=link.e4mc
+ 
+ architectury_version=4.11.93
+diff --git a/neoforge/src/main/resources/META-INF/mods.toml b/neoforge/src/main/resources/META-INF/mods.toml
+index 1ba26c2..8af0d0e 100644
+--- a/neoforge/src/main/resources/META-INF/mods.toml
++++ b/neoforge/src/main/resources/META-INF/mods.toml
+@@ -10,7 +10,7 @@ logoFile = "e4all_icon.png"
+ credits = "skyevg (original e4mc)"
+ authors = "JustPixel"
+ description = '''
+-The e4mc fork that lets anyone join your LAN world from anywhere, even with offline accounts.
++The e4mc fork that lets anyone join your LAN world from anywhere, even with offline accounts. Unofficial GummerCraft build of 2.6.1, original: github.com/Synquox/e4all
+ '''
+ 
+ [[mixins]]

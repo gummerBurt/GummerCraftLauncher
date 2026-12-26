@@ -115,8 +115,13 @@ public final class WorldImport {
 
     /** Світи збірок інших лаунчерів, від останнього зіграного. */
     public static List<Found> scan() {
+        return scan(LauncherImport.scan());
+    }
+
+    /** Світи вже знайдених збірок. */
+    public static List<Found> scan(List<LauncherImport.Found> builds) {
         Map<String, Found> out = new LinkedHashMap<String, Found>();
-        for (LauncherImport.Found b : LauncherImport.scan()) {
+        for (LauncherImport.Found b : builds) {
             if (b.gameDir == null) continue;
             File[] kids = new File(b.gameDir, "saves").listFiles(File::isDirectory);
             if (kids == null) continue;
@@ -572,6 +577,15 @@ public final class WorldImport {
         for (Path p : hits) {
             Path t = p.resolveSibling(p.getFileName().toString().toLowerCase(Locale.ROOT).replace(a, b));
             if (!Files.exists(t)) Files.move(p, t);
+        }
+        // з 26.1 речі власника лише в цьому файлі, і номер у ньому теж має бути новий (LevelDat.playerFile)
+        for (String d : new String[]{"playerdata/", "players/data/"}) {
+            File own = new File(world, d + b + ".dat");
+            if (own.isFile()) try {
+                Files.write(own.toPath(), LevelDat.playerFile(own, to));
+            } catch (IOException e) {
+                log.info("World " + world.getName() + ": player file kept as is: " + e);
+            }
         }
         if (l.owner != null) l.writeOwner(dat, to);
         log.info("World " + world.getName() + ": player " + a + " is now " + b + " (" + hits.size() + " files)");

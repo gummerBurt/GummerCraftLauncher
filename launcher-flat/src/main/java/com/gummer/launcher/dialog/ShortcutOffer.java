@@ -43,6 +43,10 @@ final class ShortcutOffer {
             return;
         }
         SwingUtilities.invokeLater(() -> {
+            if (FirstRun.showing()) { // 25.12.2026: гравець саме відповідає на перше запитання
+                maybe(launcher);
+                return;
+            }
             Configuration c = launcher.getConfig();
             if (c.getShortcutOffer() >= MAX_SHOWS) return;
             c.setShortcutOffer(c.getShortcutOffer() + 1);

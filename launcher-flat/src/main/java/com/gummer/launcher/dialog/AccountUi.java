@@ -4,11 +4,11 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.formdev.flatlaf.util.UIScale;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -540,7 +540,7 @@ final class AccountUi {
 
     /** Порожній розділ: велика іконка і текст по центру. */
     static JPanel empty(FunIcon.Kind icon, String text) {
-        JPanel p = new JPanel(new MigLayout("insets 26 20 20 20, wrap 1, align center top, gap 0 10", "[center]", ""));
+        JPanel p = new JPanel(Mig.of("insets 26 20 20 20, wrap 1, align center top, gap 0 10", "[center]", ""));
         p.setOpaque(false);
         p.add(FunIcon.label(icon, 72));
         JTextArea a = KidUi.text(text, 14f, true);
@@ -553,7 +553,7 @@ final class AccountUi {
 
     /** Підзаголовок розділу з лічильником праворуч. */
     static JPanel section(String text, int count) {
-        JPanel p = new JPanel(new MigLayout("insets 0, gap 8 0, fillx", "[][grow]", ""));
+        JPanel p = new JPanel(Mig.of("insets 0, gap 8 0, fillx", "[][grow]", ""));
         p.setOpaque(false);
         JLabel l = LookUi.title(text, 14.5f);
         l.setForeground(LookTheme.palette().text2);
@@ -569,7 +569,7 @@ final class AccountUi {
 
     /** Порада з іконкою на всю ширину (як {@link KidUi#tipRow}, але без фіксованої ширини: для вужчих колонок). */
     static JPanel tip(FunIcon.Kind icon, String text) {
-        JPanel r = new JPanel(new MigLayout("insets 0, gap 10 0, fillx", "[][0:0:,grow,fill]", "[top]"));
+        JPanel r = new JPanel(Mig.of("insets 0, gap 10 0, fillx", "[][0:0:,grow,fill]", "[top]"));
         r.setOpaque(false);
         r.add(FunIcon.label(icon, 22));
         r.add(KidUi.text(text, 12.5f, true), "growx, wmin 0, gaptop 2");

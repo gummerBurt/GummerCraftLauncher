@@ -99,6 +99,9 @@ public final class ModSets {
                     if (!bad.has(e.getKey())) bad.set(e.getKey(), e.getValue());
                 }
             }
+            if (cdn instanceof com.fasterxml.jackson.databind.node.ObjectNode && jar != null && !cdn.has("own") && jar.has("own")) {
+                ((com.fasterxml.jackson.databind.node.ObjectNode) cdn).set("own", jar.get("own")); // 25.12.2026: список на CDN ще без своїх збірок
+            }
             if (cdn != null && jar != null) mergeSame(cdn, jar);
             config = cdn != null ? cdn : jar != null ? jar : MAPPER.createObjectNode();
             return config;

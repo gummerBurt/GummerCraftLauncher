@@ -1,5 +1,6 @@
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Friends;
 import com.gummer.launcher.account.Friends.Friend;
@@ -14,7 +15,6 @@ import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.swing.SwingHelper;
 import lombok.extern.java.Log;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -74,11 +74,11 @@ final class FriendsPanel extends JPanel {
     }
 
     private final Launcher launcher;
-    private final JPanel list = new JPanel(new MigLayout("insets 0 0 4 0, wrap 1, fillx, gapy 8", "[0:0:,grow,fill]", ""));
+    private final JPanel list = new JPanel(Mig.of("insets 0 0 4 0, wrap 1, fillx, gapy 8", "[0:0:,grow,fill]", ""));
     private final Runnable listener = () -> SwingUtilities.invokeLater(() -> rebuild(false));
 
     FriendsPanel(Launcher launcher) {
-        super(new MigLayout("insets 4 20 12 20, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", ""));
+        super(Mig.of("insets 4 20 12 20, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", ""));
         setOpaque(false);
         this.launcher = launcher;
         add(note(FunIcon.Kind.GLOBE, tr("friends.relayNote")), "wmin 0");
@@ -321,7 +321,7 @@ final class FriendsPanel extends JPanel {
         }
         if (now != null) box.setSelectedItem(now);
         int w = Math.max(420, Math.min(600, box.getPreferredSize().width));
-        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, fillx", "[" + w + "!,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 0, wrap 1, fillx", "[" + w + "!,fill]", ""));
         p.add(new JLabel(html(tr("friends.inviteAsk", who))));
         p.add(box, "gaptop 6");
         p.add(wrapText(tr("friends.inviteHow")), "gaptop 10");

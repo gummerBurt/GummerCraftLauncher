@@ -4,13 +4,13 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.account.Cosmetics;
 import com.gummer.launcher.account.ServerAccount;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -85,7 +85,7 @@ final class Wardrobe {
 
     // ---- 22.12.2026: «Приміряти»
 
-    private final JPanel trying = new JPanel(new MigLayout("insets 8 14 8 8, gap 8 0, fillx", "[0:0:,grow,fill][][][]", "[]"));
+    private final JPanel trying = new JPanel(Mig.of("insets 8 14 8 8, gap 8 0, fillx", "[0:0:,grow,fill][][][]", "[]"));
 
     private void tryOn(Cosmetics.Item i) {
         Cosmetics.tryOn(i.slot, i.id);
@@ -169,12 +169,12 @@ final class Wardrobe {
         this.nick = nick;
         this.mine = m;
         d = DockUi.dialog(owner, tr("cos.title"), false);
-        JPanel root = new JPanel(new MigLayout("insets 18 20 16 20, wrap 1, gap 0 12", "[" + W + "!,fill]", "[][][][grow,fill]"));
+        JPanel root = new JPanel(Mig.of("insets 18 20 16 20, wrap 1, gap 0 12", "[" + W + "!,fill]", "[][][][grow,fill]"));
         JPanel top = new JPanel(new BorderLayout(12, 0));
         top.setOpaque(false);
         JButton shop = KidUi.iconButton(LookUi.secondary(new JButton(tr("shop.title"))), FunIcon.Kind.SHOP);
         shop.addActionListener(e -> shop(java.util.Collections.<Cosmetics.Item>emptyList()));
-        JPanel at = new JPanel(new MigLayout("insets 0", "", "[36!]"));
+        JPanel at = new JPanel(Mig.of("insets 0", "", "[36!]"));
         at.setOpaque(false);
         at.add(shop);
         top.add(DockUi.head(FunIcon.Kind.STAR, tr("cos.title"), tr(m.open ? "cos.note" : "cos.closed"), W - 12 - shop.getPreferredSize().width));
@@ -194,7 +194,7 @@ final class Wardrobe {
         });
         now = this;
         JPanel all = new ProfileWindow.Body();
-        all.setLayout(new MigLayout("insets 0 0 4 0, wrap 1, gap 0 6, fillx", "[0:0:,grow,fill]", ""));
+        all.setLayout(Mig.of("insets 0 0 4 0, wrap 1, gap 0 6, fillx", "[0:0:,grow,fill]", ""));
         for (String group : GROUPS) {
             java.util.List<Tile> row = new java.util.ArrayList<Tile>();
             if (!WIDE.equals(group)) row.add(new Tile(group, null));
@@ -227,7 +227,7 @@ final class Wardrobe {
         private static final int ROW = 7;
 
         Shelf(String group, java.util.List<Tile> tiles) {
-            super(new MigLayout("insets 0, gap 0 6, wrap 1, fillx", "[grow,fill]", ""));
+            super(Mig.of("insets 0, gap 0 6, wrap 1, fillx", "[grow,fill]", ""));
             setOpaque(false);
             JPanel head = new JPanel(new BorderLayout(8, 0));
             head.setOpaque(false);
@@ -250,7 +250,7 @@ final class Wardrobe {
         }
 
         private static JPanel line() {
-            JPanel p = new JPanel(new MigLayout("insets 0, gap 7 8, wrap " + ROW, "", ""));
+            JPanel p = new JPanel(Mig.of("insets 0, gap 7 8, wrap " + ROW, "", ""));
             p.setOpaque(false);
             return p;
         }
@@ -604,7 +604,7 @@ final class Wardrobe {
         if (x == null) return null;
         LookTheme.Palette p = LookTheme.palette();
         DockUi.Box b = new DockUi.Box(new BorderLayout(), DockUi.alpha(Color.WHITE, 16), 18, null);
-        JPanel r = new JPanel(new MigLayout("insets 12 14 12 14, gap 12 6, fillx", "[][0:0:,grow,fill][]", "[]2[14!]"));
+        JPanel r = new JPanel(Mig.of("insets 12 14 12 14, gap 12 6, fillx", "[][0:0:,grow,fill][]", "[]2[14!]"));
         r.setOpaque(false);
         r.add(FunIcon.label(FunIcon.Kind.HEART, 34), "spany 2");
         JPanel top = new JPanel(new BorderLayout(10, 0));

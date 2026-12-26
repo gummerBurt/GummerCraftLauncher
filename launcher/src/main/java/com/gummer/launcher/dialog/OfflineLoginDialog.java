@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.auth.OfflineSession;
@@ -57,11 +58,11 @@ public class OfflineLoginDialog extends JDialog {
         loginButton.setFont(Fonts.derive(loginButton.getFont(), Font.BOLD, 14f));
         cancelButton.setFont(Fonts.derive(cancelButton.getFont(), Font.BOLD, 13f));
 
-        JPanel p = new JPanel(new net.miginfocom.swing.MigLayout("insets 20 22 18 22, wrap 1, gap 0 12", "[360!,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 20 22 18 22, wrap 1, gap 0 12", "[360!,fill]", ""));
         p.add(head);
         p.add(usernameText, "h 44!");
         p.add(note);
-        JPanel row = new JPanel(new net.miginfocom.swing.MigLayout("insets 4 0 0 0, gap 8 0, alignx right", "", ""));
+        JPanel row = new JPanel(Mig.of("insets 4 0 0 0, gap 8 0, alignx right", "", ""));
         row.setOpaque(false);
         row.add(cancelButton, "h 36!");
         row.add(loginButton, "h 36!");

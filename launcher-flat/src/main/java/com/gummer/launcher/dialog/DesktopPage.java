@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.ListModeSwitch;
 import com.gummer.launcher.look.LookTheme;
@@ -14,7 +15,6 @@ import com.gummer.launcher.prefs.LauncherPrefs;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.swing.CrispIcon;
 import com.skcraft.launcher.swing.InstanceTableModel;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -172,7 +172,7 @@ public final class DesktopPage extends JPanel {
         setOpaque(false);
         LookTheme.Palette p = LookTheme.palette();
 
-        head = new JPanel(new MigLayout("insets 18 24 10 24, gap 0, fillx", "[]12[]push[]10[]10[]", "[36!]"));
+        head = new JPanel(Mig.of("insets 18 24 10 24, gap 0, fillx", "[]12[]push[]10[]10[]", "[36!]"));
         head.setOpaque(false);
         titleLabel = LookUi.title(tr("desktop.title"), 20f);
         head.add(titleLabel, "wmin 0");
@@ -294,7 +294,7 @@ public final class DesktopPage extends JPanel {
         style.addActionListener(e -> {
             if (!Emoji.skipToggle(style)) styleMenu(style);
         });
-        head.setLayout(new MigLayout("insets 18 24 10 24, gap 0, fillx", "[]12[]push[]8[]8[]8[]8[]", "[36!]"));
+        head.setLayout(Mig.of("insets 18 24 10 24, gap 0, fillx", "[]12[]push[]8[]8[]8[]8[]", "[36!]"));
         head.removeAll();
         // 19.12.2026 ~23:55 (тест 1.46: «в робочому столі обрізаний текст "Пошук у збірках"»): за іменами, а не за
         // номером серед компонентів: поле пошуку зсунуло номери, отримало ширину сортування, а «Сітка / Список» зникло

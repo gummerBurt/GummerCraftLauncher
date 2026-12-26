@@ -9,7 +9,7 @@ import com.gummer.launcher.account.Lobby;
 import com.gummer.launcher.account.ServerAccount;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
-import net.miginfocom.swing.MigLayout;
+import com.gummer.launcher.swing.Mig;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -359,7 +359,7 @@ final class LobbyView extends DockView {
             this.w = w;
             LookTheme.Palette p = LookTheme.palette();
             final Runnable go = w.closed ? () -> PlayerCard.open(CommunityDock.mainWindow(), w.by.nick) : open;
-            DockUi.Row r = new DockUi.Row(new MigLayout("insets 10 14 10 12, gap 12 0, fillx, hidemode 3", "[][0:0:,grow,fill][]", "[]1[]1[]"), go);
+            DockUi.Row r = new DockUi.Row(Mig.of("insets 10 14 10 12, gap 12 0, fillx, hidemode 3", "[][0:0:,grow,fill][]", "[]1[]1[]"), go);
             AccountUi.Face face = new AccountUi.Face(new AccountUi.Avatar(w.by.nick, 40, null, false, w.by.uuid, w.by.avatar), () -> PlayerCard.open(CommunityDock.mainWindow(), w.by.nick));
             r.add(face, "spany 3, " + face.at());
             r.add(DockUi.plain(name(w), 14f, true, p.text), "wmin 0");

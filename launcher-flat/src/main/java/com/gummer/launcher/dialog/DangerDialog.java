@@ -6,8 +6,8 @@ package com.gummer.launcher.dialog;
 
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.launcher.util.SharedLocale;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -42,7 +42,7 @@ final class DangerDialog {
             d.dispose();
         });
         risk.addItemListener(e -> go.setEnabled(risk.isSelected()));
-        JPanel buttons = new JPanel(new MigLayout("insets 0, gap 8", "push[][]", "[34!]"));
+        JPanel buttons = new JPanel(Mig.of("insets 0, gap 8", "push[][]", "[34!]"));
         buttons.setOpaque(false);
         buttons.add(cancel, "h 34!");
         buttons.add(go, "h 34!");

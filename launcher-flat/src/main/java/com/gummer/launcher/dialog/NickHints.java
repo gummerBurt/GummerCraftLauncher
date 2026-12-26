@@ -6,7 +6,7 @@ package com.gummer.launcher.dialog;
 
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.look.LookTheme;
-import net.miginfocom.swing.MigLayout;
+import com.gummer.launcher.swing.Mig;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -39,7 +39,7 @@ final class NickHints {
     private final Search search;
     private final Consumer<String> pick;
     private final Timer delay = new Timer(300, e -> ask());
-    private final JPanel list = new JPanel(new MigLayout("insets 4, wrap 1, gap 0 0, fillx", "[0:0:,grow,fill]", ""));
+    private final JPanel list = new JPanel(Mig.of("insets 4, wrap 1, gap 0 0, fillx", "[0:0:,grow,fill]", ""));
     private final JScrollPane box = new JScrollPane(list, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
     private final List<Row> rows = new ArrayList<Row>();
     private List<Community.Found> have;
@@ -314,7 +314,7 @@ final class NickHints {
         private final int n;
 
         Row(Community.Found f, int n) {
-            super(new MigLayout("insets 0 8 0 8, gap 10 0, fill", "[][0:0:,grow,fill]", "push[]0[]push"));
+            super(Mig.of("insets 0 8 0 8, gap 10 0, fill", "[][0:0:,grow,fill]", "push[]0[]push"));
             this.nick = f.nick;
             this.n = n;
             setOpaque(false);

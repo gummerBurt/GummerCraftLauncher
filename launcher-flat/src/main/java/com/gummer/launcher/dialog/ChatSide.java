@@ -5,7 +5,7 @@
 package com.gummer.launcher.dialog;
 
 import com.gummer.launcher.look.LookTheme;
-import net.miginfocom.swing.MigLayout;
+import com.gummer.launcher.swing.Mig;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -81,7 +81,7 @@ final class ChatSide extends JPanel {
         Bar() {
             super(new BorderLayout(0, 6));
             setOpaque(false);
-            DockUi.Row r = new DockUi.Row(new MigLayout("insets 6 10 6 10, gap 8 0, fillx", "[][0:0:,grow,fill][]", ""), this::toggle);
+            DockUi.Row r = new DockUi.Row(Mig.of("insets 6 10 6 10, gap 8 0, fillx", "[][0:0:,grow,fill][]", ""), this::toggle);
             r.add(FunIcon.label(FunIcon.Kind.HAND, 20));
             r.add(text, "wmin 0");
             r.add(arrow);

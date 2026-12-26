@@ -960,7 +960,11 @@ public final class LauncherImport implements ProgressObservable {
             if (!jar.isFile()) continue;
             try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(jar)) {
                 java.util.zip.ZipEntry e = z.getEntry("version.json");
-                if (e == null) continue;
+                if (e == null) {
+                    String old = oldJarVersion(z);
+                    if (old != null) return old;
+                    continue;
+                }
                 try (java.io.InputStream in = z.getInputStream(e)) {
                     String v = MAPPER.readTree(in).path("id").asText("").split(" ")[0]; // 1.14: «1.14 / 5dac5567e13e46bdb0c1d90aa8d8b3f7»
                     if (looksLikeGame(v)) return v;
@@ -973,6 +977,51 @@ public final class LauncherImport implements ProgressObservable {
     }
 
     /**
+     * 25.12.2026 (тікет #664, клієнт BatMod): до 1.14 version.json у jar гри немає, і версією ставала назва збірки. Сама гра
+     * тримає свою версію окремим рядком у кількох класах (перевірено на jar Mojang 1.6.4-1.13.2: від 6 класів, інші
+     * версії щонайбільше в одному). Береться найчастіша, якщо вона є хоч у трьох класах. Читається лише, коли інакше
+     * версії не видно.
+     */
+    static String oldJarVersion(java.util.zip.ZipFile z) throws IOException {
+        Map<String, Integer> seen = new LinkedHashMap<String, Integer>();
+        for (java.util.Enumeration<? extends java.util.zip.ZipEntry> en = z.entries(); en.hasMoreElements(); ) {
+            java.util.zip.ZipEntry e = en.nextElement();
+            if (!e.getName().endsWith(".class") || e.getSize() > 4_000_000) continue;
+            Set<String> here = new HashSet<String>();
+            try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(z.getInputStream(e)))) {
+                if (in.readInt() != 0xCAFEBABE) continue;
+                in.readInt();
+                int n = in.readUnsignedShort();
+                for (int i = 1; i < n; i++) {
+                    int tag = in.readUnsignedByte();
+                    if (tag == 1) {
+                        String v = in.readUTF();
+                        if (v.length() <= 8 && v.startsWith("1.") && PLAIN.matcher(v).matches()) here.add(v);
+                    } else if (tag == 5 || tag == 6) {
+                        in.readLong();
+                        i++; // long і double займають два місця
+                    } else if (tag == 7 || tag == 8 || tag == 16 || tag == 19 || tag == 20) {
+                        in.readUnsignedShort();
+                    } else if (tag == 15) {
+                        in.readUnsignedByte();
+                        in.readUnsignedShort();
+                    } else {
+                        in.readInt();
+                    }
+                }
+            } catch (IOException bad) {
+                continue; // один зіпсований клас не заважає решті
+            }
+            for (String v : here) seen.merge(v, 1, Integer::sum);
+        }
+        String best = null;
+        for (Map.Entry<String, Integer> e : seen.entrySet()) {
+            if (e.getValue() >= 3 && (best == null || e.getValue() > seen.get(best))) best = e.getKey();
+        }
+        return best;
+    }
+
+    /**
      * 23.12.2026 (тікет #547): збірку перенесли раніше, і версією гри в ній записано назву. Поки оригінал на місці,
      * версія береться з нього і записується в збірку. Повертає версію або null.
      */
@@ -980,8 +1029,13 @@ public final class LauncherImport implements ProgressObservable {
         JsonNode n = MrpackPacks.info(instance);
         if (n == null || !n.hasNonNull("importedPath") || looksLikeGame(n.path("mc").asText(""))) return null;
         File dir = new File(n.path("importedPath").asText()), versions = dir.getParentFile();
-        if (versions == null || !"versions".equals(versions.getName()) || versions.getParentFile() == null) return null;
-        String v = jarVersion(versions.getParentFile(), dir.getName());
+        String v;
+        if (new File(dir, "versions").isDirectory()) {
+            v = jarVersion(dir, n.path("mc").asText("")); // тікет #664: збірка зі спільної .minecraft, у mc лишилась назва версії
+        } else {
+            if (versions == null || !"versions".equals(versions.getName()) || versions.getParentFile() == null) return null;
+            v = jarVersion(versions.getParentFile(), dir.getName());
+        }
         if (v == null) return null;
         try {
             ObjectNode o = n.deepCopy();
@@ -1048,7 +1102,9 @@ public final class LauncherImport implements ProgressObservable {
     private static Found finish(Found f) {
         if (f == null) return null;
         if (f.problem != null) return f;
-        if (f.mc == null || !VERSION.matcher(f.mc).matches()) {
+        // 25.12.2026 (тікет #664): «BatMod» теж проходило, збірка переносилась і потім не встановлювалась. Світи з неї
+        // переносяться і так ({@link WorldImport}). Лише слово без жодної цифри: дивні, але справжні версії не чіпаються
+        if (f.mc == null || !VERSION.matcher(f.mc).matches() || !looksLikeGame(f.mc) && !f.mc.matches(".*[0-9].*")) {
             f.problem = "noVersion";
             return f;
         }

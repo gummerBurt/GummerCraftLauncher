@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.formdev.flatlaf.util.SystemInfo;
 import com.gummer.launcher.i18n.Lang;
@@ -29,7 +30,6 @@ import com.skcraft.launcher.util.SwingExecutor;
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.extern.java.Log;
-import net.miginfocom.swing.MigLayout;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -125,14 +125,14 @@ public class LauncherFrameFlat3 extends JFrame {
     /** 13.12.2026: першоквітневі і старі версії Vanilla під заголовками, що розгортаються (VersionGroups). */
     private final VersionGroups versionGroups = new VersionGroups();
     /** Редизайн 3: обгортка вибору версії в ряду дій героя (ховається, коли версія одна). */
-    private final JPanel versionPanel = new JPanel(new MigLayout("insets 0, gap 0", "[236!]", "[64!]"));
+    private final JPanel versionPanel = new JPanel(Mig.of("insets 0, gap 0", "[236!]", "[64!]"));
     private boolean updatingVersionBox = false;
 
     // 1.32: вкладки GummerCraft (наші паки, реклама серверів) і Vanilla (чисті версії Mojang)
     /** Підпис над вибором версії: свій для групи GummerCraft, Vanilla і решти (з 1.32). */
     private final JLabel versionLabel = new JLabel(tr("launcher.versionLabel"));
     /** Картки новин і реклами над кнопками (news.json з CDN). */
-    private final JPanel newsRow = new JPanel(new MigLayout("insets 0 12 8 12, gap 12", "", "[]"));
+    private final JPanel newsRow = new JPanel(Mig.of("insets 0 12 8 12, gap 12", "", "[]"));
     private java.util.List<com.gummer.launcher.news.NewsFeed.Item> news = java.util.Collections.emptyList();
     /** Онлайн серверів (адреса -> стан), оновлюється раз на хвилину. */
     private final java.util.Map<String, com.gummer.launcher.server.ServerPing.Status> online = new java.util.concurrent.ConcurrentHashMap<>();
@@ -363,7 +363,7 @@ public class LauncherFrameFlat3 extends JFrame {
         public Rectangle area(Component in) {
             int top = sceneTop();
             Rectangle r = new Rectangle(0, top, containerRef.getWidth(), Math.max(1, containerRef.getHeight() - Ui.SHELF_H - top));
-            return SwingUtilities.convertRectangle(containerRef, r, in);
+            return com.gummer.launcher.look.Within.rect(containerRef, r, in);
         }
 
         @Override
@@ -482,7 +482,7 @@ public class LauncherFrameFlat3 extends JFrame {
         container.setLayout(new BorderLayout());
 
         // ---------------------------------------------------------------- верхня панель
-        JPanel topBar = new JPanel(new MigLayout("insets 14 24 0 24, gap 8", "[][][][]8[]push[][][]12[]12[][]", "[40!, center]6[32!]"));
+        JPanel topBar = new JPanel(Mig.of("insets 14 24 0 24, gap 8", "[][][][]8[]push[][][]12[]12[][]", "[40!, center]6[32!]"));
         getRootPane().putClientProperty(com.gummer.launcher.look.Toast.BELOW, topBar); // сповіщення під кнопками, не на них
         topBar.setOpaque(false);
         topBar.add(telegramButton, "w 40!, h 40!");
@@ -547,10 +547,10 @@ public class LauncherFrameFlat3 extends JFrame {
         com.gummer.launcher.look.PadNav.zone(topBar, 6);
 
         // ---------------------------------------------------------------- герой
-        JPanel hero = new JPanel(new MigLayout("insets 0 24 24 24, gap 0", "[grow,left][300!]", "[grow]"));
+        JPanel hero = new JPanel(Mig.of("insets 0 24 24 24, gap 0", "[grow,left][300!]", "[grow]"));
         hero.setOpaque(false);
 
-        JPanel notices = new JPanel(new MigLayout("insets 12 0 0 0, wrap 1, gap 0 10", "[300!]", ""));
+        JPanel notices = new JPanel(Mig.of("insets 12 0 0 0, wrap 1, gap 0 10", "[300!]", ""));
         notices.setOpaque(false);
         updateNotice = createUpdateNotice();
         notices.add(updateNotice, "hidemode 3, growx");
@@ -562,7 +562,7 @@ public class LauncherFrameFlat3 extends JFrame {
         JPanel oldExeBanner = createOldExeBanner();
         if (oldExeBanner != null) notices.add(oldExeBanner, "growx");
         newsRow.setOpaque(false);
-        newsRow.setLayout(new MigLayout("insets 0, wrap 1, gap 0 10", "[300!]", ""));
+        newsRow.setLayout(Mig.of("insets 0, wrap 1, gap 0 10", "[300!]", ""));
         notices.add(newsRow, "growx");
         // 16.11.2026: лайк вигляду (один з IP) і «Фідбек по дизайну» внизу правої колонки
         JPanel heroRight = new JPanel(new BorderLayout());
@@ -591,10 +591,10 @@ public class LauncherFrameFlat3 extends JFrame {
 
         // 17.11.2026: 700 замість 560, щоб у ряд кнопок влізла «Збірка» (Грати 232 + версія 236 + Збірка ~110 + ⋯ 64)
         // 22.12.2026: 780, бо «Керування збіркою» 183, і «⋯» обрізало
-        JPanel block = new JPanel(new MigLayout("insets 0, wrap 1, gap 0", "[780!]", "[]16[]6[]20[]12[]"));
+        JPanel block = new JPanel(Mig.of("insets 0, wrap 1, gap 0", "[780!]", "[]16[]6[]20[]12[]"));
         block.setOpaque(false);
         block.add(logoSlot, "w 460!, h 120!, hidemode 3");
-        JPanel meta = new JPanel(new MigLayout("insets 0, gap 10", "[][grow]", "[center]"));
+        JPanel meta = new JPanel(Mig.of("insets 0, gap 10", "[][grow]", "[center]"));
         meta.setOpaque(false);
         heroTag.setFont(Ui.font(Font.BOLD, 11f));
         heroTag.setForeground(Ui.TEXT);
@@ -618,7 +618,7 @@ public class LauncherFrameFlat3 extends JFrame {
         heroDesc.setBorder(null);
         heroDesc.setHighlighter(null);
         block.add(heroDesc, "w 520!, hidemode 3");
-        JPanel actions = new JPanel(new MigLayout("insets 0, gap 12", "[][][][]", "[64!, center]"));
+        JPanel actions = new JPanel(Mig.of("insets 0, gap 12", "[][][][]", "[64!, center]"));
         actions.setOpaque(false);
         actions.add(launchButton, "w 232!, h 64!");
         setupVersionBox();
@@ -953,7 +953,7 @@ public class LauncherFrameFlat3 extends JFrame {
             return null;
         }
         final JPanel banner = noticeCard();
-        banner.setLayout(new MigLayout("insets 12 14 12 12, gap 8", "[grow][][]", "[]8[]"));
+        banner.setLayout(Mig.of("insets 12 14 12 12, gap 8", "[grow][][]", "[]8[]"));
         banner.setOpaque(false);
         JLabel text = new JLabel("<html>" + SwingHelper.htmlEscape(tr("launcher.oldExeBanner")) + "</html>");
         text.setForeground(Ui.TEXT);
@@ -969,7 +969,7 @@ public class LauncherFrameFlat3 extends JFrame {
         banner.add(text, "span 3, growx, wmin 0, wrap");
         banner.add(get, "skip 1");
         banner.add(close);
-        JPanel wrap = new JPanel(new MigLayout("insets 0", "[grow,fill]", "[]"));
+        JPanel wrap = new JPanel(Mig.of("insets 0", "[grow,fill]", "[]"));
         wrap.setOpaque(false);
         wrap.add(banner);
         return wrap;
@@ -1273,7 +1273,7 @@ public class LauncherFrameFlat3 extends JFrame {
                 box.setMaximumRowCount(15);
                 int idx = current != null ? all.indexOf(current) : (recommended != null ? all.indexOf(recommended) : 0);
                 box.setSelectedIndex(Math.max(0, idx));
-                JPanel panel = new JPanel(new MigLayout("insets 0, wrap 1", "[grow,fill]"));
+                JPanel panel = new JPanel(Mig.of("insets 0, wrap 1", "[grow,fill]"));
                 panel.add(new JLabel(tr("loader.text", mc, current != null ? current : tr("loader.notInstalled"))));
                 panel.add(box);
                 com.gummer.launcher.look.LookUi.freeze(panel); // 18.11.2026: розкладка наперед (див. LookUi.freeze)
@@ -1365,7 +1365,7 @@ public class LauncherFrameFlat3 extends JFrame {
     /** Повідомлення «Доступна нова версія лаунчера» з кнопкою; видиме разом з selfUpdateButton. */
     private JPanel createUpdateNotice() {
         JPanel card = noticeCard();
-        card.setLayout(new MigLayout("insets 12 14 12 12, gap 10", "[][grow][]", "[center]"));
+        card.setLayout(Mig.of("insets 12 14 12 12, gap 10", "[][grow][]", "[center]"));
         JComponent icon = new JComponent() {
             @Override
             protected void paintComponent(Graphics g) {
@@ -1576,9 +1576,9 @@ public class LauncherFrameFlat3 extends JFrame {
 
     /** Порожній список: що сталося і що зробити, з кнопкою повтору, на місці полиці. */
     private JPanel createEmptyState() {
-        JPanel p = new JPanel(new MigLayout("insets 0 24 0 24, gap 0", "[grow,fill]24[]", "push[]push"));
+        JPanel p = new JPanel(Mig.of("insets 0 24 0 24, gap 0", "[grow,fill]24[]", "push[]push"));
         p.setOpaque(false);
-        JPanel lines = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 4", "[grow,fill]", ""));
+        JPanel lines = new JPanel(Mig.of("insets 0, wrap 1, gap 0 4", "[grow,fill]", ""));
         lines.setOpaque(false);
         JLabel title = new JLabel(tr("ui3.empty.title"));
         title.setFont(Ui.font(Font.BOLD, 15f));
@@ -1755,7 +1755,7 @@ public class LauncherFrameFlat3 extends JFrame {
     }
 
     private JComponent createNewsCard(final com.gummer.launcher.news.NewsFeed.Item n) {
-        final JPanel card = new JPanel(new MigLayout("insets 0, gap 0", "[96!][grow,fill]", "[grow,fill]")) {
+        final JPanel card = new JPanel(Mig.of("insets 0, gap 0", "[96!][grow,fill]", "[grow,fill]")) {
             @Override
             protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
@@ -1787,7 +1787,7 @@ public class LauncherFrameFlat3 extends JFrame {
             }.execute();
         }
 
-        JPanel body = new JPanel(new MigLayout("insets 10 12 10 12, wrap 1, gap 0 4, fillx", "[0:0:,grow,fill]", "[][0:0:,grow,top][]"));
+        JPanel body = new JPanel(Mig.of("insets 10 12 10 12, wrap 1, gap 0 4, fillx", "[0:0:,grow,fill]", "[][0:0:,grow,top][]"));
         body.setOpaque(false);
         JLabel title = new JLabel(n.title);
         title.setToolTipText(n.title);
@@ -1804,7 +1804,7 @@ public class LauncherFrameFlat3 extends JFrame {
         text.setForeground(new Color(215, 215, 215));
         text.setFont(text.getFont().deriveFont(12f));
         body.add(text, "growy, hmin 0"); // довгий текст обрізається, кнопка лишається видимою
-        JPanel bottomRow = new JPanel(new MigLayout("insets 0, gap 8", "[]push[]", "[]"));
+        JPanel bottomRow = new JPanel(Mig.of("insets 0, gap 8", "[]push[]", "[]"));
         bottomRow.setOpaque(false);
         com.gummer.launcher.server.ServerPing.Status st = n.online != null ? online.get(n.online) : null;
         JLabel onlineText = new JLabel(st != null ? "● " + tr("launcher.onlineLine", st.online) : "");
@@ -1897,6 +1897,7 @@ public class LauncherFrameFlat3 extends JFrame {
             if (accountChip != null) ServerAccountDialog.showFor(this, launcher, supportService, this::getSelectedInstance, () -> accountChip.refresh(), true);
         };
         com.gummer.launcher.ui.UiHooks.launchInstance = this::launchFor; // 29.11.2026: «Приєднатись до друга»
+        HostGuest.install(this, launcher); // 26.12.2026: запрошення на сервер ГК хоста
         // 29.11.2026: клік по сповіщенню про друзів відкриває «Акаунт ГК» (лише коли вікно лаунчера видно, не посеред гри)
         // 29.11.2026: вікно «Акаунт ГК» будується наперед, через 2,5 с після появи головного (перше відкриття без
         // секунди порожнечі)
@@ -2303,6 +2304,11 @@ public class LauncherFrameFlat3 extends JFrame {
                 popup.add(menuItem);
             }
             HubPublish.menu(this, popup, selected, downloadIcon); // 22.12.2026: «Поділитися зі спільнотою»
+            if (com.gummer.launcher.manage.ServerMaker.open()) { // 26.12.2026: ГК хост поки лише для тестерів
+                menuItem = new JMenuItem(tr("hostGuest.menu"), downloadIcon);
+                menuItem.addActionListener(e -> HostGuest.paste(this, launcher));
+                popup.add(menuItem);
+            }
             menuItem = new JMenuItem(tr("mrpack.importMenu"), downloadIcon);
             menuItem.addActionListener(e -> importMrpack());
             popup.add(menuItem);
@@ -2429,6 +2435,7 @@ public class LauncherFrameFlat3 extends JFrame {
         loadNews();
         com.gummer.launcher.manage.UpdateBadges.refresh(launcher, this::badgesChanged);
         com.gummer.launcher.manage.BuildDoctor.Badges.refresh(launcher, this::badgesChanged); // 01.12.2026: «Проблем: N»
+        FirstRun.ready(launcher); // 25.12.2026
         // 26.11.2026: значок «готово до гри з другом» (FriendReady рахує у фоні)
         com.gummer.launcher.manage.FriendReady.setChanged(() -> {
             badgesChanged();
@@ -2515,7 +2522,7 @@ public class LauncherFrameFlat3 extends JFrame {
         // правій колонці героя, а картка порожнього стану закривала героя разом з ними. Тепер у неї та сама права
         // колонка (300 px, ті самі відступи), і placeVote переносить туди «Вигляд»; ліва колонка такої ж ширини, щоб
         // картка лишилась по центру
-        JPanel emptyWrap = new JPanel(new MigLayout("insets 0 24 24 24, gap 0, fill", "[300!][grow,fill][300!]", "[grow,fill]"));
+        JPanel emptyWrap = new JPanel(Mig.of("insets 0 24 24 24, gap 0, fill", "[300!][grow,fill][300!]", "[grow,fill]"));
         emptyWrap.setOpaque(false);
         emptyWrap.add(new JLabel());
         emptyWrap.add(new com.gummer.launcher.look.EmptyInstalled(() -> {

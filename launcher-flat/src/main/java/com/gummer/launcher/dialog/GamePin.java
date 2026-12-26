@@ -6,10 +6,10 @@ package com.gummer.launcher.dialog;
 
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.prefs.LauncherPrefs;
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.GameScreen;
 import com.gummer.launcher.util.RunningGame;
 import com.sun.jna.platform.win32.WinDef;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -93,7 +93,7 @@ final class GamePin {
             win.setAlwaysOnTop(true);
             win.setFocusableWindowState(false);
             win.setType(Window.Type.UTILITY);
-            JPanel c = new JPanel(new MigLayout("insets 8 12 8 12, wrap 1, gap 0 4, fillx, hidemode 3", "[0:0:,grow,fill]", ""));
+            JPanel c = new JPanel(Mig.of("insets 8 12 8 12, wrap 1, gap 0 4, fillx, hidemode 3", "[0:0:,grow,fill]", ""));
             c.setBackground(p.surface);
             c.setBorder(BorderFactory.createLineBorder(p.line));
             clock = DockUi.plain(" ", 13f, true, p.text);

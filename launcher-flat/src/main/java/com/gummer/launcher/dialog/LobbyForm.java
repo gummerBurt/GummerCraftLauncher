@@ -7,9 +7,9 @@ package com.gummer.launcher.dialog;
 import com.gummer.launcher.account.Lobby;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import javax.swing.text.AbstractDocument;
@@ -44,7 +44,7 @@ final class LobbyForm extends JPanel {
     private Lobby.World base;
 
     LobbyForm(int w, final Supplier<Window> window, final Window launcher, final Supplier<Instance> build, final java.util.function.Consumer<String> note) {
-        super(new MigLayout("insets 0, wrap 1, fillx, gap 0 6", "[" + w + "!,fill]", ""));
+        super(Mig.of("insets 0, wrap 1, fillx, gap 0 6", "[" + w + "!,fill]", ""));
         setOpaque(false);
         ((AbstractDocument) name.getDocument()).setDocumentFilter(new CommunityDock.Limit(Lobby.NAME));
         ((AbstractDocument) about.getDocument()).setDocumentFilter(new CommunityDock.Limit(Lobby.ABOUT));
@@ -86,7 +86,7 @@ final class LobbyForm extends JPanel {
                 note.accept(text);
             }
         };
-        JPanel pics = new JPanel(new MigLayout("insets 0, gap 8 0, fill", "[" + w * 2 / 5 + "!,fill][grow,fill]", "[grow,fill]"));
+        JPanel pics = new JPanel(Mig.of("insets 0, gap 8 0, fill", "[" + w * 2 / 5 + "!,fill][grow,fill]", "[grow,fill]"));
         pics.setOpaque(false);
         JPanel small = new JPanel(new GridLayout(2, 0, 6, 6));
         small.setOpaque(false);

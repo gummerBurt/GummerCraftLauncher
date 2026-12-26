@@ -325,29 +325,10 @@ public final class MrpackExport implements Callable<File>, ProgressObservable {
     private Map<File, com.gummer.launcher.curseforge.CurseForge.FileInfo> curseForgeOf(Map<String, File> byHash, Map<File, JsonNode> known) throws IOException {
         Map<File, com.gummer.launcher.curseforge.CurseForge.FileInfo> out = new HashMap<File, com.gummer.launcher.curseforge.CurseForge.FileInfo>();
         if (launcher == null) return out;
-        Map<Long, File> byFp = new LinkedHashMap<Long, File>();
-        Map<File, String> sha = new HashMap<File, String>();
+        Map<String, File> jars = new LinkedHashMap<String, File>();
+        for (Map.Entry<String, File> e : byHash.entrySet()) if (!known.containsKey(e.getValue())) jars.put(e.getKey(), e.getValue());
         try {
-            for (Map.Entry<String, File> e : byHash.entrySet()) {
-                if (known.containsKey(e.getValue())) continue;
-                status = e.getValue().getName();
-                byFp.put(com.gummer.launcher.curseforge.CurseForge.fingerprint(e.getValue()), e.getValue());
-                sha.put(e.getValue(), e.getKey());
-            }
-            if (byFp.isEmpty()) return out;
-            Map<Long, Integer> ids = com.gummer.launcher.curseforge.CurseForge.byFingerprint(launcher, byFp.keySet());
-            if (ids.isEmpty()) return out;
-            List<Integer> list = new ArrayList<Integer>(new java.util.LinkedHashSet<Integer>(ids.values()));
-            Map<Integer, com.gummer.launcher.curseforge.CurseForge.FileInfo> infos = new HashMap<Integer, com.gummer.launcher.curseforge.CurseForge.FileInfo>();
-            for (com.gummer.launcher.curseforge.CurseForge.FileInfo i : com.gummer.launcher.curseforge.CurseForge.lookup(launcher, list)) infos.put(i.id, i);
-            for (Map.Entry<Long, Integer> e : ids.entrySet()) {
-                File f = byFp.get(e.getKey());
-                com.gummer.launcher.curseforge.CurseForge.FileInfo i = infos.get(e.getValue());
-                if (f == null || i == null || !"mods".equals(i.folder())) continue;
-                if (i.sha1 != null && !i.sha1.equalsIgnoreCase(sha.get(f))) continue; // fingerprint збігся, а файл інший
-                if (i.fileName.isEmpty() || i.fileName.contains("/") || i.fileName.contains("\\")) continue;
-                out.put(f, i);
-            }
+            out = com.gummer.launcher.curseforge.CurseForge.modsOf(launcher, jars, n -> status = n);
         } catch (IOException | RuntimeException e) {
             if (linksOnly) throw e instanceof IOException ? (IOException) e : new IOException(e);
             log.info("CurseForge lookup for export is unavailable, these mods go into the file: " + e);

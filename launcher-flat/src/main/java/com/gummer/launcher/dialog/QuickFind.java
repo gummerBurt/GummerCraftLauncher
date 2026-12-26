@@ -292,6 +292,10 @@ final class QuickFind {
             n++;
             out.add(new Item(new AccountUi.Avatar(f, 28, f.online, false), f.nick, tr("friends.msg.write"), () -> CommunityDock.openMail(f.nick)));
         }
+        if (!game && com.gummer.launcher.manage.HostInvite.code(q) != null) { // 26.12.2026: посилання-запрошення вставлено в пошук
+            final String link = q;
+            out.add(new Item(new FunIcon(FunIcon.Kind.GLOBE, 26), tr("hostGuest.menu"), tr("hostGuest.title"), () -> HostGuest.look(owner(), link)));
+        }
         if (!game) { // 25.12.2026: «мапи», «шейдери», «скін»: те саме, що плитки «Головної»
             List<QuickAccess.Item> go = QuickAccess.add();
             go.add(0, QuickAccess.build());
@@ -300,6 +304,13 @@ final class QuickFind {
         }
         for (final CommunityDock.Section x : CommunityDock.Section.values()) {
             if (x == CommunityDock.Section.SHOP) continue; // нижче, разом з «Прикрасами»
+            if (x == CommunityDock.Section.SUPPORT && !game) continue; // розділ є лише в оверлеї
+            if (x == CommunityDock.Section.SERVER) { // 25.12.2026
+                if (!game && com.gummer.launcher.manage.ServerMaker.open() && has(tr(x.key("title")), q)) {
+                    out.add(new Item(new FunIcon(x.icon, 26), tr(x.key("title")), tr("quick.section"), () -> HostWindow.open(owner(), null, null)));
+                }
+                continue;
+            }
             if (x == (game ? CommunityDock.Section.HOME : CommunityDock.Section.GAME) || !has(tr(x.key("title")), q)) continue;
             out.add(new Item(new FunIcon(x.icon, 26), tr(x.key("title")), tr("quick.section"), () -> {
                 if (x == CommunityDock.Section.MAIL) {

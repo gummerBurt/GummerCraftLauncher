@@ -15,6 +15,7 @@ import com.gummer.launcher.manage.PackCatalog;
 import com.gummer.launcher.popup.Notification;
 import com.gummer.launcher.stats.LaunchStats;
 import com.google.common.util.concurrent.ListenableFuture;
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.concurrency.ObservableFuture;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
@@ -22,7 +23,6 @@ import com.skcraft.launcher.dialog.ProgressDialog;
 import com.skcraft.launcher.swing.InstanceTableModel;
 import com.skcraft.launcher.swing.SwingHelper;
 import com.skcraft.launcher.util.SwingExecutor;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -240,7 +240,7 @@ final class PackInstall {
         for (String[] b : builds) box.addItem(ModrinthPage.loaderTitle(b[0]) + " " + b[1]);
         box.setMaximumRowCount(16);
         JTextField name = new JTextField(title);
-        JPanel form = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
+        JPanel form = new JPanel(Mig.of("insets 0, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
         form.add(LookUi.body(tr(key("newBuildHint"), title), true), "w 380!");
         form.add(new JLabel(tr("mpage.mod.newBuildVersion")), "gaptop 6");
         form.add(box);

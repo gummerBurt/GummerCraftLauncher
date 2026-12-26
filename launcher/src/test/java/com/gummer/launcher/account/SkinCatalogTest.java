@@ -41,6 +41,11 @@ public class SkinCatalogTest {
         assertEquals(TEX, l.get(0).tex);
         assertTrue(l.get(0).slim && l.get(0).now);
         assertEquals(1798000000L, l.get(0).at);
+        String one = "\"history\":[{\"tex\":\"0123456789abcdef0123456789abcdef\",\"now\":true},{\"tex\":\"1123456789abcdef0123456789abcdef\"}]";
+        java.util.List<SkinCatalog.Past> f = SkinCatalog.history(new ObjectMapper().readTree("{\"forget\":true," + one + "}"));
+        org.junit.Assert.assertFalse(f.get(0).canForget); // теперішній лишається
+        assertTrue(f.get(1).canForget);
+        org.junit.Assert.assertFalse(SkinCatalog.history(new ObjectMapper().readTree("{" + one + "}")).get(1).canForget); // сервер ще не вміє
         assertTrue(SkinCatalog.history(new ObjectMapper().readTree("{\"history\":[]}")).isEmpty());
         assertNull(SkinCatalog.history(new ObjectMapper().readTree("{\"ok\":true}")));
     }

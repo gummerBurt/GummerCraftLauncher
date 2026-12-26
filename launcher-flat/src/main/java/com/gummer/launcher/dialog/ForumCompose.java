@@ -4,13 +4,13 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Forum;
 import com.gummer.launcher.account.Hub;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.support.SupportLogBuffer;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import javax.swing.text.AbstractDocument;
@@ -83,7 +83,7 @@ final class ForumCompose {
          */
         final JPanel attRow = com.gummer.launcher.look.WrapRow.panel(); // 22.12.2026: п'ять кнопок у рядок не влазять
         attRow.setOpaque(false);
-        final JPanel attList = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 0, fillx", "[0:0:,grow]", ""));
+        final JPanel attList = new JPanel(Mig.of("insets 0, wrap 1, gap 0 0, fillx", "[0:0:,grow]", ""));
         attList.setOpaque(false);
         final GameFiles.Strip[] strip = {null};
         final Runnable[] show = {null};
@@ -181,7 +181,7 @@ final class ForumCompose {
         showAtt.run();
 
         // схожі вирішені теми («Допомога»)
-        final JPanel similar = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 2, fillx, hidemode 3", "[0:0:,grow,fill]", ""));
+        final JPanel similar = new JPanel(Mig.of("insets 0, wrap 1, gap 0 2, fillx, hidemode 3", "[0:0:,grow,fill]", ""));
         similar.setOpaque(false);
         similar.setVisible(false);
         c.add(similar, "wmin 0, hidemode 3");

@@ -158,6 +158,14 @@ public final class ModInfo implements java.io.Serializable {
      */
     public final Map<String, String> nestedLoader = new java.util.TreeMap<String, String>();
 
+    /**
+     * 25.12.2026 (тікет #675): для {@link HiddenMixinExtras}. Мод Forge вимагає {@code mixinextras} як мод; версія вкладеного
+     * mixinextras-forge (або null); у jar (чи у вкладеному) є опис мода з id {@code mixinextras}.
+     */
+    public boolean needsMixinExtras;
+    public String mixinExtrasLib;
+    public boolean mixinExtrasMod;
+
     private ModInfo(String id, String name, String version, String description, String url, String iconPath) {
         this.id = blankToNull(id);
         this.name = name;
@@ -561,7 +569,12 @@ public final class ModInfo implements java.io.Serializable {
         try {
             String meta = text(zip, "META-INF/jarjar/metadata.json");
             if (meta == null) return;
-            for (JsonNode j : MAPPER.readTree(meta).path("jars")) nested(zip, j.path("path").asText(null), m);
+            for (JsonNode j : MAPPER.readTree(meta).path("jars")) {
+                if ("mixinextras-forge".equals(j.path("identifier").path("artifact").asText(""))) {
+                    m.mixinExtrasLib = j.path("version").path("artifactVersion").asText(null);
+                }
+                nested(zip, j.path("path").asText(null), m);
+            }
         } catch (IOException | RuntimeException ignored) {
             // зіпсований список: без вкладених id, як раніше
         }
@@ -671,7 +684,10 @@ public final class ModInfo implements java.io.Serializable {
         while ((x = in.getNextEntry()) != null) {
             String n = x.getName();
             if (n.equals("META-INF/mods.toml") || n.equals("META-INF/neoforge.mods.toml")) {
-                for (String id : tomlModIds(new String(readEntry(in), java.nio.charset.StandardCharsets.UTF_8))) m.provide(id);
+                for (String id : tomlModIds(new String(readEntry(in), java.nio.charset.StandardCharsets.UTF_8))) {
+                    m.provide(id);
+                    m.mixinExtrasMod |= HiddenMixinExtras.ID.equalsIgnoreCase(id);
+                }
                 found = true;
             } else if (n.equals("fabric.mod.json") || n.equals("quilt.mod.json")) {
                 JsonNode j = MAPPER.readTree(readEntry(in));
@@ -922,6 +938,7 @@ public final class ModInfo implements java.io.Serializable {
         // 02.12.2026 (власник: «Цього помічник не побачив», cruisemissiles без geckolib у NeoForge 1.21.1): вкладені моди
         // Forge і NeoForge (META-INF/jarjar), щоб перевірка «бракує мода» знала, що їх дає цей jar
         jarjar(zip, m);
+        m.mixinExtrasMod |= m.id != null && HiddenMixinExtras.ID.equalsIgnoreCase(m.id);
         // 13.12.2026 (тікет #399, Spore 2.2.0j): Forge і NeoForge беруть залежності лише з «[[dependencies.<modId>]]» модів
         // цього файлу. У Spore вони під «[[dependencies.examplemod]]» (шаблон автора), тож межа «minecraft [1.20,1.20.1)»
         // грі байдужа, а помічник казав «цей мод для іншої версії Minecraft». Чужі блоки не читаємо; id з «${...}»
@@ -941,7 +958,10 @@ public final class ModInfo implements java.io.Serializable {
             String type = d.get("type") == null ? "" : d.get("type").trim().toLowerCase(Locale.ROOT);
             boolean unwanted = "incompatible".equals(type) || "discouraged".equals(type);
             boolean required = "required".equals(type) || !unwanted && !"optional".equals(type) && "true".equalsIgnoreCase(d.get("mandatory"));
-            if (required && !"SERVER".equalsIgnoreCase(d.get("side"))) m.depend(d.get("modId"));
+            if (required && !"SERVER".equalsIgnoreCase(d.get("side"))) {
+                m.depend(d.get("modId"));
+                m.needsMixinExtras |= d.get("modId") != null && HiddenMixinExtras.ID.equalsIgnoreCase(d.get("modId").trim());
+            }
             if (!unwanted && !"SERVER".equalsIgnoreCase(d.get("side"))) m.needs(d.get("modId"), mavenMin(d.get("versionRange")));
             // 03.12.2026: повний діапазон; «incompatible» це breaksMaven, «discouraged» лише попередження NeoForge
             if (!"SERVER".equalsIgnoreCase(d.get("side")) && !unwanted) {

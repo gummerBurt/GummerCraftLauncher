@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.account.Cosmetics;
@@ -12,7 +13,6 @@ import com.gummer.launcher.account.ShopCart;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.ui.UiHooks;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -52,7 +52,7 @@ final class Shop {
     /** 24.12.2026: банер різдвяних знижок, доки вони діють. */
     private final JPanel sale = new JPanel(new BorderLayout());
     private final JPanel goods = new ProfileWindow.Body();
-    private final JPanel cartBox = new JPanel(new MigLayout("insets 12 14 14 14, wrap 1, gap 0 6, fillx, hidemode 3", "[0:0:,grow,fill]", "[][grow,fill][][][][][]"));
+    private final JPanel cartBox = new JPanel(Mig.of("insets 12 14 14 14, wrap 1, gap 0 6, fillx, hidemode 3", "[0:0:,grow,fill]", "[][grow,fill][][][][][]"));
     private final List<JToggleButton> tabs = new ArrayList<JToggleButton>();
     private Preview preview;
     private JScrollPane scroll;
@@ -87,12 +87,12 @@ final class Shop {
         cart = new ShopCart(nick);
         d = DockUi.dialog(owner, tr("shop.title"), false);
         now = this;
-        JPanel root = new JPanel(new MigLayout("insets 18 20 16 20, wrap 1, gap 0 12", "[" + (LEFT + 16 + RIGHT) + "!,fill]", "[][grow,fill]"));
+        JPanel root = new JPanel(Mig.of("insets 18 20 16 20, wrap 1, gap 0 12", "[" + (LEFT + 16 + RIGHT) + "!,fill]", "[][grow,fill]"));
         JPanel top = new JPanel(new BorderLayout(12, 0));
         top.setOpaque(false);
         own.setVisible(false);
         own.addActionListener(e -> wardrobe());
-        JPanel at = new JPanel(new MigLayout("insets 0", "", "[36!]"));
+        JPanel at = new JPanel(Mig.of("insets 0", "", "[36!]"));
         at.setOpaque(false);
         at.add(own);
         top.add(DockUi.head(FunIcon.Kind.SHOP, tr("shop.title"), tr("shop.note"), LEFT + 16 + RIGHT - 12 - own.getPreferredSize().width));
@@ -135,7 +135,7 @@ final class Shop {
     private void failed(String why) {
         mine = null; // «Спробувати ще раз» має зібрати вміст заново
         own.setVisible(false);
-        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, fill", "[center]", "push[]12[]push"));
+        JPanel p = new JPanel(Mig.of("insets 0, wrap 1, fill", "[center]", "push[]12[]push"));
         p.setOpaque(false);
         JComponent say = KidUi.text(why, 14f, true);
         p.add(DockUi.fixed(say, Math.min(420, DockTabs.wide(say.getFontMetrics(say.getFont()), why) + 4))); // коротке стоїть по центру
@@ -188,15 +188,15 @@ final class Shop {
             return;
         }
         preview = new Preview();
-        JPanel all = new JPanel(new MigLayout("insets 0, gap 16 10, fill", "[" + LEFT + "!,fill][" + RIGHT + "!,fill]", "[][grow,fill]"));
+        JPanel all = new JPanel(Mig.of("insets 0, gap 16 10, fill", "[" + LEFT + "!,fill][" + RIGHT + "!,fill]", "[][grow,fill]"));
         all.setOpaque(false);
-        JPanel head = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 0, hidemode 3, fillx", "[0:0:,grow,fill]", ""));
+        JPanel head = new JPanel(Mig.of("insets 0, wrap 1, gap 0 0, hidemode 3, fillx", "[0:0:,grow,fill]", ""));
         head.setOpaque(false);
         head.add(sale, "h " + Sale.Banner.H + "!, gapbottom 12"); // лише над прикрасами: на всю ширину він стискав кошик до одного рядка
         head.add(tabs());
         all.add(head, "aligny top");
 
-        JPanel side = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 10, fill", "[grow,fill]", "[176!][grow,fill]"));
+        JPanel side = new JPanel(Mig.of("insets 0, wrap 1, gap 0 10, fill", "[grow,fill]", "[176!][grow,fill]"));
         side.setOpaque(false);
         side.add(preview, "growy");
         DockUi.Box box = new DockUi.Box(new BorderLayout(), LookTheme.palette().surface2, 18, null);
@@ -205,7 +205,7 @@ final class Shop {
         side.add(box, "growy, hmin 0");
         all.add(side, "spany 2, growy, hmin 0, wrap");
 
-        goods.setLayout(new MigLayout("insets 0 0 4 0, wrap 1, gap 0 8, fillx", "[0:0:,grow,fill]", ""));
+        goods.setLayout(Mig.of("insets 0 0 4 0, wrap 1, gap 0 8, fillx", "[0:0:,grow,fill]", ""));
         scroll = new JScrollPane(goods, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.setOpaque(false);
@@ -247,7 +247,7 @@ final class Shop {
         }
         // довші назви (англійська, більший шрифт): у два рядки, а не обрізані
         int in = sum - 6 <= LEFT ? ks.size() : (ks.size() + 1) / 2;
-        JPanel r = new JPanel(new MigLayout("insets 0, gap 6 6, wrap " + in + ", fillx", "", "[32!]"));
+        JPanel r = new JPanel(Mig.of("insets 0, gap 6 6, wrap " + in + ", fillx", "", "[32!]"));
         r.setOpaque(false);
         for (JToggleButton b : tabs) r.add(b, "growx, pushx");
         return r;
@@ -275,7 +275,7 @@ final class Shop {
     private void goods() {
         goods.removeAll();
         if (group.equals(ALL)) {
-            JPanel two = new JPanel(new MigLayout("insets 0, gap 10 0, fillx", "[0:0:,grow,fill,sg a][0:0:,grow,fill,sg a]", "[fill]"));
+            JPanel two = new JPanel(Mig.of("insets 0, gap 10 0, fillx", "[0:0:,grow,fill,sg a][0:0:,grow,fill,sg a]", "[fill]"));
             two.setOpaque(false);
             if (mine.patronPrice > 0) two.add(patron());
             if (mine.setPrice > 0) two.add(set());
@@ -286,7 +286,7 @@ final class Shop {
             List<Cosmetics.Item> l = in(g);
             if (l.isEmpty()) continue;
             goods.add(DockUi.plain(tr("cos.slot." + g), 14.5f, true, LookTheme.palette().text), goods.getComponentCount() == 0 ? "" : "gaptop 6");
-            JPanel r = new JPanel(new MigLayout("insets 0, gap 6 8, fillx, wrap " + COLS, "[0:0:,grow,fill][0:0:,grow,fill][0:0:,grow,fill][0:0:,grow,fill][0:0:,grow,fill]", ""));
+            JPanel r = new JPanel(Mig.of("insets 0, gap 6 8, fillx, wrap " + COLS, "[0:0:,grow,fill][0:0:,grow,fill][0:0:,grow,fill][0:0:,grow,fill][0:0:,grow,fill]", ""));
             r.setOpaque(false);
             for (Cosmetics.Item i : l) r.add(new Tile(i));
             goods.add(r, "gapright 6");
@@ -296,7 +296,7 @@ final class Shop {
     }
 
     private static JPanel banner() {
-        return new DockUi.Box(new MigLayout("insets 12 14 12 14, gap 12 3, fill, hidemode 3", "[][0:0:,grow,fill]", "[]0[]4[]10:push[]"), LookTheme.palette().surface2, 18, null);
+        return new DockUi.Box(Mig.of("insets 12 14 12 14, gap 12 3, fill, hidemode 3", "[][0:0:,grow,fill]", "[]0[]4[]10:push[]"), LookTheme.palette().surface2, 18, null);
     }
 
     static String day(long s) {
@@ -313,7 +313,7 @@ final class Shop {
         b.add(Sale.price(mine, mine.patronFull, mine.patronPrice, tr("shop.patron.price", mine.patronPrice), 13f), "wrap, wmin 0");
         b.add(DockUi.fixed(KidUi.text(tr("shop.patron.text", n), 12.5f, true), 272), "span 2, wrap, wmin 0");
         final boolean on = mine.patron > 0, forever = mine.patronForever(), in = cart.has(ShopCart.PATRON);
-        JPanel low = new JPanel(new MigLayout("insets 0, gap 8 0, fillx", "[0:0:,grow,fill][]", "[32!]"));
+        JPanel low = new JPanel(Mig.of("insets 0, gap 8 0, fillx", "[0:0:,grow,fill][]", "[32!]"));
         low.setOpaque(false);
         low.add(DockUi.plain(!on ? "" : forever ? tr("shop.patron.forever") : tr("shop.patron.till", day(mine.patronUntil)), 12.5f, false, p.text2), "wmin 0");
         if (!forever) {
@@ -333,7 +333,7 @@ final class Shop {
         b.add(DockUi.plain(tr("shop.set.title"), 15f, true, p.text), "wrap, wmin 0");
         b.add(Sale.price(mine, mine.setFull, mine.setPrice, tr("cos.uah", mine.setPrice), 13f), "wrap, wmin 0");
         b.add(DockUi.fixed(KidUi.text(tr("shop.set.text"), 12.5f, true), 272), "span 2, wrap, wmin 0");
-        JPanel four = new JPanel(new MigLayout("insets 0, gap 6 0, fillx", "[grow,fill][grow,fill][grow,fill][grow,fill]", "[32!]"));
+        JPanel four = new JPanel(Mig.of("insets 0, gap 6 0, fillx", "[grow,fill][grow,fill][grow,fill][grow,fill]", "[32!]"));
         four.setOpaque(false);
         for (String part : ShopCart.PARTS) four.add(new Part(part, have.get(part)), "growy");
         b.add(four, "span 2, growx");
@@ -435,7 +435,7 @@ final class Shop {
             cartBox.add(DockUi.fixed(KidUi.text(tr("shop.cart.empty"), 13f, true), RIGHT - 28), "aligny top, wmin 0");
         } else {
             JPanel rows = new ProfileWindow.Body();
-            rows.setLayout(new MigLayout("insets 0, wrap 1, gap 0 2, fillx", "[0:0:,grow,fill]", ""));
+            rows.setLayout(Mig.of("insets 0, wrap 1, gap 0 2, fillx", "[0:0:,grow,fill]", ""));
             if (cart.has(ShopCart.PATRON)) rows.add(row(ShopCart.PATRON, tr("cos.grant.patron"), tr("shop.cart.month"), mine.patronPrice, mine.patronFull));
             for (Cosmetics.Item i : items) rows.add(row(i.id, Wardrobe.name(i), tr("cos.slot." + (Scenes.has(i.id) ? Wardrobe.WIDE : i.slot)), i.price, i.full));
             JScrollPane sp = new JScrollPane(rows, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
@@ -475,7 +475,7 @@ final class Shop {
 
     private JPanel row(final String id, String name, String sub, int price, int full) {
         LookTheme.Palette p = LookTheme.palette();
-        JPanel r = new JPanel(new MigLayout("insets 2 0 2 0, gap 6 0, fillx", "[0:0:,grow,fill][][20!]", "[]0[]"));
+        JPanel r = new JPanel(Mig.of("insets 2 0 2 0, gap 6 0, fillx", "[0:0:,grow,fill][][20!]", "[]0[]"));
         r.setOpaque(false);
         r.add(DockUi.plain(name, 13f, true, p.text), "wmin 0");
         boolean cheaper = full > price;

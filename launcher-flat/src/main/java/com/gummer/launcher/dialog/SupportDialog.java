@@ -10,10 +10,10 @@ import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.support.SupportMessage;
 import com.gummer.launcher.support.SupportService;
 import com.gummer.launcher.support.SupportState;
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.swing.SwingHelper;
 import lombok.extern.java.Log;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -71,18 +71,27 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
     private String pendingTopic;
     private final CommunityDock.Rows talk = new CommunityDock.Rows();
     private final JScrollPane talkScroll = DockView.scroll(talk);
-    private final JTextArea replyArea = new JTextArea() {
-        @Override
-        protected void paintComponent(Graphics g0) {
-            super.paintComponent(g0);
-            if (getDocument().getLength() > 0) return;
-            Graphics2D g = DockUi.smooth(g0);
-            g.setFont(getFont());
-            g.setColor(LookTheme.palette().text3);
-            g.drawString(tr("support.replyHint"), getInsets().left, getInsets().top + g.getFontMetrics().getAscent());
-            g.dispose();
-        }
-    };
+    private final JTextArea replyArea = replyField();
+
+    /** Поле відповіді з підказкою; таке саме в оверлеї ({@link SupportView}). */
+    static JTextArea replyField() {
+        JTextArea a = new JTextArea() {
+            @Override
+            protected void paintComponent(Graphics g0) {
+                super.paintComponent(g0);
+                if (getDocument().getLength() > 0) return;
+                Graphics2D g = DockUi.smooth(g0);
+                g.setFont(getFont());
+                g.setColor(LookTheme.palette().text3);
+                g.drawString(tr("support.replyHint"), getInsets().left, getInsets().top + g.getFontMetrics().getAscent());
+                g.dispose();
+            }
+        };
+        writable(a, UIManager.getFont("Label.font").deriveFont(14f));
+        a.getAccessibleContext().setAccessibleName(tr("support.replyHint"));
+        return a;
+    }
+
     private final JButton replyButton = new JButton(tr("support.reply"));
     private final JTextArea chatError = KidUi.text("", 13f, false);
     private final JLabel chatStatus = com.gummer.launcher.look.Loading.autoDots(new JLabel(" ")); // 14.12.2026 (гаммер: «три крапочки ... всюди, де це треба»): «...» у тексті стає крапками, що біжать
@@ -284,7 +293,7 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
     // ------------------------------------------------------------------ форма
 
     /** Ширина вмісту; з більшими шрифтами (Linux, масштаб) вікно ширше разом з ними. */
-    private static final int W = UIScale.scale(540);
+    static final int W = UIScale.scale(540);
 
     /** Вміст форми: на всю висоту вікна, а не влазить, то прокручується. */
     private static final class Page extends CommunityDock.Rows {
@@ -328,11 +337,11 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
 
     private JPanel buildForm() {
         LookTheme.Palette pal = LookTheme.palette();
-        Page p = new Page(new MigLayout("insets 18 20 6 20, wrap 1, fill, gap 0 0, hidemode 3", "[" + W + "::,grow,fill]", ""));
+        Page p = new Page(Mig.of("insets 18 20 6 20, wrap 1, fill, gap 0 0, hidemode 3", "[" + W + "::,grow,fill]", ""));
         head(tr("support.formTitle"), tr("support.intro"), FunIcon.Kind.CHAT);
         p.add(formHead, "gapbottom 14");
 
-        JPanel two = new JPanel(new MigLayout("insets 0, gap 14 6, fillx", "[0:0:,grow 50,fill][0:0:,grow 50,fill]", ""));
+        JPanel two = new JPanel(Mig.of("insets 0, gap 14 6, fillx", "[0:0:,grow 50,fill][0:0:,grow 50,fill]", ""));
         two.setOpaque(false);
         two.add(label("support.nick"));
         two.add(label("support.topic"), "wrap");
@@ -367,7 +376,7 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
         p.add(logs, "gapbottom 10");
         p.add(wrapped(tr("support.privacy"), 12f, W), "wmin 0");
 
-        JPanel bottom = new JPanel(new MigLayout("insets 6 20 16 20, wrap 1, gap 0 6, hidemode 3", "[0:0:,grow,fill]", ""));
+        JPanel bottom = new JPanel(Mig.of("insets 6 20 16 20, wrap 1, gap 0 6, hidemode 3", "[0:0:,grow,fill]", ""));
         formError.setForeground(pal.danger);
         formError.setVisible(false);
         formStatus.setForeground(pal.text2);
@@ -382,7 +391,7 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
 
     /** Побічна кнопка ліворуч, головна праворуч. Висота росте разом зі шрифтом. */
     private static JPanel buttons(JButton side, JButton main) {
-        JPanel b = new JPanel(new MigLayout("insets 0, fillx, hidemode 3", "[]push[]", ""));
+        JPanel b = new JPanel(Mig.of("insets 0, fillx, hidemode 3", "[]push[]", ""));
         b.setOpaque(false);
         b.add(LookUi.secondary(side), "cell 0 0, hmin 36");
         b.add(LookUi.primary(main), "cell 1 0, hmin 36, wmin " + UIScale.scale(130));
@@ -454,7 +463,7 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
 
     /** Схожі вирішені теми «Допомоги». true: однаково писати в підтримку; false: гравець відкрив тему чи скасував. */
     private boolean askSimilar(java.util.List<com.gummer.launcher.account.Forum.Topic> l) {
-        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 6", "[" + UIScale.scale(420) + "!,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 0, wrap 1, gap 0 6", "[" + UIScale.scale(420) + "!,fill]", ""));
         p.setOpaque(false);
         p.add(KidUi.dialogText(tr("support.similarText"), 420), "wmin 0, gapbottom 4");
         for (final com.gummer.launcher.account.Forum.Topic t : l) {
@@ -589,7 +598,8 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
                         chatShots.set(shots);
                         shotsNote = tr("support.shotsFailed", tr("support.reply"));
                     }
-                    showChat();
+                    // 25.12.2026: вікно закрили під час надсилання: чат відкривався в закритому і далі питав сервер
+                    if (isDisplayable()) showChat();
                 } catch (InterruptedException | ExecutionException e) {
                     log.log(Level.WARNING, "Support: submit failed", e);
                     say(failText(e), null);
@@ -618,7 +628,7 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
 
     private JPanel buildChat() {
         LookTheme.Palette pal = LookTheme.palette();
-        JPanel p = new JPanel(new MigLayout("insets 18 20 0 20, wrap 1, fill, gap 0 0, hidemode 3", "[" + W + "::,grow,fill]", "[][][grow,fill]"));
+        JPanel p = new JPanel(Mig.of("insets 18 20 0 20, wrap 1, fill, gap 0 0, hidemode 3", "[" + W + "::,grow,fill]", "[][][grow,fill]"));
         p.setOpaque(false);
         p.add(DockUi.head(FunIcon.Kind.CHAT, tr("support.chatTitleAll"), tr("support.chatNote"), W), "gapbottom 10");
         chatBanner.setOpaque(true);
@@ -630,9 +640,7 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
         p.add(chatBanner, "wmin 0, gapbottom 8");
         p.add(talkScroll, "grow, push, h " + UIScale.scale(120) + ":" + UIScale.scale(340) + ":");
 
-        JPanel bottom = new JPanel(new MigLayout("insets 8 20 16 20, wrap 1, gap 0 6, hidemode 3", "[0:0:,grow,fill]", ""));
-        writable(replyArea, UIManager.getFont("Label.font").deriveFont(14f));
-        replyArea.getAccessibleContext().setAccessibleName(tr("support.replyHint"));
+        JPanel bottom = new JPanel(Mig.of("insets 8 20 16 20, wrap 1, gap 0 6, hidemode 3", "[0:0:,grow,fill]", ""));
         bottom.add(new JScrollPane(replyArea), "h " + UIScale.scale(68) + "!");
         chatShots.accept(replyArea);
         bottom.add(chatShots, "wmin 0");
@@ -755,7 +763,12 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
             }));
         }
         chatSay(null);
+        fill(talk, messages, W, this);
+        SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> talkScroll.getVerticalScrollBar().setValue(Integer.MAX_VALUE)));
+    }
 
+    /** Уся розмова рядками; {@code w}: ширина стовпчика, {@code owner}: біля чого показати помилку, якщо браузер не відкрився. */
+    static void fill(CommunityDock.Rows talk, List<SupportMessage> messages, int w, Component owner) {
         SimpleDateFormat time = new SimpleDateFormat("dd.MM HH:mm");
         talk.removeAll();
         if (messages.isEmpty()) talk.add(DockUi.empty(FunIcon.Kind.CHAT, tr("support.noMessages")));
@@ -770,20 +783,19 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
                 l.setMaximumSize(new Dimension(Integer.MAX_VALUE, l.getPreferredSize().height));
                 talk.add(l);
             }
-            talk.add(message(m, time.format(new Date(m.createdAt))));
+            talk.add(message(m, time.format(new Date(m.createdAt)), w, owner));
         }
         talk.revalidate();
         talk.repaint();
-        SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> talkScroll.getVerticalScrollBar().setValue(Integer.MAX_VALUE)));
     }
 
     /** Повідомлення: моє кольорове праворуч, підтримки сіре ліворуч з іменем; файли кнопками. */
-    private JPanel message(SupportMessage m, String at) {
+    private static JPanel message(SupportMessage m, String at, int w, final Component owner) {
         LookTheme.Palette pal = LookTheme.palette();
         boolean mine = m.isFromPlayer();
         final Color bg = mine ? pal.accent : pal.surface2;
         Color fg = mine ? Color.WHITE : pal.text;
-        JPanel b = new JPanel(new MigLayout("insets 8 12 6 12, wrap 1, gap 0 3", "[]", "")) {
+        JPanel b = new JPanel(Mig.of("insets 8 12 6 12, wrap 1, gap 0 3", "[]", "")) {
             @Override
             protected void paintComponent(Graphics g0) {
                 Graphics2D g = DockUi.smooth(g0);
@@ -798,7 +810,7 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
             b.add(DockUi.plain(who, 12.5f, true, pal.accentText));
         }
         if (m.content != null && !m.content.trim().isEmpty()) {
-            JComponent t = DockUi.text(m.content.trim(), UIManager.getFont("Label.font").deriveFont(13.5f), fg, W - UIScale.scale(110));
+            JComponent t = DockUi.text(m.content.trim(), UIManager.getFont("Label.font").deriveFont(13.5f), fg, w - UIScale.scale(110));
             if (!mine) ChatLinks.trust(t);
             b.add(t);
         }
@@ -807,11 +819,11 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
             boolean pic = SupportShots.picture(url);
             JButton f = LookUi.secondary(new JButton(tr(pic ? "support.attachmentShot" : "support.attachment", n++),
                     new FunIcon(pic ? FunIcon.Kind.CAMERA : FunIcon.Kind.FOLDER, 16)));
-            f.addActionListener(e -> SwingHelper.openURL(url, this));
+            f.addActionListener(e -> SwingHelper.openURL(url, owner));
             b.add(f, "hmin 30");
         }
         b.add(DockUi.plain(at, 11f, false, mine ? new Color(255, 255, 255, 190) : pal.text3), mine ? "alignx right" : "");
-        JPanel row = new JPanel(new MigLayout("insets 3 0 3 6, fillx", mine ? "push[]" : "[]push", ""));
+        JPanel row = new JPanel(Mig.of("insets 3 0 3 6, fillx", mine ? "push[]" : "[]push", ""));
         row.setOpaque(false);
         row.add(b);
         row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));

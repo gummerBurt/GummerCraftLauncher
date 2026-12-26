@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
@@ -11,7 +12,6 @@ import com.gummer.launcher.util.SelfRestart;
 import com.gummer.launcher.util.Uninstall;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.util.SharedLocale;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -89,7 +89,7 @@ final class DeleteDialog {
         delete.setEnabled(false);
         final JButton cancel = LookUi.secondary(new JButton(tr("button.cancel")));
         cancel.putClientProperty("FlatLaf.styleClass", null);
-        JPanel buttons = new JPanel(new MigLayout("insets 0, gap 8", "push[][]", "[34!]"));
+        JPanel buttons = new JPanel(Mig.of("insets 0, gap 8", "push[][]", "[34!]"));
         buttons.setOpaque(false);
         buttons.add(cancel, "h 34!");
         buttons.add(delete, "h 34!");
@@ -230,7 +230,7 @@ final class DeleteDialog {
                 tr(err == null && failed == 0 ? "settings.danger.kid.doneTitle" : "settings.danger.kid.partialTitle"), text));
         JButton ok = KidUi.iconButton(LookUi.primary(new JButton(tr("settings.danger.kid.restart"))), FunIcon.Kind.ROCKET);
         ok.putClientProperty("FlatLaf.styleClass", null);
-        JPanel buttons = new JPanel(new MigLayout("insets 0, gap 8", "push[]", "[34!]"));
+        JPanel buttons = new JPanel(Mig.of("insets 0, gap 8", "push[]", "[34!]"));
         buttons.setOpaque(false);
         buttons.add(ok, "h 34!");
         root.add(buttons, "gaptop 6, gapbottom 4");

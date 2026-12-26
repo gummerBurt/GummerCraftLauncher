@@ -226,6 +226,9 @@ public abstract class BaseUpdater {
                 case "file":
                     checkInterrupted();
 
+                    // 25.12.2026 (тікет #659): на Windows 10+ копії системних DLL не потрібні, а антивірус через них блокує лаунчер
+                    if (com.gummer.launcher.install.SystemDlls.unneeded(output)) break;
+
                     // Not done: LZMA download
                     JavaFileDownload raw = jf.getDownloads().getRaw();
                     if (raw == null) {

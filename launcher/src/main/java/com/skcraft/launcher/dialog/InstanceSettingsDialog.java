@@ -55,7 +55,7 @@ public class InstanceSettingsDialog extends JDialog {
 	private boolean saved = false;
 
 	public InstanceSettingsDialog(Window owner, InstanceSettings settings) {
-		super(owner);
+		super(owner); setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		this.settings = settings;
 
 		setTitle(SharedLocale.tr("instance.options.title"));

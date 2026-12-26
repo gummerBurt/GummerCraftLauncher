@@ -606,7 +606,7 @@ public final class ModUpdates {
             File nf = com.gummer.launcher.curseforge.CurseBrowse.replace(launcher, u.file, u.cf, u.currentNumber, game, loaders, missing, conflicts);
             // CurseForge: інших версій тут не перебираємо; не йде під завантажувач збірки, повертаємо як було
             ModInfo info = ModInfo.of(nf);
-            no = legacy ? LegacyDeps.tooNewFor(nf, dir, game) : null;
+            no = legacy ? LegacyDeps.tooNewFor(nf, dir, game) : hidesLib(u, nf, dir, game, loaders);
             if (no != null) {
                 ModRollback.Entry back = ModRollback.recentFor(nf);
                 if (back != null) {
@@ -726,7 +726,7 @@ public final class ModUpdates {
             if (!skip) {
                 tries++;
                 File part = fetch(primary, dir);
-                DepRanges.Cond no = legacy ? LegacyDeps.tooNewFor(part, dir, game) : null;
+                DepRanges.Cond no = legacy ? LegacyDeps.tooNewFor(part, dir, game) : hidesLib(u, part, dir, game, loaders);
                 if (no != null) {
                     part.delete();
                     heldBy = no;
@@ -772,6 +772,12 @@ public final class ModUpdates {
         }
         throw new IOException("No fitting version of " + u.file.getName() + (atLeast != null ? " >= " + atLeast : "")
                 + (found != null ? " (found " + found + ")" : ""));
+    }
+
+    /** 25.12.2026 (тікет #675): нова версія сховає MixinExtras від інших модів збірки ({@link HiddenMixinExtras}). */
+    private static DepRanges.Cond hidesLib(Update u, File fresh, File dir, String game, String[] loaders) {
+        if (loaders == null || loaders.length == 0 || u.file.getName().toLowerCase(Locale.ROOT).endsWith(InstanceMods.DISABLED)) return null;
+        return HiddenMixinExtras.adding(fresh, dir, loaders[0], game);
     }
 
     private static String nameOf(File jar) {

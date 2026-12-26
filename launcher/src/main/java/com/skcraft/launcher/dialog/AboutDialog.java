@@ -6,8 +6,8 @@
 
 package com.skcraft.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.launcher.swing.ActionListeners;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -27,7 +27,7 @@ public class AboutDialog extends JDialog {
 
     private void initComponents() {
         JPanel container = new JPanel();
-        container.setLayout(new MigLayout("insets dialog"));
+        container.setLayout(Mig.of("insets dialog"));
 
         container.add(new JLabel("<html>Licensed under the GNU Lesser General Public License, version 3."), "wrap, gapbottom unrel");
         container.add(new JLabel("<html>You are using SKCraft Launcher, an open-source customizable<br>" +

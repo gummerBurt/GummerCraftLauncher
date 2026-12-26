@@ -8,8 +8,8 @@ import com.gummer.launcher.look.Fireworks;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.prefs.LauncherPrefs;
 import com.gummer.launcher.server.LauncherUsers;
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.launcher.Launcher;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -65,7 +65,7 @@ final class UsersParty {
     static void show(JFrame owner) {
         final JDialog d = DockUi.dialog(owner, tr("party.users.title"), true);
         final PartyStage stage = new PartyStage(() -> Fireworks.party(owner, 60000)); // доки вікно відкрите
-        JPanel p = new JPanel(new MigLayout("insets 16 18 18 18, wrap 1, gap 0 16", "[" + PartyStage.W + "!,center]", ""));
+        JPanel p = new JPanel(Mig.of("insets 16 18 18 18, wrap 1, gap 0 16", "[" + PartyStage.W + "!,center]", ""));
         p.add(stage, "w " + PartyStage.W + "!, h " + PartyStage.H + "!");
         // висота тексту відома одразу, тож вікно не міняє розмір після появи
         p.add(XmasGift.center(tr("party.users.text"), PartyStage.W - 50));

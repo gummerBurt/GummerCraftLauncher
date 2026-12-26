@@ -83,6 +83,7 @@ public final class WinTaskbar {
                 return;
             }
             registerName();
+            OpenLink.register(command);
             Toolkit.getDefaultToolkit().addAWTEventListener(e -> {
                 if (e.getID() == WindowEvent.WINDOW_OPENED && e.getSource() instanceof Frame) {
                     apply((Window) e.getSource());

@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.account.Forum;
@@ -17,7 +18,6 @@ import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.prefs.LauncherPrefs;
 import com.gummer.launcher.ui.UiHooks;
 import lombok.extern.java.Log;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -77,7 +77,11 @@ public final class CommunityDock extends JPanel {
         /** 21.12.2026: форум «Обговорення» і «Новини ГаммерКрафту» ({@link ForumView}). */
         FORUM(FunIcon.Kind.FORUM), NEWS(FunIcon.Kind.STAR),
         /** 23.12.2026 (гаммер: «Кнопку крамничка виведи в бокову панель»): остання на смузі, відкриває вікно {@link Shop}, а не розділ; в оверлеї її немає. */
-        SHOP(FunIcon.Kind.SHOP);
+        SHOP(FunIcon.Kind.SHOP),
+        /** 25.12.2026: «Мій сервер» на ГК хост ({@link HostWindow}): вікно, а не розділ; лише в лаунчері і лише для тих, кому відкрито ({@link com.gummer.launcher.manage.ServerMaker#open}). */
+        SERVER(FunIcon.Kind.COMPUTER),
+        /** 25.12.2026 (гаммер: «Додати в оверлей окремо вкладку "Підтримка"»): лише в оверлеї ({@link SupportView}). */
+        SUPPORT(FunIcon.Kind.BUOY);
 
         final FunIcon.Kind icon;
 
@@ -91,7 +95,7 @@ public final class CommunityDock extends JPanel {
 
         static Section saved() {
             String s = LauncherPrefs.getString(PREF_SECTION, "");
-            for (Section x : values()) if (x != MAIL && x != GAME && x != SHOP && x.name().equals(s)) return x;
+            for (Section x : values()) if (x != MAIL && x != GAME && x != SHOP && x != SERVER && x != SUPPORT && x.name().equals(s)) return x;
             return HOME;
         }
     }
@@ -320,6 +324,10 @@ public final class CommunityDock extends JPanel {
             Shop.open(frame);
             return;
         }
+        if (s == Section.SERVER) {
+            HostWindow.open(frame, null, HostTalk.unread() > 0 ? HostWindow.CHAT : null);
+            return;
+        }
         if (s == Section.MAIL) {
             if (panel.dmOpen && open) { // ще раз: назад у розділ, як і з рештою кнопок
                 if (game) panel.closeDm();
@@ -367,27 +375,28 @@ public final class CommunityDock extends JPanel {
         Section[] all = Section.values();
         List<Section> out = new ArrayList<Section>(java.util.Arrays.asList(all));
         out.remove(game ? Section.HOME : Section.GAME);
-        if (game) out.remove(Section.SHOP);
+        out.remove(game ? Section.SHOP : Section.SUPPORT);
+        if (game || !com.gummer.launcher.manage.ServerMaker.open()) out.remove(Section.SERVER);
         return out.toArray(new Section[0]);
     }
 
     /** Розділи зі своїм {@link DockView} (чат і повідомлення окремі). */
     private List<Section> views() {
         List<Section> out = new ArrayList<Section>();
-        for (Section x : shownSections()) if (x != Section.CHAT && x != Section.MAIL && x != Section.SHOP) out.add(x);
+        for (Section x : shownSections()) if (x != Section.CHAT && x != Section.MAIL && x != Section.SHOP && x != Section.SERVER) out.add(x);
         return out;
     }
 
     /** Показати розділ (панель може бути і закрита). */
     private void setSection(Section s) {
         if (game && s == Section.HOME) s = Section.GAME; // в оверлеї домашній екран свій
-        if (s == section || s == Section.MAIL || s == Section.SHOP) return;
+        if (s == section || s == Section.MAIL || s == Section.SHOP || s == Section.SERVER) return;
         if (open) {
             if (section == Section.CHAT) panel.chat.leave();
             else panel.view(section).closed();
         }
         section = s;
-        if (s != Section.GAME) LauncherPrefs.set(PREF_SECTION, s.name());
+        if (s != Section.GAME && s != Section.SUPPORT) LauncherPrefs.set(PREF_SECTION, s.name());
         panel.showSection();
         if (open) {
             panel.validate();
@@ -1018,7 +1027,7 @@ public final class CommunityDock extends JPanel {
         Container page = d.frame.getContentPane();
         // панель, що лише визирнула з-під смуги чи вже ховається, закриває стільки, скільки її видно: інакше напис
         // блимав від кожного наведення миші на смугу
-        return SwingUtilities.convertPoint(page, page.getWidth() - STRIP_W - (int) Math.round(d.pw() * (d.open ? 1 : d.anim)), 0, c).x;
+        return com.gummer.launcher.look.Within.point(page, page.getWidth() - STRIP_W - (int) Math.round(d.pw() * (d.open ? 1 : d.anim)), 0, c).x;
     }
 
     JComponent strip() {
@@ -1123,6 +1132,30 @@ public final class CommunityDock extends JPanel {
         d.panel.clear();
         d.setSection(s);
         d.setOpen(true, true);
+    }
+
+    /**
+     * 25.12.2026: клік по «Підтримка відповіла», що прийшло під час гри: оверлей на розмові з підтримкою. Лаунчер уже на
+     * екрані (клік на дзвіночку після гри): звичайне вікно підтримки.
+     */
+    static void openSupport() {
+        if (!GameOverlay.showing() && SupportUnread.openChat()) return;
+        CommunityDock d = GameOverlay.forClick();
+        if (d == null) return;
+        d.panel.clear();
+        d.setSection(Section.SUPPORT);
+    }
+
+    /** 25.12.2026: «Мій сервер» з'явився чи зник, або число непрочитаних від підтримки ГК хоста інше. */
+    static void hostChanged() {
+        CommunityDock d = main();
+        if (d != null) d.strip.repaint();
+    }
+
+    /** Число непрочитаних відповідей підтримки в оверлеї інше. */
+    static void supportChanged() {
+        CommunityDock d = GameOverlay.dock();
+        if (d != null) d.strip.repaint();
     }
 
     /** Особисті повідомлення в панелі: список розмов ({@code nick} null) або розмова з другом. false: панелі чи входу немає. */
@@ -1781,7 +1814,7 @@ public final class CommunityDock extends JPanel {
         if (d == null || d.isEmpty()) return;
         // 19.12.2026: панель заходить за правий край вікна, а там малювати нема чого: без перетину замовлення не знімалось,
         // і Swing малював ту саму смугу ще раз між кадрами
-        if (drawn.contains(SwingUtilities.convertRectangle(c, d, lp).intersection(new Rectangle(0, 0, lp.getWidth(), lp.getHeight())))) rm.markCompletelyClean(c);
+        if (drawn.contains(com.gummer.launcher.look.Within.rect(c, d, lp).intersection(new Rectangle(0, 0, lp.getWidth(), lp.getHeight())))) rm.markCompletelyClean(c);
     }
 
     /** Рух скінчився: усе, що чекало. */
@@ -2105,21 +2138,35 @@ public final class CommunityDock extends JPanel {
          * непрочитані стискало кнопки розділів до 48 px, і підписи в два рядки налазили на наступну іконку. Тепер кнопки
          * мають перевагу: непрочитаним дістається лише те, що залишилось, а підпис малюється, лише якщо він вміщається.
          */
-        /** Висота кнопки, в яку вміщаються іконка і підпис у два рядки. */
-        private static final int CELL_FULL = 70;
-
         private int cell() {
             int n = shownSections().length, avail = getHeight() - TOP - 8;
-            if (game) return Math.max(36, Math.min(CELL, Math.max(Math.min(CELL_FULL, avail / n), (avail - bottomH()) / n)));
+            if (game) return Math.max(36, Math.min(CELL, avail / n)); // лише для зовсім низького вікна, див. tops()
             return Math.max(48, Math.min(CELL, (avail - bottomH()) / n));
         }
 
         /** У невисокому вікні іконки менші, зате підписані всі розділи. */
         private boolean tight() {
+            if (game) return need(false) > getHeight() - TOP - 8;
             return cell() < 28 + 5 + 2 * 14 + 6;
         }
 
+        /** Скільки займають значок і підпис однієї кнопки. */
+        private int need(Section s, boolean small) {
+            int l = lines(tr(s.key("name"))).size();
+            return small ? 20 + 2 + 12 * l + 2 : 28 + 5 + 14 * l + 6;
+        }
+
+        /** Скільки займають усі кнопки впритул. */
+        private int need(boolean small) {
+            int sum = 0;
+            for (Section s : shownSections()) sum += need(s, small);
+            return sum;
+        }
+
         /**
+         * 25.12.2026: з «Підтримкою» в оверлеї одинадцять кнопок, і однаково високі не лишали місця для ніків з
+         * непрочитаними. Тепер в оверлеї, як і в тісному вікні лаунчера, кнопка займає стільки, скільки її підпис.
+         *
          * Верх кожної кнопки і (останнє число) низ останньої. 23.12.2026: з «Крамничкою» кнопок одинадцять, і в найнижчому
          * вікні однакові кнопки не вміщались над дзвіночком. Коли тісно, підпис в один рядок займає менше за підпис у два,
          * а проміжки між кнопками однакові.
@@ -2128,9 +2175,9 @@ public final class CommunityDock extends JPanel {
             Section[] all = shownSections();
             int n = all.length, h = cell();
             int[] y = new int[n + 1], need = new int[n];
-            boolean own = !game && tight();
+            boolean small = tight(), own = game ? need(small) <= getHeight() - TOP - 8 : small;
             int left = getHeight() - TOP - 8 - bottomH();
-            if (own) for (int i = 0; i < n; i++) left -= need[i] = 20 + 2 + 12 * lines(tr(all[i].key("name"))).size() + 2;
+            if (own) for (int i = 0; i < n; i++) left -= need[i] = need(all[i], small);
             int gap = Math.max(0, Math.min(12, left / n));
             y[0] = TOP;
             for (int i = 0; i < n; i++) y[i + 1] = y[i] + (own ? need[i] + gap : h);
@@ -2205,6 +2252,10 @@ public final class CommunityDock extends JPanel {
                 }
                 case NEWS:
                     return ForumView.newsFresh() ? -1 : 0;
+                case SUPPORT:
+                    return GameSupportWatch.unread();
+                case SERVER:
+                    return HostTalk.unread();
                 default:
                     return 0;
             }
@@ -2385,12 +2436,13 @@ public final class CommunityDock extends JPanel {
                     g.fillRoundRect(off + 2, y + 2, sw - 4, h - 4, 16, 16);
                 }
                 int is = tight ? 20 : 28, sp = tight ? 2 : 5;
-                if (icons[i] == null || icons[i].getIconWidth() != is) icons[i] = new FunIcon(s.icon, is);
+                int of = s.ordinal(); // не за місцем: «Мій сервер» з'являється і зникає
+                if (icons[of] == null || icons[of].getIconWidth() != is) icons[of] = new FunIcon(s.icon, is);
                 List<String> words = lines(tr(s.key("name")));
                 int lh = tight ? 12 : 14;
                 if (h < is + sp + words.size() * lh + 2) words = java.util.Collections.emptyList(); // не вміщається (вікно поверх гри): назва в підказці
                 int ty = y + (h - is - (words.isEmpty() ? 0 : sp) - words.size() * lh) / 2;
-                icons[i].paintIcon(this, g, cx - icons[i].getIconWidth() / 2, ty);
+                icons[of].paintIcon(this, g, cx - icons[of].getIconWidth() / 2, ty);
                 g.setFont(labelFont());
                 FontMetrics lm = g.getFontMetrics();
                 g.setColor(on ? p.accentText : Color.WHITE);
@@ -2644,6 +2696,7 @@ public final class CommunityDock extends JPanel {
         // 20.12.2026: розділи, крім чату, окремими файлами
         private final GameHome home = game ? new GameHome() : null;
         private final HomeView start = game ? null : new HomeView();
+        private final SupportView support = game ? new SupportView() : null;
         private final PeopleView people = new PeopleView();
         private final ChatSide chatSide = new ChatSide();
         /** Чат і, в широкій панелі, список онлайну на спільному рівному тлі. */
@@ -2662,7 +2715,7 @@ public final class CommunityDock extends JPanel {
         private final JLabel title = LookUi.title("", 17f);
 
         DockView view(Section s) {
-            return s == Section.GAME ? home : s == Section.HOME ? start : s == Section.PEOPLE ? people : s == Section.PARTY ? party : s == Section.LOBBY ? lobby : s == Section.FORUM ? forum : s == Section.NEWS ? news : s == Section.COLL ? coll : hub;
+            return s == Section.GAME ? home : s == Section.HOME ? start : s == Section.PEOPLE ? people : s == Section.PARTY ? party : s == Section.LOBBY ? lobby : s == Section.FORUM ? forum : s == Section.NEWS ? news : s == Section.COLL ? coll : s == Section.SUPPORT ? support : hub;
         }
 
         /** Звичайний заголовок (паті) і заголовок одним рядком (решта розділів); у чату свій ({@link TalkHead}). */
@@ -2991,7 +3044,7 @@ public final class CommunityDock extends JPanel {
             heads.setOpaque(false);
             head.setBorder(new EmptyBorder(14, 14, 8, 10));
             head.add(title, BorderLayout.CENTER);
-            JPanel btns = new JPanel(new MigLayout("insets 0, gap 4 0, hidemode 3", "", ""));
+            JPanel btns = new JPanel(Mig.of("insets 0, gap 4 0, hidemode 3", "", ""));
             btns.setOpaque(false);
             if (!game) btns.add(fold);
             head.add(btns, BorderLayout.EAST);
@@ -3164,7 +3217,7 @@ public final class CommunityDock extends JPanel {
         public boolean contains(int x, int y) {
             if (!super.contains(x, y)) return false;
             if (!strip.isShowing() || !isShowing()) return true;
-            return x < SwingUtilities.convertPoint(strip, 0, 0, this).x;
+            return x < com.gummer.launcher.look.Within.point(strip, 0, 0, this).x;
         }
 
         /** Зняти вміст для руху. Без картинки (відеопам'ять) кадри малюють панель наживо. */
@@ -3186,7 +3239,7 @@ public final class CommunityDock extends JPanel {
         /** Де панель стоїть відкрита, відносно кореневої панелі вікна (логічні px). */
         private Point home() {
             Container c = frame.getContentPane();
-            return SwingUtilities.convertPoint(c, c.getWidth() - STRIP_W - pw(), 0, SwingUtilities.getRootPane(frame.getLayeredPane()));
+            return com.gummer.launcher.look.Within.point(c, c.getWidth() - STRIP_W - pw(), 0, SwingUtilities.getRootPane(frame.getLayeredPane()));
         }
 
         /** Проба -Dgc.probeShot=true: панель наживо і з картинки, скільки пікселів різні. */
@@ -3479,7 +3532,8 @@ public final class CommunityDock extends JPanel {
         private final JScrollPane scroll = new JScrollPane(list, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         // 18.12.2026: емодзі і «Поділитись збіркою» в самому полі; 20.12.2026: кілька рядків (Shift+Enter)
         private final JButton share = BuildShare.button(tag -> sendText(tag, false));
-        private final ChatInput box = new ChatInput(tr("community.placeholder"), 300, this::doSend, Stickers.button(tag -> sendText(tag, false)), share);
+        private final ChatInput box = new ChatInput(tr("community.placeholder"), 300, this::doSend, Stickers.button(tag -> sendText(tag, false)), share)
+                .images(1); // 25.12.2026: одна картинка на повідомлення: сервер приймає повідомлення раз на 3 с, а чотири скріни підряд це вже спам
         /** 22.12.2026: «Шукають компанію: N» над чатом, коли колонці праворуч немає місця. */
         final ChatSide.Bar lfg = new ChatSide.Bar();
         final JPanel north = new JPanel(new BorderLayout());
@@ -3679,6 +3733,7 @@ public final class CommunityDock extends JPanel {
             wasLogged = logged;
             bottom.removeAll();
             if (logged) {
+                bottom.add(box.picLine, BorderLayout.NORTH);
                 bottom.add(box, BorderLayout.CENTER);
                 JPanel low = new JPanel(new BorderLayout()); // поле росте вгору, кнопка лишається внизу
                 low.setOpaque(false);
@@ -4297,7 +4352,7 @@ public final class CommunityDock extends JPanel {
             if (m != null) {
                 LookTheme.Palette p = LookTheme.palette();
                 replyText.removeAll();
-                replyText.add(DockUi.twoLines(tr("community.reply.to", m.nick), BuildShare.plain(m.text).replace((char) 10, ' '), p.accentText, p.text2));
+                replyText.add(DockUi.twoLines(tr("community.reply.to", m.nick), ChatPics.said(m).replace((char) 10, ' '), p.accentText, p.text2));
                 input.requestFocusInWindow();
             }
             replyWrap.setVisible(m != null);
@@ -4363,7 +4418,7 @@ public final class CommunityDock extends JPanel {
             LookTheme.Palette p = LookTheme.palette();
             String words = ShareCards.words(m.text);
             replyText.removeAll();
-            replyText.add(DockUi.twoLines(tr("community.edit.title"), BuildShare.plain(m.text).replace((char) 10, ' '), p.accentText, p.text2));
+            replyText.add(DockUi.twoLines(tr("community.edit.title"), ChatPics.said(m).replace((char) 10, ' '), p.accentText, p.text2));
             replyWrap.setVisible(true);
             input.setText(words);
             input.setCaretPosition(words.length());
@@ -4398,7 +4453,7 @@ public final class CommunityDock extends JPanel {
             java.util.regex.Matcher packs = Community.MARK.matcher(m.text); // картки і наліпки лишаються в повідомленні
             while (packs.find()) b.append(b.length() > 0 ? " " : "").append(packs.group());
             final String text = b.toString();
-            if (text.isEmpty() || text.equals(m.text)) {
+            if (text.isEmpty() && m.img.isEmpty() || text.equals(m.text)) {
                 endEdit();
                 return;
             }
@@ -4425,25 +4480,42 @@ public final class CommunityDock extends JPanel {
         private void doSend() {
             String t = input.getText().trim();
             if (editing != null) saveEdit(t);
-            else sendText(t, true);
+            else sendText(t, true, box.pics.isEmpty() ? null : box.pics.get(0));
         }
 
         /** fromInput: текст з поля (очистити після); інакше позначка збірки, поле не чіпати. */
         private void sendText(final String text, final boolean fromInput) {
-            if (text.isEmpty() || sending) return;
+            sendText(text, fromInput, null);
+        }
+
+        /** Картинка, яку вже вивантажено, а повідомлення з нею ще не прийняли (повільний режим): вдруге не вивантажується. */
+        private java.io.File upped;
+        private String uppedAid = "";
+
+        /** 25.12.2026: {@code pic}: скріншот до повідомлення або null; текст з ним може бути порожній. */
+        private void sendText(final String text, final boolean fromInput, final java.io.File pic) {
+            if (text.isEmpty() && pic == null || sending) return;
             sending = true;
             userScrolled(); // своє повідомлення: чат більше не тримається за місце після відкриття
             send.setEnabled(false);
             status.setText(tr("community.sending"));
             final long reply = replyTo != null ? replyTo.id : 0;
             background(() -> {
-                Community.send(text, reply);
+                String aid = "";
+                if (pic != null) {
+                    aid = pic.equals(upped) ? uppedAid : ChatPics.upload(java.util.Collections.singletonList(pic)).get(0);
+                    upped = pic;
+                    uppedAid = aid;
+                }
+                Community.send(text, reply, aid);
+                upped = null;
                 return null;
             }, r -> {
                 sending = false;
                 send.setEnabled(true);
                 if (reply > 0) setReply(null);
                 if (fromInput) input.setText("");
+                if (pic != null) box.clearPics();
                 // як у Telegram: надіслав, і чат унизу, а рядок «Нові повідомлення» зникає
                 backTo = 0;
                 toLow = true;
@@ -4460,6 +4532,7 @@ public final class CommunityDock extends JPanel {
             }, ex -> {
                 sending = false;
                 send.setEnabled(true);
+                if (ex instanceof ServerAccount.AccountException && "forum_att_gone".equals(((ServerAccount.AccountException) ex).code)) upped = null;
                 if (!fromInput && ex instanceof ServerAccount.AccountException && "chat_slow".equals(((ServerAccount.AccountException) ex).code)
                         && ((ServerAccount.AccountException) ex).body != null) {
                     // збірку вже вивантажено: повідомлення з нею піде саме, щойно мине повільний режим
@@ -4554,6 +4627,7 @@ public final class CommunityDock extends JPanel {
     /** Цитата одним рядком. */
     private static String replied(Community.Message m) {
         String s = BuildShare.plain(m.replyText).replace((char) 10, ' ');
+        if (s.trim().isEmpty() && m.replyImg) return tr("friends.msg.pic");
         com.gummer.launcher.manage.DescTranslate.wrote(m.replyLang, s);
         return s;
     }
@@ -4610,10 +4684,10 @@ public final class CommunityDock extends JPanel {
             final boolean mine = m.mine();
             // 19.12.2026 (гаммер: «реакції налазять на нік, час і аватарку»): проміжок сталий і більший за те, що звисає з
             // бульбашки (ChatRows.OVER): наклейка нікого не накриває і, коли її ставлять, ніщо не зсувається
-            setLayout(new MigLayout("insets " + (more ? 12 : 17) + " 12 2 12, gap 8 0, fillx", mine ? "[0:0:,grow,fill][30!]" : "[30!][0:0:,grow,fill]", "[top]"));
+            setLayout(Mig.of("insets " + (more ? 12 : 17) + " 12 2 12, gap 8 0, fillx", mine ? "[0:0:,grow,fill][30!]" : "[30!][0:0:,grow,fill]", "[top]"));
             LookTheme.Palette p = LookTheme.palette();
             String side = mine ? "alignx right" : "alignx left";
-            JPanel col = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 4, fillx", "[0:0:,grow]", ""));
+            JPanel col = new JPanel(Mig.of("insets 0, wrap 1, gap 0 4, fillx", "[0:0:,grow]", ""));
             col.setOpaque(false);
             JLabel head = new JLabel();
             String headAt = "";
@@ -4628,7 +4702,7 @@ public final class CommunityDock extends JPanel {
                     name.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
                 }
                 // довгий нік (з Discord буває на весь рядок) обрізається сам, а позначка і час лишаються видні
-                JPanel top = new JPanel(new MigLayout("insets 0, gap 0 0", "", "[center]"));
+                JPanel top = new JPanel(Mig.of("insets 0, gap 0 0", "", "[center]"));
                 top.setOpaque(false);
                 top.add(name, "wmin 0");
                 name.setToolTipText(m.discord ? esc(m.nick) : null);
@@ -4656,7 +4730,7 @@ public final class CommunityDock extends JPanel {
             // переклад у дорозі: бульбашка вже такого розміру, як з оригіналом і позначкою «переклад»
             boolean asking = !mine && com.gummer.launcher.look.Say.asking(own), wait = asking && com.gummer.launcher.look.Say.waiting(own);
             if (!words.isEmpty() || m.replyId > 0) {
-                JPanel bubble = new DockUi.Box(new MigLayout("insets 6 11 6 11, wrap 1, gap 0 5", "[grow,fill]", ""), Trinkets.bubble(m.badges, mine ? p.accent : p.surface2), 16, null);
+                JPanel bubble = new DockUi.Box(Mig.of("insets 6 11 6 11, wrap 1, gap 0 5", "[grow,fill]", ""), Trinkets.bubble(m.badges, mine ? p.accent : p.surface2), 16, null);
                 final boolean white = mine || Trinkets.bubble(m.badges, null) != null; // текст на кольоровому тлі білий
                 if (m.replyId > 0) bubble.add(quote(m, white));
                 if (!words.isEmpty()) {
@@ -4673,6 +4747,7 @@ public final class CommunityDock extends JPanel {
                 bubble.setToolTipText(more ? time(m.at) : null);
                 col.add(bubble, side);
             }
+            if (!m.img.isEmpty()) col.add(ChatPics.open(m.img, m.imgW, m.imgH), side); // 25.12.2026
             for (JComponent card : ShareCards.cards(m.text)) col.add(card, side + ", " + ShareCards.wide(card, Math.min(400, bubble())));
             right = mine;
             face = col.getComponentCount() > 0 ? col.getComponent(col.getComponentCount() - 1) : col;
@@ -5145,7 +5220,7 @@ public final class CommunityDock extends JPanel {
         java.util.Map<String, Community.Reaction> rx = m.reactions;
         if (rx == null || rx.isEmpty()) return null;
         LookTheme.Palette p = LookTheme.palette();
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 4 0", "", ""));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 4 0", "", ""));
         row.setOpaque(false);
         for (final java.util.Map.Entry<String, Community.Reaction> e : rx.entrySet()) {
             final Community.Reaction r = e.getValue();
@@ -5165,17 +5240,32 @@ public final class CommunityDock extends JPanel {
         return row;
     }
 
+    /** Вікно з кнопками: {@code safe} це «Скасувати», на ній фокус, тож Enter, пробіл, Esc і хрестик нічого не видаляють. */
+    interface ClearAsk {
+        int pick(String text, Object[] buttons, int safe);
+    }
+
     /**
-     * 19.12.2026 (гаммер: «кнопка "очистити чат" де модератор обере видалити останні 10 20 50 чи 100»): вікно з
-     * кнопками 10, 20, 50, 100 і «Скасувати»; вибір і є підтвердження. Повідомлення зникають в усіх і в Discord.
+     * 19.12.2026 (гаммер: «кнопка "очистити чат" де модератор обере видалити останні 10 20 50 чи 100»). 26.12.2026
+     * (гаммер: «ПОДВІЙНЕ підтвердження. Це аварійна дія, і треба запобігти її "випадковому" застосуванню»): після вибору ще
+     * два вікна. В останньому кнопки навпаки, щоб кілька швидких клацань в одне місце не пройшли до кінця.
+     * Скільки видалити, 0: скасовано.
      */
-    private static void clearChat(Component owner) {
+    static int clearCount(ClearAsk ask) {
         final int[] counts = {10, 20, 50, 100};
-        Object[] options = {"10", "20", "50", "100", tr("button.cancel")};
-        int k = JOptionPane.showOptionDialog(owner, tr("community.mod.clearAsk"), tr("community.mod.clear"),
-                JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[4]);
-        if (k < 0 || k >= counts.length) return;
-        final int n = counts[k];
+        String cancel = tr("button.cancel");
+        int k = ask.pick(tr("community.mod.clearAsk"), new Object[]{"10", "20", "50", "100", cancel}, 4);
+        if (k < 0 || k >= counts.length) return 0;
+        int n = counts[k];
+        if (ask.pick(tr("community.mod.clearSure", n), new Object[]{tr("community.mod.clearYes", n), cancel}, 1) != 0) return 0;
+        return ask.pick(tr("community.mod.clearFinal", n), new Object[]{cancel, tr("community.mod.clear")}, 0) == 1 ? n : 0;
+    }
+
+    /** Повідомлення зникають в усіх і в Discord. */
+    private static void clearChat(Component owner) {
+        final int n = clearCount((text, buttons, safe) -> JOptionPane.showOptionDialog(owner, KidUi.dialogText(text, 380), tr("community.mod.clear"),
+                JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, buttons, buttons[safe]));
+        if (n == 0) return;
         background(() -> Community.modClear(n),
                 r -> Toasts.done(FunIcon.Kind.SHIELD, tr("community.mod.mutedTitle"), tr("community.mod.cleared", r)),
                 CommunityDock::toastError);
@@ -5211,7 +5301,7 @@ public final class CommunityDock extends JPanel {
         }
         final String own = words(m);
         final boolean auto = !m.mine() && com.gummer.launcher.look.Say.translated(own, com.gummer.launcher.manage.DescTranslate.TALK); // копіюється те, що видно
-        DockUi.item(menu, FunIcon.Kind.COPY, tr("community.menu.copy"), () -> Toolkit.getDefaultToolkit().getSystemClipboard()
+        if (!m.text.trim().isEmpty()) DockUi.item(menu, FunIcon.Kind.COPY, tr("community.menu.copy"), () -> Toolkit.getDefaultToolkit().getSystemClipboard()
                 .setContents(new java.awt.datatransfer.StringSelection(auto ? speak(m, own) : BuildShare.plain(m.text)), null));
         if (!m.mine() && com.gummer.launcher.look.Say.has(own, com.gummer.launcher.manage.DescTranslate.TALK)) {
             DockUi.item(menu, FunIcon.Kind.CHAT, tr(auto ? "desc.showOriginal" : "desc.showTranslation"), () -> {
@@ -5240,11 +5330,8 @@ public final class CommunityDock extends JPanel {
             // 19.12.2026 (гаммер: «модератор має могти повністю видалити пвд, так само як гравець може видалити своє»):
             // «Видалити повідомлення» замість «Сховати»: зникає в усіх, і в Discord теж, і коли воно прийшло з Discord
             DockUi.item(mod, FunIcon.Kind.TRASH, tr("community.mod.delete"), () -> quietly(() -> Community.modDelete(m.id)));
-            // 19.12.2026 (гаммер: «кнопка "очистити чат" де модератор обере видалити останні 10 20 50 чи 100»)
-            // один пункт і вікно з вибором (вкладене підменю в підменю відкривалось ненадійно)
-            DockUi.item(mod, FunIcon.Kind.TRASH, tr("community.mod.clearMenu"), () -> clearChat(frame));
             // 18.12.2026: закріпити текст цього повідомлення згори чату в усіх (замінює попереднє закріплене)
-            DockUi.item(mod, FunIcon.Kind.PIN, tr("community.pin.this"), () -> quietly(() -> Community.modPin(BuildShare.plain(m.text))));
+            if (!m.text.trim().isEmpty()) DockUi.item(mod, FunIcon.Kind.PIN, tr("community.pin.this"), () -> quietly(() -> Community.modPin(BuildShare.plain(m.text))));
             // 21.12.2026 (гаммер: «можливість мютити на тиждень і назавжди»): мут на годину одним кліком, як і був, а
             // «Покарати…» відкриває вибір мут чи бан на годину, добу, тиждень або назавжди з причиною
             if (!m.discord) {
@@ -5254,6 +5341,10 @@ public final class CommunityDock extends JPanel {
                 }, r -> Toasts.done(FunIcon.Kind.SHIELD, tr("community.mod.mutedTitle"), tr("community.mod.muted", m.nick)), CommunityDock::toastError));
                 ModTools.items(mod, frame, m.nick, null);
             }
+            // 19.12.2026: один пункт і вікно з вибором (вкладене підменю в підменю відкривалось ненадійно). 26.12.2026: у самому
+            // низу за лінією, а не поруч з «Видалити повідомлення», щоб не влучити випадково
+            DockUi.separator(mod.getPopupMenu());
+            DockUi.item(mod, FunIcon.Kind.TRASH, tr("community.mod.clearMenu"), () -> clearChat(frame));
         }
         hiddenItems(menu); // 19.12.2026: перелік прихованих у самому низу
         return menu;
@@ -5572,7 +5663,7 @@ public final class CommunityDock extends JPanel {
             super(new BorderLayout());
             setOpaque(false);
             LookTheme.Palette p = LookTheme.palette();
-            DockUi.Row row = new DockUi.Row(new MigLayout("insets 6 14 6 14, gap 10 0, fillx", "[][0:0:,grow,fill][]", "[]0[]"), () -> PlayerCard.open(frame, f.nick));
+            DockUi.Row row = new DockUi.Row(Mig.of("insets 6 14 6 14, gap 10 0, fillx", "[][0:0:,grow,fill][]", "[]0[]"), () -> PlayerCard.open(frame, f.nick));
             row.add(new JLabel(new AccountUi.Avatar(f.nick, 32, f.online, false, f.uuid, "")), "spany 2");
             JPanel nameRow = new JPanel(new NameFlow());
             nameRow.setOpaque(false);
@@ -5614,7 +5705,7 @@ public final class CommunityDock extends JPanel {
             ServerAccount.Login me = ServerAccount.saved();
             final boolean friend = isFriend || me != null && !me.nick.equalsIgnoreCase(pl.nick) && MessagesPanel.mayWrite(pl.badges);
             LookTheme.Palette p = LookTheme.palette();
-            DockUi.Row row = new DockUi.Row(new MigLayout("insets 6 14 6 14, gap 10 0, fillx", "[][0:0:,grow,fill][]", "[]0[]"), () -> PlayerCard.open(frame, pl.nick));
+            DockUi.Row row = new DockUi.Row(Mig.of("insets 6 14 6 14, gap 10 0, fillx", "[][0:0:,grow,fill][]", "[]0[]"), () -> PlayerCard.open(frame, pl.nick));
             row.add(new JLabel(new AccountUi.Avatar(pl.nick, 32, null, false, pl.uuid, pl.avatar)), "spany 2");
             JPanel nameRow = new JPanel(new NameFlow());
             nameRow.setOpaque(false);
@@ -5896,7 +5987,7 @@ public final class CommunityDock extends JPanel {
             boolean point = one.startsWith("- ");
             JTextArea t = DockUi.fixed(KidUi.text(point ? one.substring(2) : one, 13f, false), point ? 358 : 388);
             if (point) {
-                JPanel r = new JPanel(new MigLayout("insets 0, gap 10 0", "[16!][358!]", "[top]"));
+                JPanel r = new JPanel(Mig.of("insets 0, gap 10 0", "[16!][358!]", "[top]"));
                 r.setOpaque(false);
                 r.add(FunIcon.label(FunIcon.Kind.CHECK, 16), "gaptop 2");
                 r.add(t);
@@ -5916,7 +6007,7 @@ public final class CommunityDock extends JPanel {
     /** Скарга на повідомлення: причина (вибір і, за бажання, кілька слів). */
     static void reportMessage(Component parent, final Community.Message m) {
         if (!needLogin()) return;
-        final String reason = askReason(parent, tr("community.report.titleMsg", m.nick), "«" + m.text + "»", true);
+        final String reason = askReason(parent, tr("community.report.titleMsg", m.nick), "«" + ChatPics.said(m) + "»", true);
         if (reason == null) return;
         background(() -> {
             Community.reportMessage(m.id, reason);
@@ -5941,7 +6032,7 @@ public final class CommunityDock extends JPanel {
         FunIcon.Kind[] icons = {FunIcon.Kind.CONFUSED, FunIcon.Kind.BOX, FunIcon.Kind.GLOBE, FunIcon.Kind.SHIELD, FunIcon.Kind.CHAT};
         ButtonGroup g = new ButtonGroup();
         final JToggleButton[] rb = new JToggleButton[keys.length];
-        JPanel list = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 5, fillx", "[grow,fill]", ""));
+        JPanel list = new JPanel(Mig.of("insets 0, wrap 1, gap 0 5, fillx", "[grow,fill]", ""));
         list.setOpaque(false);
         for (int i = 0; i < keys.length; i++) {
             AccountUi.Pill b = new AccountUi.Pill(tr("community.report.reason." + keys[i]));

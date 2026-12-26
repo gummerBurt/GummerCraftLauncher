@@ -10,9 +10,9 @@ import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.look.SearchFocus;
 import com.gummer.launcher.look.WrapRow;
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.swing.NativeFileDialog;
 import com.gummer.launcher.util.IdlePool;
-import net.miginfocom.swing.MigLayout;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -65,6 +65,10 @@ final class SkinCatalogWindow {
         return t;
     });
 
+    interface Forget {
+        List<SkinCatalog.Past> run(String tex) throws IOException;
+    }
+
     private static final class Cell {
         final SkinCatalog.Item item;
         final byte[] png;
@@ -100,6 +104,10 @@ final class SkinCatalogWindow {
     private final Use use;
     /** Звідки взяти історію; null: це каталог. */
     private final Callable<List<SkinCatalog.Past>> past;
+    /** Прибрати з історії скін (null: всі, окрім теперішнього) і повернути, що лишилось. */
+    private final Forget forget;
+    private final JButton drop = LookUi.secondary(new JButton(tr("skinHistory.forget")));
+    private final JButton dropAll = AccountUi.link(tr("skinHistory.forgetAll"));
     private final JTextField query = SearchFocus.of(AccountUi.field(new JTextField(), tr("skinCatalog.search")));
     private final JPanel cats = WrapRow.panel();
     private final Grid grid = new Grid();
@@ -126,22 +134,23 @@ final class SkinCatalogWindow {
     private List<String> known = CATS;
 
     static void open(Window owner, String title, Use use) {
-        new SkinCatalogWindow(owner, title, null, use);
+        new SkinCatalogWindow(owner, title, null, null, use);
     }
 
-    static void history(Window owner, String title, Callable<List<SkinCatalog.Past>> past, Use use) {
-        new SkinCatalogWindow(owner, title, past, use);
+    static void history(Window owner, String title, Callable<List<SkinCatalog.Past>> past, Forget forget, Use use) {
+        new SkinCatalogWindow(owner, title, past, forget, use);
     }
 
-    private SkinCatalogWindow(Window owner, String title, Callable<List<SkinCatalog.Past>> past, final Use use) {
+    private SkinCatalogWindow(Window owner, String title, Callable<List<SkinCatalog.Past>> past, Forget forget, final Use use) {
+        this.forget = forget;
         this.use = use;
         this.past = past;
         String name = tr(past != null ? "skinHistory.title" : "skinCatalog.title");
         grid.getAccessibleContext().setAccessibleName(name);
         d = DockUi.dialog(owner, name, true);
-        JPanel root = new JPanel(new MigLayout("insets 18 20 16 20, wrap 2, gap 16 10, hidemode 3", "[" + GRID_W + "!,fill][" + SIDE + "!,fill]", "[][][][grow,fill]"));
+        JPanel root = new JPanel(Mig.of("insets 18 20 16 20, wrap 2, gap 16 10, hidemode 3", "[" + GRID_W + "!,fill][" + SIDE + "!,fill]", "[][][][grow,fill]"));
         root.add(DockUi.head(past != null ? FunIcon.Kind.CLOCK : FunIcon.Kind.PALETTE, name, tr(past != null ? "skinHistory.sub" : "skinCatalog.sub", title), GRID_W + SIDE + 16), "span 2");
-        JPanel top = new JPanel(new MigLayout("insets 0, fillx, hidemode 3, gap 16 0", "[grow,fill][]"));
+        JPanel top = new JPanel(Mig.of("insets 0, fillx, hidemode 3, gap 16 0", "[grow,fill][]"));
         top.setOpaque(false);
         top.add(query, "h 36!");
         showHidden.setOpaque(false);
@@ -161,7 +170,7 @@ final class SkinCatalogWindow {
         center.setOpaque(false);
         center.add(new DockUi.Dots(tr("community.loading")), "wait");
         center.add(scroll, "grid");
-        JPanel msg = new JPanel(new MigLayout("insets 0, wrap 1, fill, hidemode 3", "[center]", "push[]12[]push"));
+        JPanel msg = new JPanel(Mig.of("insets 0, wrap 1, fill, hidemode 3", "[center]", "push[]12[]push"));
         msg.setOpaque(false);
         msg.add(DockUi.fixed(say, 380));
         msg.add(again, "h 34!");
@@ -202,7 +211,7 @@ final class SkinCatalogWindow {
     }
 
     private JPanel side() {
-        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 8, hidemode 3", "[" + SIDE + "!,fill]", "[grow,fill][][][][][][]"));
+        JPanel p = new JPanel(Mig.of("insets 0, wrap 1, gap 0 8, hidemode 3", "[" + SIDE + "!,fill]", "[grow,fill][][][][][][][][]"));
         p.setOpaque(false);
         JPanel stage = LookUi.card("insets 6, fill", "[grow,fill]", "[grow,fill]");
         figure.getAccessibleContext().setAccessibleName(tr("skinCatalog.figure"));
@@ -212,8 +221,18 @@ final class SkinCatalogWindow {
         p.add(wear, "h 38!");
         p.add(edit, "h 34!");
         p.add(hide, "h 34!");
+        p.add(drop, "h 34!");
         p.add(save, "growx 0, alignx center");
         p.add(back, "growx 0, alignx center");
+        p.add(dropAll, "growx 0, alignx center");
+        drop.setVisible(false);
+        dropAll.setVisible(false);
+        drop.addActionListener(e -> {
+            if (grid.now != null && ask("skinHistory.forgetAsk", "skinHistory.forget")) drop(grid.now);
+        });
+        dropAll.addActionListener(e -> {
+            if (ask("skinHistory.forgetAllAsk", "skinHistory.forgetAll")) drop(null);
+        });
         p.add(status);
         status.setHorizontalAlignment(SwingConstants.CENTER);
         hide.setVisible(false);
@@ -299,6 +318,10 @@ final class SkinCatalogWindow {
                 return;
             }
             show("grid");
+            boolean can = false;
+            for (Cell c : l) can |= c.past.canForget;
+            drop.setVisible(can);
+            dropAll.setVisible(can);
             pick(l.get(0));
             grid.requestFocusInWindow();
         }, ex -> {
@@ -433,6 +456,7 @@ final class SkinCatalogWindow {
         figure.skin(c == null ? null : c.px(), c != null && c.slim);
         boolean on = c != null && c.past != null && c.past.now;
         if (on) wear.setEnabled(false);
+        drop.setEnabled(c != null && c.past != null && c.past.canForget);
         status.setText(c == null || c.past == null ? " " : on ? tr("skinHistory.now")
                 : tr("skinHistory.at", new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm").format(new java.util.Date(c.past.at * 1000))));
     }
@@ -455,6 +479,43 @@ final class SkinCatalogWindow {
         } catch (IOException e) {
             status.setText(tr("serverAccount.skinSaveFailed", String.valueOf(e.getMessage())));
         }
+    }
+
+    // ------------------------------------------------------------------ прибрати з історії
+
+    private boolean ask(String text, String yes) {
+        Object[] o = {tr(yes), tr("friends.cancel")};
+        return JOptionPane.showOptionDialog(d, tr(text), tr("skinHistory.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, o, o[1]) == 0;
+    }
+
+    /** {@code c} null: всі, окрім того, що зараз на гравці. */
+    private void drop(final Cell c) {
+        final int my = seq;
+        drop.setEnabled(false);
+        dropAll.setEnabled(false);
+        CommunityDock.background(() -> forget.run(c == null ? null : c.past.tex), left -> {
+            if (my != seq || closed) return;
+            dropAll.setEnabled(true);
+            Set<String> have = new HashSet<String>();
+            boolean can = false;
+            for (SkinCatalog.Past p : left) {
+                have.add(p.tex);
+                can |= p.canForget;
+            }
+            int at = Math.max(0, grid.cells.indexOf(grid.now));
+            for (int i = grid.cells.size() - 1; i >= 0; i--) if (!have.contains(grid.cells.get(i).past.tex)) grid.take(i);
+            drop.setVisible(can);
+            dropAll.setVisible(can);
+            pick(grid.cells.isEmpty() ? null : grid.cells.get(Math.min(at, grid.cells.size() - 1)));
+            grid.repaint();
+            if (grid.cells.isEmpty()) fail(tr("skinHistory.empty"), false);
+            else status.setText(tr(c == null ? "skinHistory.forgotAll" : "skinHistory.forgot"));
+        }, ex -> {
+            if (closed) return;
+            dropAll.setEnabled(true);
+            pick(grid.now);
+            status.setText(ServerAccountDialog.errorText(ex));
+        });
     }
 
     // ------------------------------------------------------------------ модератор

@@ -13,7 +13,7 @@ import com.gummer.launcher.account.Party;
 import com.gummer.launcher.account.Shots;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
-import net.miginfocom.swing.MigLayout;
+import com.gummer.launcher.swing.Mig;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -185,7 +185,7 @@ final class ShareCards {
         private Data data;
 
         Card(FunIcon.Kind icon, final String key, final java.util.concurrent.Callable<Data> load, final Runnable open) {
-            super(new MigLayout("insets 8 10 8 10, gap 10 0, fillx, hidemode 3", "[" + (icon == null ? "34" : String.valueOf(PIC_W)) + "!][0:0:,grow,fill][]", "[]1[]"));
+            super(Mig.of("insets 8 10 8 10, gap 10 0, fillx, hidemode 3", "[" + (icon == null ? "34" : String.valueOf(PIC_W)) + "!][0:0:,grow,fill][]", "[]1[]"));
             setOpaque(false);
             LookTheme.Palette pal = LookTheme.palette();
             if (icon != null) face.setIcon(new Pic(icon));
@@ -361,7 +361,7 @@ final class ShareCards {
     }
 
     private static JPanel row(JComponent face, String name, Color fg, String act, final java.util.concurrent.Callable<?> work) {
-        JPanel r = new JPanel(new MigLayout("insets 5 4 5 8, gap 10 0, fillx", "[][0:0:,grow,fill][]", ""));
+        JPanel r = new JPanel(Mig.of("insets 5 4 5 8, gap 10 0, fillx", "[][0:0:,grow,fill][]", ""));
         r.setOpaque(false);
         r.setBorder(new EmptyBorder(0, 0, 0, 0));
         r.add(face);

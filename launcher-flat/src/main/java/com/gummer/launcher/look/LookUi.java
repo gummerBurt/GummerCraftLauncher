@@ -4,8 +4,8 @@
 
 package com.gummer.launcher.look;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -88,7 +88,7 @@ public final class LookUi {
     private static final Color GLASS_FILL = new Color(255, 255, 255, 14), GLASS_LINE = new Color(255, 255, 255, 30);
 
     public static JPanel card(String layout, String cols, String rows) {
-        JPanel c = new JPanel(new MigLayout(layout, cols, rows)) {
+        JPanel c = new JPanel(Mig.of(layout, cols, rows)) {
             @Override
             protected void paintComponent(Graphics g) {
                 LookTheme.Palette p = LookTheme.palette();
@@ -290,7 +290,7 @@ public final class LookUi {
         private int selected;
 
         public Nav(String[] labels, IntConsumer onSelect) {
-            super(new MigLayout("insets 0, wrap 1, gap 0 4, fillx", "[grow,fill]", ""));
+            super(Mig.of("insets 0, wrap 1, gap 0 4, fillx", "[grow,fill]", ""));
             this.onSelect = onSelect;
             setOpaque(false);
             for (int i = 0; i < labels.length; i++) {

@@ -9,7 +9,7 @@ import com.gummer.launcher.account.Community;
 import com.gummer.launcher.account.ServerAccount;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
-import net.miginfocom.swing.MigLayout;
+import com.gummer.launcher.swing.Mig;
 
 import javax.swing.*;
 import java.awt.*;
@@ -52,9 +52,9 @@ final class AwardsWindow {
         this.nick = nick;
         this.changed = changed;
         d = DockUi.dialog(owner, tr("community.awards.title"), false);
-        JPanel root = new JPanel(new MigLayout("insets 18 20 16 20, wrap 1, gap 0 12", "[" + W + "!,fill]", "[][grow,fill]"));
+        JPanel root = new JPanel(Mig.of("insets 18 20 16 20, wrap 1, gap 0 12", "[" + W + "!,fill]", "[][grow,fill]"));
         root.add(DockUi.head(FunIcon.Kind.TROPHY, tr("community.awards.title"), tr("community.awards.note"), W));
-        body.setLayout(new MigLayout("insets 0 0 4 0, wrap 2, gap 8 8, fillx", "[0:0:,grow,fill,sg a][0:0:,grow,fill,sg a]", ""));
+        body.setLayout(Mig.of("insets 0 0 4 0, wrap 2, gap 8 8, fillx", "[0:0:,grow,fill,sg a][0:0:,grow,fill,sg a]", ""));
         body.add(new DockUi.Dots(tr("community.loading")), "span 2, h 96!");
         JScrollPane sp = new JScrollPane(body, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         sp.setBorder(BorderFactory.createEmptyBorder());
@@ -140,7 +140,7 @@ final class AwardsWindow {
         private boolean hover;
 
         Row(final String id, Awards.Award a) {
-            super(new MigLayout("insets 11 12 11 12, gap 12 2, fillx, hidemode 3", "[40!][0:0:,grow,fill]", "[]0[]4[]"));
+            super(Mig.of("insets 11 12 11 12, gap 12 2, fillx, hidemode 3", "[40!][0:0:,grow,fill]", "[]0[]4[]"));
             this.id = id;
             own = a == null || a.at > 0;
             setOpaque(false);

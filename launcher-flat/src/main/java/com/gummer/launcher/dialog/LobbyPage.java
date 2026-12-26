@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.account.Friends;
@@ -12,7 +13,6 @@ import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -160,7 +160,7 @@ final class LobbyPage extends JPanel {
 
     private JComponent top(final Lobby.World w) {
         LookTheme.Palette p = LookTheme.palette();
-        JPanel t = new JPanel(new MigLayout("insets 10 0 0 0, gap 12 0, fillx", "[][0:0:,grow,fill][pref!]", "[]1[]1[]"));
+        JPanel t = new JPanel(Mig.of("insets 10 0 0 0, gap 12 0, fillx", "[][0:0:,grow,fill][pref!]", "[]1[]1[]"));
         t.setOpaque(false);
         AccountUi.Face face = new AccountUi.Face(new AccountUi.Avatar(w.by.nick, 48, null, false, w.by.uuid, w.by.avatar), () -> PlayerCard.open(CommunityDock.mainWindow(), w.by.nick));
         t.add(face, "spany 3, " + face.at());
@@ -325,7 +325,7 @@ final class LobbyPage extends JPanel {
 
     private JComponent visitor(final Lobby.Visitor v) {
         LookTheme.Palette p = LookTheme.palette();
-        JPanel r = new JPanel(new MigLayout("insets 2 0 2 0, gap 10 0, fillx", "[][0:0:,grow,fill][pref!]", "[]0[]"));
+        JPanel r = new JPanel(Mig.of("insets 2 0 2 0, gap 10 0, fillx", "[][0:0:,grow,fill][pref!]", "[]0[]"));
         r.setOpaque(false);
         AccountUi.Face face = new AccountUi.Face(new AccountUi.Avatar(v.by.nick, 30, null, false, v.by.uuid, v.by.avatar), () -> PlayerCard.open(CommunityDock.mainWindow(), v.by.nick));
         r.add(face, "spany 2, " + face.at());
@@ -374,7 +374,7 @@ final class LobbyPage extends JPanel {
         private final javax.swing.text.JTextComponent text;
 
         Line(final Lobby.Said c) {
-            super(new MigLayout("insets 8 10 8 10, gap 8 1, fillx", "[][0:0:,grow,fill][pref!]", "[]1[]"));
+            super(Mig.of("insets 8 10 8 10, gap 8 1, fillx", "[][0:0:,grow,fill][pref!]", "[]1[]"));
             setOpaque(false);
             LookTheme.Palette p = LookTheme.palette();
             AccountUi.Face face = new AccountUi.Face(new AccountUi.Avatar(c.by.nick, 28, null, false, c.by.uuid, c.by.avatar), () -> PlayerCard.open(CommunityDock.mainWindow(), c.by.nick));

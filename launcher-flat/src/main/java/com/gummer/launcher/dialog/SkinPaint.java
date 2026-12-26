@@ -4,13 +4,13 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.Edge;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.swing.NativeFileDialog;
 import com.gummer.launcher.util.IdlePool;
-import net.miginfocom.swing.MigLayout;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -107,7 +107,7 @@ final class SkinPaint {
         if (kept) canvas.replace(mine, mineSlim);
         if (draft) canvas.replace(old.px, old.slim);
         d = DockUi.dialog(owner, tr("skinPaint.title"), true);
-        JPanel root = new JPanel(new MigLayout("insets 18 20 16 20, gap 18 12, wrap 2", "[" + FIG_W + "!,fill][" + SIDE + "!,fill]", "[][grow,fill][]"));
+        JPanel root = new JPanel(Mig.of("insets 18 20 16 20, gap 18 12, wrap 2", "[" + FIG_W + "!,fill][" + SIDE + "!,fill]", "[][grow,fill][]"));
         root.add(DockUi.head(FunIcon.Kind.PALETTE, tr("skinPaint.title"), tr("skinPaint.sub", title), FIG_W + SIDE + 18), "span 2");
         root.add(left(), "grow, h 330:" + (FIG_H + 48) + ":");
         root.add(right(), "aligny top");
@@ -139,10 +139,10 @@ final class SkinPaint {
     // ------------------------------------------------------------------ розкладка
 
     private JPanel left() {
-        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 8", "[grow,fill]", "[grow,fill][]"));
+        JPanel p = new JPanel(Mig.of("insets 0, wrap 1, gap 0 8", "[grow,fill]", "[grow,fill][]"));
         p.setOpaque(false);
         p.add(figure);
-        JPanel r = new JPanel(new MigLayout("insets 0, gap 5 0, fillx", "[][]push[][][][]", "[32!]"));
+        JPanel r = new JPanel(Mig.of("insets 0, gap 5 0, fillx", "[][]push[][][][]", "[32!]"));
         r.setOpaque(false);
         r.add(undo, "w 38!, h 32!");
         r.add(redo, "w 38!, h 32!");
@@ -163,7 +163,7 @@ final class SkinPaint {
     }
 
     private JPanel right() {
-        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 7, hidemode 3", "[" + SIDE + "!,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 0, wrap 1, gap 0 7, hidemode 3", "[" + SIDE + "!,fill]", ""));
         p.setOpaque(false);
         String[] names = {tr("skinPaint.brush"), tr("skinPaint.eraser"), tr("skinPaint.fill"), tr("skinPaint.pick")};
         Glyph[] icons = {Glyph.BRUSH, Glyph.ERASER, Glyph.FILL, Glyph.PICK};
@@ -246,7 +246,7 @@ final class SkinPaint {
     }
 
     private static JPanel row(String gaps, String cols) {
-        JPanel p = new JPanel(new MigLayout("insets 0, fillx, " + gaps, cols, "[]"));
+        JPanel p = new JPanel(Mig.of("insets 0, fillx, " + gaps, cols, "[]"));
         p.setOpaque(false);
         return p;
     }
@@ -597,7 +597,7 @@ final class SkinPaint {
         };
 
         Colors() {
-            super(new MigLayout("insets 0, gap 8 8", "[grow,fill][20!,fill][78!,fill]", "[grow,fill][34!]"));
+            super(Mig.of("insets 0, gap 8 8", "[grow,fill][20!,fill][78!,fill]", "[grow,fill][34!]"));
             setOpaque(false);
             add(box, "spany 2");
             add(strip, "spany 2");

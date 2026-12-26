@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
@@ -18,7 +19,6 @@ import com.skcraft.launcher.persistence.Persistence;
 import com.skcraft.launcher.swing.SwingHelper;
 import com.skcraft.launcher.util.SharedLocale;
 import com.skcraft.launcher.util.SwingExecutor;
-import net.miginfocom.swing.MigLayout;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -175,7 +175,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
     private final JPanel schemsList = column();
     private SchemPage.ModCard schemMod;
     private final JPanel worldsList = column();
-    private final JPanel shotsGrid = new JPanel(new MigLayout("insets 0, wrap 3, gap 10 10", "[grow,fill][grow,fill][grow,fill]", ""));
+    private final JPanel shotsGrid = new JPanel(Mig.of("insets 0, wrap 3, gap 10 10", "[grow,fill][grow,fill][grow,fill]", ""));
     private SwingWorker<?, ?> shotsLoader;
 
     /** Окреме вікно «Моди» ({@link #MODS_WINDOW}) замість повного «Налаштування збірки». */
@@ -360,7 +360,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             buildModsOnly(labels);
             return;
         }
-        JPanel head = new JPanel(new MigLayout("insets 16 18 4 18, wrap 1, gap 0 2, fillx", "[grow,fill]", ""));
+        JPanel head = new JPanel(Mig.of("insets 16 18 4 18, wrap 1, gap 0 2, fillx", "[grow,fill]", ""));
         head.setOpaque(false);
         headTitle.setFont(Fonts.derive(UIManager.getFont("Label.font"), Font.BOLD, 19f));
         headTitle.setForeground(pal.text);
@@ -374,9 +374,9 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             head.add(kind, "wmin 0");
         }
 
-        JPanel body = new JPanel(new MigLayout("insets 10 14 0 14, gap 14 0, fill", "[188!][grow,fill]", "[grow,fill]"));
+        JPanel body = new JPanel(Mig.of("insets 10 14 0 14, gap 14 0, fill", "[188!][grow,fill]", "[grow,fill]"));
         body.setOpaque(false);
-        JPanel navCol = new JPanel(new MigLayout("insets 2 0 2 2, wrap 1, fillx", "[grow,fill]", "[]push"));
+        JPanel navCol = new JPanel(Mig.of("insets 2 0 2 2, wrap 1, fillx", "[grow,fill]", "[]push"));
         navCol.setOpaque(false);
         navCol.add(nav, "growx, wmin 0, wmax 186"); // 24.11.2026: 168 -> 186, «Продуктивність (ФПС)» жирним
         body.add(navCol, "grow");
@@ -385,7 +385,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         JButton close = LookUi.primary(new JButton(tr("manage.close")));
         close.putClientProperty("FlatLaf.styleClass", null);
         close.addActionListener(e -> dispose());
-        JPanel buttons = new JPanel(new MigLayout("insets 10 16 14 16, gap 8", "[]push[]", "[34!]"));
+        JPanel buttons = new JPanel(Mig.of("insets 10 16 14 16, gap 8", "[]push[]", "[34!]"));
         buttons.setOpaque(false);
         JLabel drop = footerHint;
         drop.setText(tr(closedPack() ? "manage.dropHintShaders" : "manage.dropHint"));
@@ -394,7 +394,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         drop.setFont(drop.getFont().deriveFont(12f));
         // 17.11.2026 (власник: «бракує якогось прогрес-бару ... я не розумію, коли можна закривати вікно»): під час
         // «Оновити все» тут смужка і «2 з 5», після кінця «Готово ... вікно можна закрити»
-        JPanel foot = new JPanel(new MigLayout("insets 0, gap 0, wrap 1, fillx", "[grow,fill]", "[][]"));
+        JPanel foot = new JPanel(Mig.of("insets 0, gap 0, wrap 1, fillx", "[grow,fill]", "[][]"));
         foot.setOpaque(false);
         foot.add(drop, "wmin 0");
         footerBar.setVisible(false);
@@ -428,11 +428,11 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
      * перетягування файлів, підвал з прогресом і «Закрити» ті самі, що в «Налаштуванні збірки».
      */
     private void buildModsOnly(String[] labels) {
-        JPanel root = new JPanel(new MigLayout("insets 20 22 0 22, wrap 1, gap 0 10, fill", "[grow,fill]", "[][][grow,fill][]"));
+        JPanel root = new JPanel(Mig.of("insets 20 22 0 22, wrap 1, gap 0 10, fill", "[grow,fill]", "[][][grow,fill][]"));
         root.setBackground(pal.bg);
         root.add(KidUi.header(FunIcon.Kind.BOX, tr("mmods.title", instance.getTitle()), tr("mmods.sub")), "wmin 0");
 
-        JPanel bar = new JPanel(new MigLayout("insets 0, gap 6", "", "[32!]"));
+        JPanel bar = new JPanel(Mig.of("insets 0, gap 6", "", "[32!]"));
         bar.setOpaque(false);
         ButtonGroup g = new ButtonGroup();
         for (int i = 0; i < labels.length; i++) {
@@ -453,14 +453,14 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         close.putClientProperty("FlatLaf.styleClass", null);
         close.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         close.addActionListener(e -> dispose());
-        JPanel buttons = new JPanel(new MigLayout("insets 6 0 16 0, gap 8", "[]push[]", "[34!]"));
+        JPanel buttons = new JPanel(Mig.of("insets 6 0 16 0, gap 8", "[]push[]", "[34!]"));
         buttons.setOpaque(false);
         JLabel drop = footerHint;
         drop.setText(tr("manage.dropHint"));
         footerIdleText = drop.getText();
         drop.setForeground(pal.text3);
         drop.setFont(drop.getFont().deriveFont(12f));
-        JPanel foot = new JPanel(new MigLayout("insets 0, gap 0, wrap 1, fillx", "[grow,fill]", "[][]"));
+        JPanel foot = new JPanel(Mig.of("insets 0, gap 0, wrap 1, fillx", "[grow,fill]", "[][]"));
         foot.setOpaque(false);
         foot.add(drop, "wmin 0");
         footerBar.setVisible(false);
@@ -664,7 +664,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             dispose();
             if (host != null) host.copyCreated(name);
         }));
-        JPanel row = new JPanel(new MigLayout("insets 0, fillx", "[]push", "[34!]"));
+        JPanel row = new JPanel(Mig.of("insets 0, fillx", "[]push", "[34!]"));
         row.setOpaque(false);
         row.add(migrate, "h 34!");
         migrateCard.add(row, "gaptop 6");
@@ -684,7 +684,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             installCard.add(LookUi.body(tr(update ? "manage.install.hintUpdate" : "manage.install.hint"), true), "wmin 0");
             JButton install = LookUi.primary(new JButton(tr(update ? "manage.install.buttonUpdate" : "manage.install.button")));
             install.putClientProperty("FlatLaf.styleClass", null);
-            JPanel row = new JPanel(new MigLayout("insets 0, fillx", "[]push", "[34!]"));
+            JPanel row = new JPanel(Mig.of("insets 0, fillx", "[]push", "[34!]"));
             row.setOpaque(false);
             row.add(install, "h 34!");
             installCard.add(row, "gaptop 6");
@@ -710,7 +710,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             final String original = instance.getCustomTitle() == null ? instance.getTitle() : null;
             JButton save = LookUi.secondary(new JButton(tr("manage.name.save")));
             JButton reset = LookUi.secondary(new JButton(tr("manage.name.reset")));
-            JPanel row = new JPanel(new MigLayout("insets 0, gap 8, fillx", "[grow,fill][][]", "[32!]"));
+            JPanel row = new JPanel(Mig.of("insets 0, gap 8, fillx", "[grow,fill][][]", "[32!]"));
             row.setOpaque(false);
             row.add(name, "wmin 0, h 32!");
             row.add(save, "h 32!");
@@ -738,7 +738,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         // теки
         JPanel foldersCard = card();
         foldersCard.add(LookUi.title(tr("manage.folders.title"), 15f));
-        JPanel grid = new JPanel(new MigLayout("insets 0, wrap 2, gap 8 8, fillx", "[grow,fill,sg t][grow,fill,sg t]", "[32!]"));
+        JPanel grid = new JPanel(Mig.of("insets 0, wrap 2, gap 8 8, fillx", "[grow,fill,sg t][grow,fill,sg t]", "[32!]"));
         grid.setOpaque(false);
         File content = instance.getContentDir();
         // 16.12.2026 (гаммер: «роби всі чотири» про дитячий дизайн): з іконками
@@ -759,7 +759,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             del.add(LookUi.body(tr("manage.delete.hint" + own), true), "wmin 0");
             JButton b = new JButton(tr("manage.delete.button" + own));
             b.putClientProperty("FlatLaf.style", "foreground: " + LookUi.hex(pal.danger) + "; arc: " + pal.buttonArc);
-            JPanel row = new JPanel(new MigLayout("insets 0, fillx", "[]push", "[32!]"));
+            JPanel row = new JPanel(Mig.of("insets 0, fillx", "[]push", "[32!]"));
             row.setOpaque(false);
             row.add(b, "h 32!");
             del.add(row, "gaptop 6");
@@ -791,7 +791,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         final List<KidUi.Tile> choice = Arrays.asList(auto, own);
         KidUi.Tile.radio(choice, s.getMemorySettings() != null ? 1 : 0);
         auto.setStatus(tr("manage.advised"), true);
-        JPanel tiles = new JPanel(new MigLayout("insets 0, gap 10 10, fillx", "[grow,fill,sg m][grow,fill,sg m]", "[fill]"));
+        JPanel tiles = new JPanel(Mig.of("insets 0, gap 10 10, fillx", "[grow,fill,sg m][grow,fill,sg m]", "[fill]"));
         tiles.setOpaque(false);
         tiles.add(auto, "wmin 0");
         tiles.add(own, "wmin 0");
@@ -865,7 +865,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         if (s.getRuntime() != null && !items.contains(s.getRuntime())) items.add(s.getRuntime());
         final JComboBox<Object> javaBox = new JComboBox<Object>(items.toArray());
         javaBox.setSelectedItem(s.getRuntime() != null ? s.getRuntime() : items.get(0));
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 8, fillx", "[][grow,fill][]", "[32!]"));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 8, fillx", "[][grow,fill][]", "[32!]"));
         row.setOpaque(false);
         JLabel jl = new JLabel(tr("manage.memjava.java"));
         jl.setForeground(pal.text2);
@@ -900,7 +900,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
 
     /** Заголовок картки з великою іконкою, як у «Продуктивність (ФПС)». */
     private static JPanel kidHead(FunIcon.Kind icon, String title, String sub) {
-        JPanel head = new JPanel(new MigLayout("insets 0, gap 12 0, fillx", "[][grow,fill]", "[]0[]"));
+        JPanel head = new JPanel(Mig.of("insets 0, gap 12 0, fillx", "[][grow,fill]", "[]0[]"));
         head.setOpaque(false);
         head.add(FunIcon.label(icon, 40), "spany 2, aligny top");
         head.add(LookUi.title(title, 16f), "wrap");
@@ -1049,7 +1049,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         final JPanel c = card();
         // 28.11.2026 (власник: редизайн у стилі «Гри з другом»): замість списку, «Застосувати» і абзацу три плитки;
         // клік по плитці одразу застосовує пресет, порада для цього ПК підписана на своїй плитці
-        JPanel head = new JPanel(new MigLayout("insets 0, gap 12 0, fillx", "[][grow,fill]", "[]0[]"));
+        JPanel head = new JPanel(Mig.of("insets 0, gap 12 0, fillx", "[][grow,fill]", "[]0[]"));
         head.setOpaque(false);
         head.add(FunIcon.label(FunIcon.Kind.ROCKET, 40), "spany 2, aligny top");
         head.add(LookUi.title(tr("fps.title"), 16f), "wrap");
@@ -1058,7 +1058,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         final com.gummer.launcher.manage.FpsPresets.Preset[] presets = com.gummer.launcher.manage.FpsPresets.Preset.values();
         final FunIcon.Kind[] icons = {FunIcon.Kind.BOLT, FunIcon.Kind.BALANCE, FunIcon.Kind.STAR};
         final java.util.List<KidUi.Tile> tiles = new ArrayList<KidUi.Tile>();
-        JPanel grid = new JPanel(new MigLayout("insets 0, gap 10 10, fillx", "[grow,fill,sg f][grow,fill,sg f][grow,fill,sg f]", "[fill]"));
+        JPanel grid = new JPanel(Mig.of("insets 0, gap 10 10, fillx", "[grow,fill,sg f][grow,fill,sg f][grow,fill,sg f]", "[fill]"));
         grid.setOpaque(false);
         for (int i = 0; i < presets.length; i++) {
             String id = presets[i].name().toLowerCase(java.util.Locale.ROOT);
@@ -1071,7 +1071,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         com.gummer.launcher.manage.FpsPresets.Preset was = com.gummer.launcher.manage.FpsPresets.chosen(instance);
         KidUi.Tile.radio(tiles, was != null ? was.ordinal() : -1);
         c.add(grid, "gaptop 8, wmin 0");
-        final JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[]push", "[30!]"));
+        final JPanel row = new JPanel(Mig.of("insets 0, gap 8", "[]push", "[30!]"));
         row.setOpaque(false);
         // 24.11.2026: wmin 0, інакше ряд тримав свою останню ширину як мінімальну, і коли з'являлась смуга прокрутки
         // (картка «Відеокарта» додається вже після першої розкладки), уся сторінка вилазила за правий край
@@ -1169,7 +1169,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             }.execute();
         }
         if (com.gummer.launcher.manage.FpsPresets.canAddMods(instance)) {
-            final JPanel mods = new JPanel(new MigLayout("insets 0, gap 8", "[][]push", "[32!]"));
+            final JPanel mods = new JPanel(Mig.of("insets 0, gap 8", "[][]push", "[32!]"));
             mods.setOpaque(false);
             c.add(LookUi.body(tr("fps.modsText"), true), "wmin 0, gaptop 8");
             c.add(mods, "gaptop 4");
@@ -1239,7 +1239,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         int problems = com.gummer.launcher.manage.BuildDoctor.Badges.of(instance);
         c.add(LookUi.title(problems > 0 ? tr("helper.cardTitleProblems", problems) : tr("helper.cardTitle"), 15f));
         c.add(LookUi.body(tr("helper.cardText"), true), "wmin 0");
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[]push", "[34!]"));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 8", "[]push", "[34!]"));
         row.setOpaque(false);
         JButton go = KidUi.iconButton(problems > 0 ? LookUi.primary(new JButton(tr("helper.cardButton"))) : LookUi.secondary(new JButton(tr("helper.cardButton"))),
                 FunIcon.Kind.WRENCH);
@@ -1282,7 +1282,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         final JButton back = LookUi.secondary(new JButton(tr("manage.loader.restoreAuthor")));
         back.setToolTipText(author != null ? tr("manage.loader.restoreAuthorTip", lv.title(), author) : null);
         back.setVisible(pack && com.gummer.launcher.manage.LoaderChoice.changedFromAuthor(instance));
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 8, hidemode 3, fillx", "[grow,fill][][]", "[32!]"));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 8, hidemode 3, fillx", "[grow,fill][][]", "[32!]"));
         row.setOpaque(false);
         row.add(box, "wmin 0, h 32!");
         row.add(change, "h 32!");
@@ -1636,7 +1636,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         final JButton del = LookUi.secondary(new JButton(tr("previous.delete")));
         back.putClientProperty("FlatLaf.styleClass", null);
         del.putClientProperty("FlatLaf.styleClass", null);
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[][]push", "[34!]"));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 8", "[][]push", "[34!]"));
         row.setOpaque(false);
         row.add(back, "h 34!");
         row.add(del, "h 34!");
@@ -1790,9 +1790,12 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         final JPanel c = card();
         com.fasterxml.jackson.databind.JsonNode info = com.gummer.launcher.modrinth.MrpackPacks.info(instance);
         // 21.12.2026: і збірки зі «Спільноти» (HubPack)
-        final boolean hub = com.gummer.launcher.modrinth.HubPack.is(info);
+        // 26.12.2026: і збірки серверів ГК хоста (HostPack)
+        final boolean server = com.gummer.launcher.modrinth.HostPack.is(info);
+        final String own = server ? "mrpack.host." : "mrpack.hub.";
+        final boolean hub = server || com.gummer.launcher.modrinth.HubPack.is(info);
         final String site = info != null && "curseforge".equals(info.path("source").asText(null)) ? "CurseForge" : "Modrinth";
-        c.add(LookUi.title(hub ? tr("mrpack.hub.title") : tr("mrpack.card.title", site), 15f));
+        c.add(LookUi.title(hub ? tr(own + "title") : tr("mrpack.card.title", site), 15f));
         String number = info == null ? "?" : info.path("versionNumber").asText(info.path("versionId").asText("?"));
         final JTextArea state = LookUi.body(tr("mrpack.card.version", number) + " " + tr("mrpack.card.checking"), true);
         c.add(state, "wmin 0");
@@ -1823,13 +1826,13 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                 try {
                     ch = get();
                 } catch (Exception e) {
-                    state.setText(tr("mrpack.card.version", shown) + " " + (hub ? tr("mrpack.hub.checkFailed") : tr("mrpack.card.checkFailed", site)));
+                    state.setText(tr("mrpack.card.version", shown) + " " + (hub ? tr(own + "checkFailed") : tr("mrpack.card.checkFailed", site)));
                     return;
                 }
                 if (ch == null) return;
                 String text = tr("mrpack.card.version", shown) + " ";
                 if (ch.gone) {
-                    text += tr("mrpack.hub.gone");
+                    text += tr(own + "gone");
                 } else if (ch.newest != null) {
                     text += tr("mrpack.card.newer", ch.newest.number);
                     final com.gummer.launcher.manage.ModrinthBrowse.PackVersion target = ch.newest;
@@ -1843,7 +1846,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                 } else if (!hub || ch.otherGame == null) { // у «Спільноті» новіша може бути лише для іншої гри
                     text += tr("mrpack.card.latest");
                 }
-                if (ch.otherGame != null) text += " " + tr(hub ? "mrpack.hub.otherGame" : "mrpack.card.otherGame", ch.otherGame.number, ch.otherGame.game(), site);
+                if (ch.otherGame != null) text += " " + tr(hub ? own + "otherGame" : "mrpack.card.otherGame", ch.otherGame.number, ch.otherGame.game(), site);
                 if (ch.current != null) {
                     // 18.11.2026: повернути збірку до стану після встановлення модпака (з резервною копією)
                     final com.gummer.launcher.manage.ModrinthBrowse.PackVersion cur = ch.current;
@@ -2025,7 +2028,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         p.add(optionalCard, "hidemode 3");
 
         JPanel c = card();
-        JPanel head = new JPanel(new MigLayout("insets 0, gap 8, fillx", "[grow][][][][]", "[]"));
+        JPanel head = new JPanel(Mig.of("insets 0, gap 8, fillx", "[grow][][][][]", "[]"));
         head.setOpaque(false);
         head.add(LookUi.title(tr("manage.mods.title"), 15f));
         // 13.12.2026 (тікет #357): «Повернути оновлення від ДД.ММ», поки набір з «Оновити все» можна повернути
@@ -2071,7 +2074,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                 filterMods();
             }
         });
-        JPanel tools = new JPanel(new MigLayout("insets 0, gap 10, fillx", "[grow,fill][][][]", "[32!]"));
+        JPanel tools = new JPanel(Mig.of("insets 0, gap 10, fillx", "[grow,fill][][][]", "[32!]"));
         tools.setOpaque(false);
         tools.add(modsSearch, "wmin 0, h 32!");
         // 26.11.2026 (власник: «автоматизована гра з другом ... максимально юзер френдлі для новачка/дитини»): помічник
@@ -2127,6 +2130,18 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         // GummerCraft; не Vanilla і не StalDayZ (його сервер звіряє моди)
         if (com.gummer.launcher.manage.ModrinthBrowse.loadersOf(com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD, instance) != null) {
             modsBrowse = new Browse(com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD, InstanceMods.modsDir(instance), this::fillMods);
+            if (modsBrowse.cart != null) {
+                // смуга під прокруткою, а не в ній: її видно з будь-якого місця списку; лише на вкладці пошуку
+                final JPanel south = new JPanel(new BorderLayout());
+                south.setOpaque(false);
+                south.add(new ModCartUi.Bar(modsBrowse.cart, modsBrowse::openCart));
+                south.setVisible(false);
+                final Browse b = modsBrowse;
+                b.addHierarchyListener(e -> {
+                    if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0) south.setVisible(b.isShowing());
+                });
+                pageHolders[MODS].add(south, BorderLayout.SOUTH);
+            }
         }
         // 17.11.2026: модпаки під цю ж гру і завантажувач (ставляться окремою збіркою); лише розділи Fabric, Quilt,
         // Forge, NeoForge і їхні копії
@@ -2783,7 +2798,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
     /** Вікно «Оновити модів: N?» зі списком змін; true - оновлювати. */
     private boolean confirmModUpdates(int count, String changelog) {
         LookTheme.Palette p = LookTheme.palette();
-        JPanel panel = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
+        JPanel panel = new JPanel(Mig.of("insets 0, wrap 1, gap 0 6, fillx", "[grow,fill]", ""));
         panel.setOpaque(false);
         panel.add(LookUi.title(tr("manage.mods.changelogConfirm", count), 15f), "wmin 0");
         panel.add(LookUi.title(tr("manage.mods.changelogTitle"), 13f), "wmin 0, gaptop 4");
@@ -3235,14 +3250,14 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         }
 
         ModRow(InstanceMods.Mod mod, com.gummer.launcher.manage.ModInfo info, Image icon) {
-            super(new MigLayout("insets 8 10 8 8, gap 12 2, fillx", "[" + ICON + "!][grow,fill][]", "[]"));
+            super(Mig.of("insets 8 10 8 8, gap 12 2, fillx", "[" + ICON + "!][grow,fill][]", "[]"));
             this.mod = mod;
             this.info = info;
             setOpaque(false);
 
             add(new ModIcon(icon, info.name), "spany 3, aligny top, w " + ICON + "!, h " + ICON + "!");
 
-            JPanel line = new JPanel(new MigLayout("insets 0, gap 8", "[]", "[]"));
+            JPanel line = new JPanel(Mig.of("insets 0, gap 8", "[]", "[]"));
             line.setOpaque(false);
             name.setText(info.name);
             name.setFont(Fonts.derive(name.getFont(), Font.BOLD, 13.5f));
@@ -3275,7 +3290,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                 add(xrayWarning(), "skip 1, wmin 0, wrap"); // 24.11.2026: червона позначка X-ray і в «Моїх модах»
             }
 
-            meta = new JPanel(new MigLayout("insets 0, gap 10", "[]", "[]"));
+            meta = new JPanel(Mig.of("insets 0, gap 10", "[]", "[]"));
             meta.setOpaque(false);
             // 25.11.2026: дата появи мода в теці (для «Спершу нові»)
             String added = mod.added > 0 ? tr("manage.mods.added", java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(new java.util.Date(mod.added))) + " · " : "";
@@ -3506,7 +3521,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
     private JPanel filesPage(int page, File dir, JPanel list, String title, String hint, String ext) {
         JPanel p = sub();
         JPanel c = card();
-        JPanel head = new JPanel(new MigLayout("insets 0, gap 8, fillx", "[grow][][]", "[]"));
+        JPanel head = new JPanel(Mig.of("insets 0, gap 8, fillx", "[grow][][]", "[]"));
         head.setOpaque(false);
         head.add(LookUi.title(title, 15f));
         // 17.11.2026: у StalDayZ сторонні ресурспаки заборонені: ні «Додати», ні перетягування, ні пошуку
@@ -3590,14 +3605,14 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         c.setVisible(false);
         // 28.11.2026 (власник: редизайн у стилі «Гри з другом»): заголовок «Хочеш шейдери?» з сонцем і дві плитки-кнопки
         // замість заголовка і звичайних кнопок; що і коли пропонується, як і раніше
-        JPanel head = new JPanel(new MigLayout("insets 0, gap 12 0, fillx", "[][grow,fill]", "[]0[]"));
+        JPanel head = new JPanel(Mig.of("insets 0, gap 12 0, fillx", "[][grow,fill]", "[]0[]"));
         head.setOpaque(false);
         head.add(FunIcon.label(FunIcon.Kind.SUN, 44), "spany 2, aligny top");
         head.add(LookUi.title(tr("shaders.kid.title"), 16f), "wrap");
         final JTextArea text = LookUi.body("", true);
         head.add(text, "wmin 0");
         c.add(head, "wmin 0");
-        final JPanel row = new JPanel(new MigLayout("insets 0, gap 10 10, hidemode 3, fillx", "[grow,fill,sg h][grow,fill,sg h]", "[fill]"));
+        final JPanel row = new JPanel(Mig.of("insets 0, gap 10 10, hidemode 3, fillx", "[grow,fill,sg h][grow,fill,sg h]", "[fill]"));
         row.setOpaque(false);
         final KidUi.Tile install = new KidUi.Tile(FunIcon.Kind.BOX, tr("shaders.kid.install"), tr("shaders.kid.installSub"), 220);
         final String mc = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
@@ -3869,7 +3884,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
 
     /** Сторінка без відступів: її кладе в себе {@link #tabbed}. */
     private static JPanel sub() {
-        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 0, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
         p.setOpaque(false);
         return p;
     }
@@ -3912,7 +3927,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         }
         SubTabs t = new SubTabs(labels.toArray(new String[0]), panes.toArray(new JComponent[0]));
         subTabs[page] = t;
-        JPanel row = new JPanel(new MigLayout("insets 0, fillx", "[grow,fill]", "[36!]"));
+        JPanel row = new JPanel(Mig.of("insets 0, fillx", "[grow,fill]", "[36!]"));
         row.setOpaque(false);
         row.add(t, "wmin 0, wmax " + (160 * panes.size() + 140) + ", h 36!");
         p.add(row, "wmin 0");
@@ -4079,7 +4094,6 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         final com.gummer.launcher.manage.ModrinthBrowse.Kind kind;
         /** Шукати на CurseForge, а не на Modrinth. */
         boolean curse;
-        JPanel filterRow;
         final File dir;
         final Runnable refresh;
         final String game = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
@@ -4089,21 +4103,31 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         /** 06.12.2026: «Завантажую» з крапками, що біжать; висота і ширина однакові з крапками і без. */
         final com.gummer.launcher.look.Loading.Dots status = new com.gummer.launcher.look.Loading.Dots();
         final JButton more = LookUi.secondary(new JButton(tr("manage.browse.more")));
-        /** 17.11.2026: лише для модів: популярне, лише для клієнта, для сервера. */
-        final JComboBox<String> filter = new JComboBox<String>(new String[]{tr("manage.browse.sort.popular"),
-                tr("manage.browse.sort.client"), tr("manage.browse.sort.server")});
+        /** 17.11.2026: лише для модів: популярне, для клієнта, для сервера. 25.12.2026 (ідея №42): усі фільтри, для всіх видів. */
+        final ModFilters filter = new ModFilters(launcher, true, () -> search(false));
+        /** 25.12.2026 (ідея №42): «Обрані моди» цієї збірки; живуть і після закриття вікна. */
+        final com.gummer.launcher.manage.ModCart cart;
+        /** Кнопки показаних рядків: після «Встановити обране» вони стають «Встановлено» без нового пошуку. */
+        final java.util.Map<String, Runnable> marks = new java.util.HashMap<String, Runnable>();
+        final Runnable cartChanged;
+        int autoPages;
         boolean loaded;
         int offset, total, generation;
         /** 24.11.2026: рядки результатів, що чекають, поки пошук з'явиться на екрані (див. search). */
         Runnable parked;
 
         Browse(com.gummer.launcher.manage.ModrinthBrowse.Kind kind, File dir, Runnable refresh) {
-            super(new MigLayout("insets 0, wrap 1, gap 0 4, fillx", "[grow,fill]", ""));
+            super(Mig.of("insets 0, wrap 1, gap 0 4, fillx", "[grow,fill]", ""));
             setOpaque(false);
             this.kind = kind;
             this.dir = dir;
             this.refresh = refresh;
             this.loaders = com.gummer.launcher.manage.ModrinthBrowse.loadersOf(kind, instance);
+            this.cart = kind == com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD && game != null && loaders != null && loaders.length > 0
+                    ? com.gummer.launcher.manage.ModCart.of(instance.getName()) : null;
+            this.cartChanged = results::repaint;
+            if (cart != null) cart.listen(cartChanged);
+            filter.kind(kind, false);
             JPanel c = card();
             boolean noShaders = kind == com.gummer.launcher.manage.ModrinthBrowse.Kind.SHADER && loaders == null;
             final JTextArea hintText = LookUi.body(hintFor(false, noShaders), true);
@@ -4118,7 +4142,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                     if (curse == !modrinth) return;
                     curse = !modrinth;
                     hintText.setText(hintFor(curse, false));
-                    if (filterRow != null) filter.setVisible(!curse);
+                    filter.kind(kind, curse);
                     if (legend != null) legend.setVisible(!curse);
                     loaded = true;
                     search(false);
@@ -4129,27 +4153,21 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             if (legend != null) c.add(legend, "wmin 0, gaptop 4, hidemode 3");
             if (!noShaders) {
                 JButton go = LookUi.secondary(new JButton(tr("manage.browse.search")));
-                boolean mods = kind == com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD;
-                JPanel row = new JPanel(new MigLayout("insets 0, gap 8, fillx", mods ? "[grow,fill][][]" : "[grow,fill][]", "[32!]"));
+                JPanel row = new JPanel(Mig.of("insets 0, gap 8, fillx", "[grow,fill][][]", "[32!]"));
                 row.setOpaque(false);
                 query.putClientProperty("JTextField.placeholderText", tr(kind == com.gummer.launcher.manage.ModrinthBrowse.Kind.MODPACK
                         ? "manage.browse.placeholderModpacks" : kind == com.gummer.launcher.manage.ModrinthBrowse.Kind.SHADER
                         ? "manage.browse.placeholderShaders" : kind == com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD
                         ? "manage.browse.placeholderMods" : "manage.browse.placeholderPacks"));
                 row.add(query, "wmin 0, h 32!");
-                if (mods) {
-                    filter.setToolTipText(tr("manage.browse.sort.tip"));
-                    filter.addActionListener(e -> search(false));
-                    row.add(filter, "h 32!, hidemode 3");
-                    filterRow = row;
-                }
+                row.add(filter, "h 32!");
                 row.add(go, "h 32!");
                 c.add(row, "wmin 0, gaptop 6");
                 status.setForeground(pal.text3);
                 status.setFont(status.getFont().deriveFont(12f));
                 c.add(status, "wmin 0, gaptop 2");
                 c.add(results, "wmin 0, gaptop 4");
-                JPanel moreRow = new JPanel(new MigLayout("insets 0, fillx", "push[]push", "[32!]"));
+                JPanel moreRow = new JPanel(Mig.of("insets 0, fillx", "push[]push", "[32!]"));
                 moreRow.setOpaque(false);
                 moreRow.add(more, "h 32!");
                 more.setVisible(false);
@@ -4166,6 +4184,20 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                     SwingUtilities.invokeLater(r);
                 }
             });
+        }
+
+        /** 25.12.2026 (ідея №42): список обраного перед завантаженням у цю збірку. */
+        void openCart() {
+            new ModCartUi.Window(InstanceManageDialog.this, launcher, cart,
+                    new ArrayList<ModCartUi.Target>(java.util.Collections.singletonList(new ModCartUi.Target(instance))), w -> {
+                if (w.done.isEmpty()) return;
+                changed = true;
+                for (String id : w.done) {
+                    Runnable mark = marks.get(id);
+                    if (mark != null) mark.run();
+                }
+                refresh.run();
+            }).setVisible(true);
         }
 
         /** Підказка над пошуком: що показано (для модпаків ще звідки). */
@@ -4220,8 +4252,10 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             final int gen = append ? generation : ++generation;
             final int from = append ? offset : 0;
             final String q = query.getText();
-            final com.gummer.launcher.manage.ModrinthBrowse.Filter f =
-                    com.gummer.launcher.manage.ModrinthBrowse.Filter.values()[Math.max(0, filter.getSelectedIndex())];
+            final com.gummer.launcher.manage.ModrinthBrowse.Filter f = filter.side();
+            final String cats = filter.categories(), narrow = filter.key();
+            final Integer curseCat = filter.curseCategory();
+            final boolean open = filter.open(), hide = filter.hidden();
             final boolean cf = curse;
             status.busy(busyText());
             more.setEnabled(false);
@@ -4229,6 +4263,8 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             // завантаження -- новий результат»): старі результати прибираються одразу, на їхньому місці сірі заглушки
             // карток тієї ж висоти, над ними «Завантажую» з крапками
             if (!append) {
+                marks.clear();
+                autoPages = 0;
                 results.removeAll();
                 com.gummer.launcher.look.Loading.fill(results, 5, HIT_ROW_H, ICON, "wmin 0");
                 results.revalidate();
@@ -4241,11 +4277,12 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                 Exception error = null;
                 try {
                     // 05.12.2026: розумний пошук (помилки, «IBEEditor», спершу збіг назви, під ним опис), див. SmartSearch
-                    found = com.gummer.launcher.manage.SmartSearch.search((cf ? "cf" : "mr|" + f) + "|manage|" + game + "|"
+                    found = com.gummer.launcher.manage.SmartSearch.search((cf ? "cf|" : "mr|") + narrow + "|manage|" + game + "|"
                                     + (loaders == null ? "" : String.join(",", loaders)), kind, q, from, true,
-                            (qq, off) -> cf ? com.gummer.launcher.curseforge.CurseBrowse.search(launcher, kind, qq, game, curseLoader(), null,
+                            (qq, off) -> cf ? com.gummer.launcher.curseforge.CurseBrowse.search(launcher, kind, qq, game, curseLoader(), curseCat,
                                     com.gummer.launcher.curseforge.CurseBrowse.Sort.BEST, off)
-                                    : com.gummer.launcher.manage.ModrinthBrowse.search(kind, qq, game, loaders, off, f));
+                                    : com.gummer.launcher.manage.ModrinthBrowse.search(kind, qq, game, loaders, off, f,
+                                    com.gummer.launcher.manage.ModrinthBrowse.Sort.BEST, cats, open));
                     for (com.gummer.launcher.manage.ModrinthBrowse.Hit h : found.hits) h.installed = looksInstalled(h);
                     // 19.12.2026 (тест 1.46, 62, гаммер: «навіть попри присутність "трьох крапочок" я бачу підгрузку
                     // картинок ресурспаків на власних очах»): іконки вантажаться під крапками, список одразу з ними
@@ -4306,7 +4343,9 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                     // ~75 мс; тепер порціями по 5 наступними подіями, вікно між ними відповідає. І лише коли пошук на
                     // екрані: результати, що приходять до прихованої «Знайти» (вона вантажиться наперед), раніше
                     // розкладались при першому ж кліку на іншу сторінку («Шейдери» на збірці зі 196 модами: 75 мс)
-                    final List<com.gummer.launcher.manage.ModrinthBrowse.Hit> todo = hits;
+                    final List<com.gummer.launcher.manage.ModrinthBrowse.Hit> todo = new ArrayList<com.gummer.launcher.manage.ModrinthBrowse.Hit>();
+                    for (com.gummer.launcher.manage.ModrinthBrowse.Hit h : hits) if (!hide || !h.installed) todo.add(h);
+                    final boolean next = hide && todo.size() < 6 && more.isVisible() && autoPages < 5;
                     final int[] at = {0};
                     final int[] keep = {Integer.MIN_VALUE};
                     final JScrollPane[] sp = new JScrollPane[1];
@@ -4337,6 +4376,11 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                         // порожнеча перед «Показати ще»; розкласти ще раз з остаточною шириною
                         relayoutLater(results);
                         if (sp[0] != null) SwingUtilities.invokeLater(() -> sp[0].getVerticalScrollBar().setValue(keep[0]));
+                        // 25.12.2026: «Не показувати встановлені» сховало майже всю сторінку: наступна без кліку, до 5 поспіль
+                        if (next) {
+                            autoPages++;
+                            search(true);
+                        }
                     };
                     step[0].run();
                 });
@@ -4544,7 +4588,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
              *                  рядок без «Встановити» і «Версія...», з підказкою і «Відкрити в «Додати +»»
              */
             HitRow(final com.gummer.launcher.manage.ModrinthBrowse.Hit h, final String elsewhere, final boolean cf) {
-                super(new MigLayout("insets 8 10 8 8, gap 12 2, fillx", "[" + ICON + "!][grow,fill][]", "[]"));
+                super(Mig.of("insets 8 10 8 8, gap 12 2, fillx", "[" + ICON + "!][grow,fill][]", "[]"));
                 setOpaque(false);
                 // 17.11.2026: іконка з пам'яті одразу, інакше у своєму пулі Modrinth (6 паралельно); довантажена лише
                 // перемальовується: раніше кожна з 20 іконок перераховувала розкладку всієї сторінки
@@ -4563,7 +4607,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                 name.setForeground(pal.text);
                 if (kind == com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD && h.side != null) {
                     // 17.11.2026: де працює мод (клієнт, сервер, обидва)
-                    JPanel line = new JPanel(new MigLayout("insets 0, gap 8", "[]", "[]"));
+                    JPanel line = new JPanel(Mig.of("insets 0, gap 8", "[]", "[]"));
                     line.setOpaque(false);
                     line.add(name, "wmin 0");
                     line.add(sideTag(h.side));
@@ -4583,7 +4627,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                 }
                 // 26.11.2026: обидві в одній клітинці (split): схована «Версія...» в окремій колонці лишала проміжок між
                 // колонками, і «Встановлено» стояло на 6 px лівіше за «Встановити» в сусідніх рядках
-                JPanel actions = new JPanel(new MigLayout("insets 0, gap 6, hidemode 3", "[right]", "[]"));
+                JPanel actions = new JPanel(Mig.of("insets 0, gap 6, hidemode 3", "[right]", "[]"));
                 actions.setOpaque(false);
                 if (elsewhere != null) {
                     // 05.12.2026: під цю збірку версії немає: замість «Встановити» перехід у «Додати +» з цим модом
@@ -4599,8 +4643,18 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                     actions.add(open, "h 32!");
                     name.setForeground(pal.text2);
                 } else {
-                    actions.add(versions, "h 32!, split 2");
+                    final boolean plus = cart != null && !h.installed;
+                    final JButton add = plus ? new ModCartUi.Plus(cart, h) : null;
+                    if (plus) actions.add(add, "w 32!, h 32!, split 3");
+                    actions.add(versions, plus ? "h 32!" : "h 32!, split 2");
                     actions.add(install, "h 32!");
+                    marks.put(h.id, () -> {
+                        h.installed = true;
+                        com.gummer.launcher.look.Loading.keepWidth(install, tr("manage.browse.installed"));
+                        install.setEnabled(false);
+                        versions.setVisible(false);
+                        if (add != null) add.setVisible(false);
+                    });
                 }
                 add(actions, "spany 3, aligny center, wrap");
                 if (elsewhere != null) {
@@ -4630,7 +4684,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                         && com.gummer.launcher.manage.ModrinthBrowse.isXray(h)) {
                     add(xrayWarning(), "skip 1, wmin 0, wrap"); // 24.11.2026: червона позначка X-ray
                 }
-                JPanel meta = new JPanel(new MigLayout("insets 0, gap 10", "[]", "[]"));
+                JPanel meta = new JPanel(Mig.of("insets 0, gap 10", "[]", "[]"));
                 meta.setOpaque(false);
                 meta.add(small(tr("manage.browse.meta", h.author, downloads(h.downloads))), "wmin 0");
                 JLabel site = new JLabel(tr("manage.browse.page"));
@@ -4718,6 +4772,9 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                                 String file = get();
                                 com.gummer.launcher.look.Loading.keepWidth(install, tr("manage.browse.installed"));
                                 versions.setVisible(false);
+                                Runnable mark = marks.get(h.id);
+                                if (mark != null) mark.run();
+                                if (cart != null) cart.remove(java.util.Collections.singleton(h.id));
                                 if (kind == com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD) changed = true;
                                 refresh.run();
                                 java.util.List<String> deps = new ArrayList<String>(got);
@@ -4877,7 +4934,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         mine.add(schemMod, "wmin 0");
         File dir = com.gummer.launcher.schem.SchemInstall.dir(instance, null);
         JPanel c = card();
-        JPanel head = new JPanel(new MigLayout("insets 0, gap 8, fillx", "[grow][][]", "[]"));
+        JPanel head = new JPanel(Mig.of("insets 0, gap 8, fillx", "[grow][][]", "[]"));
         head.setOpaque(false);
         head.add(LookUi.title(tr("manage.schem.title"), 15f));
         head.add(addButton(SCHEMS, dir, com.gummer.launcher.schem.Schem.FORMATS.toArray(new String[0])));
@@ -4921,7 +4978,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         JPanel p = page();
         JPanel c = card();
         File saves = new File(instance.getContentDir(), "saves");
-        JPanel head = new JPanel(new MigLayout("insets 0, gap 8, fillx", "[grow][]", "[]"));
+        JPanel head = new JPanel(Mig.of("insets 0, gap 8, fillx", "[grow][]", "[]"));
         head.setOpaque(false);
         head.add(LookUi.title(tr("manage.worlds.title"), 15f));
         // 17.11.2026 (власник: «Світи: бекап світу, копіювання світу в іншу збірку ... - ок, го»)
@@ -4929,7 +4986,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         // 16.12.2026 (гаммер: «забекапив світ, а де він - хз»): вікно всіх бекапів (цієї збірки зверху) замість меню
         backups.addActionListener(e -> WorldImportDialog.showBackups(this, launcher, instance, null, this::fillWorlds));
         // 24.12.2026: на 125% ряд був на 3 px ширший за картку, і «Відкрити теку» різало справа
-        head.setLayout(new MigLayout("insets 0, gap 6, fillx", "[grow][][][][]", "[]"));
+        head.setLayout(Mig.of("insets 0, gap 6, fillx", "[grow][][][][]", "[]"));
         if (host != null && !InstanceMods.packModsLocked(instance)) {
             final JButton find = LookUi.primary(new JButton(tr("manage.worlds.findMaps")));
             find.putClientProperty("FlatLaf.styleClass", null);
@@ -5011,7 +5068,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         final JDialog d = new JDialog(this, w.getName(), Dialog.ModalityType.DOCUMENT_MODAL);
         final JPanel root = KidUi.column();
         root.add(KidUi.header(FunIcon.Kind.GRASS, w.getName(), tr("manage.worlds.kid.what")));
-        JPanel grid = new JPanel(new MigLayout("insets 0, gap 10 10, wrap 2, fillx", "[grow,fill,sg w][grow,fill,sg w]", "[fill]"));
+        JPanel grid = new JPanel(Mig.of("insets 0, gap 10 10, wrap 2, fillx", "[grow,fill,sg w][grow,fill,sg w]", "[fill]"));
         grid.setOpaque(false);
         if (host != null && InstanceCopies.ready(instance) && com.gummer.launcher.manage.Worlds.canQuickPlay(instance)) {
             grid.add(new KidUi.Tile(FunIcon.Kind.PLAY, tr("manage.worlds.play"), tr("manage.worlds.kid.playSub"), 230).onClick(() -> {
@@ -5058,7 +5115,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         JButton close = LookUi.secondary(new JButton(tr("friend.close")));
         close.putClientProperty("FlatLaf.styleClass", null);
         close.addActionListener(e -> d.dispose());
-        JPanel buttons = new JPanel(new MigLayout("insets 0", "push[]", "[34!]"));
+        JPanel buttons = new JPanel(Mig.of("insets 0", "push[]", "[34!]"));
         buttons.setOpaque(false);
         buttons.add(close, "h 34!");
         root.add(buttons, "gaptop 6, gapbottom 4");
@@ -5103,7 +5160,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         root.add(KidUi.header(FunIcon.Kind.COPY, tr("manage.worlds.kid.whereTitle"), tr("manage.worlds.kid.whereSub", world.getName())));
         final KidUi.Tile[] mode = WorldImportDialog.modes();
         if (!targets.isEmpty()) root.add(KidUi.choice(mode[0], mode[1]), "wmin 0");
-        JPanel grid = new JPanel(new MigLayout("insets 2 2 2 14, gap 10 10, wrap 3, fillx", "[grow,fill,sg t][grow,fill,sg t][grow,fill,sg t]", "[fill]"));
+        JPanel grid = new JPanel(Mig.of("insets 2 2 2 14, gap 10 10, wrap 3, fillx", "[grow,fill,sg t][grow,fill,sg t][grow,fill,sg t]", "[fill]"));
         grid.setOpaque(false);
         if (targets.isEmpty()) root.add(KidUi.tipRow(FunIcon.Kind.CONFUSED, tr("manage.worlds.noTargets")), "wmin 0");
         for (final Instance t : targets) {
@@ -5141,7 +5198,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             d.setContentPane(before);
             KidUi.refit(d);
         });
-        JPanel buttons = new JPanel(new MigLayout("insets 0", "[]push", "[34!]"));
+        JPanel buttons = new JPanel(Mig.of("insets 0", "[]push", "[34!]"));
         buttons.setOpaque(false);
         buttons.add(back, "h 34!");
         root.add(buttons, "gaptop 6, gapbottom 4");
@@ -5223,7 +5280,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         JPanel p = page();
         JPanel c = card();
         File dir = new File(instance.getContentDir(), "screenshots");
-        JPanel head = new JPanel(new MigLayout("insets 0, gap 8, fillx", "[grow][]", "[]"));
+        JPanel head = new JPanel(Mig.of("insets 0, gap 8, fillx", "[grow][]", "[]"));
         head.setOpaque(false);
         head.add(LookUi.title(tr("manage.shots.title"), 15f));
         head.add(folderButton(tr("manage.openFolder"), dir));
@@ -5374,7 +5431,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         }
         artIcon = new ArtTile(true);
         artBackground = new ArtTile(false);
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 10 6, wrap 2, fillx", "[grow,fill,sg a][grow,fill,sg a]", "[fill][]"));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 10 6, wrap 2, fillx", "[grow,fill,sg a][grow,fill,sg a]", "[fill][]"));
         row.setOpaque(false);
         row.add(artIcon.tile, "wmin 0");
         row.add(artBackground.tile, "wmin 0");
@@ -5603,7 +5660,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             final KidUi.Tile settings = KidUi.Tile.low(FunIcon.Kind.WRENCH, tr("manage.copy.kid.settings"), tr("manage.copy.kid.settingsSub"), 200).selectable(true);
             final KidUi.Tile packs = KidUi.Tile.low(FunIcon.Kind.PALETTE, tr("manage.copy.kid.packs"), tr("manage.copy.kid.packsSub"), 200).selectable(true);
             final KidUi.Tile worlds = KidUi.Tile.low(FunIcon.Kind.GRASS, tr("manage.copy.kid.worlds"), tr("manage.copy.kid.worldsSub"), 200).selectable(false);
-            JPanel checks = new JPanel(new MigLayout("insets 0, wrap 2, gap 10 10, fillx", "[grow,fill,sg c][grow,fill,sg c]", "[fill]"));
+            JPanel checks = new JPanel(Mig.of("insets 0, wrap 2, gap 10 10, fillx", "[grow,fill,sg c][grow,fill,sg c]", "[fill]"));
             checks.setOpaque(false);
             checks.add(mods, "wmin 0");
             checks.add(settings, "wmin 0");
@@ -5612,7 +5669,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             copyCard.add(checks, "wmin 0, gaptop 4");
             JButton make = KidUi.iconButton(LookUi.primary(new JButton(tr("manage.copy.make"))), FunIcon.Kind.COPY);
             make.putClientProperty("FlatLaf.styleClass", null);
-            JPanel row = new JPanel(new MigLayout("insets 0, fillx", "[]push", "[34!]"));
+            JPanel row = new JPanel(Mig.of("insets 0, fillx", "[]push", "[34!]"));
             row.setOpaque(false);
             row.add(make, "h 34!");
             copyCard.add(row, "gaptop 6");
@@ -5650,7 +5707,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                 host.instanceChanged();
             }
         }));
-        JPanel row = new JPanel(new MigLayout("insets 0, fillx", "[]push", "[34!]"));
+        JPanel row = new JPanel(Mig.of("insets 0, fillx", "[]push", "[34!]"));
         row.setOpaque(false);
         row.add(open, "h 34!");
         c.add(row, "gaptop 6");
@@ -5662,7 +5719,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         JPanel c = card();
         // 28.11.2026 (власник: редизайн у стилі «Гри з другом»): замість двох абзаців і двох кнопок питання «Кому даєш?»
         // з двома плитками: другу (.mrpack, моди посиланнями) і на інший свій ПК (.zip, усі моди всередині). Файли ті самі
-        JPanel head = new JPanel(new MigLayout("insets 0, gap 12 0, fillx", "[][grow,fill]", "[]0[]"));
+        JPanel head = new JPanel(Mig.of("insets 0, gap 12 0, fillx", "[][grow,fill]", "[]0[]"));
         head.setOpaque(false);
         head.add(FunIcon.label(FunIcon.Kind.SEND, 40), "spany 2, aligny top");
         head.add(LookUi.title(tr("manage.share.title"), 16f), "wrap");
@@ -5673,11 +5730,11 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                 : !instance.isInstalled() ? "manage.share.notInstalled" : "manage.share.noLoader"), true), "wmin 0");
         c.add(head, "wmin 0");
         final JCheckBox packs = new JCheckBox((String) null);
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 8, fillx", "[][][]push", "[34!]"));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 8, fillx", "[][][]push", "[34!]"));
         row.setOpaque(false);
         if (can) {
             c.add(LookUi.title(tr("manage.share.kid.who"), 14f), "gaptop 8");
-            JPanel grid = new JPanel(new MigLayout("insets 0, gap 10 10, fillx", "[grow,fill,sg s][grow,fill,sg s]", "[fill]"));
+            JPanel grid = new JPanel(Mig.of("insets 0, gap 10 10, fillx", "[grow,fill,sg s][grow,fill,sg s]", "[fill]"));
             grid.setOpaque(false);
             KidUi.Tile friend = KidUi.Tile.low(FunIcon.Kind.FRIENDS, tr("manage.share.kid.friend"),
                     tr(instance.isVanillaLike() ? "manage.share.kid.friendVanilla" : "manage.share.kid.friendSub"), 220)
@@ -5828,7 +5885,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                         KidUi.Tile.low(FunIcon.Kind.ROCKET, tr("manage.gpu.discrete"), tr("manage.gpu.discreteSub", gpus[0]), 160),
                         KidUi.Tile.low(FunIcon.Kind.HOUSE, tr("manage.gpu.integrated"), integratedName, 160),
                         KidUi.Tile.low(FunIcon.Kind.WRENCH, tr("manage.gpu.auto"), tr("manage.gpu.autoSub"), 160));
-                JPanel grid = new JPanel(new MigLayout("insets 0, gap 10 10, fillx", "[grow,fill,sg g][grow,fill,sg g][grow,fill,sg g]", "[fill]"));
+                JPanel grid = new JPanel(Mig.of("insets 0, gap 10 10, fillx", "[grow,fill,sg g][grow,fill,sg g][grow,fill,sg g]", "[fill]"));
                 grid.setOpaque(false);
                 int picked = -1;
                 for (int k = 0; k < values.length; k++) {
@@ -5848,7 +5905,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                 KidUi.Tile.radio(tiles, picked);
                 tiles.get(0).setStatus(tr("manage.advised"), true);
                 c.add(grid, "gaptop 8, wmin 0");
-                final JPanel how = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 4, fillx", "[grow,fill]", ""));
+                final JPanel how = new JPanel(Mig.of("insets 0, wrap 1, gap 0 4, fillx", "[grow,fill]", ""));
                 how.setOpaque(false);
                 how.add(LookUi.body(tr(win ? "manage.gpu.howWin" : "manage.gpu.howLinux"), true), "wmin 0");
                 addMore(c, tr("manage.gpu.how"), how, false);
@@ -5883,7 +5940,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                     note.setVisible(true);
                     c.revalidate();
                 });
-                JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[][]push", "[32!]"));
+                JPanel row = new JPanel(Mig.of("insets 0, gap 8", "[][]push", "[32!]"));
                 row.setOpaque(false);
                 row.add(open, "h 32!");
                 row.add(copy, "h 32!");
@@ -5947,13 +6004,13 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
     }
 
     private static JPanel rowPanel() {
-        JPanel r = new JPanel(new MigLayout("insets 2 0 2 0, gap 0, fillx", "[grow,fill][]", "[]"));
+        JPanel r = new JPanel(Mig.of("insets 2 0 2 0, gap 0, fillx", "[grow,fill][]", "[]"));
         r.setOpaque(false);
         return r;
     }
 
     private static JPanel column() {
-        JPanel c = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 2, fillx", "[grow,fill]", ""));
+        JPanel c = new JPanel(Mig.of("insets 0, wrap 1, gap 0 2, fillx", "[grow,fill]", ""));
         c.setOpaque(false);
         return c;
     }
@@ -5964,7 +6021,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
     }
 
     private static JPanel page() {
-        JPanel p = new JPanel(new MigLayout(KidUi.LOW ? "insets 0 0 10 4, wrap 1, gap 0 8, fillx" : "insets 0 0 14 4, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
+        JPanel p = new JPanel(Mig.of(KidUi.LOW ? "insets 0 0 10 4, wrap 1, gap 0 8, fillx" : "insets 0 0 14 4, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
         p.setOpaque(false);
         return p;
     }

@@ -64,8 +64,11 @@ public final class SkinCatalog {
         public final long at;
         /** Саме він зараз на гравці. */
         public final boolean now;
+        /** Його можна прибрати з історії: сервер це вміє, і скін зараз не на гравці. */
+        public final boolean canForget;
 
-        public Past(String tex, boolean slim, long at, boolean now) {
+        public Past(String tex, boolean slim, long at, boolean now, boolean canForget) {
+            this.canForget = canForget && !now;
             this.tex = tex;
             this.slim = slim;
             this.at = at;
@@ -79,7 +82,7 @@ public final class SkinCatalog {
         List<Past> l = new ArrayList<Past>();
         for (JsonNode x : n.path("history")) {
             String tex = x.path("tex").asText("");
-            if (TEX.matcher(tex).matches()) l.add(new Past(tex, x.path("slim").asBoolean(false), x.path("at").asLong(0), x.path("now").asBoolean(false)));
+            if (TEX.matcher(tex).matches()) l.add(new Past(tex, x.path("slim").asBoolean(false), x.path("at").asLong(0), x.path("now").asBoolean(false), n.path("forget").asBoolean(false)));
         }
         return l;
     }

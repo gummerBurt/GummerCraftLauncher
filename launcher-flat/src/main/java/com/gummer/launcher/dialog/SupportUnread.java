@@ -77,6 +77,7 @@ public final class SupportUnread {
      * Лише з потоку Swing.
      */
     static void readNow() {
+        GameSupportWatch.read(); // 25.12.2026: і в оверлеї, інакше в наступній грі там лишалось би старе число
         SupportUnread u = current;
         if (u == null) return;
         u.last = 0;
@@ -84,6 +85,15 @@ public final class SupportUnread {
         hideCards();
         String title = com.skcraft.launcher.util.SharedLocale.tr("notify.supportTitle");
         Toasts.seen(x -> title.equals(x.title)); // 24.12.2026: і на дзвіночку
+    }
+
+    /** 25.12.2026: вікно лаунчера на екрані: чат підтримки в ньому. false: вікна немає (гравець у грі). */
+    static boolean openChat() {
+        SupportUnread u = current;
+        if (u == null || !u.frame.isShowing() || u.frame instanceof Frame && (((Frame) u.frame).getExtendedState() & Frame.ICONIFIED) != 0) return false;
+        u.frame.toFront();
+        SupportDialog.showFor(u.frame, u.service, u.selected);
+        return true;
     }
 
     /** Картка про нову відповідь у кутку екрана, поки висить. */
@@ -161,6 +171,7 @@ public final class SupportUnread {
         busy = true;
         dirty = false;
         checkedAt = now;
+        service.rereadSeen(); // 25.12.2026: відповідь могли прочитати в оверлеї, а там свій екземпляр
         final int whose = SupportService.generation();
         new SwingWorker<List<SupportMessage>, Void>() {
             @Override

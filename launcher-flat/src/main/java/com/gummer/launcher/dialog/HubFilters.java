@@ -258,7 +258,7 @@ final class HubFilters extends JPanel {
     }
 
     /** Кнопки рядками заданої ширини. */
-    private static class Wrap extends JPanel {
+    static class Wrap extends JPanel {
         private final int width;
 
         Wrap(int width) {
@@ -377,7 +377,7 @@ final class HubFilters extends JPanel {
     }
 
     /** Кругла кнопка: фільтр зі стрілкою (обраний залитий, з хрестиком) або категорія у формі публікації. */
-    private static final class Chip extends JButton {
+    static final class Chip extends JButton {
         private final String text;
         private final boolean menu;
         private boolean on;
@@ -390,6 +390,11 @@ final class HubFilters extends JPanel {
             CommunityDock.flatten(this);
             setBorder(new EmptyBorder(0, 0, 0, 0));
             getAccessibleContext().setAccessibleName(text);
+        }
+
+        void on(boolean on) {
+            this.on = on;
+            repaint();
         }
 
         private Font face() {

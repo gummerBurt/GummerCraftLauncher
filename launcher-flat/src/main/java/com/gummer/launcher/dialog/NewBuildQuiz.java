@@ -7,11 +7,11 @@ package com.gummer.launcher.dialog;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.manage.FpsPresets;
 import com.gummer.launcher.manage.ModSets;
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.ui.UiHooks;
 import com.gummer.launcher.manage.InstanceCopies;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -78,7 +78,9 @@ final class NewBuildQuiz {
         // 17.12.2026 (тест 1.46, гаммер: після зміни версії «Встановити», а далі вікно наборів): копія і переведена на іншу
         // версію збірка вже мають свої моди, гра в них лише доставляється. Копія з «Додати» сюди не доходить: її
         // відповідь записано вище ({@link #decided}) ще до створення копії
-        if (instance.isCopy() || hasMods(instance)) return null;
+        // 25.12.2026: перенесена з іншого лаунчера теж (інакше ваніль ставала іншою збіркою, без перенесених світів)
+        com.fasterxml.jackson.databind.JsonNode info = com.gummer.launcher.modrinth.MrpackPacks.info(instance);
+        if (instance.isCopy() || hasMods(instance) || info != null && info.hasNonNull("importedPath")) return null;
         return askFresh(owner, launcher, instance, true);
     }
 
@@ -98,6 +100,36 @@ final class NewBuildQuiz {
 
     static void decided(String name, UiHooks.AfterInstall a) {
         DECIDED.put(name, a == null ? PLAIN : a);
+    }
+
+    /**
+     * 25.12.2026 (гаммер: «в фінальному вікні "якщо хочеш додатково встановити моди, піди туди то"»): збірку перенесено з
+     * іншого лаунчера. Після її встановлення та сама остання сторінка, що в майстрі: грати, додати моди чи просто
+     * «Готово».
+     *
+     * @param others скільки збірок перенесено разом з нею (вони встановляться, коли їх запустять)
+     * @param world  перенесено лише світ, а збірку для нього створено
+     */
+    static void moved(Launcher launcher, String name, int others, boolean world) {
+        if (name == null || launcher.getInstances().isOffline()) return;
+        Chosen c = new Chosen(new LinkedHashSet<String>());
+        c.wizard = true;
+        c.from = launcher;
+        c.others = others;
+        c.world = world;
+        decided(name, c);
+    }
+
+    /** Як додати моди: три кроки (ваніль: що для модів потрібна інша збірка). */
+    static void howMods(JPanel p, boolean mods, boolean world) {
+        if (!mods) {
+            p.add(KidUi.tipRow(FunIcon.Kind.PICKAXE, tr(world ? "final.vanillaWorld" : "final.vanilla")));
+            return;
+        }
+        p.add(LookUi.title(tr("final.mods"), 15f), "gaptop 4");
+        p.add(KidUi.stepRow(1, FunIcon.Kind.WRENCH, tr("final.mods.1")));
+        p.add(KidUi.stepRow(2, FunIcon.Kind.PICKAXE, tr("final.mods.2")));
+        p.add(KidUi.stepRow(3, FunIcon.Kind.CHECK, tr("final.mods.3")));
     }
 
     /**
@@ -272,6 +304,7 @@ final class NewBuildQuiz {
                                              String buildTitle, String mc, String loader) {
         final boolean vanilla = loader != null;
         final JDialog d = new JDialog(owner, tr("quiz.window"), Dialog.ModalityType.DOCUMENT_MODAL);
+        d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE); // 25.12.2026: хрестик лише ховав, і вікно лишалось у пам'яті
         final JPanel p = KidUi.column();
         if (!sets) {
             p.add(KidUi.header(FunIcon.Kind.BOX, tr("quiz.loaderOnlyTitle"), tr("quiz.loaderOnlySub", buildTitle)));
@@ -282,7 +315,7 @@ final class NewBuildQuiz {
         p.add(new KidUi.Stepper(steps(), 0), "gaptop 4");
 
         final Map<String, KidUi.Tile> tiles = tiles(java.util.Collections.singleton(FPS));
-        JPanel grid = new JPanel(new MigLayout("insets 0, wrap 3, gap 10 10, fillx", "[grow,fill,sg t][grow,fill,sg t][grow,fill,sg t]", "[fill]"));
+        JPanel grid = new JPanel(Mig.of("insets 0, wrap 3, gap 10 10, fillx", "[grow,fill,sg t][grow,fill,sg t][grow,fill,sg t]", "[fill]"));
         grid.setOpaque(false);
         for (KidUi.Tile t : tiles.values()) grid.add(t, "wmin 0");
         if (sets) p.add(grid, "gaptop 2");
@@ -318,7 +351,7 @@ final class NewBuildQuiz {
             answer[0] = chosen.isEmpty() ? null : new Chosen(chosen);
             d.dispose();
         });
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[]push[]", "[34!]"));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 8", "[]push[]", "[34!]"));
         row.setOpaque(false);
         row.add(plain, "h 34!");
         row.add(go, "h 34!");
@@ -341,7 +374,7 @@ final class NewBuildQuiz {
      * закріплюється. Інша версія закріплюється до встановлення ({@code LoaderChoice.pinBeforeInstall}).
      */
     private static final class LoaderPick {
-        final JPanel row = new JPanel(new MigLayout("insets 0, gap 10", "[][grow,fill]", "[32!]"));
+        final JPanel row = new JPanel(Mig.of("insets 0, gap 10", "[][grow,fill]", "[32!]"));
         final JComboBox<String> box = new JComboBox<String>();
         final List<String> raws = new ArrayList<String>();
         final Instance instance;
@@ -423,6 +456,10 @@ final class NewBuildQuiz {
         boolean mods;
         /** {@link NewBuildQuiz#PLAY}, {@link NewBuildQuiz#MODS} або null: просто «Готово» */
         String next;
+        /** 25.12.2026: збірку чи світ перенесено з іншого лаунчера ({@link NewBuildQuiz#moved}). */
+        Launcher from;
+        boolean world;
+        int others;
 
         Chosen(Set<String> sets) {
             this.sets = sets;
@@ -430,6 +467,18 @@ final class NewBuildQuiz {
 
         @Override
         public void run(Window owner, Instance instance, Runnable then) {
+            if (from != null) {
+                if (play) { // встановлюється перед самим запуском: гравець уже натиснув «Грати»
+                    then.run();
+                    return;
+                }
+                mods = !instance.isVanillaLike();
+                apply(owner, instance, sets, () -> {
+                    then.run();
+                    BuildWizard.next(from, instance.getName(), next, instance);
+                }, this);
+                return;
+            }
             apply(owner, instance, sets, select ? () -> {
                 then.run();
                 if (drop != null) dropEmptyCopy(drop, instance.getDir().getParentFile());
@@ -481,21 +530,24 @@ final class NewBuildQuiz {
 
         final java.util.function.Consumer<List<String[]>> result = res -> {
             JPanel p = KidUi.column();
-            p.add(KidUi.header(FunIcon.Kind.PARTY, tr("quiz.done"), tr(res.isEmpty() ? "wizard.doneSub" : "quiz.doneSub")));
+            p.add(KidUi.header(FunIcon.Kind.PARTY, tr("quiz.done"), by.from != null ? tr(by.world ? "final.world" : "final.build", instance.getTitle())
+                    : tr(res.isEmpty() ? "wizard.doneSub" : "quiz.doneSub")));
+            if (by.others > 0) p.add(KidUi.tipRow(FunIcon.Kind.BOX, tr("final.others", by.others)));
+            if (by.world) p.add(KidUi.tipRow(FunIcon.Kind.GRASS, tr("final.moreWorlds")));
             if (!res.isEmpty() || !by.wizard) p.add(new KidUi.Stepper(steps(), 3), "gaptop 4");
             for (String[] r : res) {
                 FunIcon.Kind icon = "ok".equals(r[0]) ? FunIcon.Kind.CHECK : "fail".equals(r[0]) ? FunIcon.Kind.CONFUSED : FunIcon.Kind.HAND;
                 p.add(KidUi.tipRow(icon, r[1]));
             }
             if (chosen.contains(FRIEND)) p.add(KidUi.tipRow(FunIcon.Kind.FRIENDS, tr(playAfter || by.wizard ? "quiz.friendNext" : "quiz.friendNextClose")));
-            if (!by.wizard || by.mods) p.add(KidUi.tipRow(FunIcon.Kind.BOX, tr("quiz.later")));
+            howMods(p, !by.wizard || by.mods, by.from != null);
             JButton play = playAfter || by.wizard ? KidUi.iconButton(LookUi.primary(new JButton(tr("quiz.play"))), FunIcon.Kind.PLAY)
                     : KidUi.iconButton(LookUi.primary(new JButton(tr("quiz.close"))), FunIcon.Kind.CHECK);
             play.addActionListener(e -> {
                 by.next = PLAY;
                 go.run();
             });
-            JPanel row = new JPanel(new MigLayout("insets 0, gap 8", by.wizard && by.mods ? "[]push[][]" : "push[][]", "[34!]"));
+            JPanel row = new JPanel(Mig.of("insets 0, gap 8", by.wizard && by.mods ? "[]push[][]" : "push[][]", "[34!]"));
             row.setOpaque(false);
             if (by.wizard) {
                 if (by.mods) {

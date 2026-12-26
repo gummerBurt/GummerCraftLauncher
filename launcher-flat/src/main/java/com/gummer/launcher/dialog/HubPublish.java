@@ -15,6 +15,7 @@ import com.gummer.launcher.look.UiPlace;
 import com.gummer.launcher.manage.InstanceArt;
 import com.gummer.launcher.manage.ModrinthBrowse;
 import com.gummer.launcher.modrinth.MrpackExport;
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.ui.UiHooks;
 import com.skcraft.concurrency.ObservableFuture;
 import com.skcraft.concurrency.ProgressObservable;
@@ -22,7 +23,6 @@ import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.dialog.ProgressDialog;
 import com.skcraft.launcher.util.SwingExecutor;
-import net.miginfocom.swing.MigLayout;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -384,7 +384,7 @@ final class HubPublish {
         if (!look && from.size() > 1 && (first == null || !from.contains(first))) b.setSelectedIndex(-1);
         // 22.12.2026 (гаммер): інтерфейс вибирається з мініатюр, а не за назвою збірки
         LookPick looks = look ? new LookPick(b, 400, 2) : null;
-        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, fillx", "[grow,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 0, wrap 1, fillx", "[grow,fill]", ""));
         p.add(KidUi.dialogText(tr(look ? "community.pub.updateFromLook" : "community.pub.updateFrom", name), 400));
         p.add(looks != null ? looks : b, "gaptop 8");
         if (news != null) {
@@ -709,13 +709,13 @@ final class HubPublish {
 
         /** Колонка форми завширшки W. */
         private static JPanel half() {
-            JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 10", "[" + W + "!,fill]", ""));
+            JPanel p = new JPanel(Mig.of("insets 0, wrap 1, gap 0 10", "[" + W + "!,fill]", ""));
             p.setOpaque(false);
             return p;
         }
 
         private static JPanel halves(JPanel left, JPanel right) {
-            JPanel two = new JPanel(new MigLayout("insets 0, gap 24 0", "[" + W + "!,fill][" + W + "!,fill]", "[top]"));
+            JPanel two = new JPanel(Mig.of("insets 0, gap 24 0", "[" + W + "!,fill][" + W + "!,fill]", "[top]"));
             two.setOpaque(false);
             two.add(left);
             two.add(right);
@@ -1076,7 +1076,7 @@ final class HubPublish {
         LookPick looks = now == null ? null : new LookPick(b, 400, 2); // видно, чий інтерфейс зміниться
         final JCheckBox art = new JCheckBox(tr("community.look.art"), true);
         art.setOpaque(false);
-        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, fillx", "[grow,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 0, wrap 1, fillx", "[grow,fill]", ""));
         p.add(KidUi.dialogText(tr("community.look.which", i.title), 400));
         p.add(looks != null ? looks : b, "gaptop 8");
         p.add(art, "gaptop 6");

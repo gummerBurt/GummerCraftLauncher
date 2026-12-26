@@ -54,7 +54,7 @@ public class Notification extends javax.swing.JComponent {
 
     private void init(String message, String title) {
         setBackground(new Color(255, 255, 255, 225));
-        dialog = new JDialog(fram);
+        dialog = new JDialog(fram); // close-ok: сповіщення без рамки і хрестика
         dialog.setUndecorated(true);
         dialog.getRootPane().setWindowDecorationStyle(javax.swing.JRootPane.NONE); // 16.12.2026: без рамки FlatLaf на Linux
         dialog.setFocusableWindowState(false);

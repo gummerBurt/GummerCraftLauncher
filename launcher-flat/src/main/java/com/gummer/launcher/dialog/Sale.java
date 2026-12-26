@@ -4,11 +4,11 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Cosmetics;
 import com.gummer.launcher.look.LookTheme;
 import com.skcraft.launcher.util.SharedLocale;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -115,7 +115,7 @@ final class Sale {
     /** Ціна написом: без знижки як завжди, зі знижкою стара закреслена, нова червона і наліпка. */
     static JComponent price(Cosmetics.Mine m, int full, int price, String now, float size) {
         if (full <= price) return DockUi.plain(now, size, true, LookTheme.palette().accentText);
-        JPanel p = new JPanel(new MigLayout("insets 0, gap 6 0", "[][][]", "[center]"));
+        JPanel p = new JPanel(Mig.of("insets 0, gap 6 0", "[][][]", "[center]"));
         p.setOpaque(false);
         p.add(struck(String.valueOf(full), size));
         p.add(DockUi.plain(now, size + 1.5f, true, RED_HOVER));

@@ -147,6 +147,31 @@ public class LaunchSupervisor {
         return done.getCount() == 0;
     }
 
+    /** Скільки чекати на сервіс ГК хоста. Без мережі гра має запуститись як завжди. */
+    private static final long SERVER_MS = 2500;
+
+    /** 26.12.2026: на сервері ГК хоста змінились моди: спершу запитати про оновлення збірки. false: запуск скасовано. */
+    private boolean askServer(Window window, final Instance instance) {
+        com.gummer.launcher.ui.UiHooks.ServerNews sn = com.gummer.launcher.ui.UiHooks.serverNews;
+        if (sn == null || !instance.isInstalled() || launcher.getInstances().isOffline() || !com.gummer.launcher.modrinth.HostPack.is(instance)) return true;
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        final com.gummer.launcher.modrinth.HostPack.News[] news = new com.gummer.launcher.modrinth.HostPack.News[1];
+        Thread t = new Thread(() -> {
+            try {
+                news[0] = com.gummer.launcher.modrinth.HostPack.news(instance);
+            } catch (IOException | RuntimeException e) {
+                log.info("Launch of " + instance.getName() + ": the server build is unknown: " + e);
+            } finally {
+                done.countDown();
+            }
+        }, "server-news");
+        t.setDaemon(true);
+        t.start();
+        if (!await(window, done, SERVER_MS) || news[0] == null || sn.ask(window, instance, news[0])) return true;
+        com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
+        return false;
+    }
+
     /** «Помічник» перед запуском; false: гравець закрив його хрестиком, запуск скасовано. */
     private boolean askHelper(com.gummer.launcher.ui.UiHooks.LaunchHelper lh, Window window, Instance instance) {
         log.info("Launch of " + instance.getName() + ": fixable problems found, opening the helper first");
@@ -215,6 +240,7 @@ public class LaunchSupervisor {
                 com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
                 return;
             }
+            if (options.getSession() == null && !askServer(window, instance)) return;
             boolean update = options.getUpdatePolicy().isUpdateEnabled() && instance.isUpdatePending();
 
             // 22.11.2026: відеокарти читаються заново на кожен запуск (за замовчуванням гра йде на дискретній, Gpu),
@@ -503,12 +529,18 @@ public class LaunchSupervisor {
                 return;
             }
         }
+        // 26.12.2026 (тікет #684): файл гри, зайнятий першою копією, вікно вильоту пояснює нею, а не захистом Windows
+        com.gummer.launcher.crash.CrashAnalyzer.secondCopy(instance.getName(), allowed || !claimed);
         final File extractDir = launcher.createExtractDir();
 
         // Get the process
         Runner task = new Runner(launcher, instance, session, extractDir, new RuntimeVerifier(instance));
         ObservableFuture<Process> processFuture = new ObservableFuture<Process>(
                 launcher.getExecutor().submit(task), task);
+        // 25.12.2026 (тікети #666, #667): скасований запуск не має лишити гру у фоні
+        processFuture.addListener(() -> {
+            if (processFuture.isCancelled()) task.cancel();
+        }, sameThreadExecutor());
 
         // Show process for the process retrieval
         ProgressDialog.showProgress(

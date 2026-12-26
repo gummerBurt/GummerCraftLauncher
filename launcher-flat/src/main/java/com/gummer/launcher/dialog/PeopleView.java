@@ -11,7 +11,7 @@ import com.gummer.launcher.account.ServerAccount;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.prefs.LauncherPrefs;
-import net.miginfocom.swing.MigLayout;
+import com.gummer.launcher.swing.Mig;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -327,7 +327,7 @@ final class PeopleView extends DockView {
         if (n == 0) return;
         final boolean usual = PREF_OFF.equals(pref); // друзі не в мережі видні одразу, свої заявки згорнуті
         final boolean open = force || LauncherPrefs.getBoolean(pref, usual);
-        DockUi.Row r = new DockUi.Row(new MigLayout("insets 8 14 6 14, gap 6 0", "[][]", ""), () -> {
+        DockUi.Row r = new DockUi.Row(Mig.of("insets 8 14 6 14, gap 6 0", "[][]", ""), () -> {
             LauncherPrefs.set(pref, String.valueOf(!LauncherPrefs.getBoolean(pref, usual)));
             build();
         });
@@ -375,7 +375,7 @@ final class PeopleView extends DockView {
 
     private JComponent callsRow(int waiting, Friends.State s) {
         LookTheme.Palette p = LookTheme.palette();
-        DockUi.Row r = new DockUi.Row(new MigLayout("insets 8 14 8 14, gap 10 0, fillx", "[][0:0:,grow,fill][]", ""), this::openCalls);
+        DockUi.Row r = new DockUi.Row(Mig.of("insets 8 14 8 14, gap 10 0, fillx", "[][0:0:,grow,fill][]", ""), this::openCalls);
         r.add(FunIcon.label(FunIcon.Kind.PARTY, 26));
         r.add(DockUi.plain(waiting > 0 ? tr("community.people.calls", waiting) : tr("community.people.callsAll"), 13.5f, true, waiting > 0 ? p.accentText : p.text), "wmin 0");
         r.add(DockUi.plain("›", 18f, false, p.text3));
@@ -403,7 +403,7 @@ final class PeopleView extends DockView {
     private JComponent onlineRow() {
         LookTheme.Palette p = LookTheme.palette();
         Community.Counts c = Community.counts();
-        DockUi.Row r = new DockUi.Row(new MigLayout("insets 10 14 8 14, gap 10 0, fillx", "[][0:0:,grow,fill][]", ""), CommunityDock::openPlayers);
+        DockUi.Row r = new DockUi.Row(Mig.of("insets 10 14 8 14, gap 10 0, fillx", "[][0:0:,grow,fill][]", ""), CommunityDock::openPlayers);
         r.add(FunIcon.label(FunIcon.Kind.GLOBE, 24));
         r.add(DockUi.plain(c == null ? tr("community.people.online") : tr("community.people.onlineN", c.launcher), 13f, false, p.text2), "wmin 0");
         r.add(DockUi.plain("›", 18f, false, p.text3));
@@ -440,7 +440,7 @@ final class PeopleView extends DockView {
             List<String> badges = known == null ? java.util.Collections.<String>emptyList() : known;
             setOpaque(false);
             LookTheme.Palette p = LookTheme.palette();
-            row = new DockUi.Row(new MigLayout("insets 6 14 6 10, gap 10 0, fillx, hidemode 3", "[][0:0:,grow,fill][]", "[]0[]"), open);
+            row = new DockUi.Row(Mig.of("insets 6 14 6 10, gap 10 0, fillx, hidemode 3", "[][0:0:,grow,fill][]", "[]0[]"), open);
             row.add(new JLabel(face), "cell 0 0, spany 2");
             JPanel name = new JPanel(new NameFlow());
             name.setOpaque(false);
@@ -454,7 +454,7 @@ final class PeopleView extends DockView {
         }
 
         final void right(JComponent... cs) {
-            JPanel r = new JPanel(new MigLayout("insets 0 0 0 4, gap 4 0", "", "[center]")); // без полів зліва: нік і статус довші
+            JPanel r = new JPanel(Mig.of("insets 0 0 0 4, gap 4 0", "", "[center]")); // без полів зліва: нік і статус довші
             r.setOpaque(false);
             for (JComponent c : cs) r.add(c);
             row.add(r, "cell 2 0, spany 2, aligny center");
@@ -713,7 +713,7 @@ final class PeopleView extends DockView {
         c.add(DockUi.head(FunIcon.Kind.LINK, tr("community.code.title"), tr("community.code.sub"), w));
         final JLabel code = DockUi.plain("····-····", 28f, true, p.text);
         code.setHorizontalAlignment(SwingConstants.CENTER);
-        DockUi.Box box = new DockUi.Box(new MigLayout("insets 14 14 12 14, wrap 1, fillx, gap 0 4", "[grow,fill]", ""), DockUi.alpha(Color.WHITE, 16), 18, null);
+        DockUi.Box box = new DockUi.Box(Mig.of("insets 14 14 12 14, wrap 1, fillx, gap 0 4", "[grow,fill]", ""), DockUi.alpha(Color.WHITE, 16), 18, null);
         box.add(code);
         final JLabel till = DockUi.plain(" ", 12f, false, p.text3);
         till.setHorizontalAlignment(SwingConstants.CENTER);

@@ -1,5 +1,6 @@
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.prefs.LauncherPrefs;
 import com.skcraft.launcher.Launcher;
@@ -42,7 +43,7 @@ final class SkinChip extends JPanel {
         zoom = z;
         int s = (int) Math.round(20 * z), box = (int) Math.round(22 * z), pad = (int) Math.round(8 * z);
         MigLayout lay = (MigLayout) getLayout();
-        lay.setLayoutConstraints("insets 0 " + pad + " 0 " + pad + ", gap " + (int) Math.round(6 * z));
+        Mig.layout(lay, "insets 0 " + pad + " 0 " + pad + ", gap " + (int) Math.round(6 * z));
         lay.setComponentConstraints(icon, "w " + box + "!, h " + box + "!");
         icon.setIcon(SwingHelper.createIcon(Launcher.class, "default_skin.png", s, s));
         text.setFont(textFont.deriveFont((float) (textFont.getSize2D() * z)));
@@ -53,7 +54,7 @@ final class SkinChip extends JPanel {
 
     SkinChip(Runnable onClick) {
         // 17.11.2026: вузька плашка «Скіни» вгорі справа під акаунтом (було «Змінити скін» 200x45 у боковій панелі)
-        super(new MigLayout("insets 0 8 0 8, gap 6", "[][]", "[grow, center]"));
+        super(Mig.of("insets 0 8 0 8, gap 6", "[][]", "[grow, center]"));
         setOpaque(false);
         putClientProperty(com.gummer.launcher.look.UiPlace.WHOLE, Boolean.TRUE); // 18.12.2026: обводка редактора на всю плашку
         icon = new JLabel(SwingHelper.createIcon(Launcher.class, "default_skin.png", 20, 20));

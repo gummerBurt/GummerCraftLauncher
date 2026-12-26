@@ -100,6 +100,14 @@ public final class MrpackPacks implements ProgressObservable {
         if (pub.title != null && !pub.title.trim().isEmpty()) this.preferredTitle = pub.title.trim(); // автор міг змінити назву на сторінці, а у файлі стара
     }
 
+    private volatile com.gummer.launcher.manage.HostInvite.Info host;
+
+    /** 26.12.2026: збірка сервера ГК хоста за запрошенням: який це сервер і яку версію його модів встановлено. */
+    public void fromHost(com.gummer.launcher.manage.HostInvite.Info server) {
+        this.host = server;
+        this.preferredTitle = server.name;
+    }
+
     /** 17.11.2026: версія Modrinth, з якої ставиться модпак (id і номер), для перевірки оновлень. */
     public void preferVersion(String versionId, String versionNumber) {
         this.preferredVersionId = versionId;
@@ -512,6 +520,7 @@ public final class MrpackPacks implements ProgressObservable {
                 if (preferredVersionId != null) info.put("mrVersionId", preferredVersionId);
                 if (preferredVersionNumber != null) info.put("versionNumber", preferredVersionNumber);
                 if (hub != null) HubPack.write(info, hub.id, hub.ver, hub.by.nick);
+                if (host != null) HostPack.write(info, host.id, host.code, host.rev);
                 info.put("file", mrpack.getName());
                 if (projectId != null) info.put("projectId", projectId);
                 if (cfMissing.size() > 0) info.set("missing", cfMissing);
@@ -768,6 +777,8 @@ public final class MrpackPacks implements ProgressObservable {
             }
             final int total = todo.size();
             final java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
+            // 25.12.2026 (тікет #669): один прибраний з CurseForge файл зривав усю збірку («IOException» у вікні «Друзі»)
+            final java.util.List<com.gummer.launcher.curseforge.CurseForge.FileInfo> gone = java.util.Collections.synchronizedList(new java.util.ArrayList<com.gummer.launcher.curseforge.CurseForge.FileInfo>());
             filesTotal = total;
             bytesTotal = size;
             filesDone.set(0);
@@ -789,6 +800,11 @@ public final class MrpackPacks implements ProgressObservable {
                         inFlight.add(path);
                         try {
                             data = fetch(com.gummer.launcher.curseforge.CurseForge.fileUrl(i.downloadUrl), active); // 24.11.2026: з повторами
+                        } catch (IOException e) {
+                            if (!com.gummer.launcher.curseforge.CurseForge.gone(e)) throw e;
+                            log.warning("CurseForge no longer has " + path + ": " + e.getMessage());
+                            gone.add(i);
+                            return null;
                         } finally {
                             inFlight.remove(path);
                         }
@@ -820,6 +836,12 @@ public final class MrpackPacks implements ProgressObservable {
             } finally {
                 pool.shutdownNow();
                 filesPhase = false;
+            }
+            for (com.gummer.launcher.curseforge.CurseForge.FileInfo i : gone) { // далі cfBlocked: Modrinth, «Завантаження», вікно
+                todo.remove(i);
+                com.gummer.launcher.curseforge.CurseForge.Blocked b = new com.gummer.launcher.curseforge.CurseForge.Blocked(i, safe(content, i.folder() + "/" + i.fileName));
+                b.gone = true;
+                blocked.add(b);
             }
         }
     }

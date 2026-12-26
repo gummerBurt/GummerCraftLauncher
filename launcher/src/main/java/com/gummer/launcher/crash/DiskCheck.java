@@ -134,11 +134,12 @@ public final class DiskCheck {
 
     /** Найбільша збірка для довідки. */
     static final class Big {
-        final String title;
+        final File dir;
+        String title;
         final long bytes;
 
-        Big(String title, long bytes) {
-            this.title = title;
+        Big(File dir, long bytes) {
+            this.dir = dir;
             this.bytes = bytes;
         }
     }
@@ -187,7 +188,7 @@ public final class DiskCheck {
 
         final List<Item> items = new ArrayList<Item>();
         final List<Big> bigs = new ArrayList<Big>();
-        new SwingWorker<Void, Void>() {
+        final SwingWorker<Void, Void> count = new SwingWorker<Void, Void>() {
             @Override
             protected Void doInBackground() {
                 collect(launcher, items, bigs);
@@ -196,6 +197,7 @@ public final class DiskCheck {
 
             @Override
             protected void done() {
+                if (isCancelled()) return;
                 list.remove(wait);
                 boolean any = false;
                 for (Item it : items) {
@@ -213,9 +215,17 @@ public final class DiskCheck {
                     list.add(new JLabel(sb.toString()));
                 }
                 clean.setEnabled(any);
-                dialog.pack();
+                if (dialog.isDisplayable()) dialog.pack(); // закрите вікно pack() створював наново (25.12.2026)
             }
-        }.execute();
+        };
+        // 25.12.2026: вікно закрили, а диск читався далі, і кожне нове відкриття додавало ще один підрахунок
+        dialog.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosed(java.awt.event.WindowEvent e) {
+                count.cancel(true);
+            }
+        });
+        count.execute();
 
         clean.addActionListener(e -> {
             long freed = 0;
@@ -264,6 +274,7 @@ public final class DiskCheck {
         List<Big> all = new ArrayList<Big>();
         if (inst != null) {
             for (File dir : inst) {
+                if (Thread.currentThread().isInterrupted()) return; // вікно закрито
                 if (!dir.isDirectory()) continue;
                 File game = new File(dir, "minecraft");
                 if (!game.isDirectory()) game = dir;
@@ -271,7 +282,7 @@ public final class DiskCheck {
                 oldFiles(new File(game, "crash-reports"), now, logs, false);
                 File[] top = game.listFiles((d, n) -> n.startsWith("hs_err_pid") && n.endsWith(".log"));
                 if (top != null) for (File f : top) addIfOld(f, now, logs);
-                all.add(new Big(titleOf(launcher, dir), size(dir)));
+                all.add(new Big(dir, size(dir)));
             }
         }
         oldFiles(new File(launcher.getBaseDir(), "logs"), now, logs, false);
@@ -280,6 +291,7 @@ public final class DiskCheck {
         Collections.sort(all, (a, b) -> Long.compare(b.bytes, a.bytes));
         for (Big b : all) {
             if (bigs.size() >= 5 || b.bytes < 200L * 1024 * 1024) break;
+            b.title = titleOf(launcher, b.dir); // лише для показаних: пошук назви перебирає всі збірки з диска
             bigs.add(b);
         }
     }
@@ -338,6 +350,7 @@ public final class DiskCheck {
             Files.walkFileTree(root.toPath(), new SimpleFileVisitor<Path>() {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                    if (Thread.currentThread().isInterrupted()) return FileVisitResult.TERMINATE; // вікно закрито
                     v.file(file, attrs);
                     return FileVisitResult.CONTINUE;
                 }

@@ -7,7 +7,7 @@ package com.gummer.launcher.dialog;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.manage.ModrinthBrowse;
-import net.miginfocom.swing.MigLayout;
+import com.gummer.launcher.swing.Mig;
 
 import javax.swing.*;
 import java.awt.*;
@@ -54,7 +54,7 @@ public final class ModVersionPicker {
         final JDialog d = new JDialog(owner, tr("manage.version.title", LookUi.plainText(modTitle)), Dialog.ModalityType.APPLICATION_MODAL);
         d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         LookTheme.Palette pal = LookTheme.palette();
-        JPanel p = new JPanel(new MigLayout("insets 18 20 16 20, wrap 1, fillx", "[0:0:,grow,fill]", "[][grow,fill][][]"));
+        JPanel p = new JPanel(Mig.of("insets 18 20 16 20, wrap 1, fillx", "[0:0:,grow,fill]", "[][grow,fill][][]"));
         p.add(LookUi.body(tr("manage.version.text", where), false), "gapbottom 8");
 
         // зверху часто бети (Sodium 0.9.4-beta.2 над 0.9.3): позначка і вибір одразу на найновішій стабільній, як ставить
@@ -123,7 +123,7 @@ public final class ModVersionPicker {
                 if (e.getClickCount() == 2 && list.getSelectedValue() != null) install.doClick();
             }
         });
-        JPanel buttons = new JPanel(new MigLayout("insets 0, gap 8", "[grow][][]", ""));
+        JPanel buttons = new JPanel(Mig.of("insets 0, gap 8", "[grow][][]", ""));
         buttons.setOpaque(false);
         buttons.add(new JLabel(), "growx");
         buttons.add(cancel, "h 32!");

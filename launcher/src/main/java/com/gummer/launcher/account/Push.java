@@ -4,6 +4,7 @@
 package com.gummer.launcher.account;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.gummer.launcher.manage.DescTranslate;
 import com.gummer.launcher.util.LauncherUa;
 import lombok.extern.java.Log;
 
@@ -36,6 +37,9 @@ import java.util.logging.Level;
  * <p>Підтримка (19.12.2026, гаммер: «не має лаунчер весь час моніторити такі речі, має бути обсервер»): заголовок
  * {@code X-GC-Support} з хешем контакту Chatwoot ({@link #setSupport}), підказка {@code support}, коли адміністрація
  * відповіла. Працює і без акаунта.</p>
+ *
+ * <p>Переклад (25.12.2026, гаммер: «нахуя їх постійно перепитувати? Про обсервер чув?»): заголовок {@code X-GC-Words},
+ * підказка {@code words} з відбитками щойно перекладених текстів; потрібне забирає {@link DescTranslate#arrived}.</p>
  */
 @Log
 public final class Push {
@@ -58,6 +62,7 @@ public final class Push {
     private static final List<Runnable> stateListeners = new CopyOnWriteArrayList<Runnable>();
     private static final List<Runnable> meListeners = new CopyOnWriteArrayList<Runnable>();
     private static final List<Runnable> supportListeners = new CopyOnWriteArrayList<Runnable>();
+    private static final List<Runnable> hostListeners = new CopyOnWriteArrayList<Runnable>();
 
     private Push() {
     }
@@ -131,6 +136,15 @@ public final class Push {
 
     public static void removeSupportListener(Runnable r) {
         supportListeners.remove(r);
+    }
+
+    /** 25.12.2026: нове в розмові з підтримкою ГК хоста (у потоці push). Приходить за акаунтом, тож лише з {@link #authed}. */
+    public static void addHostListener(Runnable r) {
+        hostListeners.add(r);
+    }
+
+    public static void removeHostListener(Runnable r) {
+        hostListeners.remove(r);
     }
 
     /** Зміна {@link #connected()} (у потоці push). */
@@ -214,6 +228,7 @@ public final class Push {
         c.setRequestProperty("Accept", "text/event-stream");
         c.setRequestProperty("Cache-Control", "no-cache");
         c.setRequestProperty("X-GC-Rich", "1"); // 22.12.2026: наліпки і картки в чаті як є, а не словами
+        c.setRequestProperty("X-GC-Words", "1");
         if (t != null) c.setRequestProperty("X-GC-Push", t);
         String sup = supportTopic;
         if (sup != null) c.setRequestProperty("X-GC-Support", sup);
@@ -249,6 +264,7 @@ public final class Push {
                 List<String> got = java.util.Arrays.asList((data == null ? "" : data).split(" "));
                 boolean me = got.contains("me"), sup = got.contains("support");
                 setConnected(true, me, sup);
+                DescTranslate.reconnected();
                 log.info("Push connected" + (me ? " as " + connectedNick : " (chat only)") + (sup ? ", with support" : ""));
                 break;
             case "chat":
@@ -266,6 +282,16 @@ public final class Push {
                 break;
             case "support":
                 fire(supportListeners);
+                break;
+            case "host": // 25.12.2026: розмова з підтримкою ГК хоста
+                fire(hostListeners);
+                break;
+            case "words": // 25.12.2026: готові переклади
+                JsonNode w = data == null ? null : parse(data);
+                if (w == null) break;
+                List<String> prints = new java.util.ArrayList<String>();
+                for (JsonNode p : w.path("p")) prints.add(p.asText());
+                DescTranslate.arrived(w.path("l").asText(), prints);
                 break;
             default:
                 break;

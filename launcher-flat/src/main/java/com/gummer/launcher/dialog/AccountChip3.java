@@ -1,9 +1,9 @@
 package com.gummer.launcher.dialog;
 
 import com.gummer.launcher.account.ServerAccount;
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.swing.SwingHelper;
-import net.miginfocom.swing.MigLayout;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -40,7 +40,7 @@ final class AccountChip3 extends JPanel {
 
     AccountChip3(Launcher launcher, Runnable onClick) {
         // редизайн 2: картка профілю в рейці, 232x56: голова 32, підпис і нік (стрілка «>» не влазила разом з підписом)
-        super(new MigLayout("insets 0 12 0 12, gap 12 0", "[][grow]", "[grow,center]"));
+        super(Mig.of("insets 0 12 0 12, gap 12 0", "[][grow]", "[grow,center]"));
         this.launcher = launcher;
         setOpaque(false);
         putClientProperty(com.gummer.launcher.look.UiPlace.WHOLE, Boolean.TRUE); // 18.12.2026: обводка редактора на всю плашку
@@ -51,7 +51,7 @@ final class AccountChip3 extends JPanel {
         caption.setFont(com.gummer.launcher.ui3.Ui.font(Font.PLAIN, Boolean.getBoolean("gummer.font.inter") ? 11f : 12f)); // на 11 px у Segoe UI губиться крапка «і»; Inter 11 як Segoe 12
         icon.setHorizontalAlignment(SwingConstants.CENTER);
         add(icon, "w 32!, h 32!");
-        JPanel lines = new JPanel(new MigLayout("insets 0, gap 0, wrap 1", "[grow,fill]", "[]0[]"));
+        JPanel lines = new JPanel(Mig.of("insets 0, gap 0, wrap 1", "[grow,fill]", "[]0[]"));
         lines.setOpaque(false);
         lines.add(caption);
         lines.add(text);

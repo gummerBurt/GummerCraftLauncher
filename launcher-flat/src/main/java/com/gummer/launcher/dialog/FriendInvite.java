@@ -12,6 +12,7 @@ import com.gummer.launcher.manage.ModrinthBrowse;
 import com.gummer.launcher.modrinth.MrpackExport;
 import com.gummer.launcher.modrinth.MrpackPacks;
 import com.google.common.util.concurrent.ListenableFuture;
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.concurrency.ObservableFuture;
 import com.skcraft.concurrency.ProgressObservable;
 import com.skcraft.launcher.Instance;
@@ -19,7 +20,6 @@ import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.dialog.ProgressDialog;
 import com.skcraft.launcher.util.SwingExecutor;
 import lombok.extern.java.Log;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -510,7 +510,7 @@ final class FriendInvite {
             try {
                 name = task.get();
             } catch (Exception e) {
-                showError(owner, e);
+                installError(owner, i.pack, e);
                 return;
             }
             if (name == null) return;
@@ -538,6 +538,91 @@ final class FriendInvite {
             // тексту «Готово! ... натисни «Приєднатись до друга»» вікно саме чекає світ друга і заходить
             FriendWait.afterInstall(owner, launcher, i, name, extra);
         }, SwingExecutor.INSTANCE);
+    }
+
+    /** 26.12.2026: збірка сервера ГК хоста: та сама перевірка файлу, що і в збірки від друга, і та сама згода на невідомі моди. */
+    static void installHost(final Window owner, final Launcher launcher, final com.gummer.launcher.manage.HostInvite.Info h, final Consumer<Instance> done) {
+        if (com.skcraft.launcher.dialog.ProgressDialog.refuseWhileBusy(owner)) return;
+        final HostTask look = new HostTask(launcher, h);
+        final String title = tr("hostGuest.title"), text = tr("hostGuest.installing", h.name);
+        run(owner, launcher, look, title, text, r -> {
+            if (r.blocked()) {
+                JOptionPane.showMessageDialog(owner, shown(panel(r.malware.isEmpty() ? tr("hostGuest.broken") : tr("hostGuest.malware", String.join("\n", r.malware)), null)),
+                        title, JOptionPane.ERROR_MESSAGE);
+                cleanup(look.dir);
+                return;
+            }
+            if (r.doubtful() && !trust(owner, r, title)) {
+                cleanup(look.dir);
+                return;
+            }
+            final MrpackPacks importer = new MrpackPacks();
+            importer.fromHost(h);
+            final ListenableFuture<String> task = launcher.getExecutor().submit(() -> importer.importFile(launcher, r.clean));
+            ObservableFuture<String> future = new ObservableFuture<String>(task, importer);
+            ProgressDialog.showProgress(owner, future, title, text);
+            future.addListener(() -> {
+                cleanup(look.dir);
+                String name;
+                try {
+                    name = task.get();
+                } catch (Exception e) {
+                    installError(owner, h.name, e);
+                    return;
+                }
+                if (name == null) return;
+                FriendJoin.rememberInvite(h.key(), name);
+                launcher.getConfig().setLastInstance(name);
+                Consumer<String> show = com.gummer.launcher.ui.UiHooks.showInstance;
+                if (show != null) show.accept(name);
+                whenListed(launcher, name, done);
+            }, SwingExecutor.INSTANCE);
+        });
+    }
+
+    private static final class HostTask implements Callable<FriendPackCheck.Report>, ProgressObservable {
+        private final com.gummer.launcher.manage.HostInvite.Info h;
+        final File dir;
+        private volatile String status = tr("friends.stepPrepare");
+
+        HostTask(Launcher launcher, com.gummer.launcher.manage.HostInvite.Info h) {
+            this.h = h;
+            this.dir = new File(launcher.getTemporaryDir(), "host-pack-" + System.currentTimeMillis());
+        }
+
+        @Override
+        public FriendPackCheck.Report call() throws Exception {
+            dir.mkdirs();
+            File file = new File(dir, "pack.mrpack");
+            boolean ok = false;
+            try {
+                com.gummer.launcher.manage.HostInvite.download(h.code, file, got -> status = tr("friends.stepDownload", mb(got), "?"));
+                status = tr("friends.stepCheck");
+                FriendPackCheck.Report r = FriendPackCheck.check(file, dir);
+                file.delete();
+                ok = true;
+                return r;
+            } finally {
+                if (!ok) cleanup(dir);
+            }
+        }
+
+        @Override
+        public double getProgress() {
+            return -1;
+        }
+
+        @Override
+        public String getStatus() {
+            return status;
+        }
+    }
+
+    /** Моди, яких немає на сайтах, або підозрілі: гравець вирішує, встановлювати чи ні. */
+    static boolean trust(Window owner, FriendPackCheck.Report r, String title) {
+        Object[] o = {tr("friends.packInstallAnyway"), tr("friends.cancel")};
+        return JOptionPane.showOptionDialog(owner, shown(panel(doubts(r, null), doubtful(r))), title, JOptionPane.DEFAULT_OPTION,
+                JOptionPane.WARNING_MESSAGE, null, o, o[1]) == 0;
     }
 
     /** Текст про моди, яким лаунчер не може довіряти: спершу підробки, далі невідомі та підозрілі. */
@@ -703,7 +788,7 @@ final class FriendInvite {
         return name == null ? null : find(all, name);
     }
 
-    private static Instance find(com.skcraft.launcher.InstanceList all, String name) {
+    static Instance find(com.skcraft.launcher.InstanceList all, String name) {
         for (int k = 0; k < all.size(); k++) {
             Instance in = all.get(k);
             if (name.equals(in.getName()) && in.isLocal()) return in;
@@ -751,6 +836,17 @@ final class FriendInvite {
         }, SwingExecutor.INSTANCE);
     }
 
+    /** 25.12.2026 (тікет #669): збірка не встановилась: вікно з причиною, а не «Щось пішло не так (IOException)». */
+    private static void installError(Window owner, String pack, Exception e) {
+        Throwable t = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
+        if (t instanceof CancellationException || t instanceof InterruptedException) return;
+        if (t instanceof com.gummer.launcher.account.ServerAccount.AccountException) {
+            showError(owner, e);
+            return;
+        }
+        com.skcraft.launcher.swing.SwingHelper.showErrorDialog(owner, tr("friends.packInstallFailed", pack), tr("friends.tab"), t);
+    }
+
     private static void showError(Window owner, Exception e) {
         Throwable t = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
         if (t instanceof CancellationException || t instanceof InterruptedException) return;
@@ -766,7 +862,7 @@ final class FriendInvite {
     }
 
     private static JPanel panel(String text, String list) {
-        JPanel p = new JPanel(new MigLayout("insets 0, wrap 1, fillx", "[440:440:,grow,fill]", ""));
+        JPanel p = new JPanel(Mig.of("insets 0, wrap 1, fillx", "[440:440:,grow,fill]", ""));
         JTextArea t = new JTextArea(text) {
             @Override
             public FontMetrics getFontMetrics(Font f) { // 23.12.2026: на 125% довгий рядок обрізався на пів літери

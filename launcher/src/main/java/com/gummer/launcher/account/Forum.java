@@ -264,6 +264,11 @@ public final class Forum {
         return FriendTransfer.bytes("chat_file", max, "token", l.token, "aid", aid, "t", thumb ? "1" : "0");
     }
 
+    /** 25.12.2026: картинка загального чату; чат читають і без акаунта, тож і токена не треба. Повідомлення сховали: немає і її. */
+    public static byte[] chatPic(String aid, boolean thumb, int max) throws IOException {
+        return FriendTransfer.bytes("chat_pic", max, "aid", aid, "t", thumb ? "1" : "0");
+    }
+
     public static byte[] file(String aid, boolean thumb, int max) throws IOException {
         return FriendTransfer.bytes("forum_file", max, "aid", aid, "t", thumb ? "1" : "0");
     }

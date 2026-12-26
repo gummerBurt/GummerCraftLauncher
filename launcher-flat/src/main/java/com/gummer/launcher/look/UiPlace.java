@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.look;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.prefs.UiLayout;
 import net.miginfocom.swing.MigLayout;
@@ -422,6 +423,17 @@ public final class UiPlace {
             ig.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             ig.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             ig.scale(k, k);
+            // 25.12.2026: лише те, що потрапить у ділянку: заради сніжинки чи напису кнопка малювалась уся
+            Rectangle clip = g2.getClipBounds();
+            if (clip != null) {
+                try {
+                    Rectangle need = turn(s, b, st).createInverse().createTransformedShape(clip).getBounds();
+                    need.grow(3, 3);
+                    ig.clipRect(need.x - b.x, need.y - b.y, need.width, need.height);
+                } catch (java.awt.geom.NoninvertibleTransformException e) {
+                    // розмір 0 не буває (STYLE_MIN): тоді вся
+                }
+            }
             paintPlain(s.block, ig);
         } finally {
             ig.dispose();
@@ -945,7 +957,7 @@ public final class UiPlace {
         if (r == null || root == null) return;
         r = new Rectangle(r.x - 4, r.y - 4, r.width + 8, r.height + 8);
         JLayeredPane lp = root.getLayeredPane();
-        Rectangle q = SwingUtilities.convertRectangle(stack, r, lp);
+        Rectangle q = Within.rect(stack, r, lp);
         for (Component c : lp.getComponents()) {
             if (c == root.getContentPane() || !c.isVisible() || c.getWidth() >= lp.getWidth() || c.getY() > q.y || c.getY() + c.getHeight() < q.y + q.height) continue;
             if (c.getX() <= q.x + q.width && c.getX() + c.getWidth() >= q.x + q.width) q.width = c.getX() - q.x;
@@ -1653,18 +1665,18 @@ public final class UiPlace {
     /** Де видно блок (без прозорих полів) у координатах stack; null, якщо його не видно. */
     private Rectangle used(Slot s) {
         if (!s.block.isVisible() || s.block.getParent() == null || !s.block.getParent().isVisible()) return null;
-        Rectangle b = SwingUtilities.convertRectangle(s.block.getParent(), s.block.getBounds(), stack);
+        Rectangle b = Within.rect(s.block.getParent(), s.block.getBounds(), stack);
         return used(s, b);
     }
 
     /** 16.12.2026 ~19:30: де підпис кнопки у координатах stack (з поворотом і розміром), або null. */
     /** Що з координат кнопки f (блоку s) видно в координатах stack: з поворотом і розміром (16.12.2026 ~19:35). */
     private Shape faceToStack(Slot s, JComponent f, Shape sh) {
-        Point o = SwingUtilities.convertPoint(f, 0, 0, stack);
+        Point o = Within.point(f, 0, 0, stack);
         Shape r = AffineTransform.getTranslateInstance(o.x, o.y).createTransformedShape(sh);
         UiLayout.Style st = styleOf(s);
         if (st == null) return r;
-        Rectangle b = SwingUtilities.convertRectangle(s.block.getParent(), s.block.getBounds(), stack);
+        Rectangle b = Within.rect(s.block.getParent(), s.block.getBounds(), stack);
         return turn(s, b, st).createTransformedShape(r);
     }
 
@@ -1677,7 +1689,7 @@ public final class UiPlace {
         r.grow(2, 2);
         UiLayout.Style st = styleOf(s);
         if (st == null) return r;
-        Rectangle b = SwingUtilities.convertRectangle(s.block.getParent(), s.block.getBounds(), stack);
+        Rectangle b = Within.rect(s.block.getParent(), s.block.getBounds(), stack);
         return turn(s, b, st).createTransformedShape(r).getBounds();
     }
 
@@ -2051,7 +2063,7 @@ public final class UiPlace {
 
     /** Шар редактора: рамки, перетягування, панель з кнопками. */
     private final class EditLayer extends JComponent {
-        private final JPanel bar = new JPanel(new MigLayout("insets 14 18 14 18, gap 8, wrap 1, fillx", "[grow,fill]", "")) {
+        private final JPanel bar = new JPanel(Mig.of("insets 14 18 14 18, gap 8, wrap 1, fillx", "[grow,fill]", "")) {
             @Override
             protected void paintComponent(Graphics g) {
                 EditorKit.paintPanel(g, getWidth(), getHeight(), 22); // 18.12.2026: дитячий вигляд, зелена рамка
@@ -2084,7 +2096,7 @@ public final class UiPlace {
             hint.setOpaque(false);
             hint.setForeground(new Color(0xC8CDD6));
             hint.setFont(Fonts.derive(title.getFont(), Font.PLAIN, 13f));
-            JPanel buttons = new JPanel(new MigLayout("insets 0, gap 8", "[]8:push[]8[]", "[]")); // 16.12.2026: «Повернути» і «Скасувати» злипались
+            JPanel buttons = new JPanel(Mig.of("insets 0, gap 8", "[]8:push[]8[]", "[]")); // 16.12.2026: «Повернути» і «Скасувати» злипались
             buttons.setOpaque(false);
             LookUi.primary(save);
             buttons.add(reset);
@@ -2095,7 +2107,7 @@ public final class UiPlace {
             cancel.addActionListener(e -> finish(false));
             reset.addActionListener(e -> UiPlace.this.reset());
             // 16.12.2026 (гаммер: «щоб з цього вийшов цілий конструктор»): свої картинки, фон, логотип та іконка збірки
-            JPanel tools = new JPanel(new MigLayout("insets 0, gap 6, wrap 2, fillx", "[grow,fill,sg t][grow,fill,sg t]", "[]"));
+            JPanel tools = new JPanel(Mig.of("insets 0, gap 6, wrap 2, fillx", "[grow,fill,sg t][grow,fill,sg t]", "[]"));
             tools.setOpaque(false);
             for (JButton b : new JButton[]{addPic, bgBtn, logoBtn, iconBtn}) {
                 LookUi.secondary(b);
@@ -2501,7 +2513,7 @@ public final class UiPlace {
 
         // перший показ: 0 «клікни кнопку», 1 «тягни і змінюй», 2 «збережи»; -1 нема
         private int tour = -1;
-        private final JPanel tourBox = new JPanel(new MigLayout("insets 10 12 10 12, gap 6, wrap 1", "[grow,fill]", "")) {
+        private final JPanel tourBox = new JPanel(Mig.of("insets 10 12 10 12, gap 6, wrap 1", "[grow,fill]", "")) {
             @Override
             protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
@@ -2525,10 +2537,10 @@ public final class UiPlace {
          */
         private void buildBar() {
             bar.removeAll();
-            bar.setLayout(new MigLayout("insets 10 14 10 14, gap 6, wrap 1, fillx", "[grow,fill]", ""));
-            JPanel head = new JPanel(new MigLayout("insets 0, gap 8", "[][pref!]12[]16:push[]8[]8[]", "[]"));
+            bar.setLayout(Mig.of("insets 10 14 10 14, gap 6, wrap 1, fillx", "[grow,fill]", ""));
+            JPanel head = new JPanel(Mig.of("insets 0, gap 8", "[][pref!]12[]16:push[]8[]8[]", "[]"));
             head.setOpaque(false);
-            JPanel row = new JPanel(new MigLayout("insets 0, gap 4", "[][]14[][][][][]14:push[]", "[]"));
+            JPanel row = new JPanel(Mig.of("insets 0, gap 4", "[][]14[][][][][]14:push[]", "[]"));
             row.setOpaque(false);
             for (JButton b : new JButton[]{undoB, redoB, addB, themeB, presetB, chromeB, shareB, helpB, modeB}) {
                 LookUi.secondary(b);
@@ -2606,7 +2618,7 @@ public final class UiPlace {
             tourBox.setOpaque(false);
             tourText.setForeground(new Color(0x1B1B1B));
             tourText.setFont(Fonts.derive(tourText.getFont(), Font.BOLD, 14f));
-            JPanel tb = new JPanel(new MigLayout("insets 0, gap 6", "push[][]", "[]"));
+            JPanel tb = new JPanel(Mig.of("insets 0, gap 6", "push[][]", "[]"));
             tb.setOpaque(false);
             for (JButton b : new JButton[]{tourSkip, tourNext}) {
                 b.setFocusable(false);

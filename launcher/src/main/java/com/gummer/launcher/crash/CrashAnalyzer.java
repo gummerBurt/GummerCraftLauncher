@@ -173,6 +173,8 @@ public final class CrashAnalyzer {
         public boolean memoryFull;
         /** 07.12.2026 (тікет #294): accessDenied, а «Контрольований доступ до папок» вимкнено. */
         public boolean cfaOff;
+        /** 26.12.2026 (тікети #666, #684): accessDenied, а файл тримає ще одна копія цієї збірки. */
+        public boolean otherCopy;
         /**
          * 06.12.2026 (тікети #260, #262, #263): driver, а в Java-кадрах hs_err код шейдерів (Iris, Oculus, OptiFine Shaders):
          * драйвер упав, коли шейдерпак збирав свої програми.
@@ -285,6 +287,19 @@ public final class CrashAnalyzer {
                     + "|FileNotFoundException: ([^\\r\\n]+?) \\((?:Access is denied|Відмовлено в доступі|Отказано в доступе)\\)",
             Pattern.MULTILINE);
 
+    /**
+     * 26.12.2026 (тікет #689): 0x80000100, код Wine «викликано функцію Windows, якої у Wine немає» (EXCEPTION_WINE_STUB).
+     * На справжній Windows його не буває.
+     */
+    static final int WINE_STUB = 0x80000100;
+
+    /** 26.12.2026 (тікет #688): Rust не отримав від системи оперативної пам'яті і зупинив гру. */
+    private static final Pattern RUST_NO_MEMORY = Pattern.compile("memory allocation of \\d+ bytes failed");
+
+    static boolean horizonMemory(String console) {
+        return console != null && RUST_NO_MEMORY.matcher(console).find();
+    }
+
     private CrashAnalyzer() {
     }
 
@@ -314,7 +329,11 @@ public final class CrashAnalyzer {
             if (refused != null) return refused;
             Diagnosis data = horizonModData(console, report, com.gummer.launcher.horizon.HorizonMods.installed(instance.getContentDir()));
             if (data != null) return data;
+            if (exitCode == WINE_STUB) return new Diagnosis("horizonWine", Action.NONE, null, report != null && report.isFile() ? report : null);
+            if (horizonMemory(console)) return new Diagnosis("horizonMemory", Action.NONE, null, report != null && report.isFile() ? report : null);
             if (horizonGlHang(console) || horizonGlCrash(console, report) || horizonGlDriver(console, exitCode)) return new Diagnosis("horizonGl", Action.NONE, null, report != null && report.isFile() ? report : null);
+            boolean vram = console != null && console.contains("Horizon: video memory is full"); // 20.12.2026 (тікет #556, 4 ГБ)
+            if (horizonDeviceLost(console)) return new Diagnosis(vram ? "horizonVram" : "horizonLost", vram ? Action.NONE : Action.DRIVERS, null, report != null && report.isFile() ? report : null);
             if (horizonNoAnswer(console)) return new Diagnosis("horizonDriver", Action.DRIVERS, null, report != null && report.isFile() ? report : null);
             // 15.12.2026 (тікет #436): не виліт, а зависання (після переходу на весь екран), Windows закрила вікно
             if (exitCode == KILLED_HUNG && report == null) return new Diagnosis("horizonHang", Action.NONE, null, null);
@@ -391,6 +410,9 @@ public final class CrashAnalyzer {
         // 15.12.2026 (тікет #418): мод для новішої гри у збірці 1.12.2
         Diagnosis newMixin = mixinJavaLevel(instance, t, source);
         if (newMixin != null) return withRecent(instance, newMixin);
+        // 25.12.2026 (тікет #680): мод назвав файл міксинів, якого в ньому немає
+        Diagnosis lostMixin = mixinConfigLost(instance, t, source);
+        if (lostMixin != null) return withRecent(instance, lostMixin);
         // 15.12.2026 (тікет #442): мод 1.12.2 хоче Mixin, а MixinBooter немає чи його вимкнено
         Diagnosis noMixin = mixinTweakerMissing(instance, t, source);
         if (noMixin != null) return noMixin;
@@ -407,6 +429,8 @@ public final class CrashAnalyzer {
         if (lacks != null) return lacks;
         Diagnosis badName = badFileName(instance, crashText, source);
         if (badName != null) return badName;
+        Diagnosis cycle = FeatureCycle.find(instance, crashText, source);
+        if (cycle != null) return cycle;
         Diagnosis glMod = glCallMod(instance, t, source);
         if (glMod != null) return withRecent(instance, glMod);
         Diagnosis d = match(t, source, crashText);
@@ -478,7 +502,7 @@ public final class CrashAnalyzer {
         if (blank != null) return blank;
         if (d != null && "worldDataMissing".equals(d.key)) return withDataMod(instance, d);
         if (d != null && "moduleMissing".equals(d.key)) return withModuleOwner(instance, d);
-        boolean accessViolation = exitCode == -1073741819 || exitCode == -1073740791;
+        boolean accessViolation = nativeCrash(exitCode);
         if ((d != null && "driver".equals(d.key)) || (d == null && accessViolation)) {
             Diagnosis early = earlyWindow(instance, t, source);
             if (early != null) return early;
@@ -524,6 +548,15 @@ public final class CrashAnalyzer {
         Diagnosis noStart = noStart(instance, crash, hsErr, latest.isFile() && latest.lastModified() >= startedAt - 5000, console);
         if (noStart != null) return noStart;
         return withRecent(instance, new Diagnosis("unknown", Action.NONE, null, source));
+    }
+
+    /**
+     * Windows закрила гру через збій у нативному коді: 0xC0000005 (доступ до пам'яті), 0xC0000409 (зіпсований стек) і,
+     * з 25.12.2026 (тікет #672, RX 580, NeoForge 1.21.1), 0xC000041D: такий самий збій, але під час обробки події вікна
+     * (там через 4 с після повернення у гру). Звіту і hs_err тоді немає, і гравець бачив «Причину визначити не вдалось».
+     */
+    static boolean nativeCrash(int exitCode) {
+        return exitCode == -1073741819 || exitCode == -1073740791 || exitCode == -1073740771;
     }
 
     static final int DLL_INIT_FAILED = 1114;
@@ -685,7 +718,7 @@ public final class CrashAnalyzer {
      * після «Stopping!» теж. Це звичайний вихід: раніше гравець після кожної гри бачив «Проблема з драйвером відеокарти».
      */
     public static boolean diedAfterQuit(Instance instance, long startedAt, String console, int exitCode) {
-        if (exitCode != -1073741819 && exitCode != -1073740791) return false;
+        if (!nativeCrash(exitCode)) return false;
         File dir = instance.getContentDir();
         if (newestCrash(dir, startedAt, false) != null || newestCrash(dir, startedAt, true) != null
                 || newest(dir, "hs_err_pid", ".log", startedAt) != null) return false;
@@ -2777,9 +2810,10 @@ public final class CrashAnalyzer {
     /**
      * 23.12.2026 (тікет #616, Intel HD Graphics, драйвер 9.17.10.4459): Horizon перейшов на OpenGL, і драйвер упав
      * (0xC0000005) без звіту, на «creating the pipelines». Причина та сама: відеокарта без Vulkan і DirectX 12.
+     * 25.12.2026 (тікет #661, GeForce 710M, драйвер 376.54): те саме через 12 хвилин гри з кодом 0xC0000409.
      */
     static boolean horizonGlDriver(String console, int exitCode) {
-        return exitCode == -1073741819 && console != null && console.contains("Horizon renderer: trying OpenGL")
+        return (exitCode == -1073741819 || exitCode == -1073740791) && console != null && console.contains("Horizon renderer: trying OpenGL")
                 && console.contains("(Gl, ");
     }
 
@@ -2789,6 +2823,17 @@ public final class CrashAnalyzer {
      */
     static boolean horizonNoAnswer(String console) {
         return console != null && console.contains("Horizon could not get a graphics device") && console.contains("graphics driver stopped answering");
+    }
+
+    /**
+     * 25.12.2026 (тікет #668, RX 5700, драйвер AMD 26.10.1): посеред гри драйвер скинув відеокарту («driver implementation
+     * is at fault»), Horizon почав створювати рендерер заново і закрився з 0xC000041D. Якщо після скидання гра малювала
+     * далі, то закрилась вона з іншої причини.
+     */
+    static boolean horizonDeviceLost(String console) {
+        if (console == null) return false;
+        int lost = console.lastIndexOf("Horizon renderer: the graphics device was lost");
+        return lost >= 0 && !console.substring(lost).contains("Horizon: first frame after");
     }
 
     private static final Pattern PAYLOAD_REFUSED = Pattern.compile("Payload ([a-z0-9_.\\-]+):\\S+ may not be sent to the client!");
@@ -2905,6 +2950,32 @@ public final class CrashAnalyzer {
             if (tag == null) tag = fileGameTag(mod.file.getName());
             d.modFor = tag != null ? tag : mcTag(mi.version);
             return d;
+        }
+        return null;
+    }
+
+    private static final Pattern MIXIN_LOST = Pattern.compile("The specified resource '([^'\\r\\n]+\\.json)' was invalid or could not be read");
+
+    /**
+     * 25.12.2026 (тікет #680, Better Shulkers 2.0.0 для Forge 26.1): «Error initialising mixin config
+     * bettershulkers.mixins.vanilla.json», причина «The specified resource ... was invalid or could not be read». Файл мода
+     * цілий, але його MANIFEST (MixinConfigs) називає файл, якого автор туди не поклав. Повторне встановлення не допоможе.
+     */
+    static Diagnosis mixinConfigLost(Instance instance, String t, File source) {
+        if (t == null) return null;
+        Matcher m = MIXIN_LOST.matcher(t);
+        if (!m.find() || !t.contains("Error initialising mixin config")) return null;
+        String config = m.group(1);
+        for (com.gummer.launcher.manage.InstanceMods.Mod mod : com.gummer.launcher.manage.InstanceMods.list(instance)) {
+            if (!mod.enabled) continue;
+            try (java.util.jar.JarFile jar = new java.util.jar.JarFile(mod.file, false)) {
+                java.util.jar.Manifest mf = jar.getManifest();
+                String asks = mf == null ? null : mf.getMainAttributes().getValue("MixinConfigs");
+                if (asks == null || !java.util.Arrays.asList(asks.trim().split("\\s*,\\s*")).contains(config) || jar.getEntry(config) != null) continue;
+            } catch (IOException | RuntimeException e) {
+                continue;
+            }
+            return new Diagnosis("modFileLost", Action.DISABLE_MOD, com.gummer.launcher.manage.ModInfo.of(mod.file).name, source, mod.file);
         }
         return null;
     }
@@ -3268,7 +3339,34 @@ public final class CrashAnalyzer {
      * тут фоновий потік), тож кнопка «Відкрити захист Windows» і порада вимкнути його гравцю нічим не допоможуть. Файл тримав
      * антивірус чи, з текою в OneDrive, синхронізація OneDrive: тоді кнопка «Перенести гру». Стан невідомий: як раніше.
      */
+    /** 25.12.2026 (тікети #666, #667): недописаний jar, який Fabric готує перед грою: його тримає ще одна запущена копія цієї ж збірки. */
+    static boolean heldByOtherCopy(String path) {
+        if (path == null) return false;
+        String p = path.replace('\\', '/');
+        // 26.12.2026 (тікет #684): Sable розпаковує свою бібліотеку в теку гри, а її тримає перша копія гри
+        return p.matches("(?s).*/[.]fabric/(?:remappedJars|processedMods)/.*[.]tmp") || p.matches("(?s).*/[.]sable/natives/[^/]+[.]dll");
+    }
+
+    /** 26.12.2026 (тікет #684): збірки, другу копію яких гравець запустив, погодившись на це (ставить LaunchSupervisor). */
+    private static final java.util.Set<String> SECOND_COPY = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Цей запуск збірки йде поруч з іншою її копією ({@code true}) чи сам ({@code false}). */
+    public static void secondCopy(String instanceName, boolean second) {
+        if (second) SECOND_COPY.add(instanceName);
+        else SECOND_COPY.remove(instanceName);
+    }
+
+    /** Файл зайняла інша копія гри: порада про неї, а не про захист Windows. Інакше null. */
+    static Diagnosis otherCopy(Instance instance, Diagnosis d) {
+        if (!heldByOtherCopy(d.detail) && (instance == null || !SECOND_COPY.contains(instance.getName()))) return null;
+        Diagnosis o = new Diagnosis(d.key, Action.NONE, d.detail, d.source);
+        o.otherCopy = true;
+        return o;
+    }
+
     private static Diagnosis withProtection(Instance instance, Diagnosis d) {
+        Diagnosis copy = otherCopy(instance, d);
+        if (copy != null) return copy;
         String sec;
         try {
             sec = com.gummer.launcher.util.WindowsSecurityInfo.lines();
@@ -3404,6 +3502,22 @@ public final class CrashAnalyzer {
                 String dep = d.detail.substring(arrow + 3).trim();
                 int sp = dep.indexOf(' ');
                 out.depId = sp > 0 ? dep.substring(0, sp) : dep;
+                // 25.12.2026 (тікети #651, #675): MixinExtras у збірці є, але його ховає новіша копія в іншому моді (e4mc
+                // від «Гри з другом»): «Докачати mixinextras» нічого не дасть, потрібна старша версія того мода
+                if ("missingDep".equals(d.key) && "mixinextras".equalsIgnoreCase(out.depId)) {
+                    com.gummer.launcher.manage.HiddenMixinExtras.Found hid = com.gummer.launcher.manage.HiddenMixinExtras.find(instance);
+                    if (hid != null) {
+                        java.io.File h = hid.hiders.get(0);
+                        String by = com.gummer.launcher.manage.HiddenMixinExtras.nameOf(h);
+                        Diagnosis fix = new Diagnosis("modHidesLib", Action.FIX_OTHER_MOD, by + " → " + name, d.source, h, by);
+                        fix.depId = out.depId;
+                        fix.depFile = h;
+                        fix.depName = by;
+                        fix.depVersion = com.gummer.launcher.manage.ModInfo.of(h).version;
+                        fix.depNeed = name;
+                        return fix;
+                    }
+                }
                 if ("depTooOld".equals(d.key)) out.depFile = providerOf(instance, out.depId);
                 if ("depTooNew".equals(d.key)) {
                     // кнопки «Встановити попередню версію» залежності і «Вимкнути» мод, якому вона не підходить

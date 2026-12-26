@@ -118,8 +118,57 @@ public class Runner implements Callable<Process>, ProgressObservable {
         stepAt = now;
     }
 
+    /**
+     * 25.12.2026 (тікети #666, #667): гравець скасував запуск, а крок «Відеокарта» проковтнув переривання потоку, і гра
+     * стартувала у фоні без нагляду лаунчера. Наступний запуск упав на файлі, який вона тримала (AccessDeniedException у
+     * .fabric/remappedJars). Тому скасування ще й прапорцем, який не проковтне жоден крок, а гру, що встигла стартувати,
+     * закриває.
+     */
+    static final class Cancel {
+        private boolean cancelled;
+        private Process started;
+
+        synchronized void cancel() {
+            cancelled = true;
+            if (started != null) {
+                log.info("The launch was cancelled, closing the game that has just started");
+                started.destroyForcibly();
+            }
+        }
+
+        synchronized void check() throws InterruptedException {
+            if (cancelled) throw new InterruptedException("Launch cancelled");
+        }
+
+        /** Процес гри щойно стартував: якщо запуск уже скасовано, закрити його. */
+        synchronized Process keep(Process p) throws InterruptedException {
+            started = p;
+            if (cancelled) {
+                cancel();
+                throw new InterruptedException("Launch cancelled");
+            }
+            return p;
+        }
+    }
+
+    private final Cancel cancel = new Cancel();
+
+    /** Гравець скасував запуск: гра не має стартувати. */
+    public void cancel() {
+        cancel.cancel();
+    }
+
+    private void checkCancelled() throws InterruptedException {
+        cancel.check();
+        checkInterrupted();
+    }
+
     @Override
     public Process call() throws Exception {
+        return cancel.keep(prepareAndStart());
+    }
+
+    private Process prepareAndStart() throws Exception {
         stepsFrom = stepAt = System.nanoTime();
         if (!instance.isInstalled()) {
             throw new LauncherException("Update required", SharedLocale.tr("runner.updateRequired"));
@@ -149,6 +198,7 @@ public class Runner implements Callable<Process>, ProgressObservable {
         // 25.12.2026 (Leonid22): CodeChickenLib 1.7.10 пише кожен змінений клас на диск, і антивірус на цьому кладе гру
         com.gummer.launcher.manage.ChickenDump.beforeLaunch(instance);
         step("prefs and mods");
+        checkCancelled();
         if (!trial) {
             // 17.11.2026: мод вимагає новішу версію іншого мода, ніж стоїть (The Pixelmon Modpack 9.1.13 кладе byg 1.1.6, а
             // Pixelmon вимагає 1.3.4+): поставити потрібну з Modrinth до запуску, інакше гра стає на «only supports ... or above»
@@ -199,6 +249,7 @@ public class Runner implements Callable<Process>, ProgressObservable {
         }
 
         step("assets");
+        checkCancelled();
         progress = new DefaultProgress(0.9, SharedLocale.tr("runner.collectingArgs"));
         builder.setMainClass(versionManifest.getMainClass());
 
@@ -240,8 +291,8 @@ public class Runner implements Callable<Process>, ProgressObservable {
         String launching = builder.toString();
         String token = session.getAccessToken();
         if (token != null && token.length() > 3) launching = launching.replace(token, "<hidden>");
+        checkCancelled();
         Runner.log.info("Launching: " + launching);
-        checkInterrupted();
 
         progress = new DefaultProgress(1, SharedLocale.tr("runner.startingJava"));
 
@@ -281,7 +332,7 @@ public class Runner implements Callable<Process>, ProgressObservable {
         String mods = com.gummer.launcher.horizon.HorizonMods.beforeLaunch(launcher.getBaseDir(), instance.getContentDir(),
                 com.gummer.launcher.horizon.Horizon.minecraft(launcher));
         if (mods != null) log.info("Horizon mods before launch: " + mods);
-        checkInterrupted();
+        checkCancelled();
         return com.gummer.launcher.horizon.Horizon.start(launcher, instance, session, versionManifest, javaHome, p -> progress = p);
     }
 
@@ -773,7 +824,7 @@ public class Runner implements Callable<Process>, ProgressObservable {
      * is_quick_play_multiplayer); старіші розуміють --server і --port. Ручне налаштування сервера в config
      * (addServerArgs) має перевагу.
      */
-    private void addQuickJoin() {
+    private void addQuickJoin() throws LauncherException {
         // 17.11.2026 (власник: «Продовжити останній світ» через --quickPlaySingleplayer): гравець вибрав світ, гра
         // одразу відкриває його (1.20+, ознака is_quick_play_singleplayer у JSON версії). Разовий запит: наступний
         // звичайний «Запуск» відкриває меню
@@ -791,6 +842,12 @@ public class Runner implements Callable<Process>, ProgressObservable {
         String address = com.gummer.launcher.account.FriendJoin.take(instance);
         if (address != null) {
             log.info("Joining a friend's world at " + address);
+            // 26.12.2026 (тікет #620): гра довго вантажилась і лише тоді казала «Unknown server»
+            if (com.gummer.launcher.server.ServerPing.relayLost(address)) {
+                log.info("The relay does not know " + address + " any more, not starting the game");
+                throw new LauncherException("Friend's world at " + address + " is gone", SharedLocale.tr("friends.worldGone"));
+            }
+            com.gummer.launcher.manage.HostInvite.enter(instance, session.getName()); // 26.12.2026: сервер ГК хоста за запрошенням
         } else {
             address = instance.getServerAddress();
             if (address == null || address.trim().isEmpty() || instance.isBuiltIn() || config.isServerEnabled()

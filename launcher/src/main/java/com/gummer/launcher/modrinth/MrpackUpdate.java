@@ -119,6 +119,8 @@ public final class MrpackUpdate implements ProgressObservable {
         final List<String> urls = new ArrayList<String>();
         /** 09.12.2026: файл CurseForge (адреси лише з CDN CurseForge; без адреси: заборонений автором для лаунчерів). */
         com.gummer.launcher.curseforge.CurseForge.FileInfo cf;
+        /** 26.12.2026: мод збірки сервера, потрібний лише гравцям ({@link HostPack}). */
+        boolean client;
     }
 
     /** Що зміниться (рахується до будь-яких змін на диску). */
@@ -130,6 +132,8 @@ public final class MrpackUpdate implements ProgressObservable {
         public String changelog;
         /** 21.12.2026: моди нової версії, яких немає ні на Modrinth, ні на CurseForge (збірка зі «Спільноти»), без них. */
         public final List<String> skipped = new ArrayList<String>();
+        /** 26.12.2026: збірка сервера ГК хоста: моди, яких немає на сайтах, гравець має побачити до встановлення. */
+        public com.gummer.launcher.account.FriendPackCheck.Report report;
         File packFile;
         JsonNode index;
         final Map<String, Entry> entries = new LinkedHashMap<String, Entry>();
@@ -172,7 +176,7 @@ public final class MrpackUpdate implements ProgressObservable {
     public static boolean canUpdate(Instance instance) {
         if (instance == null || !instance.isMrpack() || !instance.isLocal()) return false;
         JsonNode info = MrpackPacks.info(instance);
-        if (HubPack.is(info)) return info.hasNonNull("mc");
+        if (HubPack.is(info) || HostPack.is(info)) return info.hasNonNull("mc");
         if (info == null || info.path("projectId").asText(null) == null || info.path("mc").asText(null) == null) return false;
         return !isCurse(info) || com.gummer.launcher.curseforge.CurseBrowse.isCurseId(info.path("projectId").asText(""));
     }
@@ -235,8 +239,8 @@ public final class MrpackUpdate implements ProgressObservable {
         if (cached != null) return cached;
         JsonNode info = MrpackPacks.info(instance);
         if (info == null) return null;
-        if (HubPack.is(info)) {
-            Check h = HubPack.check(info);
+        if (HubPack.is(info) || HostPack.is(info)) {
+            Check h = HubPack.is(info) ? HubPack.check(info) : HostPack.check(info);
             CHECKS.put(instance.getDir().getAbsolutePath(), new Object[]{System.currentTimeMillis(), h});
             return h;
         }
@@ -291,6 +295,7 @@ public final class MrpackUpdate implements ProgressObservable {
         JsonNode info = MrpackPacks.info(instance);
         if (info == null) return null;
         if (HubPack.is(info)) return HubPack.changelog(info);
+        if (HostPack.is(info)) return null;
         String project = info.path("projectId").asText(null);
         String mc = info.path("mc").asText("");
         String loader = info.path("loader").asText("");
@@ -379,6 +384,9 @@ public final class MrpackUpdate implements ProgressObservable {
                 launcher.getTemporaryDir().mkdirs();
                 plan.packFile = HubPack.download(info, target, launcher.getTemporaryDir(), plan.skipped,
                         got -> progress = size > 0 && got < size ? (double) got / size : -1);
+            } else if (HostPack.is(info)) {
+                downloading = false;
+                plan.packFile = HostPack.download(info, launcher.getTemporaryDir(), plan);
             } else {
                 plan.packFile = isCurse(info) ? downloadCurse(target, info.path("name").asText("CurseForge"))
                         : ModrinthBrowse.downloadPackFile(launcher, target, download);
@@ -407,12 +415,14 @@ public final class MrpackUpdate implements ProgressObservable {
             } else {
                 Map<String, String[]> base = readBase(info);
                 planChanges(plan, base, content);
+                if (HostPack.is(info)) HostPack.adjust(plan, content);
                 try {
                     plan.changelog = changelog(instance, target);
                 } catch (IOException e) {
                     plan.changelog = null; // без списку змін оновлення однаково можливе
                 }
             }
+            if (HostPack.is(info)) HostPack.onlyNew(plan, writes(plan));
             ok = true;
             return plan;
         } finally {
@@ -517,9 +527,14 @@ public final class MrpackUpdate implements ProgressObservable {
     private void readOurCurse(ZipFile zip, Map<String, Entry> out) throws Exception {
         ZipEntry e = zip.getEntry(MrpackExport.CF_FILE);
         if (e == null) return;
+        JsonNode list;
         try (InputStream in = zip.getInputStream(e)) {
-            addCurse(HubPack.curseIds(MAPPER.readTree(in)), out);
+            list = MAPPER.readTree(in);
         }
+        addCurse(HubPack.curseIds(list), out);
+        Set<Integer> client = new HashSet<Integer>();
+        for (JsonNode f : list.path("files")) if (f.path("client").asBoolean()) client.add(f.path("fileID").asInt());
+        if (!client.isEmpty()) for (Entry x : out.values()) if (x.cf != null && client.contains(x.cf.id)) x.client = true;
     }
 
     private void addCurse(List<Integer> ids, Map<String, Entry> out) throws Exception {
@@ -557,6 +572,7 @@ public final class MrpackUpdate implements ProgressObservable {
             e.sha1 = f.path("hashes").path("sha1").asText("");
             e.sha512 = f.path("hashes").path("sha512").asText(null);
             e.project = MrpackPacks.projectOf(f);
+            e.client = "unsupported".equals(f.path("env").path("server").asText(""));
             for (JsonNode u : f.path("downloads")) e.urls.add(u.asText());
             out.put(e.path, e);
         }
@@ -569,6 +585,7 @@ public final class MrpackUpdate implements ProgressObservable {
                 e.path = z.getName().substring(prefix.length());
                 if (e.path.isEmpty()) continue;
                 e.zipName = z.getName();
+                e.client = prefix.startsWith("client");
                 try (InputStream in = zip.getInputStream(z)) {
                     e.sha1 = sha1(in);
                 }
@@ -636,6 +653,7 @@ public final class MrpackUpdate implements ProgressObservable {
         MrpackUpdate u = new MrpackUpdate(l, instance);
         l.getTemporaryDir().mkdirs();
         File pack = HubPack.is(info) ? HubPack.download(info, c.current, l.getTemporaryDir(), new ArrayList<String>(), got -> { })
+                : HostPack.is(info) ? HostPack.download(info, l.getTemporaryDir(), new Plan())
                 : isCurse(info) ? u.downloadCurse(c.current, info.path("name").asText("CurseForge"))
                 : ModrinthBrowse.downloadPackFile(l, c.current, u.download);
         try (ZipFile zip = com.gummer.launcher.manage.WorldImport.open(pack)) { // тікет #470: не UTF-8
@@ -671,7 +689,7 @@ public final class MrpackUpdate implements ProgressObservable {
     public static final String UNKNOWN_BASE = "UNKNOWN_BASE";
 
     /** Стан файлу в теці гри: sha1 (чи null, якщо немає), вимкнений (.disabled). */
-    private static String[] state(File content, String path) throws IOException {
+    static String[] state(File content, String path) throws IOException {
         File f = new File(content, path);
         if (f.isFile()) return new String[]{sha1(f), "0"};
         File d = new File(content, path + com.gummer.launcher.manage.InstanceMods.DISABLED);
@@ -781,7 +799,7 @@ public final class MrpackUpdate implements ProgressObservable {
     public static boolean needsIdentify(Instance instance) {
         if (instance == null || !instance.isMrpack() || !instance.isLocal() || instance.getDir() == null) return false;
         JsonNode info = MrpackPacks.info(instance);
-        return info != null && !HubPack.is(info) && !info.hasNonNull("projectId") && info.hasNonNull("mc") && !info.path("name").asText("").trim().isEmpty();
+        return info != null && !HubPack.is(info) && !HostPack.is(info) && !info.hasNonNull("projectId") && info.hasNonNull("mc") && !info.path("name").asText("").trim().isEmpty();
     }
 
     /**
@@ -883,6 +901,16 @@ public final class MrpackUpdate implements ProgressObservable {
 
     // ---------------------------------------------------------------- застосування
 
+    /** Які файли треба завантажити. */
+    private static List<Change> writes(Plan plan) {
+        List<Change> writes = new ArrayList<Change>();
+        for (Change c : plan.changes) {
+            boolean write = c.type == Change.Type.UPDATE || c.type == Change.Type.ADD || c.isConflict() && c.takePack && c.newPath != null;
+            if (write) writes.add(c);
+        }
+        return writes;
+    }
+
     /** Застосувати план (у фоні). Повертає назву збірки. Помилка посередині: усе повертається з резервної копії. */
     public String apply(Plan plan) throws Exception {
         File dir = instance.getDir();
@@ -892,12 +920,8 @@ public final class MrpackUpdate implements ProgressObservable {
         tmp.mkdirs();
         try {
             // 1. нові файли: спершу всі на диск поруч і звірити, нічого в збірці ще не змінено
-            List<Change> writes = new ArrayList<Change>();
-            for (Change c : plan.changes) {
-                boolean write = c.type == Change.Type.UPDATE || c.type == Change.Type.ADD || c.isConflict() && c.takePack && c.newPath != null;
-                if (write) writes.add(c);
-            }
-            fetch(plan, writes, tmp);
+            fetch(plan, writes(plan), tmp);
+            if (HostPack.is(MrpackPacks.info(instance))) HostPack.doubles(plan, tmp, content);
 
             // 2. резервна копія попереднього стану
             status = SharedLocale.tr("mrpack.update.status.apply");
@@ -964,6 +988,58 @@ public final class MrpackUpdate implements ProgressObservable {
         }
     }
 
+    /**
+     * 26.12.2026: моди з сервера ГК хоста у збірку його власника. Це його власна збірка, а не копія серверної, тому береться лише
+     * назване, а попередня версія мода йде туди ж, куди і після звичайного оновлення
+     * ({@link com.gummer.launcher.manage.ModRollback}).
+     *
+     * @param want    назва файлу на сервері і його sha1
+     * @param replace назва файлу на сервері і файл збірки, замість якого він буде
+     * @param trust   гравець погодився на моди, яких немає на сайтах; викликається з цього ж потоку
+     */
+    public void take(String code, Map<String, String> want, Map<String, File> replace,
+                     java.util.function.Predicate<com.gummer.launcher.account.FriendPackCheck.Report> trust) throws Exception {
+        File tmp = new File(instance.getDir(), TMP);
+        deleteTree(tmp);
+        tmp.mkdirs();
+        Plan plan = new Plan();
+        try {
+            status = SharedLocale.tr("mrpack.update.status.compare");
+            plan.packFile = HostPack.download(code, launcher.getTemporaryDir(), plan, got -> { });
+            try (ZipFile zip = com.gummer.launcher.manage.WorldImport.open(plan.packFile)) {
+                plan.index = readIndex(zip);
+                readOurCurse(zip, plan.entries);
+                readEntries(zip, plan.index, plan.entries);
+            }
+            // на CurseForge файл може зватись інакше, ніж на сервері, тому шукаємо і за сумою
+            Map<String, String> names = new HashMap<String, String>();
+            for (Map.Entry<String, String> w : want.entrySet()) names.put(w.getValue(), w.getKey());
+            Map<Change, String> todo = new LinkedHashMap<Change, String>();
+            for (Entry e : plan.entries.values()) {
+                if (!e.path.startsWith("mods/")) continue;
+                String file = e.path.substring(5), name = want.containsKey(file) ? file : names.get(e.sha1.toLowerCase(Locale.ROOT));
+                if (name != null && !todo.containsValue(name)) todo.put(new Change(Change.Type.ADD, e.path, e.path, false), name);
+            }
+            if (todo.size() < want.size()) throw new IOException("Not in the server pack: " + want.keySet() + ", found " + todo.values());
+            List<Change> writes = new ArrayList<Change>(todo.keySet());
+            HostPack.onlyNew(plan, writes);
+            if (plan.report.doubtful() && !trust.test(plan.report)) throw new java.util.concurrent.CancellationException();
+            fetch(plan, writes, tmp);
+            File mods = com.gummer.launcher.manage.InstanceMods.modsDir(instance);
+            mods.mkdirs();
+            for (Map.Entry<Change, String> t : todo.entrySet()) {
+                File from = MrpackPacks.safe(tmp, t.getKey().newPath), to = MrpackPacks.safe(mods, t.getValue()), old = replace.get(t.getValue());
+                if (to.exists() && !com.gummer.launcher.manage.ModRollback.keep(to, to.getName(), null, null)) throw new IOException("In use: " + to.getName());
+                Files.move(from.toPath(), to.toPath());
+                if (old != null && !old.equals(to) && old.isFile()) com.gummer.launcher.manage.ModRollback.replace(old, to, null, null);
+            }
+            log.info("Server mods for " + instance.getName() + ": " + todo.values());
+        } finally {
+            deleteTree(tmp);
+            plan.discard();
+        }
+    }
+
     /** Покласти файл з тимчасової теки на місце (вимкнений лишається вимкненим), записати в журнал доданих. */
     private static void place(File tmp, String path, File content, String target, boolean disabled, ArrayNode added) throws IOException {
         File from = MrpackPacks.safe(tmp, path);
@@ -996,13 +1072,9 @@ public final class MrpackUpdate implements ProgressObservable {
             blocked.add(new com.gummer.launcher.curseforge.CurseForge.Blocked(e.cf, target));
             it.remove();
         }
-        if (!blocked.isEmpty()) {
-            JsonNode info = MrpackPacks.info(instance);
-            download.cfBlocked(info != null ? info.path("name").asText("CurseForge") : "CurseForge", blocked);
-            List<String> left = new ArrayList<String>();
-            for (com.gummer.launcher.curseforge.CurseForge.Blocked b : blocked) if (!b.isDone()) left.add(b.file.title());
-            if (!left.isEmpty()) throw new IOException(CF_MISSING + String.join(", ", left));
-        }
+        byHand(blocked);
+        // 25.12.2026 (тікет #669): файли, які автор прибрав з CurseForge: той самий шлях, що й заборонені
+        final List<com.gummer.launcher.curseforge.CurseForge.Blocked> gone = java.util.Collections.synchronizedList(new ArrayList<com.gummer.launcher.curseforge.CurseForge.Blocked>());
         final int total = todo.size();
         final java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
         status = SharedLocale.tr("mrpack.update.status.files", 0, total);
@@ -1040,6 +1112,14 @@ public final class MrpackUpdate implements ProgressObservable {
                                     last = ex;
                                 }
                             }
+                            if (data == null && e.cf != null && last != null && com.gummer.launcher.curseforge.CurseForge.gone(last)) {
+                                File target = MrpackPacks.safe(tmp, e.path);
+                                target.getParentFile().mkdirs();
+                                com.gummer.launcher.curseforge.CurseForge.Blocked b = new com.gummer.launcher.curseforge.CurseForge.Blocked(e.cf, target);
+                                b.gone = true;
+                                gone.add(b);
+                                return null;
+                            }
                             if (data == null) throw last != null ? last : new IOException("No download for " + e.path);
                             MrpackPacks.check(e.path, data, "SHA-512", e.sha512);
                             if (e.cf != null && (e.sha1 == null || e.sha1.isEmpty()) && e.cf.length > 0 && data.length != e.cf.length) {
@@ -1069,6 +1149,17 @@ public final class MrpackUpdate implements ProgressObservable {
                 pool.shutdownNow();
             }
         }
+        byHand(gone);
+    }
+
+    /** Файли, яких CurseForge лаунчеру не дає: копія з Modrinth, «Завантаження», вікно. Не всі знайдено: оновлення не буде. */
+    private void byHand(List<com.gummer.launcher.curseforge.CurseForge.Blocked> blocked) throws IOException, InterruptedException {
+        if (blocked.isEmpty()) return;
+        JsonNode info = MrpackPacks.info(instance);
+        download.cfBlocked(info != null ? info.path("name").asText("CurseForge") : "CurseForge", blocked);
+        List<String> left = new ArrayList<String>();
+        for (com.gummer.launcher.curseforge.CurseForge.Blocked b : blocked) if (!b.isDone()) left.add(b.file.title());
+        if (!left.isEmpty()) throw new IOException(CF_MISSING + String.join(", ", left));
     }
 
     private void writeInfo(Plan plan) throws IOException {
@@ -1089,6 +1180,9 @@ public final class MrpackUpdate implements ProgressObservable {
         info.put("versionId", plan.index.path("versionId").asText(""));
         if (HubPack.is(old)) {
             HubPack.write(info, old.path(HubPack.ID).asText(""), Integer.parseInt(plan.target.id), null);
+            info.remove("missing");
+        } else if (HostPack.is(old)) {
+            HostPack.write(info, old.path(HostPack.ID).asText(), old.path(HostPack.CODE).asText(), Integer.parseInt(plan.target.id));
             info.remove("missing");
         } else if (isCurse(old)) {
             info.put("cfFileId", plan.target.id);   // 09.12.2026: збірка CurseForge

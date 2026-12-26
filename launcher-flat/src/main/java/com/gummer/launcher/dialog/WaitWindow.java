@@ -5,7 +5,7 @@ package com.gummer.launcher.dialog;
 
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
-import net.miginfocom.swing.MigLayout;
+import com.gummer.launcher.swing.Mig;
 
 import javax.swing.*;
 import java.awt.*;
@@ -35,7 +35,7 @@ final class WaitWindow {
         private State state;
 
         private Row(String s, State st) {
-            panel = new JPanel(new MigLayout("insets 0, gap 12 0, fillx", "[30!][grow,fill]", "[top]"));
+            panel = new JPanel(Mig.of("insets 0, gap 12 0, fillx", "[30!][grow,fill]", "[top]"));
             panel.setOpaque(false);
             icon = new JPanel(cards);
             icon.setOpaque(false);
@@ -83,23 +83,23 @@ final class WaitWindow {
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         JPanel p = column();
         p.add(header(icon, title, sub));
-        rows = new JPanel(new MigLayout("insets 6 4 0 0, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
+        rows = new JPanel(Mig.of("insets 6 4 0 0, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
         rows.setOpaque(false);
         p.add(rows, "gaptop 4");
         // 30.11.2026: пояснення під кроками так само, як текст рядка (відступ на місці значка, та сама ширина): окремим
         // текстом на всю ширину вікна англійський рядок при масштабі 125% переносився ширше за вікно і обрізався
         note = KidUi.text("", 13f, true);
-        notePanel = new JPanel(new MigLayout("insets 0 4 0 0, gap 12 0, fillx", "[30!][grow,fill]", "[top]"));
+        notePanel = new JPanel(Mig.of("insets 0 4 0 0, gap 12 0, fillx", "[30!][grow,fill]", "[top]"));
         notePanel.setOpaque(false);
         notePanel.add(new JLabel(), "w 30!");
         notePanel.add(note, "w 0:0:, growx");
         notePanel.setVisible(false);
         p.add(notePanel, "gaptop 2, hidemode 3");
-        extra = new JPanel(new MigLayout("insets 0 4 0 0, wrap 1, fillx", "[grow,fill]", ""));
+        extra = new JPanel(Mig.of("insets 0 4 0 0, wrap 1, fillx", "[grow,fill]", ""));
         extra.setOpaque(false);
         extra.setVisible(false);
         p.add(extra, "gaptop 8, hidemode 3");
-        buttons = new JPanel(new MigLayout("insets 0, gap 8", "push[][][]", ""));
+        buttons = new JPanel(Mig.of("insets 0, gap 8", "push[][][]", ""));
         buttons.setOpaque(false);
         p.add(buttons, "gaptop 10");
         dialog.setContentPane(p);

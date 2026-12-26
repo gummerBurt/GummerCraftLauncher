@@ -3,12 +3,12 @@
  */
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Cosmetics;
 import com.gummer.launcher.account.ShopCart;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -34,13 +34,13 @@ final class CapeShelf extends JPanel {
     /** Плащ, який зараз видно на фігурці, або null. */
     private final Consumer<String> show;
     private final JPanel row = new Row();
-    private final JPanel trying = new JPanel(new MigLayout("insets 6 0 0 0, gap 8 0, fillx", "[0:0:,grow,fill][][]", "[]"));
+    private final JPanel trying = new JPanel(Mig.of("insets 6 0 0 0, gap 8 0, fillx", "[0:0:,grow,fill][][]", "[]"));
     private Cosmetics.Mine mine;
     private String tried;
     private boolean busy;
 
     CapeShelf(Window owner, Consumer<String> show) {
-        super(new MigLayout("insets 12 14 12 14, wrap 1, fillx, gap 0 6, hidemode 3", "[0:0:,grow,fill]", ""));
+        super(Mig.of("insets 12 14 12 14, wrap 1, fillx, gap 0 6, hidemode 3", "[0:0:,grow,fill]", ""));
         this.owner = owner;
         this.show = show;
         setOpaque(false);

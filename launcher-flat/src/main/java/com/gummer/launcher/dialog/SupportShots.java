@@ -8,7 +8,7 @@ import com.gummer.launcher.account.Forum;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.support.SupportClient;
-import net.miginfocom.swing.MigLayout;
+import com.gummer.launcher.swing.Mig;
 
 import javax.swing.*;
 import java.awt.*;
@@ -42,23 +42,28 @@ final class SupportShots extends JPanel {
     }
 
     private final List<File> files = new ArrayList<File>();
-    private final JPanel rows = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 0", "[0:0:,grow,fill]", ""));
+    private final JPanel rows = new JPanel(Mig.of("insets 0, wrap 1, gap 0 0", "[0:0:,grow,fill]", ""));
     private final JButton button = LookUi.secondary(new JButton(tr("community.forum.attachShot")));
     private final JButton browse = LookUi.secondary(new JButton(tr("support.shotFile")));
     private final Runnable changed;
 
     /** {@code changed}: кількість рядків змінилась, вікну може бути потрібна інша висота. */
     SupportShots(final Window owner, Runnable changed) {
-        super(new MigLayout("insets 0, gap 8 4, hidemode 3", "[][][0:0:,grow,fill]", ""));
+        this(() -> owner, changed);
+    }
+
+    /** {@code owner}: вікно стає відомим пізніше (розділ в оверлеї). */
+    SupportShots(final java.util.function.Supplier<Window> owner, Runnable changed) {
+        super(Mig.of("insets 0, gap 8 4, hidemode 3", "[][][0:0:,grow,fill]", ""));
         this.changed = changed;
         setOpaque(false);
         rows.setOpaque(false);
         rows.setVisible(false);
         KidUi.iconButton(button, FunIcon.Kind.CAMERA);
-        button.addActionListener(e -> ForumCompose.shotMenu(button, owner, false, this::add));
+        button.addActionListener(e -> ForumCompose.shotMenu(button, owner.get(), false, this::add));
         // 24.12.2026 (гаммер: «зроби ще через провідник віндовс, не всі зрозуміють контрл в»): файл був лише в меню «Скріншот»
         KidUi.iconButton(browse, FunIcon.Kind.FOLDER);
-        browse.addActionListener(e -> add(ForumCompose.chooseImage(owner)));
+        browse.addActionListener(e -> add(ForumCompose.chooseImage(owner.get())));
         add(browse, "hmin 30");
         add(button, "hmin 30");
         JTextArea tip = KidUi.text(tr("support.shotTip", Forum.SHOTS), 12f, true);

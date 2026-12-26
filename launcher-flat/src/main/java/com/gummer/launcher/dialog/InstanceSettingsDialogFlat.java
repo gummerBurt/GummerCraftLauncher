@@ -7,7 +7,7 @@ package com.gummer.launcher.dialog;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.popup.Notification;
-import net.miginfocom.swing.MigLayout;
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.swing.SwingExtras;
 //import com.skcraft.launcher.Configuration;
 import com.skcraft.launcher.Instance;
@@ -104,7 +104,7 @@ public class InstanceSettingsDialogFlat extends com.gummer.launcher.look.SizedDi
         formJvmInfoPanel.add(LookUi.body(SharedLocale.tr("instance.options.jvmRuntimeInfo"), false));
         jvmCard.add(formJvmInfoPanel, "hidemode 3, wmin 0");
         formJvmControls.removeAll();
-        formJvmControls.setLayout(new MigLayout("insets 0, gap 12 8, fillx", "[][grow,fill]", ""));
+        formJvmControls.setLayout(Mig.of("insets 0, gap 12 8, fillx", "[][grow,fill]", ""));
         formJvmControls.setOpaque(false);
         formJvmControls.add(label(SharedLocale.tr("settings.java.runtime")));
         formJvmControls.add(javaRuntimeBox, "wmin 0, wrap");
@@ -135,7 +135,7 @@ public class InstanceSettingsDialogFlat extends com.gummer.launcher.look.SizedDi
         jvmWarningArea = warn;
         memCard.add(warn, "hidemode 3, wmin 0");
 
-        JPanel page = new JPanel(new MigLayout("insets 14 16 8 16, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
+        JPanel page = new JPanel(Mig.of("insets 14 16 8 16, wrap 1, gap 0 12, fillx", "[grow,fill]", ""));
         page.setOpaque(false);
         page.add(LookUi.body(SharedLocale.tr("instance.look.intro"), true), "wmin 0");
         page.add(jvmCard);
@@ -157,7 +157,7 @@ public class InstanceSettingsDialogFlat extends com.gummer.launcher.look.SizedDi
         cancelButton.putClientProperty("FlatLaf.styleClass", null);
         LookUi.primary(okButton);
         LookUi.secondary(cancelButton);
-        JPanel buttons = new JPanel(new MigLayout("insets 10 16 14 16, gap 8", "push[][]", "[34!]"));
+        JPanel buttons = new JPanel(Mig.of("insets 10 16 14 16, gap 8", "push[][]", "[34!]"));
         buttons.setOpaque(false);
         buttons.add(cancelButton, "w 120!");
         buttons.add(okButton, "w 140!");
@@ -209,7 +209,7 @@ public class InstanceSettingsDialogFlat extends com.gummer.launcher.look.SizedDi
     }
 
     private static JPanel header(String title, JComponent right) {
-        JPanel h = new JPanel(new MigLayout("insets 0, fillx", "[grow][]", "[]"));
+        JPanel h = new JPanel(Mig.of("insets 0, fillx", "[grow][]", "[]"));
         h.setOpaque(false);
         h.add(LookUi.title(title, 15f));
         h.add(right);

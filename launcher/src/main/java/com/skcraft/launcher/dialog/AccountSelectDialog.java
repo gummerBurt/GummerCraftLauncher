@@ -7,6 +7,7 @@
 
 package com.skcraft.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.google.common.util.concurrent.FutureCallback;
 import com.google.common.util.concurrent.Futures;
@@ -82,7 +83,7 @@ public class AccountSelectDialog extends JDialog {
 	 */
 	private void initComponents() {
 		setLayout(new BorderLayout());
-		JPanel p = new JPanel(new MigLayout("insets 20 22 20 22, wrap 1, gap 0 0, hidemode 3", "[" + W + "!,fill]", ""));
+		JPanel p = new JPanel(Mig.of("insets 20 22 20 22, wrap 1, gap 0 0, hidemode 3", "[" + W + "!,fill]", ""));
 
 		JLabel head = new JLabel(SharedLocale.tr("accounts.title"));
 		head.setFont(Fonts.derive(head.getFont(), Font.BOLD, 19f));
@@ -128,7 +129,7 @@ public class AccountSelectDialog extends JDialog {
 		addMicrosoftButton.setText("<html><div style='text-align:center'><b>" + SharedLocale.tr("accounts.newMs") + "</b><br><span style='font-size:85%;color:"
 				+ String.format("#%06X", dim.getRGB() & 0xFFFFFF) + "'>" + SharedLocale.tr("accounts.addMicrosoftSub") + "</span></div></html>");
 		addMicrosoftButton.setFont(addMicrosoftButton.getFont().deriveFont(13f));
-		JPanel add = new JPanel(new MigLayout("insets 0, gap 10 0, fill", "[grow,fill,sg][grow,fill,sg]", "[46!,fill]"));
+		JPanel add = new JPanel(Mig.of("insets 0, gap 10 0, fill", "[grow,fill,sg][grow,fill,sg]", "[46!,fill]"));
 		add.setOpaque(false);
 		add.add(addOfflineButton);
 		add.add(addMicrosoftButton);
@@ -242,7 +243,7 @@ public class AccountSelectDialog extends JDialog {
 	 */
 	private JComponent skinHint() {
 		final String nick = com.gummer.launcher.account.ServerAccount.savedNick();
-		final JPanel p = new JPanel(new MigLayout("insets 10 14 10 12, gap 12 0, fillx", "[0:0:,grow,fill][]", "")) {
+		final JPanel p = new JPanel(Mig.of("insets 10 14 10 12, gap 12 0, fillx", "[0:0:,grow,fill][]", "")) {
 			@Override
 			protected void paintComponent(Graphics g0) {
 				Graphics2D g = (Graphics2D) g0.create();

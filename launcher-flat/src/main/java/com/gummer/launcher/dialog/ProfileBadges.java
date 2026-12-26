@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.account.Cosmetics;
@@ -12,7 +13,6 @@ import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import javax.swing.text.AbstractDocument;
@@ -129,7 +129,7 @@ final class ProfileBadges {
                 }
                 JPopupMenu m = DockUi.menu();
                 List<String> has = known(badges);
-                JPanel list = new JPanel(new MigLayout("insets 8 12 8 14, wrap " + (has.size() > 8 ? 2 : 1) + ", gap 18 8", "", ""));
+                JPanel list = new JPanel(Mig.of("insets 8 12 8 14, wrap " + (has.size() > 8 ? 2 : 1) + ", gap 18 8", "", ""));
                 list.setOpaque(false);
                 for (String b : has) list.add(chips(badges, java.util.Collections.singletonList(b)));
                 m.add(list);

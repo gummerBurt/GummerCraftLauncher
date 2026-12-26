@@ -11,6 +11,7 @@ import com.gummer.launcher.manage.InstanceCopies;
 import com.gummer.launcher.manage.ModSets;
 import com.gummer.launcher.manage.ModrinthBrowse;
 import com.gummer.launcher.manage.PackCatalog;
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.ui.UiHooks;
 import com.google.common.util.concurrent.ListenableFuture;
 import com.skcraft.concurrency.ObservableFuture;
@@ -19,7 +20,6 @@ import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.dialog.ProgressDialog;
 import com.skcraft.launcher.swing.SwingHelper;
 import com.skcraft.launcher.util.SwingExecutor;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -65,6 +65,9 @@ final class BuildWizard {
     final Set<String> sets = new LinkedHashSet<String>(Arrays.asList(FPS));
     private JTextField name;
     private String named;
+    /** Перший запуск нового гравця ({@link FirstRun}), переносити з інших лаунчерів нічого. */
+    private boolean first;
+    private boolean moved, created;
 
     private BuildWizard(Window owner, Launcher launcher) {
         this.owner = owner;
@@ -79,17 +82,25 @@ final class BuildWizard {
 
     /** Кнопка «Нова збірка»: «Головна» і Ctrl+K. */
     static void open() {
+        open(false);
+    }
+
+    /** @return гравець створює збірку чи пішов її переносити (false: закрив вікно) */
+    static boolean open(boolean first) {
         Window owner = CommunityDock.mainWindow();
         Launcher launcher = BuildShare.launcher;
         if (launcher == null || UiHooks.installNew == null) {
             CommunityDock.openBuild(null);
-            return;
+            return true;
         }
-        if (ProgressDialog.refuseWhileBusy(owner)) return;
+        if (ProgressDialog.refuseWhileBusy(owner)) return true;
         BuildWizard w = new BuildWizard(owner, launcher);
+        w.first = first;
         w.step(0);
         SwingUtilities.invokeLater(() -> KidUi.refit(w.d)); // підписи плиток знають свою висоту лише після показу
         w.d.setVisible(true);
+        if (w.moved) UiHooks.importBuilds.run();
+        return w.moved || w.created;
     }
 
     // ------------------------------------------------------------------ сторінки
@@ -108,7 +119,7 @@ final class BuildWizard {
 
     void step(int n) {
         root.removeAll();
-        final JPanel p = new JPanel(new MigLayout("insets 20 22 18 22, wrap 1, gap 0 10, fillx", "[grow,fill]", "")) {
+        final JPanel p = new JPanel(Mig.of("insets 20 22 18 22, wrap 1, gap 0 10, fillx", "[grow,fill]", "")) {
             @Override
             public Dimension getPreferredSize() {
                 // усі сторінки однієї висоти: «Далі» не бігає під мишею
@@ -132,7 +143,9 @@ final class BuildWizard {
             default:
                 last(p, next);
         }
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 8", "[]push[]", "[34!]"));
+        // 25.12.2026 (гаммер: «не всі розуміють як імпортувати збірку»): перенесення видно там, де збірку створюють
+        boolean bring = n == 0 && UiHooks.importBuilds != null;
+        JPanel row = new JPanel(Mig.of("insets 0, gap 8", bring ? "[][]push[]" : "[]push[]", "[34!]"));
         row.setOpaque(false);
         JButton back = LookUi.secondary(new JButton(tr(n == 0 ? "button.cancel" : "wizard.back")));
         back.addActionListener(e -> {
@@ -140,6 +153,15 @@ final class BuildWizard {
             else step(n == 3 && vanilla() ? 1 : n - 1);
         });
         row.add(back, "h 34!");
+        if (bring) {
+            JButton from = KidUi.iconButton(LookUi.secondary(new JButton(tr("quick.go.import"))), FunIcon.Kind.FOLDER);
+            from.setToolTipText(tr("quick.go.import.sub"));
+            from.addActionListener(e -> {
+                moved = true;
+                d.dispose();
+            });
+            row.add(from, "h 34!");
+        }
         row.add(next, "h 34!");
         p.add(row, n == 3 ? "pushy, aligny bottom, gapbottom 4" : "gaptop 4, gapbottom 4");
         root.add(p);
@@ -159,7 +181,7 @@ final class BuildWizard {
     }
 
     private static JPanel grid(Iterable<KidUi.Tile> tiles) {
-        JPanel g = new JPanel(new MigLayout("insets 0, wrap 3, gap 10 10, fill", "[grow,fill,sg t][grow,fill,sg t][grow,fill,sg t]", "[grow,fill,sg r]"));
+        JPanel g = new JPanel(Mig.of("insets 0, wrap 3, gap 10 10, fill", "[grow,fill,sg t][grow,fill,sg t][grow,fill,sg t]", "[grow,fill,sg r]"));
         g.setOpaque(false);
         for (KidUi.Tile t : tiles) g.add(t, "wmin 0, w " + (KidUi.W - 20) / 3 + "!");
         return g;
@@ -167,7 +189,8 @@ final class BuildWizard {
 
     /** Крок 1: модлоадер. */
     private void loaders(JPanel p, final JButton next) {
-        top(p, FunIcon.Kind.ROCKET, 0, tr("wizard.loader.title"), tr("wizard.loader.sub"));
+        top(p, first ? FunIcon.Kind.HAND : FunIcon.Kind.ROCKET, 0, tr(first ? "first.wizard" : "wizard.loader.title"),
+                first ? tr("wizard.loader.title") + " " + tr("wizard.loader.sub") : tr("wizard.loader.sub"));
         final Map<String, KidUi.Tile> tiles = new LinkedHashMap<String, KidUi.Tile>();
         for (String l : new String[]{"fabric", "neoforge", "forge", "quilt", VANILLA}) {
             if (GameMigrate.versions(launcher, l).isEmpty()) continue;
@@ -190,9 +213,11 @@ final class BuildWizard {
         }
         text.run();
         p.add(grid(tiles.values()), "gaptop 2, growy, pushy");
+        if (first) p.add(KidUi.tipRow(FunIcon.Kind.GLOBE, tr("first.servers")));
         next.setEnabled(!tiles.isEmpty());
         next.addActionListener(e -> {
             if (PACK.equals(loader)) {
+                created = true;
                 d.dispose();
                 UiHooks.openCatalog.accept(ModrinthBrowse.Kind.MODPACK);
             } else step(1);
@@ -263,10 +288,10 @@ final class BuildWizard {
             game = (String) box.getSelectedItem();
             for (int i = 0; i < tiles.size(); i++) tiles.get(i).setSelected(few.get(i).equals(game));
         });
-        JPanel body = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 12, fill", "[grow,fill]", "[grow,fill][]"));
+        JPanel body = new JPanel(Mig.of("insets 0, wrap 1, gap 0 12, fill", "[grow,fill]", "[grow,fill][]"));
         body.setOpaque(false);
         body.add(grid(tiles));
-        JPanel row = new JPanel(new MigLayout("insets 0, gap 10", "[][grow,fill]", "[32!]"));
+        JPanel row = new JPanel(Mig.of("insets 0, gap 10", "[][grow,fill]", "[32!]"));
         row.setOpaque(false);
         row.add(new JLabel(tr("wizard.version.all")));
         row.add(box, "wmin 0, h 32!");
@@ -353,7 +378,7 @@ final class BuildWizard {
         for (String id : sets) with.add(NewBuildQuiz.titleOf(id));
         card.add(KidUi.text(vanilla() ? tr("wizard.name.vanilla") : with.isEmpty() ? tr("wizard.name.plain") : tr("wizard.name.with", String.join(", ", with)),
                 13.5f, true), "w " + (KidUi.W - 110) + "!, wmin 0");
-        JPanel body = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 14, fillx", "[grow,fill]", ""));
+        JPanel body = new JPanel(Mig.of("insets 0, wrap 1, gap 0 14, fillx", "[grow,fill]", ""));
         body.setOpaque(false);
         body.add(name, "h 38!");
         body.add(card);
@@ -362,6 +387,7 @@ final class BuildWizard {
         KidUi.iconButton(next, FunIcon.Kind.ROCKET).setText(tr("wizard.create"));
         next.addActionListener(e -> {
             String t = InstanceCopies.cleanTitle(name.getText());
+            created = true;
             d.dispose();
             create(owner, launcher, loader, game, vanilla() ? new LinkedHashSet<String>() : new LinkedHashSet<String>(sets), t != null ? t : freeTitle());
         });
@@ -403,15 +429,15 @@ final class BuildWizard {
             c.wizard = true;
             c.mods = !VANILLA.equals(loader);
             NewBuildQuiz.decided(made, c); // вікно встановлення питати вже не буде
-            UiHooks.installNew.accept(made, () -> next(launcher, made, c.next));
+            UiHooks.installNew.accept(made, () -> next(launcher, made, c.next, null));
         }, SwingExecutor.INSTANCE);
     }
 
     /** Що гравець обрав на останній сторінці. Список збірок щойно перечитано, тож збірка береться з нього за назвою теки. */
-    private static void next(Launcher launcher, String name, String what) {
+    static void next(Launcher launcher, String name, String what, Instance known) {
         if (what == null) return;
         SwingUtilities.invokeLater(() -> {
-            Instance made = null;
+            Instance made = known; // список саме перечитується: та, яку щойно встановлено
             synchronized (launcher.getInstances()) {
                 for (Instance i : launcher.getInstances().getInstances()) if (name.equals(i.getName())) made = i;
             }

@@ -8,7 +8,7 @@ import com.gummer.launcher.look.Edge;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.prefs.LauncherPrefs;
-import net.miginfocom.swing.MigLayout;
+import com.gummer.launcher.swing.Mig;
 
 import javax.swing.*;
 import java.awt.*;
@@ -38,7 +38,7 @@ final class SectionTour extends JComponent {
 
     private final CommunityDock dock;
     private final JLayeredPane layers;
-    private final JPanel card = new JPanel(new MigLayout("insets 16 18 14 18, gap 12 0, wrap 2", "[][0:0:,grow,fill]", "[]8[]12[]"));
+    private final JPanel card = new JPanel(Mig.of("insets 16 18 14 18, gap 12 0, wrap 2", "[][0:0:,grow,fill]", "[]8[]12[]"));
     private final JLabel icon = new JLabel(), title = LookUi.title(" ", 17f);
     private final JTextArea text = KidUi.text(" ", 13.5f, false);
     private int at;
@@ -95,7 +95,7 @@ final class SectionTour extends JComponent {
         card.add(icon);
         card.add(title, "wmin 0");
         card.add(text, "span 2, wmin 0, growx");
-        JPanel foot = new JPanel(new MigLayout("insets 0, fillx, gap 10 0", "[0:0:,grow,fill][]", ""));
+        JPanel foot = new JPanel(Mig.of("insets 0, fillx, gap 10 0", "[0:0:,grow,fill][]", ""));
         foot.setOpaque(false);
         foot.add(DockUi.plain(tr("tour.hint"), 12f, false, LookTheme.palette().text3), "wmin 0");
         JButton ok = LookUi.primary(new JButton(tr("tour.ok")));

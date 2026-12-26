@@ -10,6 +10,7 @@ import com.gummer.launcher.account.Friends;
 import com.gummer.launcher.account.ServerAccount;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
+import com.gummer.launcher.swing.Mig;
 import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
@@ -93,12 +94,12 @@ final class PlayerCard {
         View(ProfilePage.Host host, Community.Player pl, boolean own, int w) {
             this.host = host;
             this.w = w;
-            root = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 10", "[" + w + "!,fill]", ""));
+            root = new JPanel(Mig.of("insets 0, wrap 1, gap 0 10", "[" + w + "!,fill]", ""));
             root.setOpaque(false);
             this.own = own;
             this.nick = pl.nick;
             name = LookUi.title(pl.nick, 20f);
-            JPanel top = new JPanel(new MigLayout("insets 0, gap 14 3, fillx, hidemode 3", "[][0:0:,grow,fill][]", "[][][20!,grow]push"));
+            JPanel top = new JPanel(Mig.of("insets 0, gap 14 3, fillx, hidemode 3", "[][0:0:,grow,fill][]", "[][][20!,grow]push"));
             top.setOpaque(false);
             // 22.12.2026 (гаммер: «аватарку обрізає, довгі ніки не видно»): місця названо прямо. Перенос рядка стояв на плащі, а
             // схований плащ (його в гравця немає) рядка не переносить: статус ставав праворуч від ніка і забирав у нього місце
@@ -117,7 +118,7 @@ final class PlayerCard {
             root.add(say);
             if (own) aboutOnClick(say);
 
-            JPanel facts = new JPanel(new MigLayout("insets 0, gap 8 8, fillx, wrap 2", "[0:0:,grow,fill,sg f][0:0:,grow,fill,sg f]", ""));
+            JPanel facts = new JPanel(Mig.of("insets 0, gap 8 8, fillx, wrap 2", "[0:0:,grow,fill,sg f][0:0:,grow,fill,sg f]", ""));
             facts.setOpaque(false);
             facts.add(tile(FunIcon.Kind.STAR, hours, tr("community.card.tHours"), null));
             facts.add(tile(FunIcon.Kind.CHAT, chat, tr("community.card.tChat"), tr("community.card.tChatTip")));
@@ -347,8 +348,8 @@ final class PlayerCard {
 
         /** Кнопки по дві в рядку, а у вузькій панелі по одній: інакше написи обрізаються. */
         private MigLayout buttonGrid() {
-            return w < NARROW ? new MigLayout("insets 0, wrap 1, gap 8 8, fillx", "[0:0:,grow,fill]", "[36!]")
-                    : new MigLayout("insets 0, wrap 2, gap 8 8, fillx", "[0:0:,grow,fill,sg b][0:0:,grow,fill,sg b]", "[36!]");
+            return w < NARROW ? Mig.of("insets 0, wrap 1, gap 8 8, fillx", "[0:0:,grow,fill]", "[36!]")
+                    : Mig.of("insets 0, wrap 2, gap 8 8, fillx", "[0:0:,grow,fill,sg b][0:0:,grow,fill,sg b]", "[36!]");
         }
 
         /** 23.12.2026: «Значки»: здобуті, решта з поступом і вибір двох. */

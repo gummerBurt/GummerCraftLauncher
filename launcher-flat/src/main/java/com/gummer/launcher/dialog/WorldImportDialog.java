@@ -12,6 +12,7 @@ import com.gummer.launcher.manage.InstanceMods;
 import com.gummer.launcher.manage.LauncherImport;
 import com.gummer.launcher.manage.WorldImport;
 import com.gummer.launcher.manage.Worlds;
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.concurrency.ObservableFuture;
 import com.skcraft.concurrency.ProgressObservable;
 import com.skcraft.launcher.Instance;
@@ -20,7 +21,6 @@ import com.skcraft.launcher.dialog.ProgressDialog;
 import com.skcraft.launcher.swing.SwingHelper;
 import com.skcraft.launcher.util.SharedLocale;
 import com.skcraft.launcher.util.SwingExecutor;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -58,7 +58,7 @@ public final class WorldImportDialog {
     private final Runnable done;
 
     private final JDialog d;
-    private final JPanel list = new JPanel(new MigLayout("insets 2, wrap 1, gap 0 8, fillx", "[grow,fill]", ""));
+    private final JPanel list = new JPanel(Mig.of("insets 2, wrap 1, gap 0 8, fillx", "[grow,fill]", ""));
     private final Set<String> shown = new HashSet<String>();
 
     /**
@@ -163,7 +163,7 @@ public final class WorldImportDialog {
         });
         JButton cancel = button(LookUi.secondary(new JButton(tr("button.cancel"))));
         cancel.addActionListener(e -> d.dispose());
-        JPanel buttons = new JPanel(new MigLayout("insets 0, gap 8", "[][]push[]", "[34!]"));
+        JPanel buttons = new JPanel(Mig.of("insets 0, gap 8", "[][]push[]", "[34!]"));
         buttons.setOpaque(false);
         if (backups) {
             JButton dir = button(KidUi.iconButton(LookUi.secondary(new JButton(tr("manage.worlds.openBackups"))), FunIcon.Kind.FOLDER));
@@ -386,7 +386,7 @@ public final class WorldImportDialog {
         root.add(KidUi.header(FunIcon.Kind.COPY, tr("manage.worlds.kid.whereTitle"),
                 tr("worldImport.whereSub", f.title, f.mc() != null ? loaderTitle(f) + " " + f.mc() : "Minecraft")));
         if (WorldImport.movable(f)) root.add(KidUi.choice(mode[0], mode[1]), "wmin 0");
-        JPanel grid = new JPanel(new MigLayout("insets 2 2 2 14, gap 10 10, wrap 3, fillx", "[grow,fill,sg t][grow,fill,sg t][grow,fill,sg t]", "[fill]"));
+        JPanel grid = new JPanel(Mig.of("insets 2 2 2 14, gap 10 10, wrap 3, fillx", "[grow,fill,sg t][grow,fill,sg t][grow,fill,sg t]", "[fill]"));
         grid.setOpaque(false);
         List<Instance> good = new ArrayList<Instance>(), rest = new ArrayList<Instance>();
         synchronized (launcher.getInstances()) {
@@ -420,7 +420,7 @@ public final class WorldImportDialog {
             d.setContentPane(before);
             KidUi.refit(d);
         });
-        JPanel buttons = new JPanel(new MigLayout("insets 0", "[]push", "[34!]"));
+        JPanel buttons = new JPanel(Mig.of("insets 0", "[]push", "[34!]"));
         buttons.setOpaque(false);
         buttons.add(back, "h 34!");
         root.add(buttons, "gaptop 6, gapbottom 4");

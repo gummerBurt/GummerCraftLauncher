@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
@@ -15,7 +16,6 @@ import com.gummer.launcher.util.RunningGame;
 import com.sun.jna.Native;
 import com.sun.jna.platform.win32.WinDef;
 import lombok.extern.java.Log;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -404,7 +404,7 @@ public final class GameOverlay {
      */
     private static JMenuBar header(final JFrame f, LookTheme.Palette p) {
         JMenuBar bar = new JMenuBar();
-        bar.setLayout(new MigLayout("insets 0 14 0 8, gap 8 0, fillx", "[][0:0,grow,fill][][]", "[38!]"));
+        bar.setLayout(Mig.of("insets 0 14 0 8, gap 8 0, fillx", "[][0:0,grow,fill][][]", "[38!]"));
         bar.setOpaque(true);
         bar.setBackground(p.bg);
         bar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, p.line));

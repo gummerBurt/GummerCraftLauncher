@@ -94,12 +94,12 @@ public class FlatBackgroundPanel extends JPanel {
     private int splashRightLimit(double top, double bottom) {
         JComponent c = splashAvoid;
         if (c == null || !c.isShowing() || c.getWidth() <= 0) return getWidth();
-        Rectangle b = SwingUtilities.convertRectangle(c.getParent(), c.getBounds(), this);
+        Rectangle b = com.gummer.launcher.look.Within.rect(c.getParent(), c.getBounds(), this);
         // сама панель прозора і на всю висоту зони лого: беремо межі її видимих дочірніх плашок
         Rectangle used = null;
         for (Component ch : c.getComponents()) {
             if (!ch.isVisible() || ch.getWidth() <= 0) continue;
-            Rectangle cb = SwingUtilities.convertRectangle(c, ch.getBounds(), this);
+            Rectangle cb = com.gummer.launcher.look.Within.rect(c, ch.getBounds(), this);
             used = used == null ? cb : used.union(cb);
         }
         if (used != null) b = used;
@@ -757,7 +757,7 @@ public class FlatBackgroundPanel extends JPanel {
             public Rectangle logoBounds(Component in) {
                 if (current.logo == null || current.logo == NO_LOGO || logoBounds.isEmpty() || current.logoHidden()) return null;
                 Rectangle v = com.gummer.launcher.look.UiPlace.turned(visibleLogoBounds(), current.logoAngle(), logoBounds.getCenterX(), logoBounds.getCenterY());
-                return SwingUtilities.convertRectangle(FlatBackgroundPanel.this, v, in);
+                return com.gummer.launcher.look.Within.rect(FlatBackgroundPanel.this, v, in);
             }
 
             @Override
@@ -820,7 +820,7 @@ public class FlatBackgroundPanel extends JPanel {
             @Override
             public Rectangle splashBounds(Component in) {
                 Rectangle b = FlatBackgroundPanel.this.splashBounds;
-                return b == null || b.isEmpty() ? null : SwingUtilities.convertRectangle(FlatBackgroundPanel.this, b, in);
+                return b == null || b.isEmpty() ? null : com.gummer.launcher.look.Within.rect(FlatBackgroundPanel.this, b, in);
             }
         };
     }

@@ -114,6 +114,9 @@ public final class CurseForge {
             done = true;
         }
 
+        /** 25.12.2026 (тікет #669): автор не забороняв, але CurseForge цього файлу вже не віддає: у вікна інший текст. */
+        public boolean gone;
+
         /** 1.40.0: id проєкту Modrinth, якщо файл узято звідти (для mrpack-files.json), або null. */
         public volatile String modrinthProject;
     }
@@ -262,6 +265,36 @@ public final class CurseForge {
     }
 
     /**
+     * 26.12.2026: моди (sha1 → jar), які є на CurseForge саме цим файлом. {@code on}: назва файлу, який зараз читається,
+     * або null.
+     */
+    public static Map<File, FileInfo> modsOf(Launcher launcher, Map<String, File> jars, java.util.function.Consumer<String> on)
+            throws IOException, InterruptedException {
+        Map<File, FileInfo> out = new HashMap<File, FileInfo>();
+        Map<Long, File> byFp = new java.util.LinkedHashMap<Long, File>();
+        Map<File, String> sha = new HashMap<File, String>();
+        for (Map.Entry<String, File> e : jars.entrySet()) {
+            if (on != null) on.accept(e.getValue().getName());
+            byFp.put(fingerprint(e.getValue()), e.getValue());
+            sha.put(e.getValue(), e.getKey());
+        }
+        if (byFp.isEmpty()) return out;
+        Map<Long, Integer> ids = byFingerprint(launcher, byFp.keySet());
+        if (ids.isEmpty()) return out;
+        Map<Integer, FileInfo> infos = new HashMap<Integer, FileInfo>();
+        for (FileInfo i : lookup(launcher, new ArrayList<Integer>(new java.util.LinkedHashSet<Integer>(ids.values())))) infos.put(i.id, i);
+        for (Map.Entry<Long, Integer> e : ids.entrySet()) {
+            File f = byFp.get(e.getKey());
+            FileInfo i = infos.get(e.getValue());
+            if (f == null || i == null || !"mods".equals(i.folder())) continue;
+            if (i.sha1 != null && !i.sha1.equalsIgnoreCase(sha.get(f))) continue; // fingerprint збігся, а файл інший
+            if (i.fileName.isEmpty() || i.fileName.contains("/") || i.fileName.contains("\\")) continue;
+            out.put(f, i);
+        }
+        return out;
+    }
+
+    /**
      * 25.11.2026 (оновлення модів з CurseForge): як {@link #byFingerprint}, але fingerprint -> {fileId, modId}.
      * Старий проксі без цього запиту, CurseForge недоступний: IOException.
      */
@@ -309,6 +342,16 @@ public final class CurseForge {
         }
         path = path.replace(" ", "%20").replace("+", "%2B");
         return new URL(u.getProtocol(), u.getHost(), u.getPort(), path);
+    }
+
+    private static final java.util.regex.Pattern GONE = java.util.regex.Pattern.compile("got (?:403|404|410) for ");
+
+    /**
+     * 25.12.2026 (тікет #669, e4all-neoforge-2.3.0.jar): запис про файл на CurseForge є, а самого файлу вже немає (автор
+     * прибрав). CDN відповідає 403 або 404, повторювати немає сенсу.
+     */
+    public static boolean gone(IOException e) {
+        return GONE.matcher(String.valueOf(e.getMessage())).find();
     }
 
     /** Точна копія файлу на Modrinth: адреса на cdn.modrinth.com, sha512 і id проєкту. */

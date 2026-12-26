@@ -177,6 +177,9 @@ public final class Community {
         public final String nick, uuid;
         /** Текст; міняється, коли автор редагує повідомлення (20.12.2026). */
         public volatile String text;
+        /** 25.12.2026: картинка (номер вкладення, порожньо: немає) і розмір її мініатюри: місце під неї відоме до завантаження. */
+        public volatile String img; // 26.12.2026: не final, картинку можуть прибрати з повідомлення в Discord
+        public volatile int imgW, imgH;
         /** Коли востаннє змінено (с), 0: не змінювали. */
         public volatile long edited;
         /** Чию голову скіна автор обрав аватаркою, як {@link Player#avatar}. */
@@ -196,6 +199,8 @@ public final class Community {
         public final String replyNick, replyText;
         /** 25.12.2026: мова лаунчера автора і того, кому відповідають: {@code uk}, {@code en} або порожньо. */
         public final String lang, replyLang;
+        /** 25.12.2026: в тому, на що відповідали, є картинка. */
+        public final boolean replyImg;
         /** Те, на що відповідали, вже сховане чи видалене. */
         public final boolean replyGone;
         /** Реакції: ключ з {@link #REACTIONS} → реакція; міняються, поки повідомлення в чаті. */
@@ -216,15 +221,24 @@ public final class Community {
             at = n.path("at").asLong(0);
             nick = n.path("nick").asText("");
             uuid = n.path("uuid").asText("");
-            text = n.path("text").asText("");
+            text = said(n);
+            img = n.path("img").asText("");
+            imgW = n.path("iw").asInt(0);
+            imgH = n.path("ih").asInt(0);
             edited = n.path("edited").asLong(0);
             discord = "discord".equals(n.path("src").asText(""));
             JsonNode r = n.path("reply");
             replyId = r.isObject() ? r.path("id").asLong(0) : 0;
             replyNick = r.isObject() ? r.path("nick").asText("") : "";
-            replyText = r.isObject() ? r.path("text").asText("") : "";
+            replyText = r.isObject() ? said(r) : "";
+            replyImg = r.isObject() && r.path("img").asBoolean(false);
             replyGone = r.isObject() && r.path("gone").asBoolean(false);
             reactions = reactionsOf(n.path("rx"));
+        }
+
+        /** Самі слова: у {@code text} до повідомлення з картинкою сервер дописує пояснення для старих лаунчерів. */
+        static String said(JsonNode n) {
+            return n.path(n.has("txt") ? "txt" : "text").asText("");
         }
 
         public boolean mine() {
@@ -645,8 +659,11 @@ public final class Community {
                 long eid = e.path("id").asLong(0);
                 for (Message m : messages) {
                     if (m.id != eid || e.path("edited").asLong(0) <= m.edited) continue;
-                    m.text = e.path("text").asText(m.text);
+                    m.text = e.has("txt") || e.has("text") ? Message.said(e) : m.text;
                     m.edited = e.path("edited").asLong(0);
+                    m.img = e.path("img").asText("");
+                    m.imgW = e.path("iw").asInt(0);
+                    m.imgH = e.path("ih").asInt(0);
                     any = true;
                 }
             }
@@ -732,8 +749,12 @@ public final class Community {
 
     /** 18.12.2026: надіслати відповіддю на повідомлення {@code replyId} (0: просто повідомлення). */
     public static void send(String text, long replyId) throws IOException {
-        if (replyId > 0) Friends.ask("chat_send", "text", text, "reply", String.valueOf(replyId));
-        else Friends.ask("chat_send", "text", text);
+        send(text, replyId, "");
+    }
+
+    /** 25.12.2026: разом з картинкою {@code img} (номер з {@link Forum#attach}; порожньо: без неї); текст тоді може бути порожній. */
+    public static void send(String text, long replyId, String img) throws IOException {
+        Friends.ask("chat_send", "text", text, "reply", String.valueOf(replyId), "img", img);
         refreshChat();
     }
 

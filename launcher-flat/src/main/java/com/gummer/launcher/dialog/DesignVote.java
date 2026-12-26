@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.support.SupportService;
@@ -81,7 +82,7 @@ public final class DesignVote extends JPanel {
     public void setZoom(double z) {
         MigLayout lay = (MigLayout) getLayout();
         int r = com.gummer.launcher.look.Zoom.px(z, 28), g = com.gummer.launcher.look.Zoom.px(z, 6), gy = com.gummer.launcher.look.Zoom.px(z, ROW_GAP);
-        lay.setLayoutConstraints("insets 0, gap " + g + " " + gy + ", novisualpadding, aligny top");
+        Mig.layout(lay, "insets 0, gap " + g + " " + gy + ", novisualpadding, aligny top");
         lay.setRowConstraints("[" + r + "!][" + r + "!]");
         if (likePill != null) lay.setComponentConstraints(likePill, "w " + com.gummer.launcher.look.Zoom.px(z, 58) + "!");
         if (themePill != null) lay.setComponentConstraints(themePill, "w " + com.gummer.launcher.look.Zoom.px(z, 34) + "!, wrap");
@@ -97,7 +98,7 @@ public final class DesignVote extends JPanel {
     }
 
     private DesignVote(Window owner, Launcher launcher, SupportService support, String look, String likeUrl) {
-        super(new MigLayout("insets 0, gap 6 " + ROW_GAP + ", novisualpadding, aligny top", "[][grow,fill]", "[28!][28!]"));
+        super(Mig.of("insets 0, gap 6 " + ROW_GAP + ", novisualpadding, aligny top", "[][grow,fill]", "[28!][28!]"));
         this.owner = owner;
         this.launcher = launcher;
         this.support = support;
@@ -471,7 +472,7 @@ public final class DesignVote extends JPanel {
         private FeedbackDialog(Window owner, SupportService support, String look, String lookTitle) {
             super(owner, tr("design.feedbackTitle", lookTitle), ModalityType.MODELESS);
             setDefaultCloseOperation(DISPOSE_ON_CLOSE);
-            JPanel p = new JPanel(new MigLayout("insets 18 20 16 20, wrap 1, fillx", "[0:0:,grow,fill]", ""));
+            JPanel p = new JPanel(Mig.of("insets 18 20 16 20, wrap 1, fillx", "[0:0:,grow,fill]", ""));
             JTextArea intro = new JTextArea(tr("design.feedbackIntro", lookTitle));
             intro.setLineWrap(true);
             intro.setWrapStyleWord(true);
@@ -491,7 +492,7 @@ public final class DesignVote extends JPanel {
             p.add(nick);
             status.setFont(UIManager.getFont("small.font"));
             JButton cancel = new JButton(tr("button.cancel"));
-            JPanel buttons = new JPanel(new MigLayout("insets 0, gap 8", "[grow,fill][][]", ""));
+            JPanel buttons = new JPanel(Mig.of("insets 0, gap 8", "[grow,fill][][]", ""));
             buttons.setOpaque(false);
             buttons.add(status);
             buttons.add(cancel);

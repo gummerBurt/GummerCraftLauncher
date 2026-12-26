@@ -161,6 +161,23 @@ public class SupportService {
         if (stateFile.isFile()) state = load();
     }
 
+    /**
+     * 25.12.2026: докуди прочитано, з файлу: відповіді могли прочитати в оверлеї, а там свій екземпляр. Сам стан не
+     * підміняється ({@link #reload}): цей екземпляр може саме зараз надсилати звернення, і {@link #save(SupportState)}
+     * поклав би його до чужих акаунтів.
+     */
+    public synchronized void rereadSeen() {
+        sync();
+        seenFrom(state);
+    }
+
+    /** «Прочитано» лише зростає: інший екземпляр міг прочитати більше. */
+    private void seenFrom(SupportState st) {
+        if (st.sourceId == null || !stateFile.isFile()) return;
+        SupportState disk = read(stateFile);
+        if (st.sourceId.equals(disk.sourceId)) st.lastSeenMessageId = Math.max(st.lastSeenMessageId, disk.lastSeenMessageId);
+    }
+
     /** null, якщо в launcher.properties не задано supportUrl або supportInboxId (кнопки підтримки тоді немає). */
     public static SupportService create(Launcher launcher) {
         String url = launcher.getProperties().getProperty("supportUrl", "").trim();
@@ -556,6 +573,9 @@ public class SupportService {
         if (total > 0) sb.append("RAM системи: ").append(total / (1024 * 1024)).append(" МБ\n");
         // 22.12.2026 (тікет #592): «Intel(R) HD Graphics» без номера: яка це відеокарта, видно лише з процесора і драйвера
         sb.append(com.gummer.launcher.util.Gpu.hardware());
+        // 26.12.2026 (тікет #689): під Wine решта рядків каже «Windows 10»
+        String wine = com.gummer.launcher.util.Wine.version();
+        if (!wine.isEmpty()) sb.append("Wine: ").append(wine).append(" (це не Windows, а Linux чи Mac)\n");
         sb.append("Тека даних: ").append(launcher.getBaseDir()).append('\n');
         // 29.11.2026 (тікети #164-#166): вільне місце, бо на повному диску моди мовчки лишають порожні конфіги
         sb.append("Вільно на диску теки даних: ").append(com.gummer.launcher.crash.DiskCheck.line(launcher.getBaseDir())).append('\n');
@@ -810,6 +830,7 @@ public class SupportService {
                 String gc = com.gummer.launcher.account.ServerAccount.savedNick();
                 if (!gc.isEmpty()) st.account = gc;
             }
+            seenFrom(st);
             if (write(stateFile, st)) com.gummer.launcher.account.Push.setSupport(st.sourceId);
         }
     }

@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.look.DevicePixels;
 import com.gummer.launcher.look.LookTheme;
@@ -12,7 +13,6 @@ import com.skcraft.launcher.swing.SwingHelper;
 import com.skcraft.launcher.util.Environment;
 import com.skcraft.launcher.util.Platform;
 import com.skcraft.launcher.util.SharedLocale;
-import net.miginfocom.swing.MigLayout;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -127,7 +127,7 @@ final class ScreenshotViewer {
         double scale = gc.getDefaultTransform().getScaleX();
         this.screenPx = new Dimension((int) Math.round(screen.width * scale), (int) Math.round(screen.height * scale));
 
-        JPanel root = new JPanel(new MigLayout("insets 0, gap 0, fill", sids == null ? "[grow,fill]" : "[grow,fill][360!,fill]", "[grow,fill][]"));
+        JPanel root = new JPanel(Mig.of("insets 0, gap 0, fill", sids == null ? "[grow,fill]" : "[grow,fill][360!,fill]", "[grow,fill][]"));
         root.setBackground(pal.bg);
         root.add(view, "grow, wmin 0, hmin 0" + (sids == null ? ", wrap" : ""));
         if (sids != null) {
@@ -162,7 +162,7 @@ final class ScreenshotViewer {
     }
 
     private JPanel foot() {
-        JPanel foot = new JPanel(new MigLayout("insets 10 16 12 16, gap 10, fillx", "[][grow,fill][][][][]", "[34!]"));
+        JPanel foot = new JPanel(Mig.of("insets 10 16 12 16, gap 10, fillx", "[][grow,fill][][][][]", "[34!]"));
         foot.setOpaque(false);
         count.setForeground(pal.text);
         count.setFont(Fonts.derive(count.getFont(), Font.BOLD, 14f));

@@ -83,6 +83,31 @@ public class HorizonServerListTest {
         assertFalse(new File(dir, "horizon_official_server.txt").exists());
     }
 
+    @Test
+    public void playersOwnServerIsAddedOnce() throws Exception {
+        File dir = tmp.getRoot();
+        write(dir, GC);
+        VanillaDefaults.addServer(dir, "Мій сервер", "my.host.gummercraft.fun:25699");
+        VanillaDefaults.addServer(dir, "Інша назва", "my.host.gummercraft.fun:25699");
+        assertEquals(Arrays.asList("Мій сервер=my.host.gummercraft.fun:25699", GC), read(dir));
+    }
+
+    @Test
+    public void hiddenEntryOfTheGameBecomesVisible() throws Exception {
+        File dir = tmp.getRoot();
+        Map<String, Tag> e = new LinkedHashMap<String, Tag>();
+        e.put("name", new Tag(VanillaDefaults.TAG_STRING, "Сервер Minecraft"));
+        e.put("ip", new Tag(VanillaDefaults.TAG_STRING, "my.host.gummercraft.fun:25699"));
+        e.put("hidden", new Tag(VanillaDefaults.TAG_BYTE, (byte) 1));
+        List<Object> items = new ArrayList<Object>();
+        items.add(e);
+        save(dir, items);
+        VanillaDefaults.addServer(dir, "Мій сервер", "my.host.gummercraft.fun:25699");
+        assertEquals(Arrays.asList("Мій сервер=my.host.gummercraft.fun:25699"), read(dir));
+        VanillaDefaults.addServer(dir, "Інша назва", "my.host.gummercraft.fun:25699");
+        assertEquals(Arrays.asList("Мій сервер=my.host.gummercraft.fun:25699"), read(dir));
+    }
+
     private static void write(File dir, String... servers) throws IOException {
         List<Object> items = new ArrayList<Object>();
         for (String s : servers) {
@@ -91,6 +116,10 @@ public class HorizonServerListTest {
             e.put("name", new Tag(VanillaDefaults.TAG_STRING, s.substring(0, s.indexOf('='))));
             items.add(e);
         }
+        save(dir, items);
+    }
+
+    private static void save(File dir, List<Object> items) throws IOException {
         Map<String, Tag> root = new LinkedHashMap<String, Tag>();
         root.put("servers", new Tag(VanillaDefaults.TAG_LIST, new ListValue(VanillaDefaults.TAG_COMPOUND, items)));
         try (DataOutputStream out = new DataOutputStream(new FileOutputStream(new File(dir, "servers.dat")))) {

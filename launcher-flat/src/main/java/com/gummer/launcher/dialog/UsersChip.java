@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.i18n.Lang;
 import com.gummer.launcher.server.LauncherUsers;
@@ -36,7 +37,7 @@ final class UsersChip extends JPanel {
     private final Runnable onChange = () -> SwingUtilities.invokeLater(this::refresh);
 
     UsersChip(Launcher launcher) {
-        super(new MigLayout("insets 0 8 0 8, gap 6 0", "[][grow]", "[grow, center]"));
+        super(Mig.of("insets 0 8 0 8, gap 6 0", "[][grow]", "[grow, center]"));
         this.launcher = launcher;
         setOpaque(false);
         putClientProperty(com.gummer.launcher.look.UiPlace.WHOLE, Boolean.TRUE); // 18.12.2026: обводка редактора на всю плашку
@@ -52,7 +53,7 @@ final class UsersChip extends JPanel {
         add(icon, "w " + ICON + "!, h " + ICON + "!");
         // 06.12.2026 (гаммер, знімок з MacBook): колонка фіксована 112 px, а шрифт macOS ширший, тож «Користувачів»
         // обрізалось до «Користува...». Після розкладки підпис зменшується, доки не влізе (fitCaption), не менше 70%.
-        JPanel lines = new JPanel(new MigLayout("insets 0, gap 0, wrap 1", "[grow]", "[]0[]")) {
+        JPanel lines = new JPanel(Mig.of("insets 0, gap 0, wrap 1", "[grow]", "[]0[]")) {
             @Override
             public void doLayout() {
                 super.doLayout();
@@ -74,7 +75,7 @@ final class UsersChip extends JPanel {
         zoom = z;
         int box = (int) Math.round(ICON * z), pad = (int) Math.round(8 * z);
         MigLayout lay = (MigLayout) getLayout();
-        lay.setLayoutConstraints("insets 0 " + pad + " 0 " + pad + ", gap " + (int) Math.round(6 * z) + " 0");
+        Mig.layout(lay, "insets 0 " + pad + " 0 " + pad + ", gap " + (int) Math.round(6 * z) + " 0");
         lay.setComponentConstraints(icon, "w " + box + "!, h " + box + "!");
         icon.setIcon(new FunIcon(FunIcon.Kind.FRIENDS, box - (int) Math.round(2 * z)));
         caption.setFont(captionFont.deriveFont((float) (captionFont.getSize2D() * z)));

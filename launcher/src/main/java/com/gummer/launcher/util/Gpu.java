@@ -391,6 +391,7 @@ public final class Gpu {
             }
         } catch (Exception e) {
             log.info("GPU preference not applied: " + e);
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt(); // 25.12.2026 (#666): запуск скасовано
         }
     }
 

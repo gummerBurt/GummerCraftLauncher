@@ -485,16 +485,25 @@ public final class ModrinthBrowse {
      */
     public static Page search(Kind kind, String query, String gameVersion, String[] shaderLoaders, int offset, Filter filter,
                               Sort sort, String category) throws IOException, InterruptedException {
+        return search(kind, query, gameVersion, shaderLoaders, offset, filter, sort, category, false);
+    }
+
+    /**
+     * 25.12.2026 (ідея №42, «більше фільтрів, приблизно як у Prism Launcher»): як вище, а {@code category} може бути
+     * кількома категоріями через кому (підходить будь-яка з них), {@code open} лише проєкти з відкритим кодом.
+     */
+    public static Page search(Kind kind, String query, String gameVersion, String[] shaderLoaders, int offset, Filter filter,
+                              Sort sort, String category, boolean open) throws IOException, InterruptedException {
         if (filter == null || kind != Kind.MOD) filter = Filter.POPULAR;
         if (sort == null) sort = Sort.BEST;
-        if (category != null && !category.matches("[a-z0-9-]{2,32}")) category = null;
-        String key = kind + "|" + filter + "|" + sort + "|" + category + "|" + (query == null ? "" : query.trim().toLowerCase(Locale.ROOT)) + "|" + gameVersion + "|"
+        if (category != null && !category.matches("[a-z0-9-]{2,32}(,[a-z0-9-]{2,32}){0,30}")) category = null;
+        String key = kind + "|" + filter + "|" + sort + "|" + category + "|" + open + "|" + (query == null ? "" : query.trim().toLowerCase(Locale.ROOT)) + "|" + gameVersion + "|"
                 + (shaderLoaders == null ? "" : String.join(",", shaderLoaders)) + "|" + offset;
         Object[] hit = PAGES.get(key);
         if (hit != null && System.currentTimeMillis() - (Long) hit[0] < PAGE_TTL) return (Page) hit[1];
         checkCacheOnly();
         long t0 = System.nanoTime();
-        Page page = searchNow(kind, query, gameVersion, shaderLoaders, offset, filter, sort, category);
+        Page page = searchNow(kind, query, gameVersion, shaderLoaders, offset, filter, sort, category, open);
         PAGES.put(key, new Object[]{System.currentTimeMillis(), page});
         log.info("Modrinth search " + kind + (filter != Filter.POPULAR ? " " + filter : "") + " mc=" + gameVersion + " offset=" + offset + ": " + page.hits.size() + " of "
                 + page.total + " in " + (System.nanoTime() - t0) / 1000000 + " ms");
@@ -507,7 +516,7 @@ public final class ModrinthBrowse {
     }
 
     private static Page searchNow(Kind kind, String query, String gameVersion, String[] shaderLoaders, int offset, Filter filter,
-                                  Sort sort, String category) throws IOException, InterruptedException {
+                                  Sort sort, String category, boolean open) throws IOException, InterruptedException {
         StringBuilder facets = new StringBuilder("[[\"project_type:").append(kind.projectType).append("\"]");
         if (gameVersion != null) facets.append(",[\"versions:").append(gameVersion).append("\"]");
         if (kind != Kind.RESOURCEPACK && shaderLoaders != null) {
@@ -519,7 +528,8 @@ public final class ModrinthBrowse {
             facets.append(']');
         }
         facets.append(filter.facets);
-        if (category != null) facets.append(",[\"categories:").append(category).append("\"]");
+        if (category != null) facets.append(",[\"categories:").append(category.replace(",", "\",\"categories:")).append("\"]");
+        if (open) facets.append(",[\"open_source:true\"]");
         facets.append(']');
         String q = query == null ? "" : query.trim();
         String index = sort == Sort.NEWEST ? "newest" : sort == Sort.UPDATED ? "updated" : q.isEmpty() ? "downloads" : "relevance";
@@ -895,6 +905,8 @@ public final class ModrinthBrowse {
      * точно їй не підходить, або null. Залежності, якої в теці немає, тут не дивимось: її поставить {@link #dependencies}.
      */
     static DepRanges.Cond installedDepClash(File jar, File dir, String loader, String game) {
+        DepRanges.Cond hides = HiddenMixinExtras.adding(jar, dir, loader, game); // 25.12.2026 (тікет #675)
+        if (hides != null) return hides;
         List<DepRanges.Cond> conds = DepRanges.of(ModInfo.of(jar), jar, loader, game);
         if (conds.isEmpty()) return null;
         File[] files = dir.listFiles();
@@ -1002,6 +1014,10 @@ public final class ModrinthBrowse {
         public final List<String> games = new ArrayList<String>();
         public final List<String> loaders = new ArrayList<String>();
         JsonNode file;
+        /** 25.12.2026 («Вибрані»): назва файлу, розмір і залежності: {id проєкту, required чи incompatible, id версії або null}. */
+        public String fileName;
+        public long size;
+        public final List<String[]> deps = new ArrayList<String[]>(0);
         /** 1.40.0: файл версії модпака CurseForge (curseforge.CurseForge.FileInfo), для Modrinth null. */
         public Object extra;
 
@@ -1015,6 +1031,21 @@ public final class ModrinthBrowse {
         public String game() {
             return games.isEmpty() ? null : games.get(games.size() - 1);
         }
+    }
+
+    /** 25.12.2026: проєкти за id одним запитом (назва, slug, іконка); чого немає, того немає і у відповіді. */
+    static Map<String, Hit> projects(java.util.Collection<String> ids) throws IOException, InterruptedException {
+        Map<String, Hit> out = new java.util.LinkedHashMap<String, Hit>();
+        if (ids.isEmpty()) return out;
+        for (JsonNode p : getJson(API + "projects?ids=" + enc(MAPPER.writeValueAsString(new ArrayList<String>(ids))))) {
+            Hit h = new Hit();
+            h.id = p.path("id").asText("");
+            h.slug = p.path("slug").asText(null);
+            h.title = p.path("title").asText(h.id);
+            h.iconUrl = p.hasNonNull("icon_url") ? p.path("icon_url").asText() : null;
+            out.put(h.id, h);
+        }
+        return out;
     }
 
     /** Завантажувачі, з якими лаунчер вміє ставити модпак (MrpackPacks). */
@@ -1092,6 +1123,14 @@ public final class ModrinthBrowse {
             for (JsonNode g : v.path("game_versions")) pv.games.add(g.asText());
             for (JsonNode l : v.path("loaders")) pv.loaders.add(l.asText().toLowerCase(Locale.ROOT));
             pv.file = primary;
+            pv.fileName = primary.path("filename").asText("");
+            pv.size = primary.path("size").asLong(0);
+            for (JsonNode d : v.path("dependencies")) {
+                String type = d.path("dependency_type").asText(""), pid = d.path("project_id").asText("");
+                if (("required".equals(type) || "incompatible".equals(type)) && pid.matches("[A-Za-z0-9]+") && !"null".equals(pid)) {
+                    pv.deps.add(new String[]{pid, type, d.hasNonNull("version_id") ? d.path("version_id").asText() : null});
+                }
+            }
             if (pv.loader() != null && pv.game() != null) out.add(pv);
         }
         MOD_VERSIONS.put(projectId, new Object[]{System.currentTimeMillis(), out});

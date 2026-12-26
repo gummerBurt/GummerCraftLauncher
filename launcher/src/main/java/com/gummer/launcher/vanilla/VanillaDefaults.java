@@ -251,10 +251,29 @@ public final class VanillaDefaults {
         return HORIZON_NAME.equals(name.value) && (a.equals(HORIZON_ADDRESS) || a.equals(HORIZON_ADDRESS + ":25565"));
     }
 
-    @SuppressWarnings("unchecked")
+    /**
+     * 26.12.2026: власний сервер гравця у «Гра в мережі» цієї збірки, коли він тисне «Грати» в «Мій сервер». Гра сама
+     * заходить на сервер, але вікно якогось мода при запуску (наприклад, Distant Horizons питає про оновлення) це збиває,
+     * і без запису в списку гравець опинявся б у меню без жодної підказки. Вже є: нічого не міняється.
+     */
+    public static void addServer(File dir, String name, String address) {
+        if (dir == null || address == null || address.trim().isEmpty()) return;
+        try {
+            put(dir, false, name, address.trim());
+        } catch (Exception e) {
+            log.log(Level.WARNING, "Could not add the player's server to the list", e);
+        }
+    }
+
     private static void applyServer(File dir, boolean horizon) throws IOException {
         File marker = new File(dir, SERVER_MARKER);
         if (marker.exists()) return;
+        put(dir, horizon, SERVER_NAME, SERVER_ADDRESS);
+        new FileOutputStream(marker).close();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void put(File dir, boolean horizon, String name, String address) throws IOException {
         dir.mkdirs();
         File servers = new File(dir, "servers.dat");
 
@@ -281,17 +300,22 @@ public final class VanillaDefaults {
 
         boolean changed = horizon && lv.items.removeIf(o -> horizonOwn((Map<String, Tag>) o));
         boolean present = false;
-        for (Object o : lv.items) {
-            Tag ip = ((Map<String, Tag>) o).get("ip");
+        for (java.util.Iterator<Object> it = lv.items.iterator(); it.hasNext(); ) {
+            Map<String, Tag> e = (Map<String, Tag>) it.next();
+            Tag ip = e.get("ip"), hidden = e.get("hidden");
             if (ip != null && ip.type == TAG_STRING) {
                 String a = ((String) ip.value).trim().toLowerCase(java.util.Locale.ROOT);
-                if (a.equals(SERVER_ADDRESS) || a.startsWith(SERVER_ADDRESS + ":")) present = true;
+                String mine = address.toLowerCase(java.util.Locale.ROOT);
+                if (!a.equals(mine) && !a.startsWith(mine + ":")) continue;
+                // після входу адресою гра сама записує сервер прихованим, у списку його не видно
+                if (hidden != null && hidden.type == TAG_BYTE && (Byte) hidden.value != 0) it.remove();
+                else present = true;
             }
         }
         if (!present) {
             Map<String, Tag> entry = new LinkedHashMap<String, Tag>();
-            entry.put("ip", new Tag(TAG_STRING, SERVER_ADDRESS));
-            entry.put("name", new Tag(TAG_STRING, SERVER_NAME));
+            entry.put("ip", new Tag(TAG_STRING, address));
+            entry.put("name", new Tag(TAG_STRING, name));
             lv.items.add(0, entry);
             changed = true;
         }
@@ -307,9 +331,8 @@ public final class VanillaDefaults {
                 throw new IOException("servers.dat: could not replace");
             }
             if (!tmp.renameTo(servers)) throw new IOException("servers.dat: could not rename temp file");
-            log.info("Vanilla: servers.dat updated (GummerCraft server" + (horizon ? ", no Horizon Official)" : ")"));
+            log.info("servers.dat updated (" + address + (horizon ? ", no Horizon Official)" : ")"));
         }
-        new FileOutputStream(marker).close();
     }
 
     // ---- мінімальний NBT (без стиснення, як у servers.dat): читає і пише все без втрат ----

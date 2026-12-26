@@ -52,6 +52,12 @@ final class NoteAct {
         return "dm".equals(k) || "req".equals(k) || "party".equals(k) || "chat".equals(k) || "ask".equals(k) || "likes".equals(k) || "want".equals(k) || "lobby".equals(k);
     }
 
+    /** У тексті такого сповіщення слова гравця, а не лаунчера: лист, чат, коментар. */
+    static boolean words(String act) {
+        String k = kind(act);
+        return "dm".equals(k) || "chat".equals(k) || "lobby".equals(k) || "pub".equals(k) || "shot".equals(k) || k.startsWith("wall");
+    }
+
     /** Розділ, де видно все, про що такі сповіщення; null: у них своя сторінка чи вікно. */
     private static CommunityDock.Section section(String kind) {
         switch (kind) {

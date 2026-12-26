@@ -9,6 +9,7 @@ import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.manage.GameMigrate;
 import com.gummer.launcher.manage.InstanceCopies;
 import com.gummer.launcher.manage.WorldImport;
+import com.gummer.launcher.swing.Mig;
 import com.skcraft.concurrency.ObservableFuture;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
@@ -16,7 +17,6 @@ import com.skcraft.launcher.dialog.ProgressDialog;
 import com.skcraft.launcher.swing.SwingHelper;
 import com.skcraft.launcher.util.SharedLocale;
 import com.skcraft.launcher.util.SwingExecutor;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -43,7 +43,7 @@ public final class GameMigrateDialog {
 
     private final JDialog d;
     private final JComboBox<String> version = new JComboBox<String>();
-    private final JPanel result = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 8, fillx", "[grow,fill]", ""));
+    private final JPanel result = new JPanel(Mig.of("insets 0, wrap 1, gap 0 8, fillx", "[grow,fill]", ""));
     private final JButton go = KidUi.iconButton(LookUi.primary(new JButton(tr("migrate.go"))), FunIcon.Kind.ROCKET);
     private GameMigrate.Plan plan;
     /** Червоний перемикач «Перенести і світи» (лише старіша версія). */
@@ -98,7 +98,7 @@ public final class GameMigrateDialog {
     JPanel content() {
         JPanel root = KidUi.column();
         root.add(KidUi.header(FunIcon.Kind.ROCKET, tr("migrate.title"), tr("migrate.sub")));
-        JPanel pick = new JPanel(new MigLayout("insets 0, gap 10 6, fillx", "[][grow,fill]", "[32!]"));
+        JPanel pick = new JPanel(Mig.of("insets 0, gap 10 6, fillx", "[][grow,fill]", "[32!]"));
         pick.setOpaque(false);
         pick.add(label("migrate.version"));
         for (Instance i : targets) version.addItem(InstanceCopies.kindTitleOf(i));
@@ -121,7 +121,7 @@ public final class GameMigrateDialog {
         cancel.addActionListener(e -> d.dispose());
         go.putClientProperty("FlatLaf.styleClass", null);
         go.addActionListener(e -> start());
-        JPanel buttons = new JPanel(new MigLayout("insets 0, gap 8", "push[][]", "[34!]"));
+        JPanel buttons = new JPanel(Mig.of("insets 0, gap 8", "push[][]", "[34!]"));
         buttons.setOpaque(false);
         buttons.add(cancel, "h 34!");
         buttons.add(go, "h 34!");

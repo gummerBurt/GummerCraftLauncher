@@ -114,7 +114,7 @@ public class ToastsSeenTest {
             int[] c = Trinkets.capeSkin(id);
             for (int y = 1; y <= 16; y++) for (int x = 1; x <= 10; x++) assertEquals(id, 255, c[y * SkinModel.S + x] >>> 24);
         }
-        assertEquals(10, n);
+        assertEquals(11, n);
 
         int body = 0xFF102030, mark = 0xFFFF00FF;
         int[] skin = new int[SkinModel.N], cape = new int[SkinModel.N];

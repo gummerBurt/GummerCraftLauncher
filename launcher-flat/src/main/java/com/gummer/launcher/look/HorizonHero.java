@@ -47,6 +47,7 @@ public final class HorizonHero {
     private static final Color SUB = new Color(214, 210, 228);
     private static final Color SHADOW = new Color(8, 5, 20, 150);
 
+    /** Рядки, за якими рахується розмір шрифту (пропорції сайту); на екрані в них справжня версія ({@link #mc}). */
     private static final String EYEBROW = "MINECRAFT: JAVA EDITION 26.3";
     private static final String TAG = "RUST";
     private static final String SUB1 = "The Minecraft: Java Edition 26.3 client and its game logic, rewritten in Rust and";
@@ -67,10 +68,15 @@ public final class HorizonHero {
     /** Рядок опису: українською з lang, інакше як на сайті Horizon. */
     private static String sub(int line) {
         if (uk()) {
-            String t = com.skcraft.launcher.util.SharedLocale.tr("horizon.hero.sub" + line);
+            String t = com.skcraft.launcher.util.SharedLocale.tr("horizon.hero.sub" + line, mc());
             if (t != null && !t.startsWith("${")) return t;
         }
-        return line == 1 ? SUB1 : SUB2;
+        return line == 1 ? SUB1.replace("26.3", mc()) : SUB2;
+    }
+
+    /** 26.12.2026 (тікет #689): версія Minecraft, яку вимагає встановлений Horizon, а не вписана в текст «26.3». */
+    private static String mc() {
+        return com.gummer.launcher.horizon.Horizon.shownMinecraft();
     }
 
     private static double wCells(BufferedImage t) {
@@ -118,7 +124,7 @@ public final class HorizonHero {
         boolean small = n < 2 * ds;
         if (small) n = (int) Math.floor(Math.min(Math.min(maxW / (t.getWidth() + 2), maxH / (t.getHeight() + 1)), MAX_CELL) * ds);
         if (n < 1) return null;
-        String key = n + (small ? "s" : "") + (uk() ? "uk" : "en");
+        String key = n + (small ? "s" : "") + (uk() ? "uk" : "en") + mc();
         BufferedImage img = CACHE.get(key);
         if (img == null) {
             if (CACHE.size() > 6) CACHE.clear();
@@ -164,12 +170,14 @@ public final class HorizonHero {
 
             // рядок над заголовком: моно, ширина «MINECRAFT: JAVA EDITION 26.3» 68,8 клітинки, верх літер на 17,5 вище
             Font m = fitWidth(mono(), EYEBROW, 68.8 * n, frc);
-            text(g, m, EYEBROW, 0, oy - 17.5 * n, LABEL, frc);
+            String eyebrow = EYEBROW.replace("26.3", mc());
+            double more = m.getStringBounds(eyebrow, frc).getWidth() - m.getStringBounds(EYEBROW, frc).getWidth(); // «26.4.1» довша
+            text(g, m, eyebrow, 0, oy - 17.5 * n, LABEL, frc);
             double dot = Math.max(2, 0.8 * n);
             Rectangle2D cap = m.createGlyphVector(frc, "M").getVisualBounds();
             g.setColor(new Color(LABEL.getRed(), LABEL.getGreen(), LABEL.getBlue(), 110));
-            g.fill(new java.awt.geom.Ellipse2D.Double(75.8 * n - dot / 2, oy - 17.5 * n + cap.getHeight() / 2 - dot / 2, dot, dot));
-            text(g, m, TAG, 83.2 * n, oy - 17.5 * n, LABEL, frc);
+            g.fill(new java.awt.geom.Ellipse2D.Double(75.8 * n + more - dot / 2, oy - 17.5 * n + cap.getHeight() / 2 - dot / 2, dot, dot));
+            text(g, m, TAG, 83.2 * n + more, oy - 17.5 * n, LABEL, frc);
 
             // опис: розмір шрифту як в англійського (його перший рядок 214 клітинок), переклад лише стискається, якщо
             // довший за 216; верх рядків на 13,4 і 22,9 клітинки нижче базової лінії заголовка

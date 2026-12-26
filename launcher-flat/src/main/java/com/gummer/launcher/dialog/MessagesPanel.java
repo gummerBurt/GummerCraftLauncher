@@ -4,6 +4,7 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.gummer.launcher.account.AccountCache;
@@ -12,6 +13,7 @@ import com.gummer.launcher.account.Friends.Friend;
 import com.gummer.launcher.account.Friends.State;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
+import com.gummer.launcher.look.Say;
 import com.formdev.flatlaf.util.UIScale;
 import net.miginfocom.swing.MigLayout;
 
@@ -52,11 +54,11 @@ final class MessagesPanel extends JPanel {
     /** Найширша бульбашка (тексту), логічні пікселі. */
     private static final int BUBBLE_W = 400;
 
-    private final JPanel friendList = new JPanel(new MigLayout("insets 0, wrap 1, fillx, gap 0 4", "[grow,fill]", ""));
+    private final JPanel friendList = new JPanel(Mig.of("insets 0, wrap 1, fillx, gap 0 4", "[grow,fill]", ""));
     private final CardLayout right = new CardLayout();
     private final JPanel rightCards = new JPanel(right);
     private final JPanel pickCard = new JPanel(new GridBagLayout());
-    private final JPanel thread = new JPanel(new MigLayout("insets 4 4 4 8, wrap 1, gap 0 6", "[grow]", "")) {
+    private final JPanel thread = new JPanel(Mig.of("insets 4 4 4 8, wrap 1, gap 0 6", "[grow]", "")) {
         @Override
         public void scrollRectToVisible(Rectangle r) {
             // курсор тексту нової бульбашки не тягне розмову до себе (як у CommunityDock.ChatRows)
@@ -163,7 +165,7 @@ final class MessagesPanel extends JPanel {
     private int builtBubble;
 
     MessagesPanel(boolean dock) {
-        super(new MigLayout(dock ? "insets 8 8 8 8, fill, gap 10 8" : "insets 4 20 10 20, fill, gap 12 8", COLS, "[grow,fill][]"));
+        super(Mig.of(dock ? "insets 8 8 8 8, fill, gap 10 8" : "insets 4 20 10 20, fill, gap 12 8", COLS, "[grow,fill][]"));
         this.dock = dock;
         cols = COLS;
         setOpaque(false);
@@ -192,7 +194,7 @@ final class MessagesPanel extends JPanel {
         rightCards.add(pickCard, "pick");
 
         JPanel chat = LookUi.card("insets 10 12 10 12, fill, gap 8 6", "[0:0:,grow,fill]", "[][grow,fill][][][]");
-        JPanel head = new JPanel(new MigLayout("insets 0, gap 10 0, fillx", "[][0:0:,grow,fill][]4[]", "[]0[]"));
+        JPanel head = new JPanel(Mig.of("insets 0, gap 10 0, fillx", "[][0:0:,grow,fill][]4[]", "[]0[]"));
         head.setOpaque(false);
         head.add(chatAvatar, "spany 2, aligny center");
         head.add(chatNick, "wmin 0");
@@ -242,6 +244,7 @@ final class MessagesPanel extends JPanel {
         smart.keys(input);
         threadScroll.getVerticalScrollBar().addAdjustmentListener(e -> {
             if (below > 0 && smart.atBottom()) below = 0;
+            translateSeen();
             // 21.12.2026 (гаммер: «"доскролити" до початку можливо?»): біля верху довантажити старші
             if (e.getValue() < UIScale.scale(60) && !e.getValueIsAdjusting() && more && !loadingOlder && !shown.isEmpty()) SwingUtilities.invokeLater(this::loadOlder);
         });
@@ -448,6 +451,8 @@ final class MessagesPanel extends JPanel {
     private boolean append(List<JsonNode> list) {
         boolean incoming = false;
         builtBubble = bubbleW();
+        always = PrivateSay.always(current);
+        if (always) translate(list.subList(Math.max(0, list.size() - LAST), list.size())); // ці одразу внизу, на очах
         for (JsonNode m : list) {
             long id = m.path("id").asLong();
             if (id <= lastId) continue;
@@ -461,6 +466,7 @@ final class MessagesPanel extends JPanel {
             lastAt = at;
             JPanel b = bubble(m.path("text").asText(""), mine, m.path("at").asLong(), m.path("img").asText(""), id);
             bubbles.put(id, b);
+            looks.put(id, look(m));
             thread.add(b, mine ? "alignx right" : "alignx left");
         }
         return incoming;
@@ -483,6 +489,7 @@ final class MessagesPanel extends JPanel {
             prev = at;
             JPanel b = bubble(m.path("text").asText(""), mine, at, m.path("img").asText(""), id);
             bubbles.put(id, b);
+            looks.put(id, look(m));
             thread.add(b, mine ? "alignx right" : "alignx left", i++);
         }
         shown.addAll(0, older);
@@ -755,7 +762,7 @@ final class MessagesPanel extends JPanel {
      * зрізався), а порада раніше була лише в окремому вікні, якого вже немає, тож її ніхто не бачив.
      */
     private static JPanel nothingYet(String nick) {
-        JPanel p = new JPanel(new MigLayout("insets 26 12 20 12, wrap 1, fillx, gap 0 10", "[0:0:,grow,center]", ""));
+        JPanel p = new JPanel(Mig.of("insets 26 12 20 12, wrap 1, fillx, gap 0 10", "[0:0:,grow,center]", ""));
         p.setOpaque(false);
         p.add(FunIcon.label(FunIcon.Kind.CHAT, 72));
         p.add(KidUi.text(tr("friends.msg.empty", nick), 14f, true), "growx, wmin 0, wmax 420");
@@ -767,6 +774,7 @@ final class MessagesPanel extends JPanel {
         thread.removeAll();
         ticks.clear();
         bubbles.clear();
+        looks.clear();
     }
 
     private void readTo(long id) {
@@ -792,7 +800,7 @@ final class MessagesPanel extends JPanel {
     }
 
     /** Три крапки кольором тексту. */
-    private static Icon dots() {
+    static Icon dots() {
         return new Icon() {
             @Override
             public void paintIcon(Component c, Graphics g0, int x, int y) {
@@ -829,6 +837,16 @@ final class MessagesPanel extends JPanel {
             Toasts.done(FunIcon.Kind.CHECK, tr("friends.msg.readTitle"), tr(hide ? "friends.msg.readIsOn" : "friends.msg.readIsOff"));
             if (!loading) load(false);
         }, CommunityDock::toastError));
+        PrivateSay.alwaysItem(m, nick, false, on -> { // 25.12.2026
+            always = on && nick.equals(current);
+            if (!on) {
+                List<String> was = new ArrayList<String>();
+                for (JsonNode x : shown) was.add(x.path("text").asText(""));
+                Say.forget(was);
+            }
+            translateSeen();
+            again();
+        });
         DockUi.separator(m);
         DockUi.item(m, FunIcon.Kind.FLAG, tr("friends.msg.report"), this::doReport);
         DockUi.showInside(m, at, at.getWidth() - m.getPreferredSize().width, at.getHeight() + 2);
@@ -882,7 +900,7 @@ final class MessagesPanel extends JPanel {
                 String text = ShareCards.plain(m.path("text").asText("")).replace((char) 10, ' ').trim();
                 int hit = text.toLowerCase(java.util.Locale.ROOT).indexOf(q.toLowerCase(java.util.Locale.ROOT));
                 if (hit > 24) text = "…" + text.substring(hit - 16);
-                DockUi.Row r = new DockUi.Row(new MigLayout("insets 5 10 5 10, gap 8 0, fillx", "[0:0:,grow,fill][]", "[]0[]"), () -> jump(m.path("id").asLong()));
+                DockUi.Row r = new DockUi.Row(Mig.of("insets 5 10 5 10, gap 8 0, fillx", "[0:0:,grow,fill][]", "[]0[]"), () -> jump(m.path("id").asLong()));
                 r.add(DockUi.plain(m.path("mine").asBoolean() ? tr("friends.msg.me") : nick, 12f, true, p.accentText), "wmin 0");
                 r.add(DockUi.plain(time(m.path("at").asLong()), 11f, false, p.text3), "wrap");
                 r.add(DockUi.plain(text, 13f, false, p.text), "spanx 2, wmin 0");
@@ -1030,19 +1048,94 @@ final class MessagesPanel extends JPanel {
 
     /** Бульбашка повідомлення: свої зелені праворуч, друга сірі ліворуч; лише текст, посилання не відкриваються. */
     private JPanel bubble(String own, boolean mine, long at, String img, long id) {
-        String text = mine ? own : com.gummer.launcher.look.Say.secret(own);
+        String text = mine ? own : Say.secret(own);
         if (!img.isEmpty()) { // 21.12.2026: картинка над текстом
-            JPanel b = bubble(text.isEmpty() ? "" : text, mine, at, true, id);
+            JPanel b = bubble(own, text, mine, at, true, id);
             b.add(ChatPics.pic(img), "cell 0 0, growx 0" + (mine ? ", alignx right" : ""));
             return text.trim().isEmpty() ? b : withMenu(b, own, text, mine);
         }
-        return withMenu(bubble(text, mine, at, false, id), own, text, mine);
+        return withMenu(bubble(own, text, mine, at, false, id), own, text, mine);
     }
 
-    /** Ті самі бульбашки ще раз: текст одного з них тепер інший. */
-    private void redraw() {
-        builtBubble = -1;
-        rebubble();
+    // ------------------------------------------------------------------ переклад
+
+    /** Скільки останніх повідомлень перекласти ще до появи; решта, коли гравець до них догорне. */
+    private static final int LAST = 12;
+    /** Цей діалог гравець попросив перекладати завжди. */
+    private boolean always;
+    /** Яким бульбашку зібрано: переклад, крапки, напис. Змінилось: перебудовується лише вона. */
+    private final java.util.Map<Long, String> looks = new java.util.HashMap<Long, String>();
+    /** Одне посилання на всі запити: кілька відповідей поспіль перемальовують розмову раз. */
+    private final Runnable again = this::again;
+
+    private static String look(JsonNode m) {
+        if (m.path("mine").asBoolean()) return "";
+        String own = m.path("text").asText("");
+        return Say.waiting(own) + "|" + Say.asking(own) + "|" + Say.asked(own) + "|" + Say.secret(own);
+    }
+
+    private boolean translate(List<JsonNode> list) {
+        List<String> need = new ArrayList<String>();
+        for (JsonNode m : list) if (!m.path("mine").asBoolean() && Say.offer(m.path("text").asText(""))) need.add(m.path("text").asText(""));
+        return !need.isEmpty() && Say.always(need, again);
+    }
+
+    /**
+     * Повідомлення на екрані та на один екран вище. Не вся розмова: приватне сервер не зберігає, тож кожне відкриття довгого
+     * листування перекладалось би заново і забирало б денний ліміт у всіх.
+     */
+    private void translateSeen() {
+        if (!always || shown.isEmpty() || threadScroll.getHeight() <= 0) return;
+        Rectangle r = threadScroll.getViewport().getViewRect();
+        r.y -= r.height;
+        r.height *= 2;
+        List<JsonNode> seen = new ArrayList<JsonNode>();
+        for (JsonNode m : shown) {
+            JComponent b = bubbles.get(m.path("id").asLong());
+            if (b != null && b.getHeight() > 0 && b.getBounds().intersects(r)) seen.add(m);
+        }
+        if (translate(seen)) SwingUtilities.invokeLater(again);
+    }
+
+    /** Бульбашки, вигляд яких змінився, на тих самих місцях; решта розмови не перебудовується. */
+    private void again() {
+        final boolean low = smart.atBottom();
+        final JScrollBar v = threadScroll.getVerticalScrollBar();
+        final int fromEnd = v.getMaximum() - v.getValue();
+        boolean any = false;
+        for (JsonNode m : shown) {
+            long id = m.path("id").asLong();
+            JComponent old = bubbles.get(id);
+            String look = look(m);
+            int at = old == null || look.equals(looks.get(id)) ? -1 : thread.getComponentZOrder(old);
+            if (at < 0) continue;
+            JPanel b = bubble(m.path("text").asText(""), false, m.path("at").asLong(), m.path("img").asText(""), id);
+            thread.remove(at);
+            thread.add(b, "alignx left", at);
+            bubbles.put(id, b);
+            looks.put(id, look);
+            any = true;
+        }
+        if (!any) return;
+        relayout(low);
+        if (!low) v.setValue(Math.max(0, v.getMaximum() - fromEnd));
+    }
+
+    /** Під чужим повідомленням: час і, якщо воно іншою мовою, «Перекласти». */
+    private JComponent foot(String own, long at, boolean mine, boolean bare, long id) {
+        JLabel time = stamp(at, mine, bare, id);
+        JLabel link = mine || bare ? null : PrivateSay.link(own, tint(false, null) != null ? Color.WHITE : LookTheme.palette().accentText, 11f, again);
+        if (link == null) return time;
+        JPanel r = new JPanel(Mig.of("insets 0, gap 9 0", "[][]", "[]"));
+        r.setOpaque(false);
+        r.add(time);
+        r.add(link);
+        return r;
+    }
+
+    /** Замість тексту крапки того ж розміру, доки йде переклад. */
+    private static JComponent orDots(JComponent text, String own, boolean mine, boolean white) {
+        return mine || !Say.waiting(own) ? text : new WaitDots(text.getPreferredSize(), white ? Color.WHITE : LookTheme.palette().text2, tr("community.loading"));
     }
 
     /** Час під бульбашкою, у своїх ще ✓ чи ✓✓. */
@@ -1083,7 +1176,7 @@ final class MessagesPanel extends JPanel {
                 DockUi.item(m, FunIcon.Kind.COPY, tr("community.menu.copy"), () -> Toolkit.getDefaultToolkit().getSystemClipboard()
                         .setContents(new java.awt.datatransfer.StringSelection(part != null && !part.isEmpty() ? part : BuildShare.plain(text)), null));
                 DockUi.item(m, FunIcon.Kind.SEND, tr("community.share.forward"), () -> ShareCards.send(SwingUtilities.getWindowAncestor(MessagesPanel.this), own));
-                if (!mine) PrivateSay.menu(m, own, MessagesPanel.this::redraw);
+                if (!mine) PrivateSay.menu(m, own, again);
                 m.show(e.getComponent(), e.getX(), e.getY());
             }
         };
@@ -1103,11 +1196,11 @@ final class MessagesPanel extends JPanel {
         return Trinkets.bubble(com.gummer.launcher.account.Cosmetics.of(mine ? me == null ? null : me.nick : current, com.gummer.launcher.account.Cosmetics.BUBBLE), usual);
     }
 
-    private JPanel bubble(String text, boolean mine, long at, boolean pic, long id) {
+    private JPanel bubble(String own, String text, boolean mine, long at, boolean pic, long id) {
         final boolean bare = !pic && ShareCards.onlySticker(text); // наліпка без бульбашки, як у месенджерах
         final Color bg = bare ? new Color(0, true) : tint(mine, mine ? LookTheme.palette().accent : LookTheme.palette().surface2);
         final boolean white = mine || !bare && tint(false, null) != null; // текст на кольоровому тлі білий
-        JPanel b = new JPanel(new MigLayout("insets 7 11 5 11, wrap 1, gap 0 2", "[grow,fill]", "")) {
+        JPanel b = new JPanel(Mig.of("insets 7 11 5 11, wrap 1, gap 0 2", "[grow,fill]", "")) {
             @Override
             protected void paintComponent(Graphics g0) {
                 Graphics2D g = (Graphics2D) g0.create();
@@ -1126,9 +1219,9 @@ final class MessagesPanel extends JPanel {
         if (pic) { // місце для картинки першим рядком, далі текст (якщо є) і час
             if (!text.isEmpty()) {
                 Font f = UIManager.getFont("Label.font").deriveFont(13.5f);
-                b.add(BuildShare.sized(BuildShare.body(text, f, white ? Color.WHITE : LookTheme.palette().text), UIScale.scale(220)), "cell 0 1");
+                b.add(orDots(BuildShare.sized(BuildShare.body(text, f, white ? Color.WHITE : LookTheme.palette().text), UIScale.scale(220)), own, mine, white), "cell 0 1");
             }
-            b.add(stamp(at, mine, false, id), "cell 0 2, " + (mine ? "alignx right, growx 0" : "alignx left, growx 0"));
+            b.add(foot(own, at, mine, false, id), "cell 0 2, " + (mine ? "alignx right, growx 0" : "alignx left, growx 0"));
             return b;
         }
         if (bare) {
@@ -1144,8 +1237,8 @@ final class MessagesPanel extends JPanel {
             int w = 0;
             for (String line : BuildShare.plain(text).split("\n", -1)) w = Math.max(w, DockTabs.wide(fm, line) + fm.getHeight() / 2);
             w = card ? bubbleW() : Math.max(UIScale.scale(40), Math.min(bubbleW(), w + 8));
-            b.add(BuildShare.sized(BuildShare.body(text, f, white ? Color.WHITE : LookTheme.palette().text), w));
-            b.add(stamp(at, mine, false, id), mine ? "alignx right, growx 0" : "alignx left, growx 0");
+            b.add(orDots(BuildShare.sized(BuildShare.body(text, f, white ? Color.WHITE : LookTheme.palette().text), w), own, mine || card, white));
+            b.add(foot(own, at, mine, false, id), mine ? "alignx right, growx 0" : "alignx left, growx 0");
             return b;
         }
         JTextArea t = KidUi.said(text, 13.5f, false); // слова гравця як є: LookUi.body вирізав «<...>»
@@ -1158,8 +1251,8 @@ final class MessagesPanel extends JPanel {
         w = Math.max(UIScale.scale(40), Math.min(bubbleW(), w + 4));
         t.setSize(w, Short.MAX_VALUE);
         t.setPreferredSize(new Dimension(w, t.getPreferredSize().height));
-        b.add(t);
-        b.add(stamp(at, mine, false, id), mine ? "alignx right, growx 0" : "alignx left, growx 0");
+        b.add(orDots(t, own, mine, white));
+        b.add(foot(own, at, mine, false, id), mine ? "alignx right, growx 0" : "alignx left, growx 0");
         return b;
     }
 

@@ -3,6 +3,7 @@
  */
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Friends;
 import com.gummer.launcher.account.Friends.Friend;
@@ -11,7 +12,6 @@ import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.manage.FriendPlay;
 import com.gummer.launcher.util.RunningGame;
-import net.miginfocom.swing.MigLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -44,7 +44,7 @@ final class WorldWho {
      * @param changed після кожної зміни
      */
     private static JPanel panel(boolean stacked, Runnable changed) {
-        JPanel p = new JPanel(new MigLayout("insets 0, gap 12 2, fillx" + (stacked ? ", wrap 2" : ""), stacked ? "[][grow]" : "[][][grow]", ""));
+        JPanel p = new JPanel(Mig.of("insets 0, gap 12 2, fillx" + (stacked ? ", wrap 2" : ""), stacked ? "[][grow]" : "[][][grow]", ""));
         p.setOpaque(false);
         JLabel title = new JLabel(tr("worldWho.title"));
         title.setFont(Fonts.derive(title.getFont(), Font.BOLD));
@@ -324,7 +324,7 @@ final class WorldWho {
 
     /** Усі друзі чи лише обрані. */
     private static JPanel friendsOnly(final JDialog d) {
-        JPanel body = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 8, hidemode 3", "[380!,fill]", ""));
+        JPanel body = new JPanel(Mig.of("insets 0, wrap 1, gap 0 8, hidemode 3", "[380!,fill]", ""));
         body.setOpaque(false);
         JTextArea warn = KidUi.dialogText(tr("friends.privacy.noneText"), 380);
         DockUi.fixed(warn, 380);
@@ -351,7 +351,7 @@ final class WorldWho {
         Set<String> was = Friends.worldChosen();
         List<Friend> sorted = new ArrayList<Friend>(s.friends);
         sorted.sort((a, b) -> a.nick.compareToIgnoreCase(b.nick));
-        JPanel list = new JPanel(new MigLayout("insets 4, wrap 1, gap 0 4", "[grow,fill]", ""));
+        JPanel list = new JPanel(Mig.of("insets 4, wrap 1, gap 0 4", "[grow,fill]", ""));
         List<JCheckBox> boxes = new ArrayList<JCheckBox>();
         for (Friend f : sorted) {
             JCheckBox b = new JCheckBox(f.nick);
@@ -365,7 +365,7 @@ final class WorldWho {
         scroll.getVerticalScrollBar().setUnitIncrement(16);
         int h = Math.min(320, list.getPreferredSize().height + 8);
         scroll.setPreferredSize(new Dimension(320, h));
-        JPanel body = new JPanel(new MigLayout("insets 0, wrap 1, gap 0 8", "[grow,fill]", ""));
+        JPanel body = new JPanel(Mig.of("insets 0, wrap 1, gap 0 8", "[grow,fill]", ""));
         body.add(KidUi.dialogText(tr("worldWho.pickText"), 320));
         body.add(scroll);
         // 30.11.2026: розмір наперед, інакше NPE FlatLaf «xTotal is null» і вікно не з'являється (як «Запросити в гру»)
