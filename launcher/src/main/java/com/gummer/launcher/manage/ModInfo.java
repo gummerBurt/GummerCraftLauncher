@@ -168,6 +168,8 @@ public final class ModInfo implements java.io.Serializable {
 
     /** 26.12.2026 (тікет #701): для {@link LoginClash}, 1 e4mc, 2 Krypton: обидва змінюють те саме місце входу у світ. */
     public int loginHook;
+    /** 27.12.2026 (тікет #711): Forge має бути досить новим, щоб створити цей мод ({@link ContextCtor}). */
+    public boolean contextCtor;
 
     private ModInfo(String id, String name, String version, String description, String url, String iconPath) {
         this.id = blankToNull(id);
@@ -258,7 +260,8 @@ public final class ModInfo implements java.io.Serializable {
         // 5 (15.12.2026, тікети #425, #426): вкладене в неописаний jar мода Fabric більше не рахується
         // 6 (23.12.2026, тікет #595): «type = incompatible» з «mandatory = true» більше не обов'язкова залежність
         // 7 (26.12.2026, тікет #701): loginHook
-        private static final int FORMAT = 7;
+        // 8 (27.12.2026, тікет #711): contextCtor
+        private static final int FORMAT = 8;
         private static final java.util.Set<String> ALLOWED = new java.util.HashSet<String>(java.util.Arrays.asList(
                 ModInfo.class.getName(), String.class.getName(), java.util.TreeSet.class.getName(), java.util.TreeMap.class.getName(),
                 java.util.ArrayList.class.getName(), java.util.HashSet.class.getName(), java.util.HashMap.class.getName(),
@@ -423,6 +426,7 @@ public final class ModInfo implements java.io.Serializable {
                 // 19.11.2026: OptiFine (у новіших jar є mods.toml з id optifine, у старих лише класи встановлювача)
                 if (zip.getEntry("optifine/Installer.class") != null || zip.getEntry("optifine/OptiFineClassTransformer.class") != null) m.provide("optifine");
                 m.loginHook = LoginClash.hook(zip, m.id);
+                m.contextCtor = ContextCtor.only(zip);
                 allNested(zip, m);
                 // id з обох описів і вкладених jar: «бракує мода» в збірці 1.12 не має з'явитись через вибір опису
                 if (m.legacyView != null) m.legacyView.provides.addAll(m.provides);
@@ -1172,7 +1176,7 @@ public final class ModInfo implements java.io.Serializable {
 
     /** Без кольорових кодів Minecraft (§a) і зайвих пробілів і переносів. */
     private static String clean(String s) {
-        return fixMojibake(s).replaceAll("§.", "").replaceAll("\\s+", " ").trim();
+        return com.gummer.launcher.util.Json.noHtml(fixMojibake(s).replaceAll("§.", "")).replaceAll("\\s+", " ").trim();
     }
 
     /**

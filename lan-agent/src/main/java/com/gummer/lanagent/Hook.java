@@ -39,6 +39,10 @@ public final class Hook implements Function<Object, Object> {
         boolean net;
         /** 26.12.2026: гра одразу заходить на сервер, стежити, щоб з'єднання справді читалось ({@link #onWire}). */
         boolean wire;
+        /** 27.12.2026: скільки секунд тримати вхід, доки друг відкриє світ ({@link #onHold}); 0: не тримати. */
+        int hold;
+        /** 27.12.2026: світ так і не відкрився: закрити гру, а не лишити її в меню з усіма модами в пам'яті. */
+        boolean leave;
         String host;
 
         static Config parse(String args) {
@@ -57,6 +61,8 @@ public final class Hook implements Function<Object, Object> {
                 else if (k.equals("dayz")) c.dayz = on;
                 else if (k.equals("wire")) c.wire = on;
                 else if (k.equals("net")) c.net = on;
+                else if (k.equals("leave")) c.leave = v.equals("1");
+                else if (k.equals("hold")) c.hold = v.matches("[0-9]{1,5}") ? Integer.parseInt(v) : 0;
                 else if (k.equals("host")) c.host = v.isEmpty() ? null : v;
             }
             return c;
@@ -64,7 +70,7 @@ public final class Hook implements Function<Object, Object> {
 
         @Override
         public String toString() {
-            return "autolan=" + autolan + " admit=" + admit + " join=" + join + " standby=" + standby + " skins=" + skins + " dayz=" + dayz + " wire=" + wire + " net=" + net + " host=" + host;
+            return "autolan=" + autolan + " admit=" + admit + " join=" + join + " standby=" + standby + " skins=" + skins + " dayz=" + dayz + " wire=" + wire + " net=" + net + " hold=" + hold + " host=" + host;
         }
     }
 
@@ -78,12 +84,12 @@ public final class Hook implements Function<Object, Object> {
 
     Hook(Config cfg) {
         this.cfg = cfg;
-        if (cfg.standby) startControl();
+        if (cfg.standby || cfg.hold > 0) startControl();
     }
 
     /** Другий {@code -javaagent} у тій самій грі: його прапорці додаються до цих (див. {@code Agent.premain}). */
     synchronized void merge(Config more) {
-        boolean wasStandby = cfg.standby;
+        boolean listens = cfg.standby || cfg.hold > 0;
         cfg.autolan |= more.autolan;
         cfg.admit |= more.admit;
         cfg.join |= more.join;
@@ -92,9 +98,11 @@ public final class Hook implements Function<Object, Object> {
         cfg.dayz |= more.dayz;
         cfg.wire |= more.wire;
         cfg.net |= more.net;
+        cfg.hold = Math.max(cfg.hold, more.hold);
+        cfg.leave |= more.leave;
         if (cfg.host == null) cfg.host = more.host;
         log("second agent merged: " + cfg);
-        if (cfg.standby && !wasStandby) startControl();
+        if ((cfg.standby || cfg.hold > 0) && !listens) startControl();
     }
 
     // ------------------------------------------------------------------ команди лаунчера (standby)
@@ -106,7 +114,8 @@ public final class Hook implements Function<Object, Object> {
     /** Лаунчер попросив відкрити світ, а гравець ще не в світі: відкрити, щойно з'явиться. */
     private volatile boolean openWanted;
     static final String CONTROL = "gummer-lan-control.txt";
-    private final Net net = new Net();
+    private final Near near = new Near();
+    private final Net net = new Net(near);
     /** Порт світу, відкритого для мережі останнім; 0, якщо ще не відкривали. */
     private volatile int lanPort;
 
@@ -143,6 +152,8 @@ public final class Hook implements Function<Object, Object> {
             line = line.trim();
             if (line.equals("open")) open = true;
             else if (line.equals("net")) internet = true;
+            else if (line.equals("quit")) quit = true;
+            else if (line.startsWith("join=")) joinTo = line.substring(5).trim();
             else if (line.equals("all")) cfg.admit = true; // світ відкрито кнопкою в лаунчері: як «Граємо!» і запрошення
             else if (line.startsWith("admit=")) {
                 for (String n : line.substring(6).split(",")) if (!n.trim().isEmpty()) names.add(n.trim().toLowerCase(java.util.Locale.ROOT));
@@ -193,6 +204,14 @@ public final class Hook implements Function<Object, Object> {
             }
             return null;
         }
+        if (tag.equals("hold")) {
+            try {
+                onHold(self);
+            } catch (Throwable t) {
+                log("could not wait for the friend's world: " + t);
+            }
+            return null;
+        }
         if (tag.equals("wire")) {
             try {
                 onWire(self);
@@ -227,6 +246,7 @@ public final class Hook implements Function<Object, Object> {
         if (result instanceof String && ((String) result).matches("\\d{1,5}")) port = Integer.parseInt((String) result);
         if (port <= 0) return;
         lanPort = port;
+        near.open(port, cfg.host); // друг у цій самій мережі знайде світ і без інтернету
         if (cfg.net) net.open(port);
     }
 
@@ -259,6 +279,155 @@ public final class Hook implements Function<Object, Object> {
                 return;
             }
         }
+    }
+
+    // ------------------------------------------------------------------ гра гостя стартує раніше за світ друга
+
+    /** Умовна адреса, з якою лаунчер запускає гру, доки світу ще немає: порт 1 ніхто не слухає. */
+    static final String HOLD_HOST = "127.0.0.1";
+    static final int HOLD_PORT = 1;
+    /** Адреса світу друга з файла керування. */
+    private volatile String joinTo;
+    /** Друг пішов: чекати більше нічого. Діє, лише поки гра стоїть на екрані входу. */
+    private volatile boolean quit;
+
+    /**
+     * 27.12.2026: виконується в окремому потоці входу, до самого з'єднання: на екрані гри «З'єднання з сервером», кнопка
+     * «Скасувати» працює, час на вхід ще не йде. Є адреса: вона стає на місце умовної, і гра заходить як завжди. Гравець
+     * сам пішов на інший сервер, скасував чи минув час: нічого не міняємо.
+     */
+    private void onHold(Object thread) throws Exception {
+        Field[] target = targetOf(thread);
+        if (target == null) return;
+        log("the game is ready, waiting for the friend's world");
+        long until = System.currentTimeMillis() + cfg.hold * 1000L;
+        String to;
+        while ((to = joinTo) == null || to.isEmpty()) {
+            if (cancelled(thread)) {
+                log("the player does not want to wait any more");
+                return;
+            }
+            if (quit || System.currentTimeMillis() > until) {
+                log("the friend's world did not open" + (quit ? ", the friend is gone" : " in " + cfg.hold + " s"));
+                if (cfg.leave) leave();
+                return;
+            }
+            Thread.sleep(200);
+        }
+        int colon = to.lastIndexOf(':');
+        String host = colon > 0 ? to.substring(0, colon) : to;
+        int port = colon > 0 ? Integer.parseInt(to.substring(colon + 1)) : 25565;
+        aim(thread, target, host, port);
+        log("the friend's world is open, joining " + host + ":" + port);
+    }
+
+    /** Гра ще ні в якому світі, тож закрити її можна будь-коли. При exit сама гра може зависнути, тоді за 8 с halt. */
+    private static void leave() {
+        log("closing the game, there is nobody to join");
+        Thread t = new Thread("GummerLAN quit") {
+            public void run() {
+                try {
+                    Thread.sleep(8000);
+                } catch (InterruptedException e) {
+                    // закриваємо одразу
+                }
+                kill("halt");
+            }
+        };
+        t.setDaemon(true);
+        t.start();
+        try {
+            System.exit(0);
+        } catch (SecurityException e) {
+            kill("exit");
+        }
+    }
+
+    /** Forge до 1.12.2 забороняє exit усім, крім себе (FMLSecurityManager), і це завжди Java 8: там працює прямий виклик. */
+    private static void kill(String how) {
+        try {
+            Method m = Class.forName("java.lang.Shutdown").getDeclaredMethod(how, int.class);
+            m.setAccessible(true);
+            m.invoke(null, 0);
+        } catch (Exception e) {
+            Runtime.getRuntime().halt(0);
+        }
+    }
+
+    /** Поля потоку з умовною адресою: рядок і число (до 1.17) або один об'єкт адреси (з 1.17); null, якщо адреса не наша. */
+    private static Field[] targetOf(Object thread) throws Exception {
+        Field text = null, number = null;
+        for (Field f : thread.getClass().getDeclaredFields()) {
+            if (Modifier.isStatic(f.getModifiers())) continue;
+            f.setAccessible(true);
+            Object v = f.get(thread);
+            if (f.getType() == String.class && HOLD_HOST.equals(v)) text = f;
+            else if (f.getType() == int.class && Integer.valueOf(HOLD_PORT).equals(v)) number = f;
+            else if (v != null && isHold(v)) return new Field[]{f};
+        }
+        return text != null && number != null ? new Field[]{text, number} : null;
+    }
+
+    /** ServerAddress гри: єдине поле типу HostAndPort (Guava, ім'я відкрите). */
+    private static boolean isHold(Object address) throws Exception {
+        for (Field f : address.getClass().getDeclaredFields()) {
+            if (Modifier.isStatic(f.getModifiers()) || !f.getType().getName().equals("com.google.common.net.HostAndPort")) continue;
+            f.setAccessible(true);
+            return (HOLD_HOST + ":" + HOLD_PORT).equals(String.valueOf(f.get(address)));
+        }
+        return false;
+    }
+
+    private static void aim(Object thread, Field[] target, String host, int port) throws Exception {
+        if (target.length == 2) {
+            target[0].set(thread, host);
+            target[1].set(thread, port);
+        } else {
+            // єдиний статичний метод «рядок -> адреса» (parseString): є з 1.17, а конструктор у 26.4.1 уже інший
+            Method parse = null;
+            for (Method m : target[0].getType().getDeclaredMethods()) {
+                if (Modifier.isStatic(m.getModifiers()) && m.getReturnType() == target[0].getType()
+                        && m.getParameterTypes().length == 1 && m.getParameterTypes()[0] == String.class) parse = m;
+            }
+            if (parse == null) throw new NoSuchMethodException("server address from text in " + target[0].getType().getName());
+            parse.setAccessible(true);
+            target[0].set(thread, parse.invoke(null, host + ":" + port));
+        }
+        // запис сервера з умовною адресою (1.19.3 і новіші): за нею мапи та інші моди розрізняють світи
+        for (Field f : thread.getClass().getDeclaredFields()) {
+            f.setAccessible(true);
+            Object v = Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive() ? null : f.get(thread);
+            if (v == null || v.getClass().getName().startsWith("java.")) continue;
+            for (Field k : v.getClass().getDeclaredFields()) {
+                if (Modifier.isStatic(k.getModifiers()) || Modifier.isFinal(k.getModifiers()) || k.getType() != String.class) continue;
+                try {
+                    k.setAccessible(true);
+                    if ((HOLD_HOST + ":" + HOLD_PORT).equals(k.get(v))) k.set(v, host + ":" + port);
+                } catch (Exception e) {
+                    // не вийшло: гра зайде і так
+                }
+            }
+        }
+    }
+
+    /** «Скасувати» на екрані входу: єдина логічна змінна самого екрана (об'єкт, у якому створено потік). */
+    private static boolean cancelled(Object thread) throws Exception {
+        String outer = thread.getClass().getName();
+        int cut = outer.lastIndexOf('$');
+        if (cut < 0) return false;
+        outer = outer.substring(0, cut);
+        for (Field f : thread.getClass().getDeclaredFields()) {
+            if (Modifier.isStatic(f.getModifiers()) || !f.getType().getName().equals(outer)) continue;
+            f.setAccessible(true);
+            Object screen = f.get(thread);
+            if (screen == null) return false;
+            for (Field k : f.getType().getDeclaredFields()) {
+                if (k.getType() != boolean.class || Modifier.isStatic(k.getModifiers())) continue;
+                k.setAccessible(true);
+                if (k.getBoolean(screen)) return true;
+            }
+        }
+        return false;
     }
 
     private Method original(Class<?> owner, String renamed) {

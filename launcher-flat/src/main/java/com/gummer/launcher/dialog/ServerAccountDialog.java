@@ -128,9 +128,17 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     private final JTextField loginNick = new JTextField(18);
     private final JPasswordField loginPass = new JPasswordField(18);
     private final JButton loginButton = new JButton(tr("serverAccount.login"));
-    private final JLabel loginStatus = com.gummer.launcher.look.Loading.autoDots(new JLabel(" ")); // 14.12.2026 (гаммер: «три крапочки ... всюди, де це треба»): «...» у тексті стає крапками, що біжать
+    private final JLabel loginStatus = com.gummer.launcher.look.Loading.autoDots(new Wrapped()); // 14.12.2026 (гаммер: «три крапочки ... всюди, де це треба»): «...» у тексті стає крапками, що біжать
     /** 05.12.2026: вхід через ліцензію Minecraft ({@link com.gummer.launcher.account.MicrosoftGc}). */
     private final JButton msButton = new JButton(tr("serverAccount.ms.button"));
+    /** 27.12.2026: «Запам'ятати на цьому ПК», одна галочка на вхід і реєстрацію. */
+    private final JCheckBox keep = new JCheckBox(tr("serverAccount.keep"), true);
+    /** Акаунти цього ПК під плитками «Увійти» і «Створити акаунт». */
+    private JPanel known;
+    /** «Назад до кабінету»: «Додати інший акаунт» відкрили, не вийшовши з теперішнього. */
+    private JButton backIn;
+    /** Перемкнути форму без входу на «Увійти». */
+    private Runnable toLogin;
     // реєстрація
     private final JTextField regNick = new JTextField(18);
     private final JPasswordField regPass = new JPasswordField(18);
@@ -182,6 +190,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
                 LookUi.center(open, owner); // по центру головного вікна (воно могло переїхати)
             }
         }
+        open.sync();
         if (forSkin && ServerAccount.saved() == null) {
             open.loginStatus.setForeground(UIManager.getColor("Label.foreground"));
             open.loginStatus.setText("<html>" + SwingHelper.htmlEscape(tr("serverAccount.skinLoginHint")) + "</html>");
@@ -264,7 +273,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         if (saved != null) {
             showAccount(saved, false);
         } else {
-            cards.show(root, "out");
+            showOut();
         }
     }
 
@@ -302,11 +311,23 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             login.setSelected(false);
             register.setSelected(true);
         };
+        toLogin = () -> {
+            register.setSelected(false);
+            login.setSelected(true);
+        };
         // плитки стовпчиком ліворуч, форма праворуч: так і реєстрація з трьома полями влазить без прокрутки
         JPanel choice = new JPanel(Mig.of("insets 0, wrap 1, gap 0 10, fillx", "[grow,fill]", ""));
         choice.setOpaque(false);
         choice.add(login, "sg tile");
         choice.add(register, "sg tile");
+        known = new JPanel(Mig.of("insets 4 0 0 0, wrap 1, gap 0 6, fillx", "[0:0:,grow,fill]", ""));
+        known.setOpaque(false);
+        choice.add(known, "wmin 0, hidemode 3");
+        backIn = KidUi.iconButton(LookUi.secondary(new JButton(tr("serverAccount.cabinetBack"))), FunIcon.Kind.BACK);
+        backIn.addActionListener(e -> cards.show(root, "in"));
+        choice.add(backIn, "h 34!, hidemode 3");
+        keep.setOpaque(false);
+        keep.setToolTipText(tr("serverAccount.keepTip"));
         p.add(choice, "split 2, w 196!, aligny top, gaptop 4, growx 0");
         p.add(formCards, "gaptop 4, gapleft 12, growx, wmin 0, aligny top");
 
@@ -331,6 +352,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         p.add(AccountUi.field(loginNick, null), "h 38!");
         p.add(AccountUi.label(tr("serverAccount.password")), "gaptop 6");
         p.add(AccountUi.field(loginPass, null), "h 38!");
+        p.add(keep, "growx 0, gaptop 4");
         p.add(KidUi.iconButton(LookUi.primary(loginButton), FunIcon.Kind.PLAY), "h 42!, gaptop 12");
         loginStatus.setFont(Fonts.derive(loginStatus.getFont(), Font.BOLD, 12.5f));
         // 05.12.2026 (власник: «менші відстані між кнопками»): порожній рядок стану не займає місця
@@ -339,6 +361,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         loginStatus.addPropertyChangeListener("text", e -> {
             Object t = e.getNewValue();
             loginStatus.setVisible(t != null && !t.toString().trim().isEmpty());
+            if (loginStatus.isVisible() && isDisplayable()) SwingUtilities.invokeLater(this::growForm);
         });
         JButton forgot = AccountUi.link(tr("serverAccount.forgot"));
         forgot.setBorder(BorderFactory.createEmptyBorder(2, 6, 2, 6));
@@ -370,6 +393,11 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         p.add(AccountUi.field(regPass, null), "h 38!");
         p.add(AccountUi.label(tr("serverAccount.password2")), "gaptop 6");
         p.add(AccountUi.field(regPass2, null), "h 38!");
+        JCheckBox keep2 = new JCheckBox(keep.getText());
+        keep2.setModel(keep.getModel());
+        keep2.setOpaque(false);
+        keep2.setToolTipText(tr("serverAccount.keepTip"));
+        p.add(keep2, "growx 0, gaptop 4");
         p.add(KidUi.iconButton(LookUi.primary(regButton), FunIcon.Kind.STAR), "h 42!, gaptop 12");
         regStatus.setFont(Fonts.derive(regStatus.getFont(), Font.BOLD, 12.5f));
         p.add(regStatus, "wmin 0, gaptop 2");
@@ -388,6 +416,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             fail(loginStatus, tr("serverAccount.fillBoth"));
             return;
         }
+        ServerAccount.keepNext(keep.isSelected());
         busy(loginButton, loginStatus, tr("serverAccount.loggingIn"));
         background(() -> api.login(nick, pass), l -> {
             addLocalAccount(l.nick);
@@ -427,6 +456,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             pick = idx >= 0 && idx < saved.size() ? saved.get(idx) : null;
         }
         final SavedSession chosen = pick;
+        ServerAccount.keepNext(keep.isSelected());
         busy(msButton, loginStatus, tr(chosen == null ? "serverAccount.ms.browser" : "serverAccount.ms.checking"));
         loginButton.setEnabled(false);
         background(() -> com.gummer.launcher.account.MicrosoftGc.verify(api, com.gummer.launcher.account.MicrosoftGc.session(launcher, chosen)),
@@ -552,6 +582,13 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             fail(regStatus, tr("serverAccount.error.nick_invalid"));
             return;
         }
+        if (!com.gummer.launcher.account.GameNick.gameSafe(nick) && !mixedScripts(nick)) {
+            // 27.12.2026 (тікет #714): «олег» зареєструвався тут, а на Main його не пускає антибот, і нові версії гри теж.
+            // Хто вже грає з кирилицею, входить, як і раніше: це лише для нових акаунтів
+            String hint = com.gummer.launcher.account.GameNick.suggest(nick);
+            fail(regStatus, hint == null ? tr("serverAccount.error.nick_latin") : tr("serverAccount.error.nick_latinHint", hint));
+            return;
+        }
         if (mixedScripts(nick)) {
             // 1.41.6 (28.11.2026): «СaliSoron» з кириличною «С» зареєструвався, гравець потім заходив латиницею
             // «CaliSoron», це вже інший акаунт, і він «забув пароль» (тікет #147)
@@ -570,6 +607,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             fail(regStatus, tr("serverAccount.error.password_is_nick"));
             return;
         }
+        ServerAccount.keepNext(keep.isSelected());
         busy(regButton, regStatus, tr("serverAccount.registering"));
         background(() -> api.register(nick, pass), l -> {
             addLocalAccount(l.nick);
@@ -589,6 +627,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     // ------------------------------------------------------------------ увійшов
 
     private void showAccount(Login login, boolean skinsFirst) {
+        built = login.nick;
         accountCard.removeAll();
         skinPanels.clear();
         capes = null;
@@ -627,7 +666,9 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         shop.setVisible(false);
         final JPanel acts = new Tiles(new FunIcon.Kind[]{FunIcon.Kind.PALETTE, FunIcon.Kind.FRIENDS, FunIcon.Kind.MAIL,
                 FunIcon.Kind.LINK, FunIcon.Kind.STAR, FunIcon.Kind.SHOP}, skins, toFriends, toMail, invite, looks, shop);
-        shell.add(acts, "growx, wmin 0");
+        JPanel inside = new JPanel(Mig.of("insets 0, wrap 1, fill, gap 0 10", "[0:0:,grow,fill]", "[][grow,fill]"));
+        inside.setOpaque(false);
+        inside.add(acts, "growx, wmin 0");
         Wardrobe.whenOpen(() -> {
             looks.setVisible(true);
             shop.setVisible(true);
@@ -635,7 +676,13 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             // 23.12.2026 (гаммер: «обрубало низ»): кнопки з'являлись, коли розмір вікна вже пораховано
             if (!onSkins && headLabel == head) fitContent();
         });
-        shell.add(buildCabinet(login, new JLabel()), "grow, pushy, gaptop 2");
+        inside.add(buildCabinet(login, new JLabel()), "grow, pushy, gaptop 2");
+        // 27.12.2026 (гаммер: «Під час зміни аккаунту потрібні "три крапочки", бо вікно аккаунта прям тупить дуже сильно»):
+        // даних цього акаунта ще немає (зміна, перший вхід): крапки на все вікно під ніком, далі все з'являється разом.
+        // Раніше чекала лише права частина, а трава замість скіна і сірі аватарки мінялись на очах
+        DotsGate gate = new DotsGate(inside);
+        if (!cached()) gate.hold(() -> (shownProfile != null || cabinetFailed) && myProfile.loaded() && (cached() || AccountCache.error() != null));
+        shell.add(gate, "grow, pushy");
         JButton close = LookUi.secondary(new JButton(tr("serverAccount.close")));
         close.addActionListener(e -> closeAsked());
         shell.add(close, "growx 0, alignx right, h 34!");
@@ -782,15 +829,11 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         JButton forgot = LookUi.secondary(new JButton(tr("serverAccount.newPassword")));
         forgot.addActionListener(e -> NewPasswordDialog.open(this, launcher, () -> forgotTicket(login.nick)));
         me.add(forgot, "h 32!");
+        JButton other = KidUi.iconButton(LookUi.secondary(new JButton(tr("serverAccount.switch"))), FunIcon.Kind.FRIENDS); // 27.12.2026
+        other.addActionListener(e -> AccountSwitch.open(this, this::switchTo, () -> askLogin("", null)));
+        me.add(other, "h 32!");
         JButton logout = LookUi.danger(new JButton(tr("serverAccount.logout")));
-        logout.addActionListener(e -> {
-            com.gummer.launcher.account.Friends.signingOut();
-            ServerAccount.forget();
-            AccountCache.clear();
-            loginNick.setText(login.nick);
-            cards.show(root, "out");
-            changed();
-        });
+        logout.addActionListener(e -> logout(login.nick));
         me.add(logout, "h 32!");
         // 30.11.2026 (власник прийняв після розбору безпеки входу без пароля): усі інші копії входу (інший ПК, старий
         // скопійований лаунчер) стають недійсними, цей лаунчер лишається в акаунті з новим токеном
@@ -808,18 +851,19 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         scroll.getViewport().setOpaque(false);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
         scroll.setPreferredSize(new Dimension(UIScale.scale(300), UIScale.scale(200)));
-        DotsGate gate = new DotsGate(scroll);
-        gate.setPreferredSize(scroll.getPreferredSize());
-        p.add(gate, "grow, push");
+        p.add(scroll, "grow, push");
 
-        // кешу ще немає (перший вхід): 22.12.2026 замість плиток з «...» три крапки, доки не прийде все разом
         myProfile = new ProfileBadges.Mine(login.nick);
         myProfile.load();
-        if (AccountCache.profile() == null) {
-            body.add(myProfile);
-            gate.hold(() -> (shownProfile != null || cabinetFailed) && myProfile.loaded());
-        }
+        if (AccountCache.profile() == null) body.add(myProfile);
         return p;
+    }
+
+    /** Кабінет і скіни обох серверів цього акаунта вже в пам'яті. */
+    private static boolean cached() {
+        if (AccountCache.profile() == null) return false;
+        for (Target t : Target.values()) if (AccountCache.skin(t) == null) return false;
+        return true;
     }
 
     /**
@@ -1099,7 +1143,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         private final JRadioButton classic = new JRadioButton(tr("serverAccount.armsClassic"), true);
         private final JRadioButton slim = new JRadioButton(tr("serverAccount.armsSlim"));
         private final JButton choose = KidUi.iconButton(LookUi.secondary(new JButton(tr("serverAccount.choosePng"))), FunIcon.Kind.FOLDER);
-        private final JButton upload = KidUi.iconButton(LookUi.primary(new JButton(tr("serverAccount.upload"))), FunIcon.Kind.SEND);
+        private final JButton upload = KidUi.iconButton(LookUi.primary(new JButton(tr("serverAccount.uploadShort"))), FunIcon.Kind.SEND);
         /** 20.12.2026 (гаммер: «в "скіни" додай кнопку котра дозволить скачати вже завантажений скін собі на пк»). */
         private final JButton save = AccountUi.link(tr("serverAccount.skinSave"));
         /** 24.12.2026: каталог, малювалка і «Повернути попередній скін». */
@@ -1107,11 +1151,14 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         private final JButton paint = KidUi.iconButton(LookUi.secondary(new JButton(tr("skinPaint.open"))), FunIcon.Kind.PALETTE);
         private final JButton undo = AccountUi.link(tr("serverAccount.skinUndo"));
         private final JButton history = KidUi.iconButton(LookUi.secondary(new JButton(tr("skinHistory.title"))), FunIcon.Kind.CLOCK);
+        private final JButton mine = KidUi.iconButton(LookUi.secondary(new JButton(tr("mySkins.title"))), FunIcon.Kind.SKIN); // 27.12.2026
         private BufferedImage current;
         /** Стандартний скін сервера, коли свого немає (лише для показу). */
         private BufferedImage fallback;
         private BufferedImage chosen;
         private byte[] chosenBytes;
+        /** Обрано файл з ПК, а не скін з каталогу чи малювалки. */
+        private boolean fromFile;
 
         SkinPanel(Target target, Login login) {
             super(Mig.of("insets 12 14 14 14, wrap 1, fillx, gap 0 6", "[0:0:,grow,fill]", ""));
@@ -1154,15 +1201,18 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             add(slim, "growx 0, gapleft 12");
             add(catalog, "split 2, h 34!, gaptop 4, sg two");
             add(paint, "h 34!, gapleft 6, sg two");
-            add(history, "split 2, h 34!, sg two");
-            add(choose, "h 34!, gapleft 6, sg two");
-            add(upload, "h 38!");
+            add(mine, "split 2, h 34!, sg two");
+            add(history, "h 34!, gapleft 6, sg two");
+            add(choose, "split 2, h 38!, sg two");
+            add(upload, "h 38!, gapleft 6, sg two");
+            upload.setToolTipText(tr("serverAccount.upload"));
             add(save, "growx 0, alignx center, hidemode 3");
             add(undo, "growx 0, alignx center, hidemode 3");
             undo.setVisible(false);
             undo.addActionListener(e -> undo());
             catalog.addActionListener(e -> openCatalog());
             history.addActionListener(e -> openHistory());
+            mine.addActionListener(e -> openMine());
             paint.addActionListener(e -> openPaint(chosen != null ? SkinModel.pixels(chosen) : current == null ? null : SkinModel.pixels(current), slim.isSelected(), chosen != null));
             save.setVisible(false);
             save.addActionListener(e -> saveToPc());
@@ -1218,6 +1268,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
                 }
                 chosen = img;
                 chosenBytes = data;
+                fromFile = true;
                 slim.setSelected(SkinRender.looksSlim(img));
                 classic.setSelected(!slim.isSelected());
                 String name = f.getName();
@@ -1243,6 +1294,21 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
                         api.wearSkin(target, login, item.id);
                         return png;
                     }, null, false);
+                }
+
+                @Override
+                public void edit(int[] px, boolean thin) {
+                    openPaint(px, thin, true);
+                }
+            });
+        }
+
+        private void openMine() {
+            SkinCatalogWindow.gallery(ServerAccountDialog.this, target.title, launcher.getBaseDir(), new SkinCatalogWindow.Use() {
+                @Override
+                public void wear(com.gummer.launcher.account.SkinCatalog.Item item, byte[] png, boolean thin) {
+                    choose(png, thin);
+                    doUpload();
                 }
 
                 @Override
@@ -1288,6 +1354,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             if (px == null) return;
             chosen = SkinModel.image(px);
             chosenBytes = png;
+            fromFile = false;
             (thin ? slim : classic).setSelected(true);
             redraw();
         }
@@ -1318,15 +1385,24 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         private void doUpload(Runnable after) {
             if (chosenBytes == null) return;
             final byte[] data = chosenBytes;
-            final boolean isSlim = slim.isSelected();
+            final boolean isSlim = slim.isSelected(), keep = fromFile;
             send(() -> {
                 api.uploadSkin(target, login, data, isSlim);
+                // 27.12.2026 (гаммер: «завантажений гравцем скін має автоматично з'явитись у вкладці "Мої скіни"»)
+                int[] px = keep ? SkinCatalogWindow.pixels(data) : null;
+                if (px != null) {
+                    try {
+                        MySkins.add(launcher.getBaseDir(), px, isSlim);
+                    } catch (IOException e) {
+                        java.util.logging.Logger.getLogger(ServerAccountDialog.class.getName()).log(java.util.logging.Level.WARNING, "Uploaded skin not kept in my skins", e); // скін на сервері, це головне
+                    }
+                }
                 return data;
             }, after, true);
         }
 
         private void buttons(boolean on) {
-            for (JButton b : new JButton[]{choose, catalog, paint, history, undo}) b.setEnabled(on);
+            for (JButton b : new JButton[]{choose, catalog, paint, history, mine, undo}) b.setEnabled(on);
         }
 
         /** Змінити скін на сервері: файл, скін з каталогу чи попередній. {@code retry}: після відмови обраний файл можна надіслати ще раз. */
@@ -1472,10 +1548,116 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         }
     }
 
+    /** Форма без входу: список акаунтів цього ПК і «Назад», якщо з теперішнього не вийшли. */
+    private void showOut() {
+        String now = ServerAccount.savedNick();
+        if (now.isEmpty()) {
+            built = null;
+            headLabel = null; // свіжі дані з пам'яті вже не для цього вікна
+            accountCard.removeAll(); // і висота вікна вже за формою, а не за кабінетом
+            skinsPage = null;
+            skinsLogin = null;
+            capes = null;
+        }
+        backIn.setVisible(!now.isEmpty());
+        known.removeAll();
+        int n = 0;
+        for (com.gummer.launcher.account.KnownAccounts.Entry e : com.gummer.launcher.account.KnownAccounts.list()) {
+            if (e.nick.equalsIgnoreCase(now)) continue;
+            if (n == 0) known.add(AccountUi.label(tr("serverAccount.known")), "gaptop 4");
+            if (++n > KNOWN_SHOWN) {
+                JButton all = AccountUi.link(tr("serverAccount.known.all"));
+                all.addActionListener(x -> AccountSwitch.open(this, this::switchTo, () -> askLogin("", null)));
+                known.add(all, "growx 0, alignx center");
+                break;
+            }
+            JButton b = AccountSwitch.button(e, e.ready() ? null : tr("serverAccount.switch.password"), false, 26);
+            b.addActionListener(x -> switchTo(e.nick));
+            known.add(b, "wmin 0, h 42!");
+        }
+        known.setVisible(n > 0);
+        known.revalidate();
+        cards.show(root, "out");
+        fitContent(); // галочка «Запам'ятати» і список акаунтів: у 600 px форма реєстрації вже не влазила
+    }
+
+    private static final int KNOWN_SHOWN = 4;
+
+    /** «Вийти»: залишити акаунт у списку цього ПК чи прибрати. Вхід без «Запам'ятати» зникає без питання. */
+    private void logout(String nick) {
+        boolean listed = false;
+        for (com.gummer.launcher.account.KnownAccounts.Entry e : com.gummer.launcher.account.KnownAccounts.list()) listed |= e.nick.equalsIgnoreCase(nick);
+        if (listed) {
+            Object[] opts = {tr("serverAccount.logoutKeep"), tr("serverAccount.switch.remove"), tr("button.cancel")};
+            int r = JOptionPane.showOptionDialog(this, KidUi.dialogText(tr("serverAccount.logoutAsk", nick), 420), tr("serverAccount.logout"),
+                    JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, opts, opts[0]);
+            if (r != 0 && r != 1) return;
+            if (r == 1) com.gummer.launcher.account.KnownAccounts.remove(nick);
+        }
+        boolean forgotten = !listed;
+        ServerAccount.leave();
+        for (com.gummer.launcher.account.KnownAccounts.Entry e : com.gummer.launcher.account.KnownAccounts.list()) forgotten &= !e.nick.equalsIgnoreCase(nick);
+        loginNick.setText(forgotten ? "" : nick);
+        loginStatus.setText(" "); // «Введи пароль від ...» від попередньої спроби змінити акаунт
+        showOut();
+        changed();
+    }
+
+    /** Для кого збудовано кабінет; null: у вікні форма входу. */
+    private String built;
+
+    /**
+     * 27.12.2026: вхід міг змінитись і не в цьому вікні (сервер відхилив старий: пароль змінено на іншому ПК, «Вийти на всіх
+     * пристроях»). Кнопка «Увійти в акаунт» показувала тоді кабінет попереднього акаунта замість форми.
+     */
+    private void sync() {
+        Login l = ServerAccount.saved();
+        if (l == null) {
+            if (built != null) showOut();
+        } else if (!l.nick.equals(built)) {
+            showAccount(l, false);
+        } else {
+            cards.show(root, "in"); // минулого разу закрили на «Додати інший акаунт»
+        }
+    }
+
+    /** Акаунт зі списку: без пароля, або форма входу з його ніком, якщо вхід уже не діє. */
+    private void switchTo(String nick) {
+        if (ServerAccount.saved() != null && !skinsSettled()) return;
+        Login l = ServerAccount.use(nick);
+        if (l == null) {
+            askLogin(nick, tr("serverAccount.switch.typePassword", nick));
+            return;
+        }
+        addLocalAccount(l.nick);
+        loginStatus.setText(" ");
+        showAccount(l, false);
+    }
+
+    private void askLogin(String nick, String why) {
+        toLogin.run();
+        loginNick.setText(nick);
+        loginPass.setText("");
+        loginStatus.setForeground(UIManager.getColor("Label.foreground"));
+        loginStatus.setText(why == null ? " " : "<html>" + SwingHelper.htmlEscape(why) + "</html>");
+        showOut();
+        SwingUtilities.invokeLater(() -> (nick.isEmpty() ? loginNick : loginPass).requestFocusInWindow());
+    }
+
+    /** 27.12.2026: вікно одразу на вході або на реєстрації (пропозиція після першого запуску, {@link AccountOffer}). */
+    static void openForm(boolean register) {
+        openMine();
+        ServerAccountDialog d = open;
+        if (d == null || ServerAccount.saved() != null) return;
+        if (register) d.showRegister("");
+        else d.askLogin("", null);
+    }
+
     private void signedOut() {
         ServerAccount.forget();
         AccountCache.clear();
-        cards.show(root, "out");
+        if (headNick != null) loginNick.setText(headNick);
+        showOut();
         changed();
         fail(loginStatus, tr("serverAccount.error.token_invalid"));
     }
@@ -1555,7 +1737,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             regNick.setText(nick);
             regPass.setText("");
             regPass2.setText("");
-            SwingUtilities.invokeLater(regPass::requestFocusInWindow);
+            SwingUtilities.invokeLater((nick.isEmpty() ? regNick : regPass)::requestFocusInWindow);
         }
         setVisible(true);
         toFront();
@@ -1654,6 +1836,40 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         b.setForeground(UIManager.getColor("Component.linkColor") != null ? UIManager.getColor("Component.linkColor") : new Color(0x58, 0x9D, 0xF6));
         b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return b;
+    }
+
+    /**
+     * 27.12.2026: рядок стану входу. HTML у звичайному JLabel знає свою висоту лише після першого малювання, тож довге
+     * пояснення («Щоб змінити скін ..., увійди тим») залишалось з одним рядком, а решта зникала.
+     */
+    private static final class Wrapped extends JLabel {
+        Wrapped() {
+            super(" ");
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            Object v = getClientProperty(javax.swing.plaf.basic.BasicHTML.propertyKey);
+            int w = getWidth() > 0 ? getWidth() : getParent() == null ? 0 : getParent().getWidth();
+            if (v instanceof javax.swing.text.View && w > 0) {
+                Insets in = getInsets();
+                w -= in.left + in.right;
+                javax.swing.text.View view = (javax.swing.text.View) v;
+                if (view.getPreferredSpan(javax.swing.text.View.X_AXIS) > w) view.setSize(w, 0);
+            }
+            return super.getPreferredSize();
+        }
+    }
+
+    /** Довгий рядок стану додав формі висоти: вікно росте, щоб нижній текст не ховався. Саме не зменшується. */
+    private void growForm() {
+        if (!isShowing() || onSkins && skinsPage != null || built != null && !backIn.isVisible()) return;
+        for (int i = 0; i < 2; i++) { // текст з переносом знає висоту з другого разу
+            KidUi.invalidateAll(getContentPane());
+            validate();
+        }
+        int h = Math.min(getPreferredSize().height, LookUi.workHeight(this) - 8);
+        if (h > getHeight()) setSize(getWidth(), h);
     }
 
     private static JTextArea wrapText(String text, boolean small) {

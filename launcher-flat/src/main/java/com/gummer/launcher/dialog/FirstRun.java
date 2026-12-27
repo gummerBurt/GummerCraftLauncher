@@ -26,7 +26,8 @@ import java.util.logging.Logger;
  * Перший запуск нової установки (25.12.2026, гаммер: «Новачків багато, і вони весь час плакають», «не всі розуміють як
  * імпортувати збірку»). Лаунчер спершу шукає збірки і світи інших лаунчерів. Знайшов: питає, що перенести, чи почати
  * з нової збірки. Не знайшов: одразу майстер нової збірки ({@link BuildWizard}), у якому на першому кроці теж є
- * «Перенести з іншого лаунчера». Показується один раз, хрестик теж відповідь.
+ * «Перенести з іншого лаунчера». Показується один раз, хрестик теж відповідь. Після цього, теж раз, пропозиція
+ * Акаунта ГК ({@link AccountOffer}, 27.12.2026).
  *
  * <p>Нову установку впізнає {@link WhatsNew#showIfUpdated}: немає ні запису про показану версію, ні збірок. Хто оновився,
  * цього вікна не бачить. Без списку версій (немає інтернету) запитання чекає наступного запуску.</p>
@@ -115,19 +116,30 @@ public final class FirstRun {
     }
 
     private static void ask(Launcher launcher, List<LauncherImport.Found> builds, List<WorldImport.Found> worlds) {
+        try {
+            build(launcher, builds, worlds);
+        } finally {
+            if (!AccountOffer.wanted()) open = false;
+            else whenCalm(() -> {
+                try {
+                    if (AccountOffer.wanted()) AccountOffer.show(CommunityDock.mainWindow());
+                } finally {
+                    open = false;
+                }
+            });
+        }
+    }
+
+    private static void build(Launcher launcher, List<LauncherImport.Found> builds, List<WorldImport.Found> worlds) {
         LauncherPrefs.set(WAITS, false);
         final Window owner = CommunityDock.mainWindow();
         String[] what = {null};
         List<String> choices = choices(builds.size(), worlds.size());
-        try {
-            if (choices.isEmpty()) {
-                if (!BuildWizard.open(true)) bye();
-                return;
-            }
-            what[0] = choose(owner, choices, sources(builds), builds.size(), worlds.size());
-        } finally {
-            open = false;
+        if (choices.isEmpty()) {
+            if (!BuildWizard.open(true)) bye();
+            return;
         }
+        what[0] = choose(owner, choices, sources(builds), builds.size(), worlds.size());
         log.info("First run: " + (what[0] == null ? "closed" : what[0]));
         if (BUILDS.equals(what[0])) {
             if (UiHooks.importBuilds != null) UiHooks.importBuilds.run();

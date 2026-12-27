@@ -29,6 +29,13 @@ public class RelayLostTest {
     }
 
     @Test
+    public void ownRelayIsNotOurServer() {
+        assertTrue(ServerPing.relay("brave-fox.world.gummercraft.fun:25565"));
+        assertFalse(ServerPing.relay("play.gummercraft.fun"));
+        assertFalse(ServerPing.relay("world.gummercraft.fun"));
+    }
+
+    @Test
     public void neverAsksOurServersOrPlainIp() {
         assertFalse(ServerPing.relayLost("play.gummercraft.fun"));
         assertFalse(ServerPing.relayLost("192.168.0.5:25565"));

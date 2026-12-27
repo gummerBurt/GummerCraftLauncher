@@ -81,7 +81,6 @@ final class FriendsPanel extends JPanel {
         super(Mig.of("insets 4 20 12 20, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", ""));
         setOpaque(false);
         this.launcher = launcher;
-        add(note(FunIcon.Kind.GLOBE, tr("friends.relayNote")), "wmin 0");
         JScrollPane scroll = new JScrollPane(list, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.setOpaque(false);
@@ -325,7 +324,6 @@ final class FriendsPanel extends JPanel {
         p.add(new JLabel(html(tr("friends.inviteAsk", who))));
         p.add(box, "gaptop 6");
         p.add(wrapText(tr("friends.inviteHow")), "gaptop 10");
-        p.add(muted(tr("friends.relayNote")), "gaptop 6");
         Object[] options = {tr("friends.inviteSend"), tr("friends.cancel")};
         // 30.11.2026 (власник: «тисну "запросити в гру" ... нічого не стається»): без freeze JOptionPane падав з NPE
         // «xTotal is null» (FlatLaf + MigLayout з текстом, що переноситься, як 18.11), і вікно не з'являлось
@@ -369,6 +367,19 @@ final class FriendsPanel extends JPanel {
     }
 
     // ------------------------------------------------------------------ дрібниці
+
+    /**
+     * 27.12.2026 (гаммер: «В тих хто не в мережі має писати "Був в мережі стільки то часу назад"»): один текст у всіх місцях,
+     * без скорочень. {@code ago} у секундах, менше 1: час невідомий, тоді «Не в мережі».
+     */
+    static String offline(long ago) {
+        return ago > 0 ? tr("friends.offlineAgo", ago(Math.max(60, ago))) : tr("friends.offline"); // «був в мережі щойно» не кажуть
+    }
+
+    /** Те саме для {@link Community.Card#lastSeen} і {@link Community.Found#lastSeen}. */
+    static String offlineSince(long lastSeen) {
+        return offline(lastSeen > 0 ? Math.max(1, System.currentTimeMillis() / 1000 - lastSeen) : 0);
+    }
 
     static String ago(long sec) {
         if (sec < 60) return tr("friends.agoNow");

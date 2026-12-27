@@ -123,6 +123,9 @@ public final class DesktopPage extends JPanel {
     private JTextField find;
     private ListModeSwitch view;
     private JLabel titleLabel;
+    private JButton fresh;
+    /** 27.12.2026: плашка акаунта ГК скраю праворуч ({@link #setCorner}) або null. */
+    private JComponent corner;
     /** id відкритої папки або null. */
     private String opened;
 
@@ -172,8 +175,14 @@ public final class DesktopPage extends JPanel {
         setOpaque(false);
         LookTheme.Palette p = LookTheme.palette();
 
-        head = new JPanel(Mig.of("insets 18 24 10 24, gap 0, fillx", "[]12[]push[]10[]10[]", "[36!]"));
+        head = new JPanel(Mig.of("insets 18 24 10 24, gap 0, fillx, hidemode 2", "[shrinkprio 1]12[]push[]10[]10[]", "[36!]"));
         head.setOpaque(false);
+        head.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                fitHead();
+            }
+        });
         titleLabel = LookUi.title(tr("desktop.title"), 20f);
         head.add(titleLabel, "wmin 0");
         count.setForeground(p.text3);
@@ -206,7 +215,7 @@ public final class DesktopPage extends JPanel {
         });
         // 25.11.2026 (власник: «кнопка "список" занадто велика відносно тексту»): ширина за текстом, як «Встановлені / Додати +»;
         // примусові 170 px перемикач ділив пропорційно довжині підписів, і зайве йшло в «Список»
-        head.add(view, "h 32!");
+        head.add(view, "h 32!, wmin pref");
         add(head, BorderLayout.NORTH);
 
         scroll = new JScrollPane(board, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
@@ -270,6 +279,40 @@ public final class DesktopPage extends JPanel {
         if (backgroundChanged != null) backgroundChanged.run();
     }
 
+    private int cornerW, cornerH;
+
+    /**
+     * 27.12.2026 (гаммер: «на робочому столі варто додати аккаунт ГК, бажано як і на сторінках збірка - з самого права»):
+     * плашка акаунта останньою в рядку заголовка, у вигляді, який ховає свою колонку акаунта на цій сторінці.
+     */
+    void setCorner(JComponent chip, int w, int h) {
+        corner = chip;
+        cornerW = w;
+        cornerH = h;
+        head.add(chip, "w " + w + "!, h " + h + "!");
+        fitHead();
+    }
+
+    /** У вузькому вікні назва столу залишається цілою: спершу зникає кількість збірок, потім підпис «Нова папка». */
+    private void fitHead() {
+        int w = head.getWidth();
+        if (w <= 0) return;
+        int need = 48 + Math.min(titleLabel.getPreferredSize().width, 260) + 12 + 180 + 10 + 120 + 10 + view.getPreferredSize().width;
+        if (fresh != null) {
+            if (freshWidth == 0) freshWidth = fresh.getPreferredSize().width; // з підписом
+            need += freshWidth + 8 + 36 + 8;
+        }
+        if (corner != null) need += cornerW + 8;
+        boolean n = need + 12 + count.getPreferredSize().width <= w, t = need <= w;
+        if (n != count.isVisible()) count.setVisible(n);
+        if (fresh != null && t == fresh.getText().isEmpty()) {
+            fresh.setText(t ? tr("folders.new") : "");
+            fresh.setToolTipText(t ? null : tr("folders.new"));
+        }
+    }
+
+    private int freshWidth;
+
     /** Поле пошуку: «Пошук у збірках» з лупою влазить цілком і на найменшому вікні. */
     private static final String FIND = "h 32!, w 180:220:220";
 
@@ -279,7 +322,7 @@ public final class DesktopPage extends JPanel {
         sorts.add(MINE);
         sortBox.addItem(tr("desktop.sort.mine"));
         if (MINE.equals(sort)) sortBox.setSelectedIndex(sorts.size() - 1);
-        JButton fresh = KidUi.iconButton(LookUi.secondary(new JButton(tr("folders.new"))), FunIcon.Kind.FOLDER);
+        fresh = KidUi.iconButton(LookUi.secondary(new JButton(tr("folders.new"))), FunIcon.Kind.FOLDER);
         fresh.putClientProperty("FlatLaf.styleClass", null);
         fresh.addActionListener(e -> {
             opened = null;
@@ -294,7 +337,7 @@ public final class DesktopPage extends JPanel {
         style.addActionListener(e -> {
             if (!Emoji.skipToggle(style)) styleMenu(style);
         });
-        head.setLayout(Mig.of("insets 18 24 10 24, gap 0, fillx", "[]12[]push[]8[]8[]8[]8[]", "[36!]"));
+        head.setLayout(Mig.of("insets 18 24 10 24, gap 0, fillx, hidemode 2", "[shrinkprio 1]12[]push[]8[]8[]8[]8[]8[]", "[36!]"));
         head.removeAll();
         // 19.12.2026 ~23:55 (тест 1.46: «в робочому столі обрізаний текст "Пошук у збірках"»): за іменами, а не за
         // номером серед компонентів: поле пошуку зсунуло номери, отримало ширину сортування, а «Сітка / Список» зникло
@@ -303,8 +346,9 @@ public final class DesktopPage extends JPanel {
         head.add(fresh, "h 32!");
         head.add(find, FIND);
         head.add(sortBox, "h 32!, wmin 120");
-        head.add(view, "h 32!");
+        head.add(view, "h 32!, wmin pref");
         head.add(style, "w 36!, h 32!");
+        if (corner != null) head.add(corner, "w " + cornerW + "!, h " + cornerH + "!");
         CoachMark.foldersTip(fresh); // 18.12.2026: «можеш створити папки для збірок»
     }
 
@@ -561,6 +605,7 @@ public final class DesktopPage extends JPanel {
         }
         sortItems();
         count.setText(tr("desktop.count", items.size()));
+        fitHead();
         board.relayout();
         repaint();
     }
@@ -656,6 +701,7 @@ public final class DesktopPage extends JPanel {
         for (Item it : folders.values()) it.sub = tr("desktop.count", it.loaderRank);
         sortItems();
         count.setText(tr("desktop.count", shown));
+        fitHead();
         board.relayout();
         repaint(); // фон столу
     }

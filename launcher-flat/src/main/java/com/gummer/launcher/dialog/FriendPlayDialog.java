@@ -63,7 +63,7 @@ public final class FriendPlayDialog {
                     cards.show(root, "ask");
                     refit(d);
                 };
-                root.add(resultPage(d, pal, cards, root, launcher, instance, had.mode, false, had.voice != null, had, share, again), "done");
+                root.add(resultPage(d, pal, cards, root, launcher, instance, false, had.voice != null, had, share, again), "done");
             } else {
                 root.add(askPage(d, pal, cards, root, launcher, instance, share), "ask");
             }
@@ -117,10 +117,9 @@ public final class FriendPlayDialog {
         JPanel p = column();
         p.add(header(FunIcon.Kind.FRIENDS, SharedLocale.tr("friend.kid.title"), SharedLocale.tr("friend.kid.intro")));
         p.add(stepper(0), "gaptop 4");
-        p.add(LookUi.title(SharedLocale.tr("friend.kid.where"), 16f), "gaptop 4");
         // 21.12.2026 (гаммер: «На 26.4 треба зробити попередження що гри з другом немає ... Вже кілька людей на це
         // жалілись»): під цю версію мода для гри через інтернет немає, сказати до вибору, а не після встановлення
-        final boolean noNet = Boolean.FALSE.equals(FriendPlay.netModKnown(instance));
+        final boolean noNet = Boolean.FALSE.equals(FriendPlay.netModKnown(instance)), anywhere = FriendPlay.internetPossible(instance);
         if (noNet) {
             DockUi.Box warn = new DockUi.Box(Mig.of("insets 10 12 10 12, gap 10 0, fillx", "[][0:0:,grow,fill]", ""),
                     new Color(0xD8, 0x2A, 0x2A, 46), 14, null);
@@ -141,66 +140,68 @@ public final class FriendPlayDialog {
         final JCheckBox voice = new JCheckBox((String) null, false);
         final JPanel[] self = new JPanel[1];
 
-        java.util.function.Consumer<FriendPlay.Mode> go = mode -> {
-            JPanel work = column();
-            work.add(header(FunIcon.Kind.BOX, SharedLocale.tr("friend.kid.workingTitle"), SharedLocale.tr("friend.working")));
-            work.add(stepper(1), "gaptop 4");
-            JProgressBar bar = new JProgressBar();
-            bar.setIndeterminate(true);
-            work.add(bar, "h 8!, gaptop 6");
-            final String[] hints = {SharedLocale.tr("friend.kid.work1"), SharedLocale.tr("friend.kid.work2"),
-                    SharedLocale.tr("friend.kid.work3"), SharedLocale.tr("friend.kid.work4")};
-            final JLabel hint = new JLabel(hints[0]);
-            hint.setForeground(pal.text2);
-            hint.setFont(hint.getFont().deriveFont(13f));
-            work.add(hint);
-            final int[] at = {0};
-            final Timer t = new Timer(2500, e -> hint.setText(hints[Math.min(++at[0], hints.length - 1)]));
-            t.start();
-            show(d, cards, root, work, "work");
-            final boolean off = offline.isSelected(), v = voice.isSelected();
-            new SwingWorker<FriendPlay.Result, Void>() {
-                @Override
-                protected FriendPlay.Result doInBackground() throws Exception {
-                    return FriendPlay.setup(instance, mode, off, v);
-                }
+        Runnable go = () -> setUp(d, pal, cards, root, launcher, instance, offline.isSelected(), voice.isSelected(), share);
 
-                @Override
-                protected void done() {
-                    t.stop();
-                    FriendPlay.Result r;
-                    try {
-                        r = get();
-                    } catch (Exception ex) {
-                        log.log(java.util.logging.Level.WARNING, "Friend play setup failed", ex);
-                        r = null;
-                    }
-                    show(d, cards, root, resultPage(d, pal, cards, root, launcher, instance, mode, off, v, r, share, null), "done");
-                }
-            }.execute();
-        };
-
-        JPanel two = new JPanel(Mig.of("insets 0, gap 12, fillx", "[264!,fill][264!,fill]", "[fill]"));
-        two.setOpaque(false);
-        two.add(choiceCard(FunIcon.Kind.HOUSE, SharedLocale.tr("friend.kid.near"), SharedLocale.tr("friend.kid.nearSub"),
-                () -> go.accept(FriendPlay.Mode.LAN)));
-        two.add(choiceCard(FunIcon.Kind.GLOBE, SharedLocale.tr("friend.kid.far"), SharedLocale.tr(noNet ? "friend.kid.farNone" : "friend.kid.farSub"),
-                () -> go.accept(FriendPlay.Mode.INTERNET)));
-        // 29.11.2026, друзі етап 3: покликати друга зі списку акаунта ГК (збірка їде до нього через наш сервер)
-        two.add(choiceCard(FunIcon.Kind.FRIENDS, SharedLocale.tr("friend.kid.fromList"), SharedLocale.tr("friend.kid.fromListSub"),
-                () -> FriendInvite.pickFriendAndSend(d, launcher, instance, d::dispose)), "newline, span 2, growx");
-        p.add(two);
         p.add(toggleRow(FunIcon.Kind.UNLOCK, SharedLocale.tr("friend.kid.offline"), SharedLocale.tr("friend.kid.offlineSub"), SharedLocale.tr("friend.kid.offlineTip"), offline), "gaptop 4");
         // голосовий чат це мод: у ванільну збірку його не встановити
         if (FriendPlay.availability(instance) == FriendPlay.Availability.OK) {
             p.add(toggleRow(FunIcon.Kind.MIC, SharedLocale.tr("friend.kid.voice"), SharedLocale.tr("friend.kid.voiceSub"), SharedLocale.tr("friend.voiceTip"), voice));
         }
+        // 27.12.2026 (гаммер: «на питаннях "близько чи далеко" сипалось багато гравців»): де друг, не питаємо, світ
+        // відкривається обома шляхами
+        JPanel two = new JPanel(Mig.of("insets 0, gap 12, fillx", "[264!,fill][264!,fill]", "[fill]"));
+        two.setOpaque(false);
+        two.add(choiceCard(FunIcon.Kind.GLOBE, SharedLocale.tr("friend.kid.open"), SharedLocale.tr(anywhere ? "friend.kid.openSub" : "friend.kid.openSubNear"), go));
+        // 29.11.2026, друзі етап 3: покликати друга зі списку акаунта ГК (збірка їде до нього через наш сервер)
+        two.add(choiceCard(FunIcon.Kind.FRIENDS, SharedLocale.tr("friend.kid.fromList"), SharedLocale.tr("friend.kid.fromListSub"),
+                () -> FriendInvite.pickFriendAndSend(d, launcher, instance, d::dispose)));
+        p.add(two, "gaptop 4");
 
         JButton invited = iconButton(LookUi.secondary(new JButton(SharedLocale.tr("friend.kid.invited"))), FunIcon.Kind.HAND);
         invited.addActionListener(e -> show(d, cards, root, friendSidePage(d, cards, root, self[0]), "friend"));
         p.add(invited, "h 34!, growx 0, gaptop 6, gapbottom 8");
         self[0] = p;
         return p;
+    }
+
+    /** Налаштувати збірку: сторінка «Готуємо», далі сторінка з кроками. */
+    private static void setUp(JDialog d, LookTheme.Palette pal, CardLayout cards, JPanel root, Launcher launcher,
+                              Instance instance, boolean offline, boolean voice, Runnable share) {
+        JPanel work = column();
+        work.add(header(FunIcon.Kind.BOX, SharedLocale.tr("friend.kid.workingTitle"), SharedLocale.tr("friend.working")));
+        work.add(stepper(1), "gaptop 4");
+        JProgressBar bar = new JProgressBar();
+        bar.setIndeterminate(true);
+        work.add(bar, "h 8!, gaptop 6");
+        final String[] hints = {SharedLocale.tr("friend.kid.work1"), SharedLocale.tr("friend.kid.work2"),
+                SharedLocale.tr("friend.kid.work3"), SharedLocale.tr("friend.kid.work4")};
+        final JLabel hint = new JLabel(hints[0]);
+        hint.setForeground(pal.text2);
+        hint.setFont(hint.getFont().deriveFont(13f));
+        work.add(hint);
+        final int[] at = {0};
+        final Timer t = new Timer(2500, e -> hint.setText(hints[Math.min(++at[0], hints.length - 1)]));
+        t.start();
+        show(d, cards, root, work, "work");
+        new SwingWorker<FriendPlay.Result, Void>() {
+            @Override
+            protected FriendPlay.Result doInBackground() throws Exception {
+                return FriendPlay.setup(instance, offline, voice);
+            }
+
+            @Override
+            protected void done() {
+                t.stop();
+                FriendPlay.Result r;
+                try {
+                    r = get();
+                } catch (Exception ex) {
+                    log.log(java.util.logging.Level.WARNING, "Friend play setup failed", ex);
+                    r = null;
+                }
+                show(d, cards, root, resultPage(d, pal, cards, root, launcher, instance, offline, voice, r, share, null), "done");
+            }
+        }.execute();
     }
 
     /** Сторінка для того, кого кличуть: як отримати ту саму збірку і зайти. */
@@ -231,37 +232,37 @@ public final class FriendPlayDialog {
     // ------------------------------------------------------------------ крок 2: що далі
 
     private static JPanel resultPage(JDialog d, LookTheme.Palette pal, CardLayout cards, JPanel root, Launcher launcher,
-                                     Instance instance, FriendPlay.Mode mode, boolean offline, boolean voice, FriendPlay.Result r,
+                                     Instance instance, boolean offline, boolean voice, FriendPlay.Result r,
                                      Runnable share, Runnable again) {
-        boolean lan = mode == FriendPlay.Mode.LAN;
+        final boolean lan = r != null && r.mode == FriendPlay.Mode.LAN; // через інтернет ця збірка не вміє
         JPanel p = column();
         if (r == null || r.mod == null) {
-            String why = r != null && r.why != null ? SharedLocale.tr(r.why) : r != null && r.manualPage != null ? SharedLocale.tr("friend.noneRetro") : SharedLocale.tr(lan ? "friend.noneLan" : "friend.noneNet");
+            String why = r != null && r.why != null ? SharedLocale.tr(r.why) : SharedLocale.tr(r != null && r.retry ? "friend.noneRetro" : "friend.noneLan");
             p.add(header(FunIcon.Kind.CONFUSED, SharedLocale.tr(r != null && r.why != null ? "friend.failTitle" : "friend.noneTitle"), null));
             p.add(text(why, 14f, false), "w " + W + "!, wmin 0");
             JPanel row = new JPanel(Mig.of("insets 0, gap 8", "[]push[]", ""));
             row.setOpaque(false);
-            if (r != null && r.manualPage != null) {
-                JButton page = LookUi.primary(new JButton(SharedLocale.tr("friend.openModPage")));
-                final String url = r.manualPage;
-                page.addActionListener(e -> com.skcraft.launcher.swing.SwingHelper.openURL(url, d));
-                row.add(page, "h 34!");
+            if (r != null && r.retry) {
+                JButton get = LookUi.primary(new JButton(SharedLocale.tr("community.retry")));
+                get.addActionListener(e -> setUp(d, pal, cards, root, launcher, instance, offline, voice, share));
+                row.add(get, "h 34!");
             }
             JButton close = LookUi.secondary(new JButton(SharedLocale.tr("friend.close")));
             close.addActionListener(e -> d.dispose());
-            row.add(close, "h 34!, skip " + (r != null && r.manualPage != null ? 0 : 1));
+            row.add(close, "h 34!, skip " + (r != null && r.retry ? 0 : 1));
             p.add(row, "gaptop 8");
             return p;
         }
-        StringBuilder what = new StringBuilder(r.own() ? SharedLocale.tr(r.preexisting ? "friend.ownAlready" : "friend.own") : SharedLocale.tr(r.preexisting ? "friend.already" : r.alreadyHad ? "friend.hadMod" : "friend.gotMod", r.mod));
-        if (r.preexisting) {
+        // 27.12.2026 (гаммер: «нахуя гравцю про це взагалі знати?»): чи є в збірці мод і який, тут не пишемо
+        StringBuilder what = new StringBuilder(r.preexisting ? SharedLocale.tr("friend.ownAlready") : "");
+        boolean near = r.voiceNearOnly();
+        if (near) what.append(' ').append(SharedLocale.tr("friend.voiceNear"));
+        else if (r.preexisting) {
             if (r.voice != null) what.append(' ').append(SharedLocale.tr("friend.alreadyVoice"));
         } else if (voice) what.append(' ').append(r.voice != null ? SharedLocale.tr("friend.gotVoice") : SharedLocale.tr("friend.noVoice"));
         if (offline && ("mcwifipnp".equals(r.slug) || "mcwifipnp".equals(r.offlineSlug))) what.append(' ').append(SharedLocale.tr("friend.offlineWorlds", r.worldsConfigured));
         else if (offline && "e4all".equals(r.slug)) what.append(' ').append(SharedLocale.tr("friend.offlineE4all"));
-        // 29.11.2026: поруч з e4mc мод для друга без ліцензії
-        if (offline && r.offlineMod != null) what.append(' ').append(SharedLocale.tr("friend.offlineExtra", r.offlineMod));
-        p.add(header(FunIcon.Kind.PARTY, SharedLocale.tr("friend.kid.readyTitle"), what.toString()));
+        p.add(header(FunIcon.Kind.PARTY, SharedLocale.tr("friend.kid.readyTitle"), what.length() == 0 ? null : what.toString().trim()));
         p.add(stepper(2), "gaptop 4");
         if (again != null) {
             JButton redo = LookUi.secondary(new JButton(SharedLocale.tr("friend.again")));
@@ -278,6 +279,16 @@ public final class FriendPlayDialog {
         p.add(stepRow(n++, FunIcon.Kind.ESC, SharedLocale.tr("friend.kid.s.openAuto")));
         if (lan) {
             p.add(stepRow(n++, FunIcon.Kind.FRIENDS, SharedLocale.tr("friend.kid.s.lanFriend")));
+            p.add(tipRow(FunIcon.Kind.GLOBE, SharedLocale.tr(r.why != null ? r.why : r.retry ? "friend.noneRetro" : "friend.noneNet")));
+            if (r.retry) {
+                JButton get = LookUi.secondary(new JButton(SharedLocale.tr("community.retry")));
+                get.addActionListener(e -> setUp(d, pal, cards, root, launcher, instance, offline, voice, share));
+                p.add(get, "h 34!, growx 0, alignx left, gapleft 36");
+            }
+        } else if (com.gummer.launcher.account.ServerAccount.saved() != null) {
+            // 27.12.2026: з акаунтом ГК друг з лаунчера заходить без адреси, вона лише для того, хто грає без нього
+            p.add(stepRow(n++, FunIcon.Kind.FRIENDS, SharedLocale.tr("friend.kid.s.netInvite")));
+            p.add(stepRow(n++, FunIcon.Kind.SEND, SharedLocale.tr("friend.kid.s.netOther")));
         } else {
             p.add(stepRow(n++, FunIcon.Kind.CHAT, SharedLocale.tr("friend.kid.s.netCopy")));
             p.add(stepRow(n++, FunIcon.Kind.SEND, SharedLocale.tr("friend.kid.s.netSend")));
@@ -285,58 +296,10 @@ public final class FriendPlayDialog {
         if (offline && ("mcwifipnp".equals(r.slug) || "mcwifipnp".equals(r.offlineSlug))) p.add(tipRow(FunIcon.Kind.UNLOCK, SharedLocale.tr("friend.kid.s.offlineNew")));
         // 26.11.2026: OfflineLAN не має файлу налаштувань (перемикач лише у вікні гри), тож щоразу руками
         if (offline && ("offlinelan".equals(r.slug) || "offlinelan".equals(r.offlineSlug))) p.add(tipRow(FunIcon.Kind.UNLOCK, SharedLocale.tr("friend.kid.s.offlineEvery")));
-        if (voice && r.voice != null) p.add(tipRow(FunIcon.Kind.MIC, SharedLocale.tr("friend.kid.s.voice")));
-        if (!lan) p.add(tipRow(FunIcon.Kind.SHIELD, SharedLocale.tr("friend.kid.s.netSecret")));
-
-        // брандмауер: лише Windows і лише для гри поруч (через інтернет з'єднання вихідне)
-        if (lan && FriendPlay.isWindows()) {
-            JPanel fw = LookUi.card("insets 12 14 12 14, gap 12 6, fillx", "[][grow,fill]", "");
-            fw.add(FunIcon.label(FunIcon.Kind.SHIELD, 40), "spany 3, aligny top");
-            fw.add(LookUi.title(SharedLocale.tr("friend.kid.fwTitle"), 14.5f), "wrap");
-            fw.add(text(SharedLocale.tr("friend.kid.fwText"), 13f, true), "w " + (W - 100) + "!, wmin 0, wrap");
-            final JLabel state = com.gummer.launcher.look.Loading.autoDots(new JLabel(SharedLocale.tr("friend.fwChecking"))); // 14.12.2026 (гаммер: «три крапочки ... всюди, де це треба»): «...» у тексті стає крапками, що біжать
-            state.setForeground(pal.text3);
-            final JButton allow = LookUi.primary(new JButton(SharedLocale.tr("friend.kid.fwAllow")));
-            allow.setToolTipText(SharedLocale.tr("friend.fwAllowTip"));
-            JPanel row = new JPanel(Mig.of("insets 0, gap 10, fillx", "[]push[]", ""));
-            row.setOpaque(false);
-            row.add(state);
-            row.add(allow, "h 34!");
-            fw.add(row, "gaptop 2");
-            p.add(fw, "gaptop 6");
-            final List<File> javaws = FriendPlay.javaws(launcher.getBaseDir());
-            Runnable check = () -> new SwingWorker<FriendPlay.Firewall, Void>() {
-                @Override
-                protected FriendPlay.Firewall doInBackground() {
-                    return FriendPlay.firewallState(javaws);
-                }
-
-                @Override
-                protected void done() {
-                    try {
-                        showFirewall(state, allow, get(), pal);
-                    } catch (Exception ex) {
-                        showFirewall(state, allow, FriendPlay.Firewall.UNKNOWN, pal);
-                    }
-                }
-            }.execute();
-            allow.addActionListener(e -> {
-                allow.setEnabled(false);
-                state.setText(SharedLocale.tr("friend.fwAsking"));
-                new SwingWorker<Boolean, Void>() {
-                    @Override
-                    protected Boolean doInBackground() {
-                        return FriendPlay.firewallAllow(javaws);
-                    }
-
-                    @Override
-                    protected void done() {
-                        allow.setEnabled(true);
-                        check.run();
-                    }
-                }.execute();
-            });
-            check.run();
+        if (voice && r.voice != null && !near) p.add(tipRow(FunIcon.Kind.MIC, SharedLocale.tr("friend.kid.s.voice")));
+        if (!lan) {
+            p.add(tipRow(FunIcon.Kind.HOUSE, SharedLocale.tr("friend.kid.s.near")));
+            p.add(tipRow(FunIcon.Kind.SHIELD, SharedLocale.tr("friend.kid.s.netSecret")));
         }
 
         final JPanel[] self = new JPanel[1];
@@ -363,7 +326,7 @@ public final class FriendPlayDialog {
         // збірки, де галочки не було, так само, як галочка за замовчуванням). Звичайний «Грати» світ не відкриває.
         final boolean admit = offline || r.preexisting && r.offline;
         done.addActionListener(e -> {
-            com.gummer.launcher.lan.LanAgent.hostOnNextLaunch(instance.getName(), admit, !lan);
+            com.gummer.launcher.lan.LanAgent.hostOnNextLaunch(instance.getName(), admit);
             Window owner = d.getOwner();
             d.dispose();
             // 30.11.2026 (власник: «Хост у «Грі з другом»: ✓ світ відкрито, ✓ адресу отримано, ◌ друг підключається,
@@ -382,7 +345,7 @@ public final class FriendPlayDialog {
     private static JPanel helpPage(JDialog d, CardLayout cards, JPanel root, boolean lan, JPanel back) {
         JPanel p = column();
         p.add(header(FunIcon.Kind.CONFUSED, SharedLocale.tr("friend.kid.helpTitle"), SharedLocale.tr("friend.kid.helpSub")));
-        String[] keys = lan ? new String[]{"friend.kid.h.same", "friend.kid.h.open", "friend.kid.h.wifi", "friend.kid.h.fw", "friend.kid.h.direct", "friend.kid.h.license", "friend.kid.h.net"}
+        String[] keys = lan ? new String[]{"friend.kid.h.same", "friend.kid.h.open", "friend.kid.h.wifi", "friend.kid.h.fw", "friend.kid.h.direct", "friend.kid.h.license"}
                 : new String[]{"friend.kid.h.same", "friend.kid.h.open", "friend.kid.h.addr", "friend.kid.h.again", "friend.kid.h.license"};
         boolean first = true;
         for (String k : keys) {
@@ -392,30 +355,6 @@ public final class FriendPlayDialog {
         p.add(tipRow(FunIcon.Kind.HAND, SharedLocale.tr("friend.kid.h.support")), "gaptop 4");
         p.add(backRow(d, cards, root, back), "gaptop 8");
         return p;
-    }
-
-    private static void showFirewall(JLabel state, JButton allow, FriendPlay.Firewall f, LookTheme.Palette pal) {
-        switch (f) {
-            case ALLOWED:
-                state.setText(SharedLocale.tr("friend.fwAllowed"));
-                state.setForeground(new Color(0x3FB950));
-                allow.setVisible(false);
-                break;
-            case BLOCKED:
-                state.setText(SharedLocale.tr("friend.fwBlocked"));
-                state.setForeground(new Color(0xF85149));
-                allow.setVisible(true);
-                break;
-            case NOT_SET:
-                state.setText(SharedLocale.tr("friend.fwNotSet"));
-                state.setForeground(pal.text3);
-                allow.setVisible(true);
-                break;
-            default:
-                state.setText(SharedLocale.tr("friend.fwUnknown"));
-                state.setForeground(pal.text3);
-                allow.setVisible(true);
-        }
     }
 
     // ------------------------------------------------------------------ ванільна збірка

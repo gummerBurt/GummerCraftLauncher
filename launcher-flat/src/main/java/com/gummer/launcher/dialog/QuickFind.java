@@ -200,7 +200,7 @@ final class QuickFind {
         if (q.length() < 3) return;
         final boolean signed = ServerAccount.saved() != null;
         CommunityDock.background(() -> {
-            Object[] r = {Collections.<Community.Found>emptyList(), Collections.<Hub.Item>emptyList(), Collections.<Hub.Item>emptyList()};
+            Object[] r = {Collections.<Community.Found>emptyList(), Collections.<Hub.Item>emptyList(), Collections.<Hub.Item>emptyList(), Collections.<Hub.Item>emptyList()};
             if (signed) try {
                 r[0] = Community.search(q);
             } catch (Exception e) {
@@ -216,11 +216,16 @@ final class QuickFind {
             } catch (Exception e) {
                 // без схематик
             }
+            try {
+                r[3] = Hub.list(Hub.SKIN, new Find(Find.ALL, q, Find.ANY, java.util.Collections.<String, String>emptyMap()), 0).items;
+            } catch (Exception e) {
+                // без скінів
+            }
             return r;
         }, r -> {
             if (my != seq) return;
             List<String> said = new ArrayList<String>();
-            for (int k = 1; k < 3; k++) for (Object o : ((List<?>) r[k]).subList(0, Math.min(5, ((List<?>) r[k]).size()))) said.addAll(HubView.names(java.util.Collections.singletonList((Hub.Item) o)));
+            for (int k = 1; k < 4; k++) for (Object o : ((List<?>) r[k]).subList(0, Math.min(5, ((List<?>) r[k]).size()))) said.addAll(HubView.names(java.util.Collections.singletonList((Hub.Item) o)));
             com.gummer.launcher.look.Say.once(said, () -> {
                 if (my != seq) return;
                 List<Item> out = new ArrayList<Item>();
@@ -234,6 +239,11 @@ final class QuickFind {
                 for (final Object o : (List<?>) r[2]) {
                     final Hub.Item i = (Hub.Item) o;
                     if (n++ < 5) out.add(new Item(new FunIcon(FunIcon.Kind.BLUEPRINT, 26), HubView.name(i), tr("community.schem.one") + " · " + i.by.nick, () -> CommunityDock.openPub(i.id, i.kind)));
+                }
+                n = 0;
+                for (final Object o : (List<?>) r[3]) {
+                    final Hub.Item i = (Hub.Item) o;
+                    if (n++ < 5) out.add(new Item(new FunIcon(FunIcon.Kind.SKIN, 26), HubView.name(i), tr("community.skin.one") + " · " + i.by.nick, () -> CommunityDock.openPub(i.id, i.kind)));
                 }
                 n = 0;
                 for (Object o : (List<?>) r[0]) {
@@ -291,6 +301,10 @@ final class QuickFind {
             if (n >= 6 || !has(f.nick, q)) continue;
             n++;
             out.add(new Item(new AccountUi.Avatar(f, 28, f.online, false), f.nick, tr("friends.msg.write"), () -> CommunityDock.openMail(f.nick)));
+        }
+        if (!game && com.gummer.launcher.account.PlayLink.id(q) != null) { // 27.12.2026: посилання «Гра з другом»
+            final String link = q;
+            out.add(new Item(new FunIcon(FunIcon.Kind.FRIENDS, 26), tr("playLink.menu"), tr("playLink.title"), () -> HostGuest.look(owner(), link)));
         }
         if (!game && com.gummer.launcher.manage.HostInvite.code(q) != null) { // 26.12.2026: посилання-запрошення вставлено в пошук
             final String link = q;

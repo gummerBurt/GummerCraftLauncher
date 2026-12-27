@@ -51,6 +51,9 @@ public final class Push {
     private static final com.fasterxml.jackson.databind.ObjectMapper MAPPER = new com.fasterxml.jackson.databind.ObjectMapper();
 
     private static volatile boolean connected, authed, supported;
+    /** 27.12.2026: посилання «Гра з другом», за яким чекаємо світ ({@link PlayLink}), і чи сервер його знає. */
+    private static volatile String playTopic;
+    private static volatile boolean playing;
     /** Хеш контакту підтримки цього гравця або null (звернень ще не було). */
     private static volatile String supportTopic;
     private static volatile ServerAccount api;
@@ -115,6 +118,21 @@ public final class Push {
             if (!started) return;
         }
         reopen();
+    }
+
+    /** Посилання, про яке надсилати підказки, або null. Нове: перепідключитись з ним; null просто забувається. */
+    static void setPlay(String id) {
+        synchronized (Push.class) {
+            playTopic = id;
+            playing = false;
+            if (!started || id == null) return;
+        }
+        reopen();
+    }
+
+    /** З'єднання живе і сервер скаже, коли в посиланні щось зміниться. */
+    static boolean play() {
+        return connected && playing;
     }
 
     /** Те саме рахує помічник Chatwoot ({@code helper.py}, {@code push_launcher}). Сам source_id на цей сервер не йде. */
@@ -228,10 +246,13 @@ public final class Push {
         c.setRequestProperty("Accept", "text/event-stream");
         c.setRequestProperty("Cache-Control", "no-cache");
         c.setRequestProperty("X-GC-Rich", "1"); // 22.12.2026: наліпки і картки в чаті як є, а не словами
+        c.setRequestProperty("X-GC-Files", "1"); // 27.12.2026: надіслані скіни, схематики і світи карткою
         c.setRequestProperty("X-GC-Words", "1");
         if (t != null) c.setRequestProperty("X-GC-Push", t);
         String sup = supportTopic;
         if (sup != null) c.setRequestProperty("X-GC-Support", sup);
+        String play = playTopic;
+        if (play != null) c.setRequestProperty("X-GC-Play", play);
         int code = c.getResponseCode();
         if (code == 401) {
             ticket = null; // прострочений квиток: наступна спроба з новим
@@ -263,7 +284,9 @@ public final class Push {
                 connectedNick = l != null ? l.nick : null;
                 List<String> got = java.util.Arrays.asList((data == null ? "" : data).split(" "));
                 boolean me = got.contains("me"), sup = got.contains("support");
+                playing = got.contains("play");
                 setConnected(true, me, sup);
+                if (playing) PlayLink.changed(); // поки з'єднання не було, світ міг відкритись
                 DescTranslate.reconnected();
                 log.info("Push connected" + (me ? " as " + connectedNick : " (chat only)") + (sup ? ", with support" : ""));
                 break;
@@ -279,6 +302,9 @@ public final class Push {
             case "typing": // 22.12.2026: «пише…» в особистих і паті
                 JsonNode who = data == null ? null : parse(data);
                 if (who != null) Plus.typing(who);
+                break;
+            case "play": // 27.12.2026: у того, хто дав посилання, відкрився світ чи змінилась збірка
+                PlayLink.changed();
                 break;
             case "support":
                 fire(supportListeners);
@@ -300,7 +326,7 @@ public final class Push {
 
     private static JsonNode parse(String data) {
         try {
-            JsonNode n = MAPPER.readTree(data);
+            JsonNode n = com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(data));
             return n != null && n.isObject() ? n : null;
         } catch (IOException e) {
             log.log(Level.FINE, "Push data not parsed", e);

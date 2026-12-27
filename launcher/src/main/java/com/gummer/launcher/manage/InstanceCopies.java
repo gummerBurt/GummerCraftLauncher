@@ -347,6 +347,7 @@ public final class InstanceCopies {
                 copy.setCopyOf(kind != null ? kind.getKindName() : base != null ? base[0] : source.getKindName());
                 copy.setCustomTitle(title);
                 copy.setPlaySeconds(kind != null && !separate ? source.getPlaySeconds() : 0); // 29.11.2026: час гри копія рахує з нуля
+                if (kind == null || separate) copy.setPlayId(null);
                 if (kind != null) {
                     // та сама збірка гравця: своя іконка (чи іконка модпака), фон і відеокарта
                     copy.setMoved(!separate && (!source.isCopy() || source.isMoved()));

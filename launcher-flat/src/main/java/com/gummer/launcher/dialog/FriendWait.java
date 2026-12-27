@@ -4,6 +4,7 @@
 package com.gummer.launcher.dialog;
 
 import com.gummer.launcher.account.Friends;
+import com.gummer.launcher.account.PlayLink;
 import com.gummer.launcher.account.Friends.Friend;
 import com.gummer.launcher.account.Friends.Invite;
 import com.gummer.launcher.account.Friends.JoinAsk;
@@ -67,22 +68,30 @@ final class FriendWait {
      * @param extra додатковий рядок (скільки файлів прибрано перевіркою) або порожньо
      */
     static void afterInstall(Window owner, Launcher launcher, Invite inv, String instanceName, String extra) {
+        afterInstall(owner, launcher, inv, instanceName, extra, null);
+    }
+
+    /** {@code link}: гість за посиланням «Гра з другом»: світ видно з нього, а не зі списку друзів, акаунт не потрібен. */
+    static void afterInstall(Window owner, Launcher launcher, Invite inv, String instanceName, String extra, final PlayLink.Info link) {
         final String nick = inv.nick;
         final WaitWindow w = new WaitWindow(owner, FunIcon.Kind.PARTY, tr("wait.pack.title"), tr("wait.pack.sub", nick));
         w.row(tr("wait.pack.installed", inv.pack), DONE);
         final Row online = w.row(tr("wait.friend.online", nick), TODO);
         final Row world = w.row(tr("wait.world.wait", nick), TODO);
         if (!extra.isEmpty()) w.note(extra.trim());
-        final JButton remind = WaitWindow.button(tr("wait.remind"), FunIcon.Kind.CHAT, false, () -> { });
+        final JButton remind = link != null ? null : WaitWindow.button(tr("wait.remind"), FunIcon.Kind.CHAT, false, () -> { });
         final JButton join = WaitWindow.button(tr("wait.join", nick), FunIcon.Kind.PLAY, true, () -> { });
         final JButton close = WaitWindow.button(tr("friend.close"), null, false, w::close);
         join.setEnabled(false);
         // ширина під найдовший текст кнопки («Заходимо через 5 с»), інакше відлік обрізається трикрапкою
         join.setText(tr("wait.joinIn", AUTO_JOIN_SEC));
         int wide = join.getPreferredSize().width;
+        join.setText(tr("wait.startIn", AUTO_JOIN_SEC));
+        wide = Math.max(wide, join.getPreferredSize().width);
         join.setText(tr("wait.join", nick));
         join.setPreferredSize(new Dimension(Math.max(wide, join.getPreferredSize().width) + 8, join.getPreferredSize().height));
         final World[] open = {null};
+        final boolean[] stayed = {false}; // «Не заходити»: заздалегідь гру вже не пропонуємо
         final int[] left = {-1};
         final Timer count = new Timer(1000, null);
         final Runnable doJoin = () -> {
@@ -96,15 +105,32 @@ final class FriendWait {
             }
             FriendInvite.join(w.dialog, mine, FriendsPanel.withPort(at.address));
         };
+        // 27.12.2026: друг уже запускає цю збірку, а світу ще немає: гра вантажиться тим часом і зайде, щойно він відкриється
+        final Runnable start = () -> {
+            count.stop();
+            Instance mine = find(launcher, instanceName);
+            if (mine != null && FriendNotices.early(mine, nick, false, link == null || PlayLink.now(link.id) == null ? link : PlayLink.now(link.id))) {
+                w.close();
+                return;
+            }
+            stayed[0] = true; // не вийшло (інша гра вже йде): чекаємо світ, як раніше
+            join.setText(tr("wait.join", nick));
+            join.setEnabled(false);
+            w.note(null);
+            w.buttons(close, join);
+        };
         count.addActionListener(e -> {
-            if (--left[0] <= 0) doJoin.run();
-            else join.setText(tr("wait.joinIn", left[0]));
+            if (--left[0] <= 0) (open[0] != null ? doJoin : start).run();
+            else join.setText(tr(open[0] != null ? "wait.joinIn" : "wait.startIn", left[0]));
         });
-        join.addActionListener(e -> doJoin.run());
-        remind.addActionListener(e -> remind(w, remind, nick, tr("wait.remindPack", inv.pack)));
+        join.addActionListener(e -> (open[0] != null ? doJoin : start).run());
+        if (remind != null) remind.addActionListener(e -> remind(w, remind, nick, tr("wait.remindPack", inv.pack)));
         final JButton stay = WaitWindow.button(tr("wait.dontJoin"), null, false, () -> {
             count.stop();
+            stayed[0] = true;
             join.setText(tr("wait.join", nick));
+            join.setEnabled(open[0] != null);
+            w.note(null);
             w.buttons(close, join);
         });
         w.buttons(remind, close, join);
@@ -113,20 +139,25 @@ final class FriendWait {
         Runnable update = () -> {
             if (!w.isOpen()) return;
             State s = Friends.state();
-            if (s == null) return;
-            Friend f = friend(s, nick);
-            World now = null;
-            for (Invite i : s.invitesIn) if (i.id.equals(inv.id) && i.world != null) now = i.world;
+            final PlayLink.Info l = link == null ? null : PlayLink.now(link.id);
+            if (link == null ? s == null : l == null) return;
+            Friend f = link != null ? null : friend(s, nick);
+            World now = l == null ? null : l.world;
+            if (link == null) for (Invite i : s.invitesIn) if (i.id.equals(inv.id) && i.world != null) now = i.world;
             if (now == null && f != null) now = f.world;
-            boolean on = f != null && f.online || now != null;
+            boolean on = f != null && f.online || l != null && l.online || now != null;
             online.set(on ? DONE : WAIT, tr(on ? "wait.friend.onlineYes" : "wait.friend.online", nick));
             if (now != null && open[0] == null) {
                 open[0] = now;
                 world.set(DONE, tr("wait.world.open", nick));
                 join.setEnabled(true);
                 w.attention();
+                w.note(null);
                 if (Uninstall.RUNNING_GAMES.get() > 0) {
                     w.note(tr("wait.closeGame"));
+                    w.buttons(close, join);
+                } else if (stayed[0]) { // «Не заходити» вже натиснуто: лише кнопка, без відліку
+                    join.setText(tr("wait.join", nick));
                     w.buttons(close, join);
                 } else {
                     left[0] = AUTO_JOIN_SEC;
@@ -144,14 +175,32 @@ final class FriendWait {
                 w.buttons(remind, close, join);
             } else if (now == null) {
                 world.set(on ? WAIT : TODO, tr("wait.world.wait", nick));
+                boolean starts = l != null ? l.game : f != null && f.playing != null && f.playing.own() && f.playing.title.equalsIgnoreCase(inv.pack);
+                if (starts && !stayed[0] && !count.isRunning() && Uninstall.RUNNING_GAMES.get() == 0) {
+                    left[0] = AUTO_JOIN_SEC;
+                    join.setText(tr("wait.startIn", left[0]));
+                    join.setEnabled(true);
+                    w.note(tr("wait.early", nick));
+                    w.buttons(stay, join);
+                    w.attention();
+                    count.start();
+                } else if (!starts && count.isRunning()) { // друг закрив гру, поки йшов відлік
+                    count.stop();
+                    join.setText(tr("wait.join", nick));
+                    join.setEnabled(false);
+                    w.note(null);
+                    w.buttons(remind, close, join);
+                }
                 // 24.12.2026 (тікет #620): друг 20 хв грав у своєму світі, не відкритому для друзів, а гість бачив лише «ще
                 // не відкрив світ» і чекав. Гра з модами завантажується кілька хвилин, тому підказка не одразу
-                if (f == null || f.playing == null || !f.playing.own()) playing[0] = 0;
+                if (l != null && l.other) w.note(tr("playLink.other", nick));
+                if (l != null ? !l.game : f == null || f.playing == null || !f.playing.own()) playing[0] = 0;
                 else if (playing[0] == 0) playing[0] = System.currentTimeMillis();
                 else if (System.currentTimeMillis() - playing[0] > NOT_SHARED_MS) w.note(tr("wait.world.notShared", nick));
             }
         };
-        watch(w, nick, update);
+        if (link == null) watch(w, nick, update);
+        else follow(w, link, update);
         final Timer again = new Timer(20_000, e -> update.run()); // стан друга може не мінятись, а час іде
         again.start();
         w.onClose(() -> {
@@ -185,7 +234,8 @@ final class FriendWait {
             });
         });
         w.buttons(cancel, close);
-        final boolean[] done = {false};
+        final boolean[] done = {false}, early = {false};
+        final long[] since = {0};
         final JButton[] install = {null};
 
         Runnable update = () -> {
@@ -224,14 +274,28 @@ final class FriendWait {
             }
             Friend fr = friend(s, nick);
             if (have) {
+                if (FriendNotices.early(nick) && !early[0]) {
+                    early[0] = true;
+                    since[0] = System.currentTimeMillis();
+                }
                 if (fr != null && fr.world != null) {
                     done[0] = true;
                     // гру запускає FriendNotices (worldWaits), тут лише показуємо і закриваємо
-                    next.set(DONE, tr("wait.ask.going", nick));
+                    w.note(null);
+                    next.set(DONE, tr(early[0] ? "wait.ask.goingIn" : "wait.ask.going", nick));
                     w.buttons(close);
                     Timer t = new Timer(4000, e -> w.close());
                     t.setRepeats(false);
                     t.start();
+                } else if (early[0]) {
+                    // 27.12.2026: гра вже вантажиться і зайде сама, щойно світ відкриється; закрили гру: чекати нічого
+                    if (!FriendNotices.early(nick)) {
+                        w.close();
+                        return;
+                    }
+                    next.set(WAIT, tr("wait.ask.early", nick));
+                    w.buttons(close);
+                    if (System.currentTimeMillis() - since[0] > FriendNotices.WAIT_WORLD_MS) w.note(tr("wait.ask.noWorld", nick));
                 } else if (mine.answered > 0 && s.now - mine.answered > FriendNotices.WAIT_WORLD_MS / 1000L) {
                     // FriendNotices чекає світ 2 хв і далі гру сам не запускає
                     done[0] = true;
@@ -272,6 +336,9 @@ final class FriendWait {
             }
         };
         watch(w, nick, update);
+        final Timer again = new Timer(5000, e -> update.run()); // стан друга може не мінятись, а гру закрили
+        again.start();
+        w.onClose(again::stop);
         w.show();
     }
 
@@ -280,31 +347,40 @@ final class FriendWait {
     /**
      * «Граємо!» натиснуто, гра запускається: показуємо, що відбувається в грі хоста.
      *
-     * @param lan друг поруч (одна мережа): адреси немає, друг бачить світ у «Мережевій грі»
+     * @param near збірка не вміє через інтернет: адреси немає, друг бачить світ у «Гра в мережі»
      */
-    static void host(Window owner, Launcher launcher, Instance instance, boolean lan) {
-        final WaitWindow w = new WaitWindow(owner, FunIcon.Kind.FRIENDS, tr("wait.host.title"), tr(lan ? "wait.host.subLan" : "wait.host.subNet"));
+    static void host(Window owner, Launcher launcher, Instance instance, boolean near) {
+        final boolean[] only = {near}; // чи стане так і без цього, видно лише після запуску (FriendNet.nearOnly)
+        final boolean acct = !near && launcher != null && com.gummer.launcher.account.ServerAccount.saved() != null;
+        final WaitWindow w = new WaitWindow(owner, FunIcon.Kind.FRIENDS, tr("wait.host.title"), tr(near ? "wait.host.subLan" : acct ? "wait.host.subNetAcct" : "wait.host.subNet"));
         final Row game = w.row(tr("wait.host.game"), WAIT);
         final Row world = w.row(tr("wait.host.world"), TODO);
-        final Row addr = lan ? null : w.row(tr("wait.host.addr"), TODO);
+        final Row addr = near ? null : w.row(tr("wait.host.addr"), TODO);
         // 30.11.2026 (власник: «А адреса другу може надсилатись автоматично?»): з акаунтом GummerCraft адресу світу
         // друзі в лаунчері отримують самі (WorldWatch), а «Покликати друга» шле запрошення: друг заходить без адреси
-        final boolean acct = !lan && launcher != null && com.gummer.launcher.account.ServerAccount.saved() != null;
         final Row friends = acct ? w.row(tr(Friends.worldOnlyChosen() ? "wait.host.friendsSeeChosen" : "wait.host.friendsSee"), TODO) : null;
-        final Row friend = w.row(tr(lan ? "wait.host.friendLan" : "wait.host.friendNet"), TODO);
+        final Row friend = w.row(tr(near ? "wait.host.friendLan" : "wait.host.friendNet"), TODO);
         final JButton close = WaitWindow.button(tr("friend.close"), null, false, w::close);
         final JButton call = acct ? WaitWindow.button(tr("wait.host.call"), FunIcon.Kind.SEND, false,
                 () -> FriendInvite.pickFriendAndSend(w.dialog, launcher, instance, null)) : null;
         final String[] address = {null};
-        final JButton copy = WaitWindow.button(tr("friends.copyAddress"), FunIcon.Kind.COPY, true, () -> { });
-        copy.addActionListener(e -> {
-            if (address[0] == null) return;
-            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(FriendsPanel.withPort(address[0])), null);
-            copy.setText(tr("friends.copied"));
-        });
-        if (acct) w.extra(WorldWho.panel());
+        // 27.12.2026 (гаммер: «нехай буде і посилання і так як є - на вибір (з дуже великим АБО)»)
+        final PlayCards cards = near || launcher == null ? null : new PlayCards(launcher, instance);
+        w.extra(cards == null ? null : cards.with(acct ? WorldWho.panel() : null));
+        if (cards != null) w.onClose(cards::closed);
         w.buttons(call, close);
         final Set<String> inside = new LinkedHashSet<String>(), ever = new java.util.HashSet<String>();
+        // 27.12.2026: сервер друзів не відповідає, тож світу в лаунчері вони не побачать: сказати це, адреса працює і без нього
+        final Runnable seen = () -> {
+            if (friends == null || address[0] == null || !w.isOpen()) return;
+            if (Friends.lastError() != null) friends.set(FAIL, tr("wait.host.friendsNo"));
+            else friends.set(DONE, tr(Friends.worldOnlyChosen() ? "wait.host.friendsSeeChosenOk" : "wait.host.friendsSeeOk"));
+        };
+        if (friends != null) {
+            Runnable on = () -> SwingUtilities.invokeLater(seen);
+            Friends.addListener(on);
+            w.onClose(() -> Friends.removeListener(on));
+        }
 
         HostWatch watch = HostWatch.start(instance, (ev, value) -> SwingUtilities.invokeLater(() -> {
             if (!w.isOpen()) return;
@@ -312,12 +388,19 @@ final class FriendWait {
                 case STARTED:
                     game.set(DONE, tr("wait.host.gameOn"));
                     world.set(WAIT, tr("wait.host.world"));
+                    if (addr != null && com.gummer.launcher.lan.FriendNet.nearOnly(instance)) {
+                        // 27.12.2026: тунелю в цій грі немає (Java для нього не завантажилась): не чекати адресу, якої не буде
+                        only[0] = true;
+                        addr.set(FAIL, tr("wait.host.addrNone"));
+                        if (friends != null) friends.hide(true);
+                        w.extra(null);
+                    }
                     break;
                 case LAN_OPEN:
                     if (world.state() == DONE) break;
-                    world.set(DONE, value.isEmpty() || !lan ? tr("wait.host.worldOpen") : tr("wait.host.worldOpenPort", value));
-                    if (addr != null && address[0] == null) addr.set(WAIT, tr("wait.host.addrWait"));
-                    if (inside.isEmpty()) friend.set(WAIT, tr(lan ? "wait.host.friendLan" : address[0] == null ? "wait.host.friendNet" : "wait.host.friendSend"));
+                    world.set(DONE, value.isEmpty() || !only[0] ? tr("wait.host.worldOpen") : tr("wait.host.worldOpenPort", value));
+                    if (addr != null && address[0] == null && !only[0]) addr.set(WAIT, tr("wait.host.addrWait"));
+                    if (inside.isEmpty()) friend.set(WAIT, tr(only[0] ? "wait.host.friendLan" : address[0] == null ? "wait.host.friendNet" : "wait.host.friendSend"));
                     break;
                 case LAN_FAIL:
                     if (world.state() != DONE) world.set(FAIL, tr("wait.host.worldFail"));
@@ -327,16 +410,15 @@ final class FriendWait {
                     if (world.state() != DONE) world.set(DONE, tr("wait.host.worldOpen"));
                     if (addr != null) {
                         addr.set(DONE, tr("wait.host.addrOk", FriendsPanel.withPort(value)));
-                        copy.setText(tr("friends.copyAddress"));
-                        w.buttons(call, close, copy);
-                        w.note(tr(acct ? "wait.host.addrNoteAcct" : "wait.host.addrNote"));
+                        if (cards != null) cards.address(FriendsPanel.withPort(value));
                     }
-                    if (friends != null) friends.set(DONE, tr(Friends.worldOnlyChosen() ? "wait.host.friendsSeeChosenOk" : "wait.host.friendsSeeOk"));
-                    if (inside.isEmpty()) friend.set(WAIT, tr(lan ? "wait.host.friendLan" : "wait.host.friendSend"));
+                    seen.run();
+                    if (inside.isEmpty()) friend.set(WAIT, tr("wait.host.friendSend"));
                     w.attention();
                     break;
                 case ADDRESS_LOST: // 27.12.2026: ретранслятор не відповідає, тунель пробує ще сам
                     address[0] = null;
+                    if (cards != null) cards.address(null);
                     if (addr != null) addr.set(WAIT, tr("wait.host.addrRetry"));
                     if (friends != null) friends.set(TODO, tr(Friends.worldOnlyChosen() ? "wait.host.friendsSeeChosen" : "wait.host.friendsSee"));
                     w.note(null);
@@ -363,10 +445,11 @@ final class FriendWait {
                 case WORLD_CLOSED:
                     inside.clear();
                     address[0] = null;
+                    if (cards != null) cards.address(null);
                     world.set(WAIT, tr("wait.host.worldClosed"));
-                    if (addr != null) addr.set(TODO, tr("wait.host.addr"));
+                    if (addr != null && !only[0]) addr.set(TODO, tr("wait.host.addr"));
                     if (friends != null) friends.set(TODO, tr(Friends.worldOnlyChosen() ? "wait.host.friendsSeeChosen" : "wait.host.friendsSee"));
-                    friend.set(TODO, tr(lan ? "wait.host.friendLan" : "wait.host.friendNet"));
+                    friend.set(TODO, tr(only[0] ? "wait.host.friendLan" : "wait.host.friendNet"));
                     w.note(null);
                     w.buttons(call, close);
                     break;
@@ -376,6 +459,7 @@ final class FriendWait {
                     if (addr != null) addr.hide(true);
                     if (friends != null) friends.hide(true);
                     friend.hide(true);
+                    w.extra(null);
                     w.note(null);
                     w.buttons(close);
                     break;
@@ -411,6 +495,19 @@ final class FriendWait {
         w.onClose(() -> {
             keep.stop();
             Friends.removeListener(listener);
+            WATCHING.remove(key);
+        });
+        update.run();
+    }
+
+    /** Те саме для гостя за посиланням: про зміни каже сервер ({@link PlayLink#watch}). */
+    private static void follow(WaitWindow w, PlayLink.Info link, Runnable update) {
+        String key = link.from.toLowerCase(Locale.ROOT);
+        WATCHING.add(key);
+        Runnable on = () -> SwingUtilities.invokeLater(update);
+        PlayLink.watch(link, on);
+        w.onClose(() -> {
+            PlayLink.unwatch(on);
             WATCHING.remove(key);
         });
         update.run();

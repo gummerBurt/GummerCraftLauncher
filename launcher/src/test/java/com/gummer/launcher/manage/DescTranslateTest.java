@@ -332,6 +332,8 @@ public class DescTranslateTest {
         assertEquals("[en] " + native1, DescTranslate.cachedAll(native1, DescTranslate.TALK));
         DescTranslate.use(url, file, true); // назад: українське з файла, без нового запиту
         int before = asked.size();
+        // файл читається у фоні: запит, який його випередив, пішов би на сервер ще раз
+        for (int i = 0; i < 200 && DescTranslate.cachedAll(russian, DescTranslate.TALK) == null; i++) Thread.sleep(20);
         ask(DescTranslate.TALK, russian);
         for (int i = 0; i < 50 && DescTranslate.cachedAll(russian, DescTranslate.TALK) == null; i++) Thread.sleep(20);
         assertEquals("[uk] " + russian, DescTranslate.cachedAll(russian, DescTranslate.TALK));

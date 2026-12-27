@@ -178,6 +178,40 @@ public final class ModSides {
         return out;
     }
 
+    /**
+     * 27.12.2026: сторона і slug проєкту за самими sha1, коли файлів на диску немає (моди зі збірки друга, {@link SamePack}).
+     * Чого Modrinth не знає або коли він недоступний, у відповіді немає.
+     */
+    static Map<String, String[]> facts(java.util.Collection<String> sha1) {
+        Map<String, String[]> out = new HashMap<String, String[]>();
+        try {
+            Map<String, Object> body = new HashMap<String, Object>();
+            body.put("hashes", new ArrayList<String>(sha1));
+            body.put("algorithm", "sha1");
+            JsonNode versions = MAPPER.readTree(HttpRequest.post(new URL(API + "version_files")).bodyJson(body)
+                    .execute().expectResponseCode(200).returnContent().asString("UTF-8"));
+            Map<String, String> project = new HashMap<String, String>();
+            for (String h : sha1) {
+                String id = versions.path(h).path("project_id").asText("");
+                if (id.matches("[A-Za-z0-9]+")) project.put(h, id);
+            }
+            if (project.isEmpty()) return out;
+            String ids = MAPPER.writeValueAsString(new java.util.HashSet<String>(project.values()));
+            Map<String, String[]> byId = new HashMap<String, String[]>();
+            for (JsonNode p : MAPPER.readTree(HttpRequest.get(new URL(API + "projects?ids=" + URLEncoder.encode(ids, "UTF-8")))
+                    .execute().expectResponseCode(200).returnContent().asString("UTF-8"))) {
+                Side s = of(p.path("client_side").asText(null), p.path("server_side").asText(null));
+                byId.put(p.path("id").asText(""), new String[]{s == null ? "" : s.name(), p.path("slug").asText("")});
+            }
+            for (Map.Entry<String, String> e : project.entrySet()) if (byId.containsKey(e.getValue())) out.put(e.getKey(), byId.get(e.getValue()));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (IOException | RuntimeException e) {
+            java.util.logging.Logger.getLogger(ModSides.class.getName()).info("Mod sides by sha1 unavailable: " + e);
+        }
+        return out;
+    }
+
     /** sha1 файлів за (шлях, розмір, час): позначки і перевірка оновлень рахують хеш один раз. */
     private static final Map<String, String> HASHES = new ConcurrentHashMap<String, String>();
 

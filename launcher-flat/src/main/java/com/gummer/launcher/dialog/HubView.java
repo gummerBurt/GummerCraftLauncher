@@ -33,6 +33,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -163,6 +164,7 @@ final class HubView extends DockView {
         setBorder(sheet());
         tabs.tab(Hub.BUILD, FunIcon.Kind.BOX, tr("community.hub.builds"));
         tabs.tab(Hub.SCHEM, FunIcon.Kind.BLUEPRINT, tr("community.schem.tab"));
+        tabs.tab(Hub.SKIN, FunIcon.Kind.SKIN, tr("community.skin.tab")); // 27.12.2026
         tabs.tab(Hub.LOOK, FunIcon.Kind.PALETTE, tr("community.hub.looks")); // 22.12.2026 (гаммер): «Інтерфейси збірок»
         if (!coll) {
             tabs.tab(SHOTS, FunIcon.Kind.CAMERA, tr("community.hub.shots"));
@@ -290,7 +292,7 @@ final class HubView extends DockView {
     }
 
     private static int mark(Hub.Item i, Map<String, Instance> all) {
-        Instance in = i.isLook() ? null : all.get(i.id);
+        Instance in = i.isLook() || i.isSkin() ? null : all.get(i.id);
         return in == null ? NONE : i.isBuild() && i.ver > HubPack.versionOf(in) ? OLD : HERE;
     }
 
@@ -555,7 +557,7 @@ final class HubView extends DockView {
         if (coll && ServerAccount.saved() == null) return;
         liked();
         if (!coll) loadPlayed();
-        prewarm(coll ? Collections.singletonList(kind) : java.util.Arrays.asList(Hub.BUILD, Hub.SCHEM, Hub.LOOK, SHOTS), 0);
+        prewarm(coll ? Collections.singletonList(kind) : java.util.Arrays.asList(Hub.BUILD, Hub.SCHEM, Hub.SKIN, Hub.LOOK, SHOTS), 0);
     }
 
     /** Вкладки одна за одною, щоб старт лаунчера не засипав сервер запитами. */
@@ -877,11 +879,11 @@ final class HubView extends DockView {
             return;
         }
         if (items.isEmpty()) {
-            boolean looks = Hub.LOOK.equals(kind), schem = Hub.SCHEM.equals(kind);
+            boolean looks = Hub.LOOK.equals(kind), schem = Hub.SCHEM.equals(kind), skins = Hub.SKIN.equals(kind);
             show(empty(coll ? FunIcon.Kind.FOLDER : icon(kind),
-                    tr(coll ? (schem ? "community.schem.noneSaved" : looks ? "community.saved.noneLooks" : "community.saved.noneBuilds") : MINE.equals(from) ? "community.hub.noneMine"
-                            : schem ? "community.schem.noneYet" : looks ? "community.hub.noneLooks" : "community.hub.noneBuilds"),
-                    coll || !schem ? null : primary(FunIcon.Kind.ROCKET, tr("community.schem.head"), this::publish)));
+                    tr(coll ? (schem ? "community.schem.noneSaved" : skins ? "community.skin.noneSaved" : looks ? "community.saved.noneLooks" : "community.saved.noneBuilds") : MINE.equals(from) ? "community.hub.noneMine"
+                            : schem ? "community.schem.noneYet" : skins ? "community.skin.noneYet" : looks ? "community.hub.noneLooks" : "community.hub.noneBuilds"),
+                    coll || !schem && !skins ? null : primary(FunIcon.Kind.ROCKET, tr(skins ? "community.skin.head" : "community.schem.head"), this::publish)));
             return;
         }
         List<String> said = names(this.items);
@@ -1143,14 +1145,23 @@ final class HubView extends DockView {
         }
     }
 
+    private interface Taken {
+        void run(byte[] png) throws IOException;
+    }
+
     /** Значок виду публікації. */
     static FunIcon.Kind icon(String kind) {
-        return Hub.LOOK.equals(kind) ? FunIcon.Kind.PALETTE : Hub.SCHEM.equals(kind) ? FunIcon.Kind.BLUEPRINT : FunIcon.Kind.BOX;
+        return Hub.LOOK.equals(kind) ? FunIcon.Kind.PALETTE : Hub.SCHEM.equals(kind) ? FunIcon.Kind.BLUEPRINT : Hub.SKIN.equals(kind) ? FunIcon.Kind.SKIN : FunIcon.Kind.BOX;
+    }
+
+    /** Що це: «Збірка», «Схематика», «Інтерфейс» чи «Скін». */
+    static String one(String kind) {
+        return tr(Hub.SCHEM.equals(kind) ? "community.schem.one" : Hub.SKIN.equals(kind) ? "community.skin.one" : Hub.LOOK.equals(kind) ? "profile.works.look" : "profile.works.build");
     }
 
     /** Автор і для чого це: версія гри збірки чи розмір схематики (інтерфейс працює в усіх виглядах лаунчера). */
     static String under(Hub.Item i) {
-        String ver = i.isLook() ? "" : i.isSchem() ? i.w > 0 ? tr("community.schem.size", i.w, i.h, i.l) : "" : version(i.loader, i.mc);
+        String ver = i.isLook() || i.isSkin() ? "" : i.isSchem() ? i.w > 0 ? tr("community.schem.size", i.w, i.h, i.l) : "" : version(i.loader, i.mc);
         return i.by.nick + (ver.isEmpty() ? "" : "  •  " + ver);
     }
 
@@ -1579,6 +1590,10 @@ final class HubView extends DockView {
             });
             return green ? primary(FunIcon.Kind.BLUEPRINT, tr("community.schem.add"), add) : secondary(FunIcon.Kind.BLUEPRINT, tr("community.schem.add"), add);
         }
+        if (i.isSkin()) {
+            Runnable on = () -> SkinWear.wear(window(), () -> Hub.takeSkin(i.id), i.slim, () -> after.accept(null));
+            return green ? primary(FunIcon.Kind.SKIN, tr("skinCatalog.wear"), on) : secondary(FunIcon.Kind.SKIN, tr("skinCatalog.wear"), on);
+        }
         final Instance have = i.isLook() ? null : installed(BuildShare.launcher, i.id);
         final int ver = HubPack.versionOf(have);
         final boolean old = ver > 0 && i.ver > ver, same = !old || HubPack.sameGame(have, i.mc, i.loader);
@@ -1933,7 +1948,8 @@ final class HubView extends DockView {
             LookTheme.Palette p = LookTheme.palette();
             if (shot >= i.shots.length) shot = 0;
             List<Component> rows = new ArrayList<Component>();
-            if (i.shots.length > 0) rows.add(new Gallery(i));
+            if (i.isSkin()) rows.add(skinStage == null ? (skinStage = new SkinStage(i)) : skinStage); // одна на сторінку: повернута мишею фігурка не стрибає назад
+            else if (i.shots.length > 0) rows.add(new Gallery(i));
             rows.add(new Text(name(i), 18f, true, p.text));
             if (!"live".equals(i.state)) rows.add(new Text(tr("gone".equals(i.state) ? "community.saved.goneLong" : "community.saved.hiddenLong"), 13f, true,
                     "gone".equals(i.state) ? p.text2 : p.danger));
@@ -1956,16 +1972,17 @@ final class HubView extends DockView {
             });
             rows.add(by);
 
-            StringBuilder facts = new StringBuilder(i.isLook() ? "" : i.isSchem() ? SchemUi.facts(i.w, i.h, i.l, i.blocks, i.mc) : version(i.loader, i.mc));
+            StringBuilder facts = new StringBuilder(i.isLook() ? "" : i.isSkin() ? tr(i.slim ? "serverAccount.armsSlim" : "serverAccount.armsClassic") : i.isSchem() ? SchemUi.facts(i.w, i.h, i.l, i.blocks, i.mc) : version(i.loader, i.mc));
             if (i.mods > 0) facts.append("  •  ").append(tr("community.hub.mods", i.mods));
             if (!i.tags.isEmpty()) facts.append("  •  ").append(HubFilters.tags(i.tags));
             if (i.ver > 1) facts.append("  •  ").append(tr("community.hub.ver", i.ver));
             // 22.12.2026: у збірці без вкладених файлів лише список модів, і «0.1 МБ» виглядало розміром усієї збірки
             if (i.isLook() || i.isBuild() && i.size >= 1 << 20) facts.append("  •  ").append(tr("community.hub.size", FriendInvite.mb(i.size)));
-            facts.append("  •  ").append(tr(i.isSchem() ? "community.schem.got" : "community.hub.got", i.got));
+            facts.append("  •  ").append(tr(i.isSchem() ? "community.schem.got" : i.isSkin() ? "community.skin.got" : "community.hub.got", i.got));
             rows.add(new Text(facts.indexOf("  •  ") == 0 ? facts.substring(5) : facts.toString(), 12.5f, false, p.text2));
             if (!i.utags.isEmpty()) rows.add(HubFilters.tagRow(i.utags, HubView.this::showTag));
             rows.add(buttons(i));
+            if (i.isSkin() && !"hidden".equals(i.state)) rows.add(skinButtons(i));
             if (i.isSchem()) {
                 Instance in = mineAll().get(i.id);
                 if (in != null) rows.add(new Text(tr("community.schem.here", LaunchBar.titleOf(in)), 12.5f, false, p.accentText));
@@ -2024,6 +2041,33 @@ final class HubView extends DockView {
                 allNews = !allNews;
                 build();
             })));
+        }
+
+        private SkinStage skinStage;
+
+        /** 27.12.2026: домалювати, скачати чи забрати скін у «Мої скіни». */
+        private JPanel skinButtons(final Hub.Item i) {
+            JButton draw = secondary(FunIcon.Kind.PENCIL, tr("skinCatalog.edit"), () -> SkinStage.load(i, png -> SkinWear.paint(window(), SkinCatalogWindow.pixels(png), i.slim), CommunityDock::toastError));
+            JButton down = secondary(FunIcon.Kind.DOWNLOAD, tr("skin.download"), () -> takeSkin(i, png -> {
+                String f = SkinWear.save(ItemPage.this, png, "skin-" + i.id.substring(0, 6) + ".png");
+                if (f != null) Toasts.done(FunIcon.Kind.DOWNLOAD, tr("skinCatalog.saved"), f);
+            }));
+            JButton mine = secondary(FunIcon.Kind.FOLDER, tr("mySkins.to"), () -> takeSkin(i, png -> {
+                MySkins.add(BuildShare.launcher.getBaseDir(), SkinCatalogWindow.pixels(png), i.slim);
+                Toasts.done(FunIcon.Kind.SKIN, tr("mySkins.added"), name(i));
+            }));
+            return new AdaptRow(null, 36, draw, down, mine);
+        }
+
+        private void takeSkin(final Hub.Item i, final Taken use) {
+            if (!CommunityDock.needLogin()) return;
+            CommunityDock.background(() -> Hub.takeSkin(i.id), png -> {
+                try {
+                    use.run(png);
+                } catch (IOException e) {
+                    Toasts.done(FunIcon.Kind.SKIN, name(i), tr("serverAccount.skinSaveFailed", String.valueOf(e.getMessage())));
+                }
+            }, CommunityDock::toastError);
         }
 
         private JPanel buttons(final Hub.Item i) {
@@ -2141,7 +2185,7 @@ final class HubView extends DockView {
             DockUi.separator(m);
             if (i.by.mine()) {
                 DockUi.item(m, FunIcon.Kind.PENCIL, tr("community.hub.edit"), () -> HubPublish.open(window(), i.kind, i, x -> changed()));
-                DockUi.item(m, FunIcon.Kind.ROCKET, tr(i.isSchem() ? "community.schem.update" : i.isLook() ? "community.hub.updateLook" : "community.hub.update"), () -> HubPublish.update(window(), i, this::changed));
+                if (!i.isSkin()) DockUi.item(m, FunIcon.Kind.ROCKET, tr(i.isSchem() ? "community.schem.update" : i.isLook() ? "community.hub.updateLook" : "community.hub.update"), () -> HubPublish.update(window(), i, this::changed));
                 DockUi.separator(m);
                 DockUi.item(m, FunIcon.Kind.TRASH, tr("community.hub.delete"), () -> {
                     if (JOptionPane.showConfirmDialog(window(), tr("community.hub.deleteAsk", name(i)), tr("community.hub.delete"),

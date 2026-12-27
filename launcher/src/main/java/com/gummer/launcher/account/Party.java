@@ -26,6 +26,8 @@ public final class Party {
         public final boolean online, ready, leader, me;
         /** 22.12.2026: вечір гри: 1 «Буду», 0 «Не зможу», -1 ще не відповів; збірка паті: 100 є, 0 немає, -1 невідомо. */
         public final int rsvp, have;
+        /** 27.12.2026: як {@link Community.Card#lastSeen}. */
+        public final long lastSeen;
         public final Friends.Playing playing;
         public final Friends.World world;
 
@@ -38,6 +40,7 @@ public final class Party {
             ready = n.path("ready").asBoolean(false);
             leader = n.path("leader").asBoolean(false);
             me = n.path("me").asBoolean(false);
+            lastSeen = Community.lastSeen(n);
             rsvp = n.path("rsvp").asInt(-1);
             have = n.path("have").asInt(-1);
             playing = Friends.Playing.of(n.path("playing"));

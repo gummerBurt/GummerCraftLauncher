@@ -15,22 +15,21 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 26.11.2026 (власник: «гру з другом дуже просять ... автоматизована гра з другом»): логіка помічника «Гра з другом».
- * Ставить мод під завантажувач і версію збірки, сам налаштовує його і, на Windows, дозволяє Java в брандмауері.
+ * Налаштовує збірку так, щоб друг зайшов і з цієї самої мережі, і через інтернет. Де друг, гравця не питаємо
+ * (27.12.2026): Windows не пустила з мережі, то друг зайде через інтернет.
  * ТЗ і таблиці версій: «Лаунчер - робоча/НАБОРИ-МОДІВ.md».
  * <ul>
  * <li>одна мережа: LAN World Plug-n-Play ({@code mcwifipnp}, Fabric і Forge 1.15.2+, NeoForge 1.20+), де його немає,
  * Allow Offline Lan Join (Forge 1.8.9-1.12.2), далі EasyLAN (Forge 1.7.10);</li>
  * <li>через інтернет: e4all (форк e4mc з офлайн-акаунтами і голосом), запасний e4mc; Forge 1.7.10-1.16 лише e4mc Retro з
- * CurseForge, автор заборонив сторонні завантаження: лише сторінка мода; 25.12.2026: e4all з сайтів прибрано, тож там, де
+ * на CurseForge автор заборонив сторонні завантаження, на Modrinth мод є, тож лаунчер бере його звідти; 25.12.2026: e4all з сайтів прибрано, тож там, де
  * немає e4mc (Forge 1.21+, Minecraft 26.4+), своя збірка e4all ({@link OwnMods});</li>
  * <li>голос: Simple Voice Chat обом гравцям.</li>
  * </ul>
@@ -40,6 +39,7 @@ import java.util.concurrent.TimeUnit;
 @Log
 public final class FriendPlay {
 
+    /** Що вміє збірка: INTERNET це обидва шляхи, LAN лише своя мережа (мода для інтернету під цю версію гри немає). */
     public enum Mode { LAN, INTERNET }
 
     /**
@@ -55,8 +55,31 @@ public final class FriendPlay {
     static final String[] LAN_IDS = {"mcwifipnp", "allowofflinelanjoin", "allow_offline_lan_join", "easylan", "lanserverproperties", "lan_server_properties", "offlinelan", "customlan", "e4all"};
     static final String[] NET_IDS = {"e4all", "e4mc", "e4mc_minecraft", "e4mcretro", "e4mc_retro", "worldhost", "world-host", "opentopublic"};
     static final String[] VOICE_IDS = {"voicechat", "plasmovoice"};
+
+    /** 27.12.2026: id і slug модів для гри з другом і голосу ({@link SamePack}). */
+    static Set<String> ids() {
+        Set<String> out = new HashSet<String>();
+        for (String[] l : new String[][]{NET_MODS, LAN_IDS, NET_IDS, VOICE_IDS, {E4MC_RETRO, "simple-voice-chat", "plasmo-voice"}}) out.addAll(Arrays.asList(l));
+        return out;
+    }
     /** e4mc Retro (CurseForge, без сторонніх завантажень): Forge 1.7.10 - 1.16.x. */
-    public static final String E4MC_RETRO_PAGE = "https://www.curseforge.com/minecraft/mc-mods/e4mc-retro";
+    static final String E4MC_RETRO = "e4mc-retro";
+
+    /**
+     * 27.12.2026 (гаммер: «А чому перетягувати, якщо лаунчер вміє шукати мод в завантаженнях»): моди для гри через інтернет
+     * за чергою. e4mc Retro є на Modrinth з 07.2025 (раніше тут вважалось, що лише на CurseForge, і гравцю давали
+     * сторінку мода), тож ставиться сам; Modrinth не відповів: той самий мод з CurseForge через вікно «Завантаж мод з
+     * CurseForge», яке забирає файл із «Завантажень». Лише 1.7.10: на інших 1.7.x моду бракує
+     * UniMixins, на 1.6.4 він за замовчуванням вимагає себе і в друга, а від 1.8 мод не потрібен ({@link FriendNet}).
+     */
+    static String[] netMods(String game, String[] loaders) {
+        boolean retro = loaders != null && loaders.length > 0 && "forge".equalsIgnoreCase(loaders[0])
+                && "1.7.10".equals(game);
+        if (!retro) return NET_MODS;
+        String[] all = Arrays.copyOf(NET_MODS, NET_MODS.length + 1);
+        all[NET_MODS.length] = E4MC_RETRO;
+        return all;
+    }
 
     private FriendPlay() {
     }
@@ -105,20 +128,30 @@ public final class FriendPlay {
         public String offlineSlug;
         /** 26.11.2026: мод уже стояв до відкриття помічника (нічого не ставили, лише показуємо кроки) */
         public boolean preexisting;
-        /** спосіб гри для {@link #existing} */
+        /** звідки зможе зайти друг */
         public Mode mode;
         /** чи поставлено голос (якщо просили) */
         public String voice;
         public final List<String> installedFiles = new ArrayList<String>();
         public final List<String> notes = new ArrayList<String>();
-        /** немає нічого автоматичного, але є сторінка мода (e4mc Retro) */
-        public String manualPage;
+        /** мод під цю версію є (e4mc Retro), але його не вдалось завантажити: можна спробувати ще раз */
+        public boolean retry;
         /** скільки світів налаштовано (LAN World Plug-n-Play) */
         public int worldsConfigured;
-        /** 27.12.2026: чому не вийшло, ключ lang; null: причина за режимом */
+        /** 27.12.2026: чому не вийшло (чи не вийшло лише через інтернет, якщо mod не null), ключ lang */
         public String why;
         /** пускати друга без ліцензії (для вже налаштованої збірки) */
         public boolean offline;
+
+        /** Голосовий чат є, а друг через інтернет його не почує: голос передає лише e4all, решта пересилає саму гру. */
+        public boolean voiceNearOnly() {
+            return voice != null && mode == Mode.INTERNET && !"e4all".equals(slug);
+        }
+
+        /** Друг зможе зайти через інтернет. */
+        public boolean internet() {
+            return mod != null && mode == Mode.INTERNET;
+        }
 
         /** Збірку налаштовано без мода. */
         public boolean own() {
@@ -127,21 +160,22 @@ public final class FriendPlay {
     }
 
     /** Поставити і налаштувати. Не з потоку інтерфейсу. */
-    public static Result setup(Instance instance, Mode mode, boolean offlineFriend, boolean voice) throws InterruptedException {
+    public static Result setup(Instance instance, boolean offlineFriend, boolean voice) throws InterruptedException {
+        FriendNet.answer(instance, null); // налаштовано заново: про відкриття світу після «Грати» питаємо знову
         Result r = new Result();
         String game = ModrinthBrowse.gameVersionOf(instance);
         String[] loaders = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, instance);
         File dir = InstanceMods.modsDir(instance);
         // 27.12.2026: мод не потрібен. Виняток: голос через інтернет передає лише e4all, а він є не для всіх версій
-        if (FriendNet.fits(game) && !(voice && mode == Mode.INTERNET && OwnMods.find("e4all", game, loaders) != null)) {
-            return setupOwn(instance, mode, offlineFriend, voice, game, loaders, dir, r);
+        if (FriendNet.fits(game) && !(voice && OwnMods.find("e4all", game, loaders) != null)) {
+            return setupOwn(instance, offlineFriend, voice, game, loaders, dir, r);
         }
+        r.mode = Mode.INTERNET;
         dir.mkdirs();
         dropKnownBad(instance, game, loaders, r);
         dropHider(instance, r);
         Set<String> have = installedIds(instance);
-        String[] ids = mode == Mode.LAN ? LAN_IDS : NET_IDS;
-        String already = firstPresent(have, ids);
+        String already = firstPresent(have, NET_IDS);
         if (already != null) {
             r.mod = already;
             r.slug = slugOfId(already);
@@ -149,7 +183,7 @@ public final class FriendPlay {
         } else {
             // 05.12.2026 (тікети #223, #224, #250): e4all і e4mc несуть свою бібліотеку QUIC (netty). На Forge і NeoForge
             // Java не стартує, якщо інший мод збірки несе ту саму (luna_minecraft в Otherworld): такий мод не ставимо
-            String[] quic = mode == Mode.INTERNET ? quicElsewhere(dir) : null;
+            String[] quic = quicElsewhere(dir);
             // Luna (luna_minecraft, ядро збірок Luna Pixel Studios, як-от Otherworld) несе в собі весь e4mc: гра з другом
             // через інтернет у збірці вже є, свій мод не потрібен
             if (quic != null && quic[1] != null) {
@@ -158,7 +192,7 @@ public final class FriendPlay {
                 r.alreadyHad = true;
             }
             String quicOwner = quic != null && !"fabric".equalsIgnoreCase(loaders[0]) && !"quilt".equalsIgnoreCase(loaders[0]) ? quic[0] : null;
-            for (String slug : r.mod != null ? new String[0] : mode == Mode.LAN ? LAN_MODS : NET_MODS) {
+            for (String slug : r.mod != null ? new String[0] : netMods(game, loaders)) {
                 if (quicOwner != null && (slug.startsWith("e4all") || slug.startsWith("e4mc"))) {
                     r.notes.add(titleOf(slug) + ": " + SharedLocale.tr("friend.quicClash", quicOwner));
                     continue;
@@ -172,25 +206,43 @@ public final class FriendPlay {
                 String title = installOne(slug, game, loaders, dir, r);
                 if (title != null) {
                     r.mod = title;
-                    r.slug = slug;
+                    r.slug = E4MC_RETRO.equals(slug) ? "e4mc" : slug;
                     break;
                 }
+                if (E4MC_RETRO.equals(slug)) r.retry = ModSources.find(slug, ModrinthBrowse.Kind.MOD, game, loaders) != null;
             }
             // 25.12.2026: e4all з Modrinth прибрано, а e4mc немає для Forge 1.21+ і Minecraft 26.4+: своя збірка e4all
-            OwnMods.Own own = r.mod == null && mode == Mode.INTERNET && quicOwner == null && !disabledHere(dir, "e4all") ? OwnMods.find("e4all", game, loaders) : null;
+            OwnMods.Own own = r.mod == null && quicOwner == null && !disabledHere(dir, "e4all") ? OwnMods.find("e4all", game, loaders) : null;
             if (own != null && OwnMods.install(own, dir)) {
                 r.mod = r.slug = own.slug;
                 r.installedFiles.add(own.file);
             }
-            if (r.mod == null && mode == Mode.INTERNET && "forge".equalsIgnoreCase(loaders[0]) && minorOf(game) > 0 && minorOf(game) <= 16) {
-                r.manualPage = E4MC_RETRO_PAGE;
+            // 27.12.2026: мод не скачався чи його тут вимкнули: грати через інтернет однаково можна, без мода не буде лише голосу
+            if (r.mod == null && FriendNet.fits(game)) return setupOwn(instance, offlineFriend, voice, game, loaders, dir, r);
+            // 27.12.2026: через інтернет ця версія гри не вміє, але друг з цієї самої мережі зайде
+            if (r.mod == null) {
+                r.mode = Mode.LAN;
+                String lan = firstPresent(have, LAN_IDS);
+                if (lan != null) {
+                    r.slug = slugOfId(lan);
+                    r.mod = titleOf(r.slug);
+                    r.alreadyHad = true;
+                }
+                for (String slug : r.mod != null ? new String[0] : LAN_MODS) {
+                    String title = disabledHere(dir, slug) ? null : installOne(slug, game, loaders, dir, r);
+                    if (title != null) {
+                        r.mod = title;
+                        r.slug = slug;
+                        break;
+                    }
+                }
             }
         }
         // 29.11.2026 (власник: «щоб ... офлайн мод ставився автоматично»): через інтернет без e4all (e4mc, World Host)
         // ретранслятор лише пересилає з'єднання на «Відкрити для мережі», а в самого e4mc перевірки ліцензії не вимкнути.
         // Друг без ліцензії: поруч ставимо мод для мережі з офлайн-входом (LAN World Plug-n-Play чи запасні) і
         // налаштовуємо його так само, як для гри поруч. e4all має свій offlineMode, йому це не треба.
-        if (mode == Mode.INTERNET && offlineFriend && r.slug != null && !"e4all".equals(r.slug)) {
+        if (r.mode == Mode.INTERNET && offlineFriend && r.slug != null && !"e4all".equals(r.slug)) {
             String lan = firstPresent(have, LAN_IDS);
             String lanSlug = lan != null ? slugOfId(lan) : null;
             if (lan == null) {
@@ -218,7 +270,7 @@ public final class FriendPlay {
         // 19.12.2026 (тікет #508): LAN World Plug-n-Play для Quilt приніс Quilted Fabric API, а в збірці вже був Fabric API
         PreLaunchCheck.dropFabricApi(instance);
         FriendReady.recheck(instance); // 26.11.2026: значок «готово до гри з другом» у списку і на «Робочому столі»
-        log.info("Friend play " + mode + " for " + instance.getName() + ": " + r.mod + (r.alreadyHad ? " (had)" : "")
+        log.info("Friend play " + r.mode + " for " + instance.getName() + ": " + r.mod + (r.alreadyHad ? " (had)" : "")
                 + ", voice " + r.voice + ", files " + r.installedFiles + ", notes " + r.notes + ", worlds " + r.worldsConfigured);
         return r;
     }
@@ -227,7 +279,7 @@ public final class FriendPlay {
      * 27.12.2026: налаштувати без мода у збірці. Мод для гри через інтернет, який уже є, залишається і працює як раніше;
      * його версія, що не запускається в цій збірці, прибирається, і світ відкриває лаунчер.
      */
-    private static Result setupOwn(Instance instance, Mode mode, boolean offlineFriend, boolean voice, String game, String[] loaders,
+    private static Result setupOwn(Instance instance, boolean offlineFriend, boolean voice, String game, String[] loaders,
                                    File dir, Result r) throws InterruptedException {
         boolean mods = loaders != null && loaders.length > 0;
         if (mods) {
@@ -235,22 +287,24 @@ public final class FriendPlay {
             dropHider(instance, r);
         }
         Set<String> have = installedIds(instance);
-        String net = mode == Mode.INTERNET ? netModIn(instance) : null, lan = firstPresent(have, LAN_IDS);
+        String net = netModIn(instance), lan = firstPresent(have, LAN_IDS);
         if (net != null) {
             r.slug = slugOfId(net);
             r.mod = titleOf(r.slug);
             r.alreadyHad = true;
             configure(instance, r.slug, r, offlineFriend);
-        } else if (mode == Mode.INTERNET && !FriendNet.prepareJava(instance)) {
-            r.why = "friend.noneJava";
-            return r;
         } else {
             r.slug = OWN;
             r.mod = OWN;
         }
+        r.mode = Mode.INTERNET;
+        if (net == null && !FriendNet.prepareJava(instance)) { // з цієї самої мережі друг зайде і так, а запуск гри спробує ще раз
+            r.mode = Mode.LAN;
+            r.why = "friend.noneJava";
+        }
         if (lan != null && !lan.equals(net)) configure(instance, slugOfId(lan), r, offlineFriend); // перевірка ліцензії в самому моді
         try {
-            FriendNet.mark(instance, mode, offlineFriend);
+            FriendNet.mark(instance, offlineFriend);
         } catch (IOException e) {
             log.warning("Friend play: " + e);
             r.mod = null;
@@ -264,7 +318,7 @@ public final class FriendPlay {
             PreLaunchCheck.dropFabricApi(instance);
         }
         FriendReady.recheck(instance);
-        log.info("Friend play " + mode + " for " + instance.getName() + ": " + r.mod + (r.alreadyHad ? " (had)" : ", no mod needed")
+        log.info("Friend play " + r.mode + " for " + instance.getName() + ": " + r.mod + (r.alreadyHad ? " (had)" : ", no mod needed")
                 + ", voice " + r.voice + ", files " + r.installedFiles + ", notes " + r.notes + ", worlds " + r.worldsConfigured);
         return r;
     }
@@ -456,117 +510,6 @@ public final class FriendPlay {
         }
     }
 
-    // ------------------------------------------------------------------ брандмауер Windows
-
-    public static boolean isWindows() {
-        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
-    }
-
-    public enum Firewall { ALLOWED, BLOCKED, NOT_SET, UNKNOWN }
-
-    /** Наше правило для Java (одне на всі javaw лаунчера). */
-    static final String RULE = "GummerCraft - game with a friend";
-
-    /** Усі javaw.exe, якими лаунчер запускає гру: рантайми лаунчера і Java самого лаунчера. */
-    public static List<File> javaws(File launcherBaseDir) {
-        List<File> out = new ArrayList<File>();
-        // 27.11.2026: і запасна тека Java поза текою даних (JavaPlace)
-        for (File root : com.gummer.launcher.util.JavaPlace.allRoots(launcherBaseDir)) collect(root, out, 0);
-        File own = new File(System.getProperty("java.home", ""), "bin" + File.separator + "javaw.exe");
-        if (own.isFile() && !out.contains(own)) out.add(own);
-        return out;
-    }
-
-    private static void collect(File d, List<File> out, int depth) {
-        if (depth > 6) return;
-        File[] fs = d.listFiles();
-        if (fs == null) return;
-        for (File f : fs) {
-            if (f.isDirectory()) collect(f, out, depth + 1);
-            else if (f.getName().equalsIgnoreCase("javaw.exe")) out.add(f.getAbsoluteFile());
-        }
-    }
-
-    /**
-     * Стан для цих javaw. Не з потоку інтерфейсу: PowerShell стартує секунду-дві. Читаємо через COM
-     * {@code HNetCfg.FwPolicy2}: {@code Get-NetFirewallApplicationFilter} без прав адміністратора дає «Access is denied»
-     * (перевірено 26.11), а вивід {@code netsh} перекладено мовою Windows. Direction 1 = вхідні, Action 0 = блокувати,
-     * 1 = дозволити.
-     */
-    public static Firewall firewallState(List<File> javaws) {
-        if (!isWindows() || javaws.isEmpty()) return Firewall.UNKNOWN;
-        StringBuilder ps = new StringBuilder("$ProgressPreference='SilentlyContinue';$p=@(");
-        for (int i = 0; i < javaws.size(); i++) ps.append(i == 0 ? "" : ",").append(quote(javaws.get(i).getAbsolutePath().toLowerCase(Locale.ROOT)));
-        ps.append(");$b=0;$a=0;(New-Object -ComObject HNetCfg.FwPolicy2).Rules | Where-Object { $_.Direction -eq 1 -and $_.Enabled")
-                .append(" -and $_.ApplicationName -and $p -contains [Environment]::ExpandEnvironmentVariables($_.ApplicationName).ToLower() }")
-                .append(" | ForEach-Object { if ($_.Action -eq 0) { $b++ } elseif ($_.Action -eq 1) { $a++ } };")
-                .append("Write-Output \"$b $a\"");
-        String out = powershell(ps.toString(), false);
-        if (out == null) return Firewall.UNKNOWN;
-        // перший запуск PowerShell дописує службовий CLIXML («Preparing modules for first use»): шукаємо сам рядок «N N»
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?m)^\\s*(\\d+) (\\d+)\\s*$").matcher(out);
-        if (!m.find()) {
-            log.warning("Friend play firewall state: unexpected output " + out.replaceAll("\\s+", " "));
-            return Firewall.UNKNOWN;
-        }
-        int b = Integer.parseInt(m.group(1)), a = Integer.parseInt(m.group(2));
-        return b > 0 ? Firewall.BLOCKED : a > 0 ? Firewall.ALLOWED : Firewall.NOT_SET;
-    }
-
-    /**
-     * Дозволити ці javaw у брандмауері (вікно адміністратора Windows): прибрати правила «Блокувати» саме для них (їх
-     * Windows пише, коли гравець натиснув «Скасувати»; блокування сильніше за дозвіл) і додати наш дозвіл для всіх
-     * профілів мережі (домашня Wi-Fi у Windows 11 часто «Загальнодоступна»). Повертає true, якщо після цього дозволено.
-     */
-    public static boolean firewallAllow(List<File> javaws) {
-        if (!isWindows() || javaws.isEmpty()) return false;
-        StringBuilder s = new StringBuilder("$ErrorActionPreference='SilentlyContinue';$p=@(");
-        for (int i = 0; i < javaws.size(); i++) s.append(i == 0 ? "" : ",").append(quote(javaws.get(i).getAbsolutePath()));
-        s.append(");$l=$p | ForEach-Object { $_.ToLower() };")
-                .append("Get-NetFirewallApplicationFilter | Where-Object { $_.Program -and $l -contains $_.Program.ToLower() }")
-                .append(" | Get-NetFirewallRule | Where-Object { $_.Action -eq 'Block' } | Remove-NetFirewallRule;")
-                .append("Remove-NetFirewallRule -DisplayName ").append(quote(RULE)).append(";")
-                .append("foreach ($j in $p) { New-NetFirewallRule -DisplayName ").append(quote(RULE))
-                .append(" -Direction Inbound -Program $j -Action Allow -Profile Any | Out-Null }");
-        String inner = Base64.getEncoder().encodeToString(s.toString().getBytes(StandardCharsets.UTF_16LE));
-        String outer = "try { $pr = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand','"
-                + inner + "'; Write-Output ('ok ' + $pr.ExitCode) } catch { Write-Output 'cancel' }";
-        String out = powershell(outer, true);
-        log.info("Friend play firewall: " + out);
-        return firewallState(javaws) == Firewall.ALLOWED;
-    }
-
-    private static String quote(String s) {
-        return "'" + s.replace("'", "''") + "'";
-    }
-
-    private static String powershell(String script, boolean longWait) {
-        try {
-            String enc = Base64.getEncoder().encodeToString(script.getBytes(StandardCharsets.UTF_16LE));
-            ProcessBuilder pb = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc);
-            pb.redirectErrorStream(true);
-            Process p = pb.start();
-            p.getOutputStream().close();
-            byte[] buf = readAll(p.getInputStream());
-            if (!p.waitFor(longWait ? 300 : 60, TimeUnit.SECONDS)) {
-                p.destroyForcibly();
-                return null;
-            }
-            return new String(buf, java.nio.charset.Charset.defaultCharset());
-        } catch (Exception e) {
-            log.warning("powershell failed: " + e);
-            return null;
-        }
-    }
-
-    private static byte[] readAll(java.io.InputStream in) throws IOException {
-        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
-        byte[] t = new byte[4096];
-        int n;
-        while ((n = in.read(t)) > 0) b.write(t, 0, n);
-        return b.toByteArray();
-    }
-
     // ------------------------------------------------------------------ допоміжне
 
     /**
@@ -574,16 +517,22 @@ public final class FriendPlay {
      * для великих збірок.
      */
     public static boolean hasFriendMod(Instance instance) {
-        if (FriendNet.mode(instance) != null) return true; // 27.12.2026: налаштовано без мода
+        if (FriendNet.configured(instance)) return true; // 27.12.2026: налаштовано без мода
         Set<String> have = installedIds(instance);
         return firstPresent(have, LAN_IDS) != null || firstPresent(have, NET_IDS) != null;
     }
 
-    /** 27.12.2026: до збірки можна кликати через інтернет (налаштування для гри поруч для запрошення замало). */
+    /** 27.12.2026: гра через інтернет для цієї збірки взагалі буває: без мода (від 1.8) або з e4mc Retro (Forge 1.7.10). */
+    public static boolean internetPossible(Instance instance) {
+        return FriendNet.fits(instance) || netMods(ModrinthBrowse.gameVersionOf(instance),
+                ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, instance)).length > NET_MODS.length;
+    }
+
+    /** 27.12.2026: до збірки можна кликати друга звідки завгодно. */
     public static boolean readyForInternet(Instance instance) {
-        if (!FriendNet.fits(instance)) return hasFriendMod(instance);
+        if (!FriendNet.fits(instance)) return netModIn(instance) != null; // 27.12.2026: мода лише для своєї мережі (EasyLAN) замало
         Result r = existing(instance);
-        return r != null && r.mode == Mode.INTERNET;
+        return r != null && r.internet() && (!r.own() || FriendNet.javaReady(instance));
     }
 
     // ------------------------------------------------------------------ чи є мод під версію, наперед (21.12.2026)
@@ -692,7 +641,7 @@ public final class FriendPlay {
     public static boolean netModOff(Instance instance) {
         if (FriendNet.fits(instance)) return false; // 27.12.2026: вимкнений мод грі разом не заважає
         File dir = InstanceMods.modsDir(instance);
-        for (String slug : NET_MODS) if (disabledHere(dir, slug)) return true;
+        for (String slug : netMods(ModrinthBrowse.gameVersionOf(instance), ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, instance))) if (disabledHere(dir, slug)) return true;
         return false;
     }
 
@@ -704,7 +653,7 @@ public final class FriendPlay {
         if (quic != null && quic[1] != null) return true; // Luna несе e4mc у собі
         String game = ModrinthBrowse.gameVersionOf(instance);
         String[] loaders = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, instance);
-        for (String slug : NET_MODS) {
+        for (String slug : netMods(game, loaders)) {
             if (!off && disabledHere(dir, slug)) continue;
             if (ModSources.find(slug, ModrinthBrowse.Kind.MOD, game, loaders) != null) return true;
         }
@@ -897,21 +846,20 @@ public final class FriendPlay {
 
     /**
      * 26.11.2026 (власник: «якшо вже моди поставлені, нашо показувати те ж діалогове вікно?»): що вже стоїть у
-     * збірці, щоб помічник одразу показав кроки в грі. Спосіб: через інтернет, якщо є мод для цього (e4all, e4mc, ...),
-     * інакше поруч. null: мода для гри з другом немає. Читає моди, не для великих збірок на потоці інтерфейсу.
+     * збірці, щоб помічник одразу показав кроки в грі. З Minecraft 1.8 світ відкривається обома шляхами, на старіших через
+     * інтернет лише з модом (e4all, e4mc, ...). null: мода для гри з другом немає. Читає моди, не для великих збірок на потоці інтерфейсу.
      */
     public static Result existing(Instance instance) {
         Set<String> have = installedIds(instance);
         String net = firstPresent(have, NET_IDS), lan = firstPresent(have, LAN_IDS);
         String id = net != null ? net : lan;
-        Mode own = FriendNet.mode(instance);
-        if (net == null && own != null) { // 27.12.2026: налаштовано без мода
+        if (net == null && FriendNet.configured(instance)) { // 27.12.2026: налаштовано без мода
             Result r = new Result();
             r.slug = OWN;
             r.mod = OWN;
             r.alreadyHad = true;
             r.preexisting = true;
-            r.mode = own;
+            r.mode = Mode.INTERNET;
             r.offline = FriendNet.offline(instance);
             r.voice = firstPresent(have, VOICE_IDS);
             return r;
@@ -923,7 +871,7 @@ public final class FriendPlay {
         r.mod = titleOf(r.slug);
         r.alreadyHad = true;
         r.preexisting = true;
-        r.mode = net != null ? Mode.INTERNET : Mode.LAN;
+        r.mode = net != null || FriendNet.fits(instance) ? Mode.INTERNET : Mode.LAN;
         r.voice = firstPresent(have, VOICE_IDS);
         return r;
     }

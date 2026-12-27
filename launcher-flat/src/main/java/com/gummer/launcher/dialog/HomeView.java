@@ -59,7 +59,7 @@ final class HomeView extends DockView {
     private final LfgPanel lfg = new LfgPanel(true);
     private List<Lobby.World> lobbies = Collections.emptyList();
     private List<Hub.Item> pubs = Collections.emptyList();
-    private List<Hub.Item> looks = Collections.emptyList(), schems = Collections.emptyList();
+    private List<Hub.Item> looks = Collections.emptyList(), schems = Collections.emptyList(), skins = Collections.emptyList();
     private List<Forum.Topic> news = Collections.emptyList(), talks = Collections.emptyList();
     private List<File> shots = Collections.emptyList();
     /** Список збірок, яким є що оновити чи полагодити, розгорнуто. */
@@ -134,7 +134,7 @@ final class HomeView extends DockView {
             list.show(Collections.singletonList(DockFlow.full(new DockUi.Dots(tr("community.loading")))));
         }
         LfgPanel.load(20_000);
-        waiting = 7;
+        waiting = 8;
         CommunityDock.background(() -> who.isEmpty() ? null : Lobby.list(), l -> {
             List<Lobby.World> live = new ArrayList<Lobby.World>();
             if (l != null) {
@@ -150,6 +150,10 @@ final class HomeView extends DockView {
         }, ex -> came());
         CommunityDock.background(() -> Hub.list(Hub.SCHEM, new Find(Find.NEW, "", Find.ANY, Collections.<String, String>emptyMap()), 0), p -> {
             schems = p.items;
+            came();
+        }, ex -> came());
+        CommunityDock.background(() -> Hub.list(Hub.SKIN, new Find(Find.NEW, "", Find.ANY, Collections.<String, String>emptyMap()), 0), p -> {
+            skins = p.items;
             came();
         }, ex -> came());
         CommunityDock.background(() -> Hub.list(Hub.LOOK, new Find(Find.NEW, "", Find.ANY, Collections.<String, String>emptyMap()), 0), p -> {
@@ -196,6 +200,7 @@ final class HomeView extends DockView {
         List<String> said = HubView.names(pubs);
         said.addAll(HubView.names(looks));
         said.addAll(HubView.names(schems));
+        said.addAll(HubView.names(skins));
         for (Lobby.World w : lobbies) if (!w.mine) said.addAll(com.gummer.launcher.look.Say.titles(w.title));
         for (Forum.Topic t : talks) if (!t.by.mine()) said.add(t.title);
         for (Forum.Topic t : news) if (!t.by.mine()) said.add(t.title);
@@ -277,6 +282,7 @@ final class HomeView extends DockView {
         pubs = HubView.left(pubs); // 22.12.2026: видалене щойно тут теж не показувати
         looks = HubView.left(looks);
         schems = HubView.left(schems);
+        skins = HubView.left(skins);
         news = ForumView.left(news);
         talks = ForumView.left(talks);
         Friends.State s = who.isEmpty() ? null : Friends.state();
@@ -297,7 +303,7 @@ final class HomeView extends DockView {
             asked = who;
             Wardrobe.whenOpen(this::build);
         }
-        StringBuilder k = new StringBuilder(who).append(dressing).append(loadedAt).append(' ').append(pubs.size()).append(' ').append(looks.size()).append(' ').append(schems.size())
+        StringBuilder k = new StringBuilder(who).append(dressing).append(loadedAt).append(' ').append(pubs.size()).append(' ').append(looks.size()).append(' ').append(schems.size()).append(' ').append(skins.size())
                 .append(' ').append(news.size()).append(' ').append(talks.size()).append(' ').append(game == null ? 0 : game.pid).append(LfgPanel.count()).append('|');
         com.gummer.launcher.account.Cosmetics.Goal goal = com.gummer.launcher.account.Cosmetics.goal();
         if (goal != null) k.append(goal.title).append(goal.have).append('/').append(goal.need).append('|');
@@ -437,6 +443,7 @@ final class HomeView extends DockView {
         List<String> have = new ArrayList<String>();
         if (!pubs.isEmpty()) have.add(Hub.BUILD);
         if (!schems.isEmpty()) have.add(Hub.SCHEM);
+        if (!skins.isEmpty()) have.add(Hub.SKIN);
         if (!looks.isEmpty()) have.add(Hub.LOOK);
         if (!talks.isEmpty()) have.add(TALK);
         if (!news.isEmpty()) have.add(NEW);
@@ -454,13 +461,13 @@ final class HomeView extends DockView {
         });
         for (String id : have) {
             t.tab(id, id.equals(TALK) ? FunIcon.Kind.CHAT : id.equals(NEW) ? FunIcon.Kind.STAR : HubView.icon(id),
-                    tr(id.equals(Hub.SCHEM) ? "community.schem.tab" : id.equals(Hub.BUILD) ? "community.hub.builds" : id.equals(Hub.LOOK) ? "community.hub.looks" : id.equals(TALK) ? "community.sec.forum.title" : "community.home.news"));
+                    tr(id.equals(Hub.SCHEM) ? "community.schem.tab" : id.equals(Hub.SKIN) ? "community.skin.tab" : id.equals(Hub.BUILD) ? "community.hub.builds" : id.equals(Hub.LOOK) ? "community.hub.looks" : id.equals(TALK) ? "community.sec.forum.title" : "community.home.news"));
         }
         t.select(at);
         rows.add(wide(t, -4, 10));
         for (String id : have) {
             if (!id.equals(TALK) && !id.equals(NEW)) {
-                same.put(id, new Tiles(id.equals(Hub.BUILD) ? pubs : id.equals(Hub.SCHEM) ? schems : looks));
+                same.put(id, new Tiles(id.equals(Hub.BUILD) ? pubs : id.equals(Hub.SCHEM) ? schems : id.equals(Hub.SKIN) ? skins : looks));
                 continue;
             }
             JPanel box = new JPanel(Mig.of("insets 0, gap 0 0, fillx, wrap 1", "[0:0:,grow,fill]", ""));

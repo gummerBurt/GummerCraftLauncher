@@ -6,6 +6,7 @@ import com.gummer.launcher.account.FriendJoin;
 import com.gummer.launcher.account.FriendPackCheck;
 import com.gummer.launcher.account.FriendTransfer;
 import com.gummer.launcher.account.Friends;
+import com.gummer.launcher.account.PlayLink;
 import com.gummer.launcher.account.Friends.Invite;
 import com.gummer.launcher.manage.FriendPlay;
 import com.gummer.launcher.manage.ModrinthBrowse;
@@ -112,7 +113,7 @@ final class FriendInvite {
             @Override
             public Component getListCellRendererComponent(JList<?> l, Object v, int idx, boolean sel, boolean focus) {
                 Friends.Friend f = (Friends.Friend) v;
-                String text = f == null ? "" : f.nick + "   (" + tr(f.online ? "friends.online" : "friends.offline") + ")";
+                String text = f == null ? "" : f.nick + "   (" + (f.online ? tr("friends.online") : PeopleView.status(s, f)) + ")";
                 return super.getListCellRendererComponent(l, text, idx, sel, focus);
             }
         });
@@ -124,13 +125,6 @@ final class FriendInvite {
         how.setEditable(false);
         how.setOpaque(false);
         p.add(how, "gaptop 10, wmin 0");
-        JTextArea relay = new JTextArea(tr("friends.relayNote"));
-        relay.setLineWrap(true);
-        relay.setWrapStyleWord(true);
-        relay.setEditable(false);
-        relay.setOpaque(false);
-        relay.setFont(relay.getFont().deriveFont(12f));
-        p.add(relay, "gaptop 6, wmin 0");
         Object[] options = {tr("friends.inviteSend"), tr("friends.cancel")};
         // 30.11.2026 (власник: «тисну "запросити в гру" ... нічого не стається»): без freeze JOptionPane падав з NPE
         // «xTotal is null» (FlatLaf + MigLayout з текстом, що переноситься, як 18.11), і вікно не з'являлось
@@ -162,11 +156,11 @@ final class FriendInvite {
             // 1. мод для гри через інтернет: без нього друг не зайде (світ не відкриється для інтернету)
             if (!FriendPlay.readyForInternet(in)) {
                 status = tr("friends.stepMod");
-                FriendPlay.Result r = FriendPlay.setup(in, FriendPlay.Mode.INTERNET, true, false);
+                FriendPlay.Result r = FriendPlay.setup(in, true, false);
                 // 17.12.2026 (тікет #473, Fabric 26.4.1): мода для гри через інтернет під цю версію гри ще немає (e4mc до 26.3,
                 // e4all лише для snapshot і rc 26.4). Раніше запрошення все одно йшло, світ відкривався лише для локальної
                 // мережі, і друг з іншого дому не міг зайти. Тепер запрошення не надсилається, і гравець бачить чому
-                if (r == null || r.mod == null) throw FriendTransfer.error("no_friend_mod");
+                if (r == null || !r.internet()) throw FriendTransfer.error("no_friend_mod");
             }
             // 2. файл збірки: спершу з ресурспаками і шейдерами, завеликий: без них
             File tmp = new File(launcher.getTemporaryDir(), "friend-" + System.currentTimeMillis() + ".mrpack");
@@ -266,8 +260,8 @@ final class FriendInvite {
         class Prepare implements Callable<Boolean>, ProgressObservable {
             @Override
             public Boolean call() throws Exception {
-                FriendPlay.Result r = FriendPlay.setup(in, FriendPlay.Mode.INTERNET, true, false);
-                if (r == null || r.mod == null || !FriendPlay.hasFriendMod(in)) throw FriendTransfer.error("no_friend_mod");
+                FriendPlay.Result r = FriendPlay.setup(in, true, false);
+                if (r == null || !r.internet() || !FriendPlay.hasFriendMod(in)) throw FriendTransfer.error("no_friend_mod");
                 return true;
             }
 
@@ -297,6 +291,10 @@ final class FriendInvite {
         private volatile ProgressObservable inner;
         /** Спершу поставити мод для гри через інтернет, якщо його немає. */
         private boolean friendMod;
+        /** 27.12.2026: файл для посилання «Гра з другом» ({@link PlayLink}), {@link #call} поверне його номер. */
+        boolean play;
+        /** Файл уже їде на сервер. */
+        volatile boolean uploading;
 
         ShareTask(Launcher launcher, Instance in) {
             this.launcher = launcher;
@@ -307,9 +305,14 @@ final class FriendInvite {
         public String call() throws Exception {
             if (friendMod && !FriendPlay.readyForInternet(in)) {
                 status = tr("friends.stepMod");
-                FriendPlay.Result r = FriendPlay.setup(in, FriendPlay.Mode.INTERNET, true, false);
-                if (r == null || r.mod == null) throw FriendTransfer.error("no_friend_mod");
+                FriendPlay.Result r = FriendPlay.setup(in, true, false);
+                if (r == null || !r.internet()) throw FriendTransfer.error("no_friend_mod");
             }
+            String[] ld = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, in);
+            String mc = ModrinthBrowse.gameVersionOf(in), loader = ld == null || ld.length == 0 ? "" : ld[0];
+            PlayLink.Made made = play ? PlayLink.make(com.gummer.launcher.account.PlayingNow.title(in),
+                    BuildId.packId(BuildId.ensure(in.getDir()), BuildId.fingerprint(in)), mc, loader) : null;
+            if (made != null && made.ready) return made.id;
             File tmp = new File(launcher.getTemporaryDir(), "share-" + System.currentTimeMillis() + ".mrpack");
             tmp.getParentFile().mkdirs();
             String id = null;
@@ -319,18 +322,19 @@ final class FriendInvite {
                 if (tmp.length() > FriendTransfer.MAX_SIZE) throw FriendTransfer.error("pack_too_big");
                 inner = null;
                 progress = -1;
-                String[] ld = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, in);
-                String mc = ModrinthBrowse.gameVersionOf(in);
-                String packId = BuildId.packId(BuildId.ensure(in.getDir()), BuildId.fingerprint(mods));
-                id = com.gummer.launcher.account.Community.shareNew(in.getTitle(), packId, mc, ld == null || ld.length == 0 ? "" : ld[0]);
-                if (id.isEmpty()) throw FriendTransfer.error("server_error");
+                if (made == null) {
+                    id = com.gummer.launcher.account.Community.shareNew(in.getTitle(), BuildId.packId(BuildId.ensure(in.getDir()), BuildId.fingerprint(mods)), mc, loader);
+                    if (id.isEmpty()) throw FriendTransfer.error("server_error");
+                }
                 final long total = tmp.length();
                 status = tr("friends.stepUpload", mb(0), mb(total));
                 progress = 0;
-                FriendTransfer.upload(id, tmp, have -> {
+                uploading = true;
+                FriendTransfer.upload(made == null ? id : made.id, tmp, have -> {
                     status = tr("friends.stepUpload", mb(have), mb(total));
                     progress = total > 0 ? (double) have / total : -1;
                 });
+                if (made != null) return made.id;
                 String tag = com.gummer.launcher.account.Community.shareTag(id);
                 id = null;
                 return tag;
@@ -415,6 +419,16 @@ final class FriendInvite {
                 report -> afterCheck(owner, launcher, i, check, report, false));
     }
 
+    /** 27.12.2026: збірка за посиланням «Гра з другом»: те саме, що з запрошення, але без акаунта. */
+    static void installLink(Window owner, Launcher launcher, PlayLink.Info link) {
+        if (com.skcraft.launcher.dialog.ProgressDialog.refuseWhileBusy(owner)) return;
+        Invite i = link.toInvite();
+        CheckTask check = new CheckTask(launcher, i);
+        check.link = link;
+        run(owner, launcher, check, tr("friends.installTitle"), tr("friends.installText", i.nick, i.pack),
+                report -> afterCheck(owner, launcher, i, check, report, false));
+    }
+
     static final class CheckTask implements Callable<FriendPackCheck.Report>, ProgressObservable {
         private final Launcher launcher;
         private final Invite i;
@@ -423,6 +437,9 @@ final class FriendInvite {
         private com.gummer.launcher.account.Hub.Item pub;
         private Consumer<Instance> done;
         private boolean stranger;
+        private PlayLink.Info link;
+        /** Моя збірка, з якою зайду до друга і без цієї, або null. */
+        private volatile Instance mine;
         private volatile String status = tr("friends.stepDownload", mb(0), "?");
         private volatile double progress = -1;
 
@@ -449,11 +466,13 @@ final class FriendInvite {
                 progress = total > 0 ? (double) got / total : -1;
             };
             if (pub != null) com.gummer.launcher.account.Hub.download(pub, file, step);
+            else if (link != null) PlayLink.download(link, file, step);
             else FriendTransfer.download(i.id, i.packSize, i.packSha, file, step);
             status = tr("friends.stepCheck");
             progress = -1;
             FriendPackCheck.Report r = FriendPackCheck.check(file, dir);
             file.delete();
+            if (pub == null && !r.blocked()) mine = com.gummer.launcher.manage.SamePack.find(r.clean, builds(launcher));
             Friends.refreshNow();
             return r;
         }
@@ -469,12 +488,38 @@ final class FriendInvite {
         }
     }
 
+    /**
+     * 27.12.2026 (відгук у TikTok): файл друга вже тут, і видно, що збірка з потрібними модами в мене є: друга копія не
+     * ставиться. {@code share}: збірка з чату чи особистих, світу друга не чекаємо.
+     */
+    private static void already(Window owner, Launcher launcher, Invite i, CheckTask check, Instance mine, boolean share) {
+        log.info("Friend pack " + i.id + ": the same mods are already here as " + mine.getName() + ", not installing it again");
+        cleanup(check.dir);
+        FriendJoin.rememberSame(i.packId, mine);
+        launcher.getConfig().setLastInstance(mine.getName());
+        Consumer<String> show = com.gummer.launcher.ui.UiHooks.showInstance;
+        if (show != null) show.accept(mine.getName());
+        if (share) {
+            FriendJoin.rememberInvite(i.id, mine.getName());
+            Toasts.done(FunIcon.Kind.BOX, tr("share.installedTitle"), tr("share.already", mine.getTitle(), i.nick));
+            if (check.done != null) check.done.accept(mine);
+            return;
+        }
+        FriendJoin.remember(i.id, i.nick, i.pack, mine.getName());
+        Friends.refreshNow();
+        FriendWait.afterInstall(owner, launcher, i, mine.getName(), "", check.link);
+    }
+
     private static void afterCheck(Window owner, Launcher launcher, Invite i, CheckTask check, FriendPackCheck.Report r, boolean share) {
         if (r.blocked()) {
             String why = !r.malware.isEmpty() ? tr("friends.packMalware", i.nick, String.join("\n", r.malware))
                     : tr("friends.packBroken", i.nick);
             JOptionPane.showMessageDialog(owner, shown(panel(why, null)), check.title(), JOptionPane.ERROR_MESSAGE);
             cleanup(check.dir);
+            return;
+        }
+        if (check.mine != null) {
+            already(owner, launcher, i, check, check.mine, share);
             return;
         }
         File pack = r.clean;
@@ -525,6 +570,7 @@ final class FriendInvite {
                 return;
             }
             FriendJoin.remember(i.id, i.nick, i.pack, name);
+            whenListed(launcher, name, in -> FriendJoin.rememberSame(i.packId, in));
             // 03.12.2026: номер збірки друга (файл від нового лаунчера його вже приніс, це на випадок, якщо ні)
             String[] b = BuildId.parse(i.packId);
             Instance added = find(launcher.getInstances(), name);
@@ -536,7 +582,7 @@ final class FriendInvite {
             String extra = r.removed.isEmpty() ? "" : tr("friends.packRemoved", r.removed.size());
             // 30.11.2026 (власник: «вікно з індикаторами ... щоб гравець побачив, коли його друг відкриє світ»): замість
             // тексту «Готово! ... натисни «Приєднатись до друга»» вікно саме чекає світ друга і заходить
-            FriendWait.afterInstall(owner, launcher, i, name, extra);
+            FriendWait.afterInstall(owner, launcher, i, name, extra, check.link);
         }, SwingExecutor.INSTANCE);
     }
 
@@ -778,14 +824,17 @@ final class FriendInvite {
         com.skcraft.launcher.InstanceList all = launcher.getInstances();
         String name = FriendJoin.instanceForInvite(i.id, n -> find(all, n) != null);
         if (name != null) return find(all, name);
-        String[] b = BuildId.parse(i.packId);
-        if (b != null) {
-            java.util.List<Instance> list = new java.util.ArrayList<Instance>();
-            for (int k = 0; k < all.size(); k++) list.add(all.get(k));
-            return BuildId.find(list, b[0], b[1]);
-        }
+        if (BuildId.parse(i.packId) != null) return BuildId.match(builds(launcher), i.packId, i.mc, i.loader);
         name = FriendJoin.instanceFor(null, i.nick, i.pack, n -> find(all, n) != null);
         return name == null ? null : find(all, name);
+    }
+
+    /** Знімок списку збірок. */
+    static java.util.List<Instance> builds(Launcher launcher) {
+        com.skcraft.launcher.InstanceList all = launcher.getInstances();
+        java.util.List<Instance> list = new java.util.ArrayList<Instance>();
+        for (int k = 0; k < all.size(); k++) list.add(all.get(k));
+        return list;
     }
 
     static Instance find(com.skcraft.launcher.InstanceList all, String name) {

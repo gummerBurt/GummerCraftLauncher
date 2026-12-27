@@ -647,7 +647,10 @@ public class InstanceTableModel extends AbstractTableModel {
                     rows.add(instance);
                 } else if (!emitted.containsKey(group)) {
                     emitted.put(group, true);
-                    rows.add(chosenOf(getGroupMembers(instance)));
+                    // 27.12.2026: список версій не завантажився (немає мережі, битий кеш), і в групі лишились самі збірки
+                    // гравця: у «Додати» показувати нічого, а раніше тут був виняток, і весь список не оновлювався
+                    List<Instance> members = getGroupMembers(instance);
+                    if (!members.isEmpty()) rows.add(chosenOf(members));
                 }
             }
         }

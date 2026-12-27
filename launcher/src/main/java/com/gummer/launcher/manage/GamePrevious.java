@@ -206,6 +206,7 @@ public final class GamePrevious {
         mine.at = System.currentTimeMillis();
         mine.play = play;
         mine.spare = untouched(now, i);
+        String counter = Persistence.load(new File(now, "instance.json"), Instance.class).getPlayId();
 
         if (!rename(prev, target)) throw busy();
         File chain = new File(target, DIR), slot = new File(target, DIR);
@@ -231,6 +232,7 @@ public final class GamePrevious {
         }
         b.setName(target.getName());
         b.setPlaySeconds(Math.max(play, b.getPlaySeconds()));
+        if (counter != null) b.setPlayId(counter); // 27.12.2026: той самий лічильник, інакше сервер додав би цей час удруге
         Persistence.commit(b);
         log.info("Back to " + i.game + ": " + now.getName() + " -> " + target.getName() + ", previous " + mine.game + " spare " + mine.spare);
         return target.getName();

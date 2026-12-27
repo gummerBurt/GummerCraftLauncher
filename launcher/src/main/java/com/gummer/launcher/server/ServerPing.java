@@ -147,10 +147,33 @@ public final class ServerPing {
      */
     public static boolean relayLost(String address) {
         if (address == null || address.trim().isEmpty()) return false;
-        String host = split(address.trim())[0].toLowerCase(java.util.Locale.ROOT);
-        if (isOurHost(host) || !host.matches(".*[a-z].*")) return false; // ретранслятор дає ім'я, гра поруч іде за IP
+        if (!relay(address)) return false;
         try {
-            return relayLost(ask(address.trim()));
+            return relayLost(ask(address.trim(), 4000));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 27.12.2026: світи друзів за своїм запасним ретранслятором (node02), а не наші сервери. */
+    public static final String OWN_RELAY = ".world.gummercraft.fun";
+
+    /** Адреса світу друга від ретранслятора: ім'я, а не IP, і не наш сервер. */
+    public static boolean relay(String address) {
+        String host = hostOf(address);
+        if (host.endsWith(OWN_RELAY)) return true;
+        return !isOurHost(host) && host.matches(".*[a-z].*[.].*[a-z].*");
+    }
+
+    /** Адреса без порту, малими літерами. */
+    public static String hostOf(String address) {
+        return split(address.trim())[0].toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** 27.12.2026: за цією адресою відповідає сервер чи світ гри. Блокує до двох {@code timeoutMs}, лише не з EDT. */
+    public static boolean answers(String address, int timeoutMs) {
+        try {
+            return ask(address, timeoutMs).has("version");
         } catch (Exception e) {
             return false;
         }
@@ -161,19 +184,19 @@ public final class ServerPing {
     }
 
     private static Status ping(String address) throws IOException {
-        JsonNode players = ask(address).path("players");
+        JsonNode players = ask(address, 4000).path("players");
         if (!players.has("online")) return null;
         return new Status(players.path("online").asInt(), players.path("max").asInt());
     }
 
     /** Відповідь сервера на запит стану (Server List Ping), як вона є. */
-    private static JsonNode ask(String address) throws IOException {
+    private static JsonNode ask(String address, int timeoutMs) throws IOException {
         String[] hp = split(address);
         String host = hp[0];
         int port = Integer.parseInt(hp[1]);
         try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(host, port), 4000);
-            socket.setSoTimeout(4000);
+            socket.connect(new InetSocketAddress(host, port), timeoutMs);
+            socket.setSoTimeout(timeoutMs);
             OutputStream out = socket.getOutputStream();
             DataInputStream in = new DataInputStream(socket.getInputStream());
 
@@ -201,7 +224,7 @@ public final class ServerPing {
             if (len <= 0 || len > 1 << 20) throw new IOException("Bad status length " + len);
             byte[] json = new byte[len];
             in.readFully(json);
-            return Json.newMapper().readTree(json);
+            return Json.noHtml(Json.newMapper().readTree(json));
         }
     }
 

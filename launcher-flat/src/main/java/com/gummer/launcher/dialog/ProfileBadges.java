@@ -281,13 +281,17 @@ final class ProfileBadges {
 
         box.add(AccountUi.label(tr("community.profile.fav")), "gaptop 8");
         final JComboBox<String> fav = new JComboBox<String>();
+        final java.util.Map<String, Instance> favOf = new java.util.HashMap<String, Instance>();
         fav.addItem(tr("community.profile.favNone"));
         Launcher l = BuildShare.launcher;
         if (l != null) {
             for (int i = 0; i < l.getInstances().size(); i++) {
                 Instance in = l.getInstances().get(i);
                 String t = cut(in.getTitle());
-                if (in.isInstalled() && !t.isEmpty() && ((DefaultComboBoxModel<String>) fav.getModel()).getIndexOf(t) < 0) fav.addItem(t);
+                if (in.isInstalled() && !t.isEmpty() && ((DefaultComboBoxModel<String>) fav.getModel()).getIndexOf(t) < 0) {
+                    fav.addItem(t);
+                    favOf.put(t, in);
+                }
             }
         }
         if (!c.fav.isEmpty()) {
@@ -381,7 +385,8 @@ final class ProfileBadges {
             final boolean fr = friends.isSelected(), page2 = known[0];
             final java.util.Map<String, String> so = socField.values();
             CommunityDock.background(() -> {
-                Community.setProfile(a, f, h);
+                Instance in = favOf.get(f); // 27.12.2026: звідки модпак, щоб інші відкрили його в каталозі
+                Community.setProfile(a, f, in != null ? com.gummer.launcher.manage.PackSource.of(in) : f.equals(c.fav) ? c.favSrc : "", h);
                 if (page2) Profile.set(nm, pl, b, fr, wm, so);
                 return null;
             }, r -> {

@@ -26,7 +26,6 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -47,7 +46,8 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  * <p>Модератору на плитці під мишею видно хрестик: один клік ховає скін від усіх (ще працює Delete), і обирається
  * наступний, тож прибирати можна підряд.</p>
  *
- * <p>Те саме вікно без пошуку і категорій це «Історія скінів» ({@link #history}): останні скіни самого гравця, усі разом.</p>
+ * <p>Те саме вікно без пошуку і категорій це «Історія скінів» ({@link #history}): останні скіни самого гравця, усі разом, і
+ * (27.12.2026) «Мої скіни» ({@link #gallery}, {@link MySkins}): намальоване на цьому ПК, з «Поділитися» і «Видалити».</p>
  */
 final class SkinCatalogWindow {
 
@@ -78,14 +78,25 @@ final class SkinCatalogWindow {
         final List<SkinCatalog.Item> twins = new ArrayList<SkinCatalog.Item>();
         /** Історія: коли він був на гравцеві; у каталозі null. */
         final SkinCatalog.Past past;
+        /** «Мої скіни»: файл на цьому ПК; інакше null. */
+        final MySkins.Skin own;
         boolean hidden;
 
         Cell(SkinCatalog.Item item, byte[] png, int[] px, SkinCatalog.Past past) {
+            this(item, png, px, past, null);
+        }
+
+        Cell(MySkins.Skin s) {
+            this(new SkinCatalog.Item("", "", false), s.png, s.px, null, s);
+        }
+
+        private Cell(SkinCatalog.Item item, byte[] png, int[] px, SkinCatalog.Past past, MySkins.Skin own) {
             this.item = item;
             this.png = png;
             this.past = past;
+            this.own = own;
             BufferedImage img = SkinModel.image(px);
-            slim = past != null ? past.slim : SkinRender.looksSlim(img);
+            slim = own != null ? own.slim : past != null ? past.slim : SkinRender.looksSlim(img);
             front = SkinRender.front(img, slim, 1);
             hidden = item.hidden;
         }
@@ -106,6 +117,10 @@ final class SkinCatalogWindow {
     private final Callable<List<SkinCatalog.Past>> past;
     /** Прибрати з історії скін (null: всі, окрім теперішнього) і повернути, що лишилось. */
     private final Forget forget;
+    /** «Мої скіни»: тека лаунчера; null: каталог чи історія. */
+    private final File base;
+    /** «Мої скіни» відкрито лише для вибору (публікація). */
+    private final Chosen choose;
     private final JButton drop = LookUi.secondary(new JButton(tr("skinHistory.forget")));
     private final JButton dropAll = AccountUi.link(tr("skinHistory.forgetAll"));
     private final JTextField query = SearchFocus.of(AccountUi.field(new JTextField(), tr("skinCatalog.search")));
@@ -118,7 +133,12 @@ final class SkinCatalogWindow {
     private final SkinFigure figure = new SkinFigure(SIDE, 300, 1);
     private final JButton wear = LookUi.primary(new JButton(tr("skinCatalog.wear")));
     private final JButton edit = KidUi.iconButton(LookUi.secondary(new JButton(tr("skinCatalog.edit"))), FunIcon.Kind.PENCIL);
-    private final JButton save = AccountUi.link(tr("serverAccount.skinSave"));
+    private final JButton save = KidUi.iconButton(LookUi.secondary(new JButton(tr("skin.download"))), FunIcon.Kind.DOWNLOAD);
+    /** Історія: забрати скін у «Мої скіни»; «Мої скіни»: опублікувати його. */
+    private final JButton keep = KidUi.iconButton(LookUi.secondary(new JButton(tr("mySkins.to"))), FunIcon.Kind.FOLDER);
+    private final JButton share = KidUi.iconButton(LookUi.secondary(new JButton(tr("mySkins.share"))), FunIcon.Kind.ROCKET);
+    /** 27.12.2026: другу чи в чат, без публікації. */
+    private final JButton send = KidUi.iconButton(LookUi.secondary(new JButton(tr("send.link"))), FunIcon.Kind.SEND);
     private final JButton hide = LookUi.secondary(new JButton(tr("skinCatalog.hide")));
     private final JButton back = AccountUi.link(tr("skinCatalog.hideUndo"));
     private final JCheckBox showHidden = new JCheckBox(tr("skinCatalog.showHidden"));
@@ -134,22 +154,40 @@ final class SkinCatalogWindow {
     private List<String> known = CATS;
 
     static void open(Window owner, String title, Use use) {
-        new SkinCatalogWindow(owner, title, null, null, use);
+        new SkinCatalogWindow(owner, title, null, null, use, null, null);
+    }
+
+    interface Chosen {
+        void take(int[] px, boolean slim);
+    }
+
+    /** 27.12.2026: «Мої скіни» для сервера {@code title}. */
+    static void gallery(Window owner, String title, File base, Use use) {
+        new SkinCatalogWindow(owner, title, null, null, use, base, null);
+    }
+
+    /** «Мої скіни», щоб обрати один. */
+    static void choose(Window owner, File base, Chosen chosen) {
+        new SkinCatalogWindow(owner, null, null, null, null, base, chosen);
     }
 
     static void history(Window owner, String title, Callable<List<SkinCatalog.Past>> past, Forget forget, Use use) {
-        new SkinCatalogWindow(owner, title, past, forget, use);
+        new SkinCatalogWindow(owner, title, past, forget, use, null, null);
     }
 
-    private SkinCatalogWindow(Window owner, String title, Callable<List<SkinCatalog.Past>> past, Forget forget, final Use use) {
+    private SkinCatalogWindow(Window owner, String title, Callable<List<SkinCatalog.Past>> past, Forget forget, final Use use, final File base, Chosen choose) {
+        this.base = base;
+        this.choose = choose;
         this.forget = forget;
         this.use = use;
         this.past = past;
-        String name = tr(past != null ? "skinHistory.title" : "skinCatalog.title");
+        final boolean own = past != null || base != null;
+        String name = tr(base != null ? "mySkins.title" : past != null ? "skinHistory.title" : "skinCatalog.title");
         grid.getAccessibleContext().setAccessibleName(name);
         d = DockUi.dialog(owner, name, true);
         JPanel root = new JPanel(Mig.of("insets 18 20 16 20, wrap 2, gap 16 10, hidemode 3", "[" + GRID_W + "!,fill][" + SIDE + "!,fill]", "[][][][grow,fill]"));
-        root.add(DockUi.head(past != null ? FunIcon.Kind.CLOCK : FunIcon.Kind.PALETTE, name, tr(past != null ? "skinHistory.sub" : "skinCatalog.sub", title), GRID_W + SIDE + 16), "span 2");
+        root.add(DockUi.head(base != null ? FunIcon.Kind.SKIN : past != null ? FunIcon.Kind.CLOCK : FunIcon.Kind.PALETTE, name,
+                choose != null ? tr("mySkins.chooseSub") : tr(base != null ? "mySkins.sub" : past != null ? "skinHistory.sub" : "skinCatalog.sub", title), GRID_W + SIDE + 16), "span 2");
         JPanel top = new JPanel(Mig.of("insets 0, fillx, hidemode 3, gap 16 0", "[grow,fill][]"));
         top.setOpaque(false);
         top.add(query, "h 36!");
@@ -157,9 +195,25 @@ final class SkinCatalogWindow {
         showHidden.setVisible(false);
         showHidden.addActionListener(e -> reload());
         top.add(showHidden);
-        if (past == null) root.add(top, "span 2, growx");
+        if (!own) root.add(top, "span 2, growx");
         cats.setSize(GRID_W + SIDE + 16, 1); // ширина наперед: два ряди категорій враховуються вже в першому розкладі
-        if (past == null) root.add(cats, "span 2, growx, wmin 0, hmin pref");
+        if (!own) root.add(cats, "span 2, growx, wmin 0, hmin pref");
+        if (base != null) {
+            JPanel bar = new JPanel(Mig.of("insets 0, gap 8 0", "[][]", "[36!]"));
+            bar.setOpaque(false);
+            if (choose == null) {
+                JButton draw = KidUi.iconButton(LookUi.secondary(new JButton(tr("mySkins.draw"))), FunIcon.Kind.PALETTE);
+                draw.addActionListener(e -> {
+                    d.dispose();
+                    use.edit(null, false);
+                });
+                bar.add(draw, "h 36!");
+            }
+            JButton file = KidUi.iconButton(LookUi.secondary(new JButton(tr("mySkins.file"))), FunIcon.Kind.FOLDER);
+            file.addActionListener(e -> addFile());
+            bar.add(file, "h 36!");
+            root.add(bar, "span 2, growx");
+        }
 
         scroll = new JScrollPane(grid, ScrollPaneConstants.VERTICAL_SCROLLBAR_ALWAYS, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(BorderFactory.createEmptyBorder());
@@ -211,7 +265,7 @@ final class SkinCatalogWindow {
     }
 
     private JPanel side() {
-        JPanel p = new JPanel(Mig.of("insets 0, wrap 1, gap 0 8, hidemode 3", "[" + SIDE + "!,fill]", "[grow,fill][][][][][][][][]"));
+        JPanel p = new JPanel(Mig.of("insets 0, wrap 1, gap 0 8, hidemode 3", "[" + SIDE + "!,fill]", "[grow,fill][][][][][][][][][]"));
         p.setOpaque(false);
         JPanel stage = LookUi.card("insets 6, fill", "[grow,fill]", "[grow,fill]");
         figure.getAccessibleContext().setAccessibleName(tr("skinCatalog.figure"));
@@ -220,15 +274,43 @@ final class SkinCatalogWindow {
         p.add(stage, "h 190:300:");
         p.add(wear, "h 38!");
         p.add(edit, "h 34!");
+        p.add(save, "h 34!");
+        p.add(keep, "h 34!");
+        p.add(share, "h 34!");
+        p.add(send, "h 34!");
         p.add(hide, "h 34!");
         p.add(drop, "h 34!");
-        p.add(save, "growx 0, alignx center");
+        keep.setVisible(past != null);
+        share.setVisible(base != null && choose == null);
+        send.setVisible(choose == null);
+        send.addActionListener(e -> {
+            Cell c = grid.now;
+            if (c != null) SendThing.skin(d, c.px(), c.slim);
+        });
+        if (choose != null) {
+            wear.setText(tr("mySkins.choose"));
+            edit.setVisible(false);
+            save.setVisible(false);
+        }
+        keep.addActionListener(e -> keep());
+        share.addActionListener(e -> {
+            Cell c = grid.now;
+            if (c != null) SkinPublish.open(d, c.px(), c.slim, null, id -> {
+                d.dispose();
+                CommunityDock.openPub(id, com.gummer.launcher.account.Hub.SKIN);
+            });
+        });
         p.add(back, "growx 0, alignx center");
         p.add(dropAll, "growx 0, alignx center");
         drop.setVisible(false);
         dropAll.setVisible(false);
         drop.addActionListener(e -> {
-            if (grid.now != null && ask("skinHistory.forgetAsk", "skinHistory.forget")) drop(grid.now);
+            if (grid.now == null) return;
+            if (base != null) {
+                if (ask("mySkins.dropAsk", "mySkins.drop")) dropOwn(grid.now);
+            } else if (ask("skinHistory.forgetAsk", "skinHistory.forget")) {
+                drop(grid.now);
+            }
         });
         dropAll.addActionListener(e -> {
             if (ask("skinHistory.forgetAllAsk", "skinHistory.forgetAll")) drop(null);
@@ -304,8 +386,72 @@ final class SkinCatalogWindow {
         grid.clear();
         pick(null);
         show("wait");
-        if (past != null) loadPast();
+        if (base != null) loadOwn(0);
+        else if (past != null) loadPast();
         else load("");
+    }
+
+    // ------------------------------------------------------------------ «Мої скіни»
+
+    /** {@code at}: який обрати. */
+    private void loadOwn(final int at) {
+        final int my = seq;
+        CommunityDock.background(() -> {
+            List<Cell> l = new ArrayList<Cell>();
+            for (MySkins.Skin s : MySkins.list(base)) l.add(new Cell(s));
+            return l;
+        }, l -> {
+            if (my != seq || closed) return;
+            grid.clear();
+            grid.add(l);
+            drop.setText(tr("mySkins.drop"));
+            drop.setVisible(choose == null && !l.isEmpty());
+            if (l.isEmpty()) {
+                pick(null);
+                fail(tr(choose != null ? "mySkins.emptyChoose" : "mySkins.empty"), false);
+                return;
+            }
+            show("grid");
+            pick(l.get(Math.min(at, l.size() - 1)));
+            grid.requestFocusInWindow();
+        }, ex -> {
+            if (my == seq && !closed) fail(CommunityDock.errorText(ex), true);
+        });
+    }
+
+    private void addFile() {
+        final File f = new NativeFileDialog(d).filter(tr("serverAccount.pngFilter"), "png").openFile();
+        if (f == null) return;
+        CommunityDock.background(() -> MySkins.addFile(base, f), r -> {
+            if (closed) return;
+            if (r == null) JOptionPane.showMessageDialog(d, tr("skinPaint.badFile"), tr("mySkins.title"), JOptionPane.WARNING_MESSAGE);
+            else loadOwn(0);
+        }, ex -> {
+            if (!closed) status.setText(tr("serverAccount.skinSaveFailed", String.valueOf(ex.getMessage())));
+        });
+    }
+
+    private void dropOwn(final Cell c) {
+        final int at = Math.max(0, grid.cells.indexOf(c));
+        CommunityDock.background(() -> MySkins.remove(c.own), gone -> {
+            if (closed) return;
+            if (gone) loadOwn(at);
+            else status.setText(tr("mySkins.dropFailed"));
+        }, ex -> {
+            if (!closed) status.setText(tr("mySkins.dropFailed"));
+        });
+    }
+
+    /** Скін з історії в «Мої скіни». */
+    private void keep() {
+        final Cell c = grid.now;
+        final com.skcraft.launcher.Launcher l = BuildShare.launcher;
+        if (c == null || l == null) return;
+        CommunityDock.background(() -> MySkins.add(l.getBaseDir(), c.px(), c.slim), r -> {
+            if (!closed) status.setText(tr("mySkins.added"));
+        }, ex -> {
+            if (!closed) status.setText(tr("serverAccount.skinSaveFailed", String.valueOf(ex.getMessage())));
+        });
     }
 
     private void loadPast() {
@@ -451,12 +597,16 @@ final class SkinCatalogWindow {
         grid.now = c;
         grid.touch(was);
         grid.touch(c);
-        for (JButton b : new JButton[]{wear, edit, save, hide}) b.setEnabled(c != null);
+        for (JButton b : new JButton[]{wear, edit, save, hide, keep, share}) b.setEnabled(c != null);
         hide.setText(tr(c != null && c.hidden ? "skinCatalog.unhide" : "skinCatalog.hide"));
         figure.skin(c == null ? null : c.px(), c != null && c.slim);
         boolean on = c != null && c.past != null && c.past.now;
         if (on) wear.setEnabled(false);
-        drop.setEnabled(c != null && c.past != null && c.past.canForget);
+        drop.setEnabled(c != null && (c.own != null || c.past != null && c.past.canForget));
+        if (c != null && c.own != null) {
+            status.setText(tr("mySkins.at", new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm").format(new java.util.Date(c.own.at))));
+            return;
+        }
         status.setText(c == null || c.past == null ? " " : on ? tr("skinHistory.now")
                 : tr("skinHistory.at", new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm").format(new java.util.Date(c.past.at * 1000))));
     }
@@ -465,17 +615,16 @@ final class SkinCatalogWindow {
         Cell c = grid.now;
         if (c == null || !wear.isEnabled()) return;
         d.dispose();
-        use.wear(c.item, c.png, c.slim);
+        if (choose != null) choose.take(c.px(), c.slim);
+        else use.wear(c.item, c.png, c.slim);
     }
 
     private void save() {
         Cell c = grid.now;
         if (c == null) return;
-        File f = new NativeFileDialog(d).filter(tr("serverAccount.pngFilter"), "png").fileName("skin-" + c.item.tex.substring(0, 8) + ".png").saveFile();
-        if (f == null) return;
         try {
-            Files.write(f.toPath(), c.png);
-            status.setText(tr("skinCatalog.saved"));
+            String f = SkinWear.save(d, c.png, c.own != null ? c.own.file.getName() : "skin-" + c.item.tex.substring(0, 8) + ".png");
+            if (f != null) status.setText(tr("skinCatalog.saved"));
         } catch (IOException e) {
             status.setText(tr("serverAccount.skinSaveFailed", String.valueOf(e.getMessage())));
         }
@@ -485,7 +634,7 @@ final class SkinCatalogWindow {
 
     private boolean ask(String text, String yes) {
         Object[] o = {tr(yes), tr("friends.cancel")};
-        return JOptionPane.showOptionDialog(d, tr(text), tr("skinHistory.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, o, o[1]) == 0;
+        return JOptionPane.showOptionDialog(d, tr(text), tr(base != null ? "mySkins.title" : "skinHistory.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, o, o[1]) == 0;
     }
 
     /** {@code c} null: всі, окрім того, що зараз на гравці. */
@@ -604,7 +753,11 @@ final class SkinCatalogWindow {
             step(KeyEvent.VK_DOWN, COLS);
             registerKeyboardAction(e -> wear(), KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), WHEN_FOCUSED);
             registerKeyboardAction(e -> {
-                if (now != null && !now.hidden) SkinCatalogWindow.this.hide(now, true);
+                if (now != null && now.own != null) {
+                    if (drop.isVisible()) drop.doClick();
+                } else if (now != null && !now.hidden) {
+                    SkinCatalogWindow.this.hide(now, true);
+                }
             }, KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), WHEN_FOCUSED);
             getAccessibleContext();
         }

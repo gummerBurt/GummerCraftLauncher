@@ -828,7 +828,32 @@ public final class CrashAnalyzer {
         Diagnosis d = frozen(instance, inWorld ? "playHang" : "loadHang", source);
         // 22.12.2026 (тікет #579): останній рядок гри за 3 с до закриття, тобто вона ще завантажувалась, а не зависла
         if (!inWorld && stillLoading(log, console, System.currentTimeMillis())) d.closed = true;
-        return d;
+        return inWorld && shadersCompiling(log, console, System.currentTimeMillis()) ? withShaderPack(instance, d) : d;
+    }
+
+    /** Iris і Oculus почали збирати програми шейдерпака: потік гри зайнятий, вікно «Не відповідає». */
+    private static final Pattern SHADER_BUILD = Pattern.compile("Creating pipeline for dimension|Using shaderpack: ");
+    /** Скільки останніх рядків логу дивитись: після початку збирання Iris ще пише кілька попереджень. */
+    private static final int SHADER_TAIL = 6;
+    /** Гравець закриває вікно, що не відповідає, за секунди чи хвилини, а не пізніше. */
+    private static final int SHADER_SECONDS = 300;
+
+    /**
+     * 27.12.2026 (тікет #719): гравець увімкнув шейдерпак у меню Iris, лог обірвався на «Creating pipeline for dimension»,
+     * а за 18 с Windows закрила гру. Причина в шейдерах, а не в OneDrive чи пам'яті.
+     */
+    static boolean shadersCompiling(String log, String console, long now) {
+        if (log == null) return false;
+        java.util.ArrayDeque<String> last = new java.util.ArrayDeque<String>();
+        for (String line : log.split("\r?\n")) {
+            if (!LOG_TIME.matcher(line).find()) continue; // рядки стеку
+            last.addLast(line);
+            if (last.size() > SHADER_TAIL) last.removeFirst();
+        }
+        for (String line : last) {
+            if (SHADER_BUILD.matcher(line).find()) return silence(log, console, now) <= SHADER_SECONDS;
+        }
+        return false;
     }
 
     private static final Pattern LOG_TIME = Pattern.compile("(?m)^\\[(?:\\d{1,2}\\p{L}{3}\\.?\\d{4} )?(\\d{2}):(\\d{2}):(\\d{2})");
@@ -838,11 +863,16 @@ public final class CrashAnalyzer {
 
     /** Гра писала в лог щойно перед закриттям. Час закриття: з шапки збереженої консолі, а одразу після гри це «зараз». */
     static boolean stillLoading(String log, String console, long now) {
-        if (log == null) return false;
+        return silence(log, console, now) <= ALIVE_SECONDS;
+    }
+
+    /** Скільки секунд минуло від останнього рядка логу до закриття гри. Часу в лозі немає: дуже багато. */
+    private static int silence(String log, String console, long now) {
+        if (log == null) return Integer.MAX_VALUE;
         int last = -1;
         Matcher m = LOG_TIME.matcher(log);
         while (m.find()) last = seconds(m);
-        if (last < 0) return false;
+        if (last < 0) return Integer.MAX_VALUE;
         Matcher x = EXIT_TIME.matcher(console == null ? "" : console);
         int end;
         if (x.find()) end = seconds(x);
@@ -851,8 +881,7 @@ public final class CrashAnalyzer {
             c.setTimeInMillis(now);
             end = c.get(java.util.Calendar.HOUR_OF_DAY) * 3600 + c.get(java.util.Calendar.MINUTE) * 60 + c.get(java.util.Calendar.SECOND);
         }
-        int gap = ((end - last) % 86400 + 86400) % 86400;
-        return gap <= ALIVE_SECONDS;
+        return ((end - last) % 86400 + 86400) % 86400;
     }
 
     private static int seconds(Matcher m) {
@@ -1101,6 +1130,10 @@ public final class CrashAnalyzer {
             // 40.3.10; було «Причину визначити не вдалось»
             loader = "forge";
             need = com.gummer.launcher.manage.LoaderVersion.UMLB_1182;
+        } else if (com.gummer.launcher.manage.LoaderVersion.contextNeed(t) != null) {
+            // 27.12.2026 (тікет #711): мод для новішого Forge тієї ж гри; було «Причину визначити не вдалось»
+            loader = "forge";
+            need = com.gummer.launcher.manage.LoaderVersion.contextNeed(t);
         } else if (m.find()) {
             loader = "quilt_loader".equals(m.group(1)) ? "quilt" : "fabric";
             need = m.group(2);
@@ -3657,7 +3690,11 @@ public final class CrashAnalyzer {
      * ввімкнено (кнопка «Вимкнути шейдери»). Шейдери, вже вимкнені в конфігу, кнопки не дають.
      */
     static Diagnosis withShaders(Instance instance, Diagnosis d, String hsErr) {
-        if (hsErr == null || !SHADER_FRAME.matcher(hsErr).find()) return d;
+        return hsErr == null || !SHADER_FRAME.matcher(hsErr).find() ? d : withShaderPack(instance, d);
+    }
+
+    /** Знайти конфіг, де шейдери ввімкнено, і дати діагнозу кнопку «Вимкнути шейдери». */
+    private static Diagnosis withShaderPack(Instance instance, Diagnosis d) {
         d.shaderCrash = true;
         File dir = instance.getContentDir();
         for (String name : new String[]{"config/iris.properties", "config/oculus.properties"}) {

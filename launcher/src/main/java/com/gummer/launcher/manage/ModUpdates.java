@@ -861,12 +861,7 @@ public final class ModUpdates {
     }
 
     static JsonNode primaryFile(JsonNode version) {
-        JsonNode first = null;
-        for (JsonNode f : version.path("files")) {
-            if (f.path("primary").asBoolean(false)) return f;
-            if (first == null) first = f;
-        }
-        return first;
+        return SourcesJar.mainFile(version);
     }
 
     static JsonNode post(String path, Map<String, Object> body) throws IOException, InterruptedException {

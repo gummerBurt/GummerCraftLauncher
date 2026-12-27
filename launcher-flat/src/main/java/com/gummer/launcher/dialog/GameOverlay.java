@@ -320,8 +320,8 @@ public final class GameOverlay {
         @Override
         public Boolean call() throws InterruptedException {
             try {
-                com.gummer.launcher.manage.FriendPlay.Result r = com.gummer.launcher.manage.FriendPlay.setup(in, com.gummer.launcher.manage.FriendPlay.Mode.INTERNET, true, false);
-                return r != null && r.mod != null && com.gummer.launcher.manage.FriendPlay.hasFriendMod(in);
+                com.gummer.launcher.manage.FriendPlay.Result r = com.gummer.launcher.manage.FriendPlay.setup(in, true, false);
+                return r != null && r.internet() && com.gummer.launcher.manage.FriendPlay.hasFriendMod(in);
             } catch (RuntimeException e) {
                 log.log(java.util.logging.Level.WARNING, "Play-together mod for " + in.getName() + " failed", e);
                 return false;

@@ -37,6 +37,17 @@ public final class PlayTime {
         }
     }
 
+    /** Номер лічильника збірки ({@link Instance#getPlayId()}), за першим разом новий. */
+    public static synchronized String id(Instance instance) {
+        String id = instance.getPlayId();
+        if (id == null || !id.matches("[0-9a-f]{16}")) {
+            id = String.format("%016x", new java.security.SecureRandom().nextLong());
+            instance.setPlayId(id);
+            Persistence.commitAndForget(instance);
+        }
+        return id;
+    }
+
     /** Сума для групи (Main, StalDayZ, Vanilla одним рядком). */
     public static long sum(Collection<Instance> instances) {
         long s = 0;

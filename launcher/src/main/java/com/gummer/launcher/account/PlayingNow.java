@@ -27,18 +27,18 @@ public final class PlayingNow {
         current = instance;
         try {
             Friends.Playing p = of(instance);
+            if (p != null && p.own()) {
+                try {
+                    p.pack = BuildId.packId(BuildId.ensure(instance.getDir()), BuildId.fingerprint(instance));
+                } catch (java.io.IOException e) {
+                    // без номера друг, який проситься в гру, звірить збірку за її файлом
+                }
+            }
             Friends.setPlaying(p);
-            Feed.add("play", p, "", instance.getPlaySeconds(), source(instance));
+            Feed.add("play", p, "", instance.getPlaySeconds(), com.gummer.launcher.manage.PackSource.of(instance), com.gummer.launcher.util.PlayTime.id(instance));
         } catch (RuntimeException e) {
             Friends.setPlaying(null); // незвична збірка: друзі побачать лише «Лаунчер відкритий»
         }
-    }
-
-    /** Проєкт Modrinth, з якого збірка: за ним інші бачать її справжню іконку. */
-    private static String source(Instance instance) {
-        com.fasterxml.jackson.databind.JsonNode info = instance.isMrpack() ? com.gummer.launcher.modrinth.MrpackPacks.info(instance) : null;
-        String id = info == null || "curseforge".equals(info.path("source").asText("")) ? "" : info.path("projectId").asText("");
-        return id.matches("[A-Za-z0-9]{6,12}") ? "mr:" + id : "";
     }
 
     /** 22.12.2026: зіграний час у «Недавніх збірках» свіжий одразу після гри. */
@@ -51,16 +51,21 @@ public final class PlayingNow {
             return;
         }
         if (p == null) return;
-        final String sec = String.valueOf(instance.getPlaySeconds());
+        final String sec = String.valueOf(instance.getPlaySeconds()), id = com.gummer.launcher.util.PlayTime.id(instance);
         Thread t = new Thread(() -> {
             try {
-                Friends.ask("prof_play", "pkind", p.kind, "title", p.title, "sec", sec);
+                Friends.ask("prof_play", "pkind", p.kind, "title", p.title, "sec", sec, "pid", id);
             } catch (java.io.IOException | RuntimeException e) {
                 // час оновиться з наступним запуском
             }
         }, "community-played");
         t.setDaemon(true);
         t.start();
+    }
+
+    /** 27.12.2026: час сеансу, який минулий запуск лаунчера не дорахував ({@link com.gummer.launcher.util.PlaySession}). */
+    public static void recovered(Instance instance) {
+        played(instance);
     }
 
     public static void ended() {
@@ -90,9 +95,14 @@ public final class PlayingNow {
         } catch (RuntimeException e) {
             mc = null;
         }
+        return new Friends.Playing("own", title(instance), "", mc, section);
+    }
+
+    /** Назва збірки для друзів. */
+    public static String title(Instance instance) {
         String title = instance.getTitle() != null ? instance.getTitle() : instance.getName();
         if (instance.isMrpack() && title.equals(instance.getName())) title = com.gummer.launcher.modrinth.MrpackPacks.titleOf(instance); // а не назва теки
-        return new Friends.Playing("own", title, "", mc, section);
+        return title;
     }
 
     /** «main-1.21.1» -> «1.21.1». */

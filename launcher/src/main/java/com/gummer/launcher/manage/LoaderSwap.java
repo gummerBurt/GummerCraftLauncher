@@ -74,14 +74,7 @@ final class LoaderSwap {
                 log.info("Loader swap: no " + Arrays.toString(loaders) + " " + game + " version of " + project + " (" + jar.getName() + ")");
                 return fromCurse(jar, mi, game, loaders, missing);
             }
-            JsonNode primary = null;
-            for (JsonNode f : chosen.path("files")) {
-                if (f.path("primary").asBoolean(false)) {
-                    primary = f;
-                    break;
-                }
-                if (primary == null) primary = f;
-            }
+            JsonNode primary = SourcesJar.mainFile(chosen);
             if (primary == null) return fromCurse(jar, mi, game, loaders, missing);
             // 12.12.2026 (тікети #375-#377): Modrinth дав для цієї збірки той самий файл, що вже стоїть. Раніше він
             // «встановлювався» заново, помічник писав «встановлено версію під цю збірку», а проблема лишалась

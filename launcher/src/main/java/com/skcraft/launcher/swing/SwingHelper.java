@@ -124,6 +124,13 @@ public final class SwingHelper {
     }
 
     public static void openURL(URI url) throws IOException {
+        // 27.12.2026 (аудит безпеки): адреси приходять і з чужих сайтів та збірок, а Windows за file: чи шляхом у мережі
+        // не показує сторінку, а запускає файл
+        String scheme = url.getScheme();
+        if (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme)) {
+            log.warning("Not a web page, not opened: " + url);
+            return;
+        }
         try {
             Desktop.getDesktop().browse(url);
         } catch (UnsupportedOperationException e) {

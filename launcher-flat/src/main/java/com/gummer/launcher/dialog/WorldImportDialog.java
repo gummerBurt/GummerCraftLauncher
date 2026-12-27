@@ -87,6 +87,15 @@ public final class WorldImportDialog {
         w.open();
     }
 
+    /** 27.12.2026: світ, який надіслав друг: уже скачаний файл, одразу «В яку збірку?». Повертається, коли вікно закрито. */
+    static void showFile(Window owner, Launcher launcher, File zip, Consumer<String> created) {
+        WorldImportDialog w = new WorldImportDialog(owner, launcher, null, created, null, false);
+        w.zip = zip;
+        w.open();
+    }
+
+    private File zip;
+
     private WorldImportDialog(Window owner, Launcher launcher, Instance fixed, Consumer<String> created, Runnable done, boolean backups) {
         this.owner = owner;
         this.launcher = launcher;
@@ -186,6 +195,13 @@ public final class WorldImportDialog {
 
     private void open() {
         d.setContentPane(worldsStep());
+        if (zip != null) {
+            look(zip);
+            LookUi.decorate(d, owner);
+            KidUi.refit(d);
+            d.setVisible(true);
+            return;
+        }
         launcher.getExecutor().submit(() -> {
             List<WorldImport.Found> found;
             try {
@@ -258,12 +274,15 @@ public final class WorldImportDialog {
                     calmDown();
                     log.log(Level.INFO, "World import: cannot read " + f, e);
                     say(tr("worldImport.badZip", f.getName()));
+                    if (zip != null) d.dispose();
                     return;
                 }
                 if (found.isEmpty()) {
                     calmDown();
                     say(tr("worldImport.nothing", f.getName()));
+                    if (zip != null) d.dispose();
                 } else if (found.size() == 1) {
+                    if (zip != null) fill(found, true); // сюди вікно повертається після питання чи помилки
                     choose(found.get(0)); // одразу у збірку: екран «Читаю...» лишається до прогресу
                 } else {
                     calmDown();
@@ -414,9 +433,14 @@ public final class WorldImportDialog {
         if (grid.getComponentCount() == 0) root.add(KidUi.tipRow(FunIcon.Kind.CONFUSED, tr("manage.worlds.noTargets")), "wmin 0");
         else root.add(scroll(grid), "hmax 340, wmin 0");
 
-        JButton back = button(KidUi.iconButton(LookUi.secondary(new JButton(tr("manage.worlds.kid.back"))), FunIcon.Kind.BACK));
+        // світ від друга: вибирати інший нема з чого
+        JButton back = button(zip != null ? LookUi.secondary(new JButton(tr("button.cancel"))) : KidUi.iconButton(LookUi.secondary(new JButton(tr("manage.worlds.kid.back"))), FunIcon.Kind.BACK));
         final Container before = d.getContentPane();
         back.addActionListener(e -> {
+            if (zip != null) {
+                d.dispose();
+                return;
+            }
             d.setContentPane(before);
             KidUi.refit(d);
         });

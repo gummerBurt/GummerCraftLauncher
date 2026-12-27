@@ -25,6 +25,25 @@ public class WrongCaseNickTest {
         return new String(s.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1);
     }
 
+    private static DisconnectReport kicked(String reason) throws Exception {
+        java.lang.reflect.Constructor<?> c = DisconnectReport.class.getDeclaredConstructors()[0];
+        c.setAccessible(true);
+        return (DisconnectReport) c.newInstance("disconnect", "", "gummercraft", 0L, "play.gummercraft.fun", "", reason, "test");
+    }
+
+    /** 27.12.2026 (тікет #722): слова AuthMe саме з наших серверів. */
+    @Test
+    public void loginMessagesOfOurServers() throws Exception {
+        DisconnectReport wrong = kicked("З’єднання втрачено: Невірний пароль!");
+        assertTrue(wrong.isOurServer());
+        assertTrue(wrong.isWrongPassword());
+        assertTrue(wrong.isAuthTimeout());
+        DisconnectReport late = kicked("Час для авторизації сплинув. Будь ласка, спробуйте ще раз!");
+        assertTrue(late.isAuthTimeout());
+        assertFalse(late.isWrongPassword());
+        assertFalse(kicked("З’єднання втрачено: Час вичерпано").isAuthTimeout());
+    }
+
     @Test
     public void ukrainianAuthMeOnForeignServer() throws Exception {
         File dir = Files.createTempDirectory("gc-case").toFile();

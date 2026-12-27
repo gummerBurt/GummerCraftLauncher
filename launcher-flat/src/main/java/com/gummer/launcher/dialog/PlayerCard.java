@@ -75,12 +75,13 @@ final class PlayerCard {
         private final ProfilePage.Host host;
         private final int w;
         private final String nick;
-        private final JLabel head = new JLabel(), name, status = new JLabel();
+        private final JLabel head = new JLabel(), name, status = new SeenLabel();
         /** 22.12.2026 (гаммер: «Нехай обраний плащ показується і в "Публічній сторінці" гравця»): праворуч від ніка. */
         private final JLabel cape = new JLabel();
         private final JPanel chips = new JPanel(new BorderLayout());
         private final JTextArea about = KidUi.text(" ", 13.5f, false);
         private final JLabel hours = value(), chat = value(), since = value(), fav = value();
+        private final JPanel favTile;
         /** {@code hasAbout}: статус чи улюблене заповнено, є що прибирати модератору. */
         private boolean isTester, hasAbout;
         /** Відповідь сервера (чи помилка) вже є: до неї в плитках самі крапки. */
@@ -123,11 +124,12 @@ final class PlayerCard {
             facts.add(tile(FunIcon.Kind.STAR, hours, tr("community.card.tHours"), null));
             facts.add(tile(FunIcon.Kind.CHAT, chat, tr("community.card.tChat"), tr("community.card.tChatTip")));
             facts.add(tile(FunIcon.Kind.GRASS, since, tr("community.card.tSince"), null));
-            facts.add(tile(FunIcon.Kind.BOX, fav, tr("community.card.tFav"), null));
+            favTile = tile(FunIcon.Kind.BOX, fav, tr("community.card.tFav"), null);
+            facts.add(favTile);
             root.add(facts);
             root.add(own ? ownButtons() : buttons(), "gaptop 4");
             // 20.12.2026 (гаммер: «кнопку "закрити" ... нашо вона треба? є ж хрестик»): лише хрестик вікна
-            player(pl, pl.status, true);
+            player(pl, pl.status, true, 0);
             about("");
         }
 
@@ -145,13 +147,13 @@ final class PlayerCard {
             return t;
         }
 
-        private void player(Community.Player pl, boolean online, boolean used) {
+        private void player(Community.Player pl, boolean online, boolean used, long lastSeen) {
             LookTheme.Palette p = LookTheme.palette();
             head.setIcon(new AccountUi.Avatar(nick, 68, null, false, pl.uuid, pl.avatar));
             look(pl);
             boolean want = online && pl.wantUntil * 1000 > System.currentTimeMillis();
             String st = want ? FriendNotices.wantWhere(pl.wantWhere) : !used ? tr("community.card.noLauncher")
-                    : pl.status ? CommunityDock.statusText(pl, online) : tr("community.loading");
+                    : !pl.status ? tr("community.loading") : online ? CommunityDock.statusText(pl) : FriendsPanel.offlineSince(lastSeen);
             status(st, online ? AccountUi.ONLINE : AccountUi.OFFLINE, want ? p.accentText : p.text2);
             chips(pl);
             isTester = pl.badges.contains("tester");
@@ -247,7 +249,7 @@ final class PlayerCard {
                         if (t.equals(c.about)) return;
                         about(t);
                         CommunityDock.background(() -> {
-                            Community.setProfile(t, c.fav, c.showHours);
+                            Community.setProfile(t, c.fav, c.favSrc, c.showHours);
                             return Community.card(nick);
                         }, View.this::fill, ex -> {
                             about(c.about);
@@ -281,7 +283,7 @@ final class PlayerCard {
 
         void fill(Community.Card c) {
             LookTheme.Palette p = LookTheme.palette();
-            player(c.player, c.online, c.usesLauncher);
+            player(c.player, c.online, c.usesLauncher, c.lastSeen);
             if (c.muted) {
                 String was = status.getText();
                 status(tr("community.card.muted"), p.danger, p.danger);
@@ -306,7 +308,10 @@ final class PlayerCard {
                 String f = com.gummer.launcher.look.Say.title(c.fav, own);
                 fav.setText(f.isEmpty() ? "-" : f);
                 fav.setFont(fav.getFont().deriveFont(f.length() > 13 ? 12f : 15f)); // «StalDayZ [АЛЬФА]» обрізалось на «[АЛЬ...»
-                fav.setToolTipText(f.isEmpty() ? null : CommunityDock.esc(f));
+                boolean pack = com.gummer.launcher.manage.PackSource.known(c.favSrc);
+                fav.setToolTipText(null); // підказка на всій плитці, інакше напис забирав би в неї клік
+                favTile.setToolTipText(f.isEmpty() ? null : pack ? "<html>" + CommunityDock.esc(f) + "<br>" + PackOpen.tip(c.favSrc) + "</html>" : CommunityDock.esc(f));
+                PackOpen.on(favTile, c.favSrc, host::close);
             });
             isTester = c.tester;
             isMuted = c.muted;

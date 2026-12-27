@@ -515,8 +515,8 @@ final class ProfilePage extends JPanel {
     }
 
     /**
-     * 22.12.2026: справжня іконка: на своїй сторінці тієї самої збірки з цього лаунчера, в інших модпака Modrinth (за
-     * номером проєкту), а решті значок модлоадера чи GummerCraft.
+     * 22.12.2026: справжня іконка: на своїй сторінці тієї самої збірки з цього лаунчера, в інших модпака Modrinth чи
+     * CurseForge (за номером проєкту), а решті значок модлоадера чи GummerCraft.
      */
     private void face(final JLabel l, final Profile.Recent r, com.skcraft.launcher.Instance local) {
         Icon mine = local == null ? null : LaunchBar.iconOf(local);
@@ -526,9 +526,9 @@ final class ProfilePage extends JPanel {
         }
         Icon k = LaunchBar.kindIcon(r.kind, r.loader);
         l.setIcon(k == null ? new FunIcon(FunIcon.Kind.BOX, 34) : LaunchBar.sized(k, 34));
-        if (!r.src.startsWith("mr:")) return;
+        if (!com.gummer.launcher.manage.PackSource.known(r.src)) return;
         waits++;
-        CommunityDock.background(() -> com.gummer.launcher.manage.ModrinthBrowse.projectIcon(r.src.substring(3)), img -> {
+        CommunityDock.background(() -> com.gummer.launcher.manage.PackSource.icon(BuildShare.launcher, r.src), img -> {
             waits--;
             if (img != null) l.setIcon(new com.skcraft.launcher.swing.CrispIcon(img, 34, 34));
         }, ex -> {
@@ -550,8 +550,13 @@ final class ProfilePage extends JPanel {
             row.add(DockUi.plain(r.ver.isEmpty() || title.endsWith(r.ver) ? title : title + " " + r.ver, 13.5f, true, LookTheme.palette().text), "wrap, wmin 0");
             String v = r.mc.isEmpty() && r.loader.isEmpty() ? "" : HubView.version(r.loader, r.mc);
             String when = FriendsPanel.ago(Math.max(0, info.now - r.at));
-            String played = com.gummer.launcher.util.PlayTime.label(local != null ? local.getPlaySeconds() : r.sec);
+            String played = com.gummer.launcher.util.PlayTime.label(local != null ? Math.max(local.getPlaySeconds(), r.sec) : r.sec); // сервер знає і час до перевстановлення збірки
             row.add(DockUi.plain((played.isEmpty() ? "" : played + " · ") + (v.isEmpty() ? when : v + " · " + when), 12f, false, LookTheme.palette().text3), "wmin 0");
+            // 27.12.2026 (гаммер: «Закриється профіль і відкриється збірка»)
+            if (com.gummer.launcher.manage.PackSource.known(r.src)) {
+                row.setToolTipText(PackOpen.tip(r.src));
+                PackOpen.on(row, r.src, host::close);
+            }
             c.add(row, "wmin 0");
         }
         return c;
@@ -725,7 +730,7 @@ final class ProfilePage extends JPanel {
             row.setOpaque(false);
             row.add(FunIcon.label(HubView.icon(i.kind), 28), "spany 2, aligny center");
             row.add(DockUi.plain(HubView.name(i), 13.5f, true, LookTheme.palette().accentText), "wrap, wmin 0");
-            String what = tr(i.isSchem() ? "community.schem.one" : i.isLook() ? "profile.works.look" : "profile.works.build");
+            String what = HubView.one(i.kind);
             row.add(DockUi.plain(what + " · " + tr("profile.works.sub", i.likes, i.got), 12f, false, LookTheme.palette().text3), "wmin 0");
             row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             row.setToolTipText(tr("profile.works.open"));

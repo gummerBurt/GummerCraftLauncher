@@ -76,10 +76,11 @@ public final class Persistence {
             }
         }
 
+        byte[] data = mapper.writeValueAsBytes(object); // спершу цілком: помилка тут не чіпає старого файлу
         Closer closer = Closer.create();
         try {
-            OutputStream os = closer.register(sink.openBufferedStream());
-            mapper.writeValue(os, object);
+            OutputStream os = closer.register(sink.openStream());
+            os.write(data);
         } finally {
             closer.close();
         }
@@ -178,15 +179,25 @@ public final class Persistence {
      */
     public static <V> V load(File file, Class<V> cls, boolean returnNull) {
         ByteSource source = Files.asByteSource(file);
-        ByteSink sink = new MkdirByteSink(Files.asByteSink(file), file.getParentFile());
-
         Scrambled scrambled = cls.getAnnotation(Scrambled.class);
-        if (cls.getAnnotation(Scrambled.class) != null) {
+        ByteSink sink = new SafeFileSink(file, scrambled == null);
+
+        if (scrambled != null) {
             source = new ScramblingSourceFilter(source, scrambled.value());
             sink = new ScramblingSinkFilter(sink, scrambled.value());
         }
 
-        V object = read(source, cls, returnNull);
+        File previous = SafeFileSink.previous(file);
+        V object = null;
+        // 27.12.2026: файл є, але його не прочитати (вимкнули ПК посеред запису): береться попередній вміст
+        if (scrambled == null && file.isFile() && previous.isFile()) {
+            object = read(source, cls, true);
+            if (object == null) {
+                object = read(Files.asByteSource(previous), cls, true);
+                if (object != null) log.warning(file + " is damaged, using the previous copy");
+            }
+        }
+        if (object == null) object = read(source, cls, returnNull);
         Persistence.bind(object, sink);
         return object;
     }

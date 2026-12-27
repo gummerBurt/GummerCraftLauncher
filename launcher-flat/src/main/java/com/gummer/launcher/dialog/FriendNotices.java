@@ -49,8 +49,33 @@ public final class FriendNotices {
     private static final Set<String> joinChecking = new HashSet<String>();
     /** Мої запити, відповідь на які вже оброблено. */
     private static final Set<String> joinHandled = new HashSet<String>();
-    /** Друг пустив, чекаємо адресу його світу: нік -> [збірка, до коли]. */
-    private static final Map<String, Object[]> waitingWorld = new HashMap<String, Object[]>();
+    /** Друг пустив, чекаємо адресу його світу: нік -> на що чекаємо. */
+    private static final Map<String, Waiting> waitingWorld = new HashMap<String, Waiting>();
+
+    private static final class Waiting {
+        final Instance in;
+        final String nick;
+        final long since = System.currentTimeMillis();
+        /** 27.12.2026: гру вже запущено, світ чекає вона ({@link com.gummer.launcher.lan.EarlyJoin}); near: лише у своїй мережі. */
+        final boolean early, near;
+        boolean ran;
+        /** 27.12.2026: гість за посиланням: світ і гру друга видно з нього, друзями бути не обов'язково. */
+        String link;
+        /** Друга бачили в грі; відколи він не в мережі чи вийшов з гри (0: на місці). */
+        boolean played;
+        long gone;
+
+        Waiting(Instance in, String nick, boolean early, boolean near) {
+            this.in = in;
+            this.nick = nick;
+            this.early = early;
+            this.near = near;
+        }
+    }
+
+    /** Поки когось чекаємо: стан друзів може не мінятись, а час, гра і світ у своїй мережі міняються. */
+    private static final javax.swing.Timer waitTick = new javax.swing.Timer(3000, e -> worldWaits(Friends.state()));
+    private static long fastAt;
     static final long WAIT_WORLD_MS = 120_000L;
 
     private FriendNotices() {
@@ -60,6 +85,7 @@ public final class FriendNotices {
     public static void extras(com.skcraft.launcher.Launcher launcher) {
         com.gummer.launcher.account.Cloud.start(launcher, CloudDialog::offer);
         com.gummer.launcher.account.Awards.start(launcher);
+        FriendAsk.install(launcher);
         SwingUtilities.invokeLater(SectionTour::once);
     }
 
@@ -379,11 +405,11 @@ public final class FriendNotices {
             // 18.12.2026: лаунчер згорнутий чи йде гра: сповіщення Windows (ChatNotices), інакше картка як раніше
             // 22.12.2026: у картці одразу текст, а не лише «1 повідомлення»; розмова, що зараз на екрані, без сповіщення
             if (f.unread > b.unread) said(f);
-            if (fresh && NotifyPrefs.on(NotifyPrefs.WORLD) && !FriendWait.watching(f.nick) && !asked(s, f.nick)) {
+            if (fresh && NotifyPrefs.on(NotifyPrefs.WORLD) && !FriendWait.watching(f.nick) && !asked(s, f.nick) && !waitingWorld.containsKey(f.nick.toLowerCase())) {
                 // 30.11.2026 (власник: «адреса другу може надсилатись автоматично?»): якщо ця збірка друга в мене вже є
                 // (з минулого запрошення), клік по картці одразу запускає гру і заходить у світ, без вкладки «Друзі»
                 final Friend fr = f;
-                final Instance have = f.world.pack.isEmpty() ? null : mine(f.nick, f.world.pack);
+                final Instance have = f.world.pack.isEmpty() ? null : mine(f, f.world.pack);
                 String pack = f.world.pack.isEmpty() ? f.world.address : f.world.pack;
                 if (have != null) {
                     Toasts.news(FunIcon.Kind.GLOBE, tr("notify.worldTitle", f.nick), tr("notify.worldJoin", pack), "world:" + f.nick, () -> go(have, fr.world.address, fr.nick));
@@ -537,8 +563,12 @@ public final class FriendNotices {
         com.gummer.launcher.lan.HostWatch old = hosting.put(in.getName(), com.gummer.launcher.lan.HostWatch.start(in, (ev, address) -> {
             if (ev != com.gummer.launcher.lan.HostWatch.Event.ADDRESS) return;
             SwingUtilities.invokeLater(() -> Toasts.show(FunIcon.Kind.GLOBE, tr("friend.address.title"), tr("friend.address.text", FriendsPanel.withPort(address)),
-                    20000, null, new String[]{tr("friends.copyAddress")}, k -> java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
-                            .setContents(new java.awt.datatransfer.StringSelection(FriendsPanel.withPort(address)), null)));
+                    20000, null, com.gummer.launcher.account.ServerAccount.saved() == null || launcher == null ? new String[]{tr("friends.copyAddress")}
+                            : new String[]{tr("friends.copyAddress"), tr("community.code.copyLink")}, k -> {
+                        if (k == 1) PlayCards.quick(launcher, in);
+                        else java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                                .setContents(new java.awt.datatransfer.StringSelection(FriendsPanel.withPort(address)), null);
+                    }));
         }));
         if (old != null) old.stop();
     }
@@ -559,16 +589,15 @@ public final class FriendNotices {
         final Instance in = PlayingNow.current();
         // 05.12.2026 (тікет #246): у збірці лише мод для гри поруч (LAN World Plug-n-Play і т. ін.), без e4all / e4mc.
         // Світ відкривається лише для домашньої мережі, адреси для друга немає, і друг «далеко» чекав даремно, а хост
-        // бачив «вже йде до тебе». Тепер хост одразу знає, що треба вибрати «Далеко» в «Грі з другом»
+        // бачив «вже йде до тебе». Тепер хост одразу знає, що гру потрібно запустити з «Гри з другом»
         final boolean[] lanOnly = new boolean[1], failed = new boolean[1];
         background(() -> {
             // 08.12.2026: режим збірки йде з відповіддю, і гість одразу знає, чи чекати світ в інтернеті
             if (yes && in != null) {
-                // 27.12.2026: друг в іншій мережі: запущена гра дістає адресу в інтернеті сама. У збірці для гри поруч другу
-                // з тієї самої мережі вона не потрібна
-                boolean net = com.gummer.launcher.lan.FriendNet.armed(in)
-                        && !(Boolean.TRUE.equals(ask.sameNet) && com.gummer.launcher.lan.FriendNet.mode(in) == com.gummer.launcher.manage.FriendPlay.Mode.LAN);
-                lanOnly[0] = !net && lanOnly(in) || !net && com.gummer.launcher.lan.FriendNet.armed(in);
+                // 27.12.2026: запущена гра дістає адресу в інтернеті завжди, а друга з цієї самої мережі його лаунчер
+                // проведе навпростець (NearWorld)
+                boolean net = com.gummer.launcher.lan.FriendNet.armed(in);
+                lanOnly[0] = !net && lanOnly(in);
                 failed[0] = !com.gummer.launcher.lan.LanAgent.letIn(in, ask.nick, net);
             }
             if (yes && in != null) Friends.act("join_answer", "id", ask.id, "ok", "1", "lan", lanOnly[0] ? "1" : "0");
@@ -613,7 +642,7 @@ public final class FriendNotices {
             if (Boolean.TRUE.equals(a.sameNet) && a.have) {
                 Instance in = mine(a.nick, a.pack);
                 if (in != null) {
-                    goLan(in, a.nick);
+                    if (!early(in, a.nick, true)) goLan(in, a.nick);
                     return;
                 }
             }
@@ -632,32 +661,137 @@ public final class FriendNotices {
             if (say) Toasts.show(FunIcon.Kind.CONFUSED, tr("notify.joinOkTitle", a.nick), tr("notify.joinOkNoPack"), CommunityDock::openCalls);
             return;
         }
-        waitingWorld.put(a.nick.toLowerCase(), new Object[]{in, System.currentTimeMillis() + WAIT_WORLD_MS, a.nick});
-        Friends.fastFor(WAIT_WORLD_MS);
+        // 27.12.2026 (гаммер: «Ранній старт гри в друга - робимо»): світу ще немає: гра вантажиться вже зараз
+        boolean open = false;
+        for (Friend x : s.friends) open |= x.nick.equalsIgnoreCase(a.nick) && x.world != null;
+        if (!open && early(in, a.nick, false)) {
+            if (say) Toasts.show(FunIcon.Kind.PLAY, tr("notify.joinOkTitle", a.nick), tr("notify.joinOkEarly"), null);
+            return;
+        }
+        waitOn(new Waiting(in, a.nick, false, false));
         if (say) Toasts.show(FunIcon.Kind.CHECK, tr("notify.joinOkTitle", a.nick), tr("notify.joinOkWait"), null);
         worldWaits(s);
     }
 
     /** Друг пустив: щойно його світ з'явився (адреса ретранслятора), запуск і вхід; за 2 хв без адреси підказка. */
     private static void worldWaits(State s) {
-        if (waitingWorld.isEmpty()) return;
+        if (closing != null && com.gummer.launcher.util.Uninstall.RUNNING_GAMES.get() == 0) {
+            closed(closing);
+            closing = null;
+        }
+        boolean links = false;
+        for (Waiting w : waitingWorld.values()) links |= w.link != null;
+        if (!links) com.gummer.launcher.account.PlayLink.unwatch(LINK_KEPT);
+        if (waitingWorld.isEmpty() && closing == null) waitTick.stop();
+        if (waitingWorld.isEmpty() || s == null && !links) return;
         long now = System.currentTimeMillis();
+        if (s != null && now - fastAt > WAIT_WORLD_MS - 20_000L) {
+            fastAt = now;
+            Friends.fastFor(WAIT_WORLD_MS);
+        }
         for (String key : new HashSet<String>(waitingWorld.keySet())) {
-            Object[] w = waitingWorld.get(key);
-            Instance in = (Instance) w[0];
+            Waiting w = waitingWorld.get(key);
+            if (w == null) continue;
             Friend f = null;
-            for (Friend x : s.friends) if (x.nick.equalsIgnoreCase(key)) f = x;
-            if (f != null && f.world != null) {
+            if (s != null) for (Friend x : s.friends) if (x.nick.equalsIgnoreCase(key)) f = x;
+            com.gummer.launcher.account.PlayLink.Info li = w.link == null ? null : com.gummer.launcher.account.PlayLink.now(w.link);
+            if (w.link == null && s == null) continue;
+            com.gummer.launcher.account.Friends.World open = li != null ? li.world : f != null ? f.world : null;
+            if (w.early) {
+                boolean game = com.gummer.launcher.util.Uninstall.RUNNING_GAMES.get() > 0;
+                w.ran |= game;
+                // адресу вже передано, гру закрито, запуск скасовано чи він так і не почався
+                if (!com.gummer.launcher.lan.EarlyJoin.waiting(w.in.getName()) || w.ran && !game || !w.ran && now - w.since > EARLY_START_MS) {
+                    if (com.gummer.launcher.lan.EarlyJoin.waiting(w.in.getName())) com.gummer.launcher.lan.EarlyJoin.forget(w.in.getName());
+                    waitingWorld.remove(key);
+                    if (w.ran && !game) closed(w);
+                } else if (w.near) {
+                    com.gummer.launcher.lan.EarlyJoin.world(w.in, null);
+                } else if (open != null) {
+                    com.gummer.launcher.lan.EarlyJoin.world(w.in, open.address);
+                } else if (w.ran && (f != null || li != null)) {
+                    boolean plays = li != null ? li.game : f.playing != null;
+                    w.played |= plays;
+                    boolean here = (li != null ? li.online : f.online) && (plays || !w.played);
+                    w.gone = here ? 0 : w.gone == 0 ? now : w.gone;
+                    // друг пішов: гру гостя закриває агент, а підказка з'явиться, коли вона справді закриється
+                    if (w.gone > 0 && now - w.gone > GONE_MS) com.gummer.launcher.lan.EarlyJoin.leave(w.in);
+                    if (w.gone > 0 && now - w.gone > GONE_MS) {
+                        waitingWorld.remove(key);
+                        closing = w;
+                    }
+                }
+            } else if (open != null) {
                 waitingWorld.remove(key);
-                go(in, f.world.address, (String) w[2]);
-            } else if (now > (Long) w[1]) {
+                go(w.in, open.address, w.nick);
+            } else if (now - w.since > WAIT_WORLD_MS) {
                 waitingWorld.remove(key);
-                if (NotifyPrefs.on(NotifyPrefs.JOIN_MINE)) Toasts.show(FunIcon.Kind.CONFUSED, tr("notify.joinNoWorldTitle", (String) w[2]), tr("notify.joinNoWorld"), null);
+                if (NotifyPrefs.on(NotifyPrefs.JOIN_MINE)) Toasts.show(FunIcon.Kind.CONFUSED, tr("notify.joinNoWorldTitle", w.nick), tr("notify.joinNoWorld"), null);
             }
         }
     }
 
-    /** 08.12.2026: друг поруч, а світ відкрито лише для мережі: гра без адреси, вхід через «Мережева гра». */
+    /** Друг вийшов: стільки ще чекаємо, бо він міг перезапустити гру чи лаунчер. */
+    private static final long GONE_MS = 3 * 60_000L;
+    /** Гра, якій сказано закритись: підказка, коли закриється ({@link #closed}). */
+    private static Waiting closing;
+
+    /** 27.12.2026 (гаммер: «Чи буде вічно грузити комп?»): гру закрито, бо друг так і не відкрив світ; гравець має знати чому. */
+    private static void closed(final Waiting w) {
+        CommunityDock.background(() -> com.gummer.launcher.lan.EarlyJoin.closed(w.in), yes -> {
+            if (yes) Toasts.show(FunIcon.Kind.CONFUSED, tr("notify.joinClosedTitle", w.nick), tr("notify.joinClosed"), null);
+        }, ex -> {
+        });
+    }
+
+    /** Скільки запуск гри може тривати до самої гри (оновлення збірки, вибір акаунта). */
+    private static final long EARLY_START_MS = 15 * 60_000L;
+
+    private static void waitOn(Waiting w) {
+        waitingWorld.put(w.nick.toLowerCase(), w);
+        fastAt = System.currentTimeMillis();
+        Friends.fastFor(WAIT_WORLD_MS);
+        waitTick.start();
+    }
+
+    /**
+     * 27.12.2026: запустити гру, не чекаючи світу друга: він пустив або його запрошення прийнято. Щойно світ відкриється,
+     * гра зайде туди сама. false: зараз не можна (інша гра вже йде), лишається звичайне очікування.
+     */
+    static boolean early(Instance in, String nick, boolean near) {
+        return early(in, nick, near, null);
+    }
+
+    /** Сервер сказав, що у друга з посиланням щось змінилось: адреса йде в гру одразу, а не за {@link #waitTick}. */
+    private static final Runnable LINK_KEPT = () -> SwingUtilities.invokeLater(() -> worldWaits(Friends.state()));
+
+    /** {@code link}: друг дав посилання «Гра з другом», за його світом стежимо через нього. */
+    static boolean early(Instance in, String nick, boolean near, com.gummer.launcher.account.PlayLink.Info link) {
+        java.util.function.Consumer<Instance> launch = UiHooks.launchInstance;
+        if (launch == null || com.gummer.launcher.util.Uninstall.RUNNING_GAMES.get() > 0 || !com.gummer.launcher.lan.LanAgent.canWait(in)) return false;
+        com.gummer.launcher.lan.EarlyJoin.manual = (who, address) -> SwingUtilities.invokeLater(() ->
+                Toasts.show(FunIcon.Kind.GLOBE, tr("notify.joinEarlyTitle", who), tr("notify.joinEarlyManual", FriendsPanel.withPort(address)), 30000, null,
+                        new String[]{tr("friends.copyAddress")}, k -> java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                                .setContents(new java.awt.datatransfer.StringSelection(FriendsPanel.withPort(address)), null)));
+        com.gummer.launcher.lan.EarlyJoin.begin(in.getName(), nick, near);
+        Waiting w = new Waiting(in, nick, true, near);
+        if (link != null) {
+            w.link = link.id;
+            com.gummer.launcher.account.PlayLink.unwatch(LINK_KEPT);
+            com.gummer.launcher.account.PlayLink.watch(link, LINK_KEPT);
+        }
+        waitOn(w);
+        launch.accept(in);
+        return true;
+    }
+
+    /** Гра вже запущена і чекає світ цього друга. */
+    static boolean early(String nick) {
+        Waiting w = waitingWorld.get(nick.toLowerCase());
+        return w != null && w.early;
+    }
+
+    /** 08.12.2026: друг поруч, а світ відкрито лише для мережі: лаунчер знайде світ за ніком, а ні, то вхід через «Гра в мережі». */
     private static void goLan(Instance in, String nick) {
         if (com.gummer.launcher.util.Uninstall.RUNNING_GAMES.get() > 0) {
             if (NotifyPrefs.on(NotifyPrefs.JOIN_MINE)) Toasts.show(FunIcon.Kind.ESC, tr("notify.joinCloseGameTitle"), tr("notify.joinCloseGame", nick), null);
@@ -665,6 +799,7 @@ public final class FriendNotices {
         }
         java.util.function.Consumer<Instance> launch = UiHooks.launchInstance;
         if (launch == null) return;
+        com.gummer.launcher.account.FriendJoin.joinNearOnNextLaunch(in.getName(), nick);
         if (NotifyPrefs.on(NotifyPrefs.JOIN_MINE) && !FriendWait.watching(nick)) {
             Toasts.show(FunIcon.Kind.PLAY, tr("notify.joinGoTitle", nick), tr("wait.ask.lanGo", nick), null);
         }
@@ -681,6 +816,20 @@ public final class FriendNotices {
         FriendJoin.joinOnNextLaunch(in.getName(), address);
         if (NotifyPrefs.on(NotifyPrefs.JOIN_MINE)) Toasts.show(FunIcon.Kind.PLAY, tr("notify.joinGoTitle", nick), tr("notify.joinGo", in.getTitle()), null);
         launch.accept(in);
+    }
+
+    /**
+     * 27.12.2026: моя збірка для гри, у яку друг грає зараз, або null. Його лаунчер каже моди збірки: беремо ту, що збігається
+     * (і коли обидва поставили той самий модпак самі), а не за назвою, бо з іншими модами у світ не пустить. Старий
+     * лаунчер друга модів не каже: як раніше, за назвою з минулого запрошення.
+     */
+    static Instance mine(Friend f, String pack) {
+        if (f.playing == null || com.gummer.launcher.account.BuildId.parse(f.playing.pack) == null || launcher == null) return mine(f.nick, pack);
+        String l = f.playing.loader;
+        Instance in = com.gummer.launcher.account.BuildId.match(FriendInvite.builds(launcher), f.playing.pack, f.playing.mc,
+                "vanilla".equals(l) ? "" : l.matches("fabric|quilt|forge|neoforge") ? l : null);
+        if (in != null) FriendJoin.remember(null, f.nick, pack, in.getName());
+        return in;
     }
 
     /** Моя збірка, що відповідає збірці друга (з минулого запрошення), або null. */

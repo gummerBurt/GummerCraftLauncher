@@ -155,7 +155,7 @@ public final class HostApi {
         private void tell(String event, String data) {
             JsonNode n;
             try {
-                n = data.isEmpty() ? obj() : MAPPER.readTree(data);
+                n = data.isEmpty() ? obj() : com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(data));
             } catch (IOException e) {
                 log.log(Level.FINE, "Host event not parsed: " + event, e);
                 return;

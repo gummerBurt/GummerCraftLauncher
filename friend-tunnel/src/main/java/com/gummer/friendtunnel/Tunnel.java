@@ -8,6 +8,7 @@ import tech.kwik.core.ConnectionTerminatedEvent;
 import tech.kwik.core.QuicClientConnection;
 import tech.kwik.core.QuicStream;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
@@ -19,7 +20,11 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.security.cert.CertificateFactory;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
@@ -45,12 +50,18 @@ import java.util.regex.Pattern;
  */
 public final class Tunnel {
 
-    private static final String BROKER = System.getProperty("gummer.tunnel.broker", "https://broker.e4mc.link/getBestRelay");
+    /** Опис свого ретранслятора: на CDN і копія в цьому jar, якщо CDN теж не відповідає. */
+    private static final String OWN = "friend-relay.json";
+    /** Звідки брати ретранслятор: через кому, перший основний, далі запасні. Невдача, і черга наступного. */
+    private static final String[] BROKERS = System.getProperty("gummer.tunnel.broker",
+            "https://broker.e4mc.link/getBestRelay,https://cdn.gummercraft.fun/launcher/" + OWN).split(",");
     private static final String ALPN = "quiclime";
     /** Скільки гравців одночасно: з запасом, бо кожне оновлення списку серверів теж окремий потік. */
     private static final int STREAMS = 512;
     private static final int BUFFER = 32 * 1024;
     private static final int IDLE_S = 30, KEEP_ALIVE_S = 8;
+    /** Порт, на якому ретранслятор приймає гравців, і скільки чекати, поки він озветься. */
+    private static final int PLAYERS_PORT = Integer.getInteger("gummer.tunnel.players", 25565), PLAYERS_MS = 4000;
     /** Паузи між спробами з'єднатись, секунди. */
     private static final int[] RETRY = {1, 2, 5, 10, 20, 30};
 
@@ -130,30 +141,43 @@ public final class Tunnel {
         while (true) {
             long since = System.currentTimeMillis();
             try {
-                session();
+                session(BROKERS[failed % BROKERS.length].trim(), failed < BROKERS.length);
             } catch (Exception | LinkageError e) {
                 if (!stopping) say("lost " + e);
             }
             // з'єднання, яке трималось хвилину, було справжнім: лічильник невдач з нуля
-            failed = System.currentTimeMillis() - since > 60_000 ? 1 : failed + 1;
-            sleep(RETRY[Math.min(failed, RETRY.length) - 1] * 1000L);
+            failed = System.currentTimeMillis() - since > 60_000 ? 0 : failed + 1;
+            sleep(RETRY[Math.min(Math.max(failed, 1), RETRY.length) - 1] * 1000L);
         }
     }
 
-    private void session() throws Exception {
-        String relay = get(BROKER);
+    /**
+     * @param strict 27.12.2026: ретранслятор може видати адресу, коли гравців уже не пускає; тоді одразу наступний. Коло
+     *               пройдено, а не вийшло з жодним: перевірку пропустити, бо закривати цей порт може і мережа хоста
+     */
+    private void session(String broker, boolean strict) throws Exception {
+        String relay = describe(broker);
         String host = field(relay, "host");
         Matcher p = Pattern.compile("\"port\"\\s*:\\s*(\\d{1,5})").matcher(relay);
         if (host == null || !p.find()) throw new IOException("the relay list answered: " + shorten(relay));
+        if (strict) {
+            try (Socket s = new Socket()) {
+                s.connect(new InetSocketAddress(host, PLAYERS_PORT), PLAYERS_MS);
+            } catch (IOException e) {
+                throw new IOException(host + " does not let players in: " + e);
+            }
+        }
         final CountDownLatch gone = new CountDownLatch(1);
         final String[] why = {"connection closed"};
-        QuicClientConnection c = QuicClientConnection.newBuilder()
+        QuicClientConnection.Builder b = QuicClientConnection.newBuilder()
                 .host(host).port(Integer.parseInt(p.group(1)))
                 .applicationProtocol(ALPN)
                 .connectTimeout(Duration.ofSeconds(10))
                 .maxIdleTimeout(Duration.ofSeconds(IDLE_S))
-                .maxOpenPeerInitiatedBidirectionalStreams(STREAMS)
-                .build();
+                .maxOpenPeerInitiatedBidirectionalStreams(STREAMS);
+        String cert = field(relay, "cert");
+        if (cert != null) b.customTrustStore(only(cert));
+        QuicClientConnection c = b.build();
         c.setConnectionListener((ConnectionTerminatedEvent e) -> {
             why[0] = "connection closed: " + e.closeReason() + (e.closedByPeer() ? " by the relay" : "");
             gone.countDown();
@@ -304,9 +328,30 @@ public final class Tunnel {
         return s.length() > 300 ? s.substring(0, 300) : s;
     }
 
+    private static String describe(String broker) throws IOException {
+        try {
+            return get(broker);
+        } catch (IOException e) {
+            if (!broker.endsWith("/" + OWN)) throw e;
+            try (InputStream in = Tunnel.class.getResourceAsStream("/" + OWN)) {
+                if (in == null) throw e;
+                return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        }
+    }
+
+    /** Довіряти лише цьому сертифікату: свій ретранслятор не залежить від центрів сертифікації і їхніх термінів. */
+    static KeyStore only(String base64) throws GeneralSecurityException, IOException {
+        KeyStore k = KeyStore.getInstance(KeyStore.getDefaultType());
+        k.load(null, null);
+        k.setCertificateEntry("relay", CertificateFactory.getInstance("X.509")
+                .generateCertificate(new ByteArrayInputStream(Base64.getDecoder().decode(base64))));
+        return k;
+    }
+
     private static String get(String url) throws IOException {
         HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
-        h.setConnectTimeout((int) TimeUnit.SECONDS.toMillis(8));
+        h.setConnectTimeout((int) TimeUnit.SECONDS.toMillis(5));
         h.setReadTimeout((int) TimeUnit.SECONDS.toMillis(8));
         try (InputStream in = h.getInputStream()) {
             return new String(in.readNBytes(65536), StandardCharsets.UTF_8);

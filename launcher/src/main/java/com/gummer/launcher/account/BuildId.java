@@ -94,13 +94,7 @@ public final class BuildId {
         String c = FP_CACHE.get(key);
         if (c != null) return c;
         List<String> names = new ArrayList<String>();
-        File[] files = mods.listFiles();
-        if (files != null) {
-            for (File f : files) {
-                if (!InstanceMods.isModFile(f) || f.getName().toLowerCase(Locale.ROOT).endsWith(InstanceMods.DISABLED)) continue;
-                names.add(normalName(f.getName()) + ":" + f.length());
-            }
-        }
+        for (File f : InstanceMods.enabledFiles(mods)) names.add(normalName(f.getName()) + ":" + f.length());
         String fp = fingerprint(names);
         FP_CACHE.put(key, fp);
         return fp;
@@ -154,4 +148,28 @@ public final class BuildId {
         }
         return null;
     }
+
+    /**
+     * 27.12.2026: моя збірка для {@code pack_id} друга або null. Крім того самого номера: пара, яку вже звірено раніше
+     * ({@link FriendJoin#rememberSame}), і збірка з тими самими файлами модів під іншим номером (той самий модпак кожен
+     * поставив сам). {@code mc} порожня або {@code loader} null: невідомо, тоді збірки без модів не беруться.
+     */
+    public static Instance match(Iterable<Instance> all, String packId, String mc, String loader) {
+        String[] b = parse(packId);
+        if (b == null) return null;
+        Instance same = find(all, b[0], b[1]);
+        if (same != null) return same;
+        String[] known = FriendJoin.sameAs(packId);
+        boolean sure = mc != null && !mc.isEmpty() && loader != null;
+        for (Instance in : all) {
+            if (!in.isLocal()) continue;
+            if (known != null && in.getName().equals(known[0]) && fingerprint(in).equals(known[1])) return in;
+            if (!in.isInstalled() || mc != null && !mc.isEmpty() && !mc.equals(com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(in))) continue;
+            if (loader != null && !loader.equals(com.gummer.launcher.manage.SamePack.loaderOf(in))) continue;
+            if (b[1].equals(fingerprint(in)) && (sure || !b[1].equals(NO_MODS))) return in;
+        }
+        return null;
+    }
+
+    private static final String NO_MODS = fingerprint(Collections.<String>emptyList());
 }

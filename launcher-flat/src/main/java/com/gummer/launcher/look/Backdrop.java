@@ -422,7 +422,13 @@ public final class Backdrop extends JPanel {
     private static void tint(Graphics2D g2, BufferedImage blur, int dx, int dy, int w, int h) {
         if (blur != null) {
             g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            g2.drawImage(blur, dx, dy, blur.getWidth() * SCALE, blur.getHeight() * SCALE, null);
+            int bw = blur.getWidth(), bh = blur.getHeight(), x2 = dx + bw * SCALE, y2 = dy + bh * SCALE;
+            g2.drawImage(blur, dx, dy, bw * SCALE, bh * SCALE, null);
+            // 27.12.2026: вікно, вище чи ширше за головне, мало різку межу, де скло закінчується: далі тягнеться його край
+            if (y2 < h) g2.drawImage(blur, dx, y2, x2, h, 0, bh - 1, bw, bh, null);
+            if (dy > 0) g2.drawImage(blur, dx, 0, x2, dy, 0, 0, bw, 1, null);
+            if (x2 < w) g2.drawImage(blur, x2, dy, w, y2, bw - 1, 0, bw, bh, null);
+            if (dx > 0) g2.drawImage(blur, 0, dy, dx, y2, 0, 0, 1, bh, null);
         }
         // темний шар і легкий відблиск згори
         g2.setColor(new Color(10, 12, 15, LookTheme.dark() ? 214 : 168));

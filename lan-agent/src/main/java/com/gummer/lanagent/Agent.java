@@ -32,6 +32,9 @@ import java.util.List;
  * <li>{@code wire=1} (26.12.2026): гра одразу заходить на сервер (автовхід). Мережа гри ще «холодна», і в версіях до
  *     1.20.1 вимкнення читання з'єднання могло спрацювати після ввімкнення: гра нічого не отримувала і через 30 с
  *     писала «Час вичерпано» ({@link Hook#onWire}).</li>
+ * <li>{@code hold=с} (27.12.2026): гра гостя стартує ще до того, як друг відкрив світ. Вхід за умовною адресою
+ *     {@link Hook#HOLD_HOST}:{@link Hook#HOLD_PORT} чекає до {@code с} секунд, доки лаунчер напише рядок {@code join=адреса}
+ *     у файл керування, і тоді йде за справжньою адресою ({@link Hook#onHold}).</li>
  * </ul>
  *
  * <p>Де і що міняється, шукається не за іменами класів гри (вони зашифровані і різні в кожній версії), а за тим, що
@@ -45,6 +48,9 @@ public final class Agent {
     static final String[] MOVED = {"moved too quickly!"};
     /** Рядок у методі інтегрованого сервера, що відкриває світ для мережі (різні версії гри). */
     static final String[] LAN_LOG = {"Started serving on", "Published LAN server on port", "Started on {}", "Started on "};
+
+    /** Потік, у якому гра заходить на сервер: в усіх версіях окремий {@code Thread} з цим рядком і методом {@code run}. */
+    static final String CONNECT = "Couldn't connect to server";
 
     /** Клас з'єднання гри: єдиний, що вмикає читання сокета через налаштування каналу Netty. */
     static final String READ = "setAutoRead";
@@ -79,7 +85,7 @@ public final class Agent {
     static final class Transformer implements ClassFileTransformer {
         private final Hook.Config cfg;
         private final Hook hook;
-        private final byte[][] moved, lan, read;
+        private final byte[][] moved, lan, read, connect;
         private volatile boolean failedOnce;
 
         Transformer(Hook.Config cfg, Hook hook) {
@@ -88,6 +94,7 @@ public final class Agent {
             this.moved = bytes(MOVED);
             this.lan = bytes(LAN_LOG);
             this.read = bytes(new String[]{READ});
+            this.connect = bytes(new String[]{CONNECT});
         }
 
         private static byte[][] bytes(String[] s) {
@@ -103,7 +110,11 @@ public final class Agent {
                 if (className.startsWith("com/mojang/authlib/")) {
                     return (cfg.admit || cfg.join || cfg.standby || cfg.skins) ? authlib(b) : null;
                 }
-                if (!(cfg.autolan || cfg.standby || cfg.wire || cfg.net) || skip(className)) return null;
+                if (!(cfg.autolan || cfg.standby || cfg.wire || cfg.net || cfg.hold > 0) || skip(className)) return null;
+                if (cfg.hold > 0 && any(b, connect)) {
+                    byte[] out = hold(b);
+                    if (out != null) return out;
+                }
                 if (cfg.wire && any(b, read)) return wire(b);
                 if (!(cfg.autolan || cfg.standby || cfg.net)) return null;
                 boolean hasMoved = (cfg.autolan || cfg.standby) && any(b, moved), hasLan = any(b, lan);
@@ -160,6 +171,19 @@ public final class Agent {
             if (n == 0) return null;
             Hook.log("patched " + c.className() + ":" + what);
             return c.toBytes();
+        }
+
+        /** Обгортка навколо {@code run()} потоку входу: спершу {@link Hook#onHold}, далі гра як завжди. */
+        private byte[] hold(byte[] b) {
+            ClassEdit c = new ClassEdit(b);
+            for (ClassEdit.Method m : new java.util.ArrayList<ClassEdit.Method>(c.methods)) {
+                if ((m.access & (ClassEdit.ACC_STATIC | ClassEdit.ACC_ABSTRACT | ClassEdit.ACC_NATIVE)) != 0) continue;
+                if (!c.name(m).equals("run") || !c.desc(m).equals("()V")) continue;
+                c.wrap(m, "gummerlan$connect", KEY, "hold", true);
+                Hook.log("watching the way to a server in " + c.className());
+                return c.toBytes();
+            }
+            return null;
         }
 
         /** Метод зміни стану з'єднання: один параметр (стан), нічого не повертає, вмикає читання. */

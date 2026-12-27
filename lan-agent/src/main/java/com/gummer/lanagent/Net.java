@@ -26,8 +26,13 @@ final class Net {
 
     private static final int CHECK_MS = 2000;
 
+    private final Near near;
     private Process process;
     private int port;
+
+    Net(Near near) {
+        this.near = near;
+    }
 
     private static String prop(String name) {
         String v = System.getProperty(name);
@@ -63,6 +68,8 @@ final class Net {
         cmd.add(java);
         cmd.add("-Xmx128m");
         cmd.add("-XX:+UseSerialGC");
+        String broker = System.getProperty("gummer.lan.broker", ""); // адреси, а не файл
+        if (!broker.isEmpty()) cmd.add("-Dgummer.tunnel.broker=" + broker);
         cmd.add("-cp");
         cmd.add(jar);
         cmd.add("com.gummer.friendtunnel.Tunnel");
@@ -100,13 +107,14 @@ final class Net {
         t.start();
     }
 
-    private static void listen(Process p) {
+    private void listen(Process p) {
         boolean had = false;
         try (BufferedReader in = new BufferedReader(new InputStreamReader(p.getInputStream(), "UTF-8"))) {
             for (String s; (s = in.readLine()) != null; ) {
                 if (s.startsWith("domain ")) {
                     Hook.log((had ? "Domain reassigned: " : "Domain assigned: ") + s.substring(7));
                     had = true;
+                    near.address(s.substring(7));
                 } else if (s.startsWith("lost ")) {
                     Hook.log((had ? "relay connection lost, trying again: " : "no internet address yet, trying again: ") + s.substring(5));
                 } else {

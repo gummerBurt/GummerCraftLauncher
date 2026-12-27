@@ -321,7 +321,7 @@ final class FeedView extends DockView {
     private static String what(Feed.Event e) {
         if ("play".equals(e.kind)) return FriendJoinFlow.playingText(new Friends.Playing(e.playKind, e.title, e.ver, e.mc, e.loader));
         if ("install".equals(e.kind)) return tr("community.feed.install", name(e));
-        if ("publish".equals(e.kind)) return tr("schem".equals(e.what) ? "community.schem.feed" : "look".equals(e.what) ? "community.feed.publishLook" : "community.feed.publish", name(e));
+        if ("publish".equals(e.kind)) return tr("schem".equals(e.what) ? "community.schem.feed" : "skin".equals(e.what) ? "community.skin.feed" : "look".equals(e.what) ? "community.feed.publishLook" : "community.feed.publish", name(e));
         if ("friends".equals(e.kind)) return tr("community.feed.friends", e.other);
         return e.title;
     }
@@ -329,7 +329,7 @@ final class FeedView extends DockView {
     private static FunIcon.Kind icon(Feed.Event e) {
         if ("play".equals(e.kind)) return FunIcon.Kind.PLAY;
         if ("install".equals(e.kind)) return FunIcon.Kind.BOX;
-        if ("publish".equals(e.kind)) return "schem".equals(e.what) ? FunIcon.Kind.BLUEPRINT : "look".equals(e.what) ? FunIcon.Kind.PALETTE : FunIcon.Kind.ROCKET;
+        if ("publish".equals(e.kind)) return "schem".equals(e.what) ? FunIcon.Kind.BLUEPRINT : "skin".equals(e.what) ? FunIcon.Kind.SKIN : "look".equals(e.what) ? FunIcon.Kind.PALETTE : FunIcon.Kind.ROCKET;
         return FunIcon.Kind.PARTY;
     }
 

@@ -703,7 +703,7 @@ final class PartyView extends DockView {
     }
 
     private static String state(Party.Member m) {
-        if (!m.online) return tr("friends.offline");
+        if (!m.online) return FriendsPanel.offlineSince(m.lastSeen);
         if (m.world != null) return tr("community.party.worldOpen");
         if (m.playing != null) return FriendJoinFlow.playingText(m.playing);
         return tr(m.ready ? "community.party.isReady" : "community.party.notReady");
@@ -1122,7 +1122,7 @@ final class PartyView extends DockView {
                 });
             });
             r.add(b, "spany 2, wrap");
-            r.add(AccountUi.status(f.playing != null ? FriendJoinFlow.playingText(f.playing) : tr(f.online ? "community.inLauncher" : "friends.offline"), f.online), "wmin 0");
+            r.add(AccountUi.status(f.playing != null ? FriendJoinFlow.playingText(f.playing) : f.online ? tr("community.inLauncher") : PeopleView.status(Friends.state(), f), f.online), "wmin 0");
             r.setMaximumSize(new Dimension(Integer.MAX_VALUE, r.getPreferredSize().height));
             list.add(r);
         }

@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
  * 27.12.2026: «Гра з другом» без мода у збірці. Мод e4mc чи e4all ставав частиною збірки і сперечався з іншими модами (14
  * звернень у журналі тікетів), а для нових версій гри його довго не було. Тепер світ відкриває java-агент
  * ({@link LanAgent}), а адресу в інтернеті дає маленька програма поруч із грою (модуль {@code friend-tunnel}), яку агент
- * запускає разом зі світом. Збірка лише пам'ятає вибір гравця у файлі {@value #MARKER}.
+ * запускає разом зі світом. Збірка лише пам'ятає у файлі {@value #MARKER}, що її налаштовано.
  */
 @Log
 public final class FriendNet {
@@ -46,6 +46,8 @@ public final class FriendNet {
 
     /** Назва збірки -> чи слухає агент запущеної гри прохання лаунчера (standby). Є запис: тунель у цій грі є. */
     private static final Map<String, Boolean> ARMED = new ConcurrentHashMap<String, Boolean>();
+    /** Збірки, гра яких запущена без адреси в інтернеті. */
+    private static final java.util.Set<String> NEAR_ONLY = ConcurrentHashMap.newKeySet();
 
     private FriendNet() {
     }
@@ -82,13 +84,13 @@ public final class FriendNet {
         return dir == null ? null : new File(dir, MARKER);
     }
 
-    /** Запам'ятати: збірку налаштовано для гри з другом поруч чи через інтернет. */
-    public static void mark(Instance instance, FriendPlay.Mode mode, boolean offlineFriend) throws IOException {
+    /** Запам'ятати: збірку налаштовано для гри з другом. {@code mode=net} читають лаунчери до 1.48.4. */
+    public static void mark(Instance instance, boolean offlineFriend) throws IOException {
         File f = marker(instance);
         if (f == null) throw new IOException("no folder of the build");
         File dir = f.getParentFile();
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Could not create " + dir);
-        Files.write(f.toPath(), ("mode=" + (mode == FriendPlay.Mode.LAN ? "lan" : "net") + "\noffline=" + (offlineFriend ? 1 : 0) + "\n")
+        Files.write(f.toPath(), ("mode=net\noffline=" + (offlineFriend ? 1 : 0) + "\n")
                 .getBytes(StandardCharsets.UTF_8));
     }
 
@@ -102,10 +104,12 @@ public final class FriendNet {
         }
     }
 
-    /** Як налаштовано збірку, або null. */
-    public static FriendPlay.Mode mode(Instance instance) {
-        String s = read(instance);
-        return s.contains("mode=net") ? FriendPlay.Mode.INTERNET : s.contains("mode=lan") ? FriendPlay.Mode.LAN : null;
+    /**
+     * Збірку налаштовано для гри з другом. До 27.12.2026 гравець обирав, друг поруч чи далеко ({@code mode=lan} або
+     * {@code net}); тепер світ відкривається обома шляхами, тож і стара позначка «поруч» значить те саме.
+     */
+    public static boolean configured(Instance instance) {
+        return read(instance).contains("mode=");
     }
 
     /** Пускати друга без ліцензії і тоді, коли гру запущено звичайною кнопкою «Грати». */
@@ -113,8 +117,54 @@ public final class FriendNet {
         return read(instance).contains("offline=1");
     }
 
+    // ------------------------------------------------------------------ запит після звичайної «Грати»
+
+    /** Відповідь на «Відкрити світ для друзів?», яку гравець попросив запам'ятати: {@code yes} або {@code no}. */
+    static final String ANSWER = ".gummer/friend-ask.txt";
+
+    /**
+     * 27.12.2026 (гаммер: «після "Грати" варто про це запитувати, і якшо гравець скаже "Так", відкривати автоматично»): чи
+     * питати перед цим запуском. Збірка вже вміє гру з другом, а сам запуск ще ні для кого світу не відкриває і не веде
+     * на сервер чи до друга. Читає моди збірки (з кешу), не з потоку інтерфейсу.
+     */
+    public static boolean asks(Instance instance) {
+        return instance != null && fits(instance) && FriendPlay.playable(instance) && !LanAgent.hostPending(instance.getName())
+                && !com.gummer.launcher.account.FriendJoin.joins(instance) && FriendPlay.existing(instance) != null;
+    }
+
+    /** Запам'ятована відповідь або null: питати. */
+    public static Boolean answer(Instance instance) {
+        File dir = instance == null ? null : instance.getContentDir();
+        File f = dir == null ? null : new File(dir, ANSWER);
+        if (f == null || !f.isFile()) return null;
+        try {
+            String s = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim();
+            return s.equals("yes") ? Boolean.TRUE : s.equals("no") ? Boolean.FALSE : null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /** {@code null}: забути, і лаунчер питатиме знову. */
+    public static void answer(Instance instance, Boolean open) {
+        File dir = instance == null ? null : instance.getContentDir();
+        if (dir == null) return;
+        File f = new File(dir, ANSWER);
+        try {
+            if (open == null) {
+                Files.deleteIfExists(f.toPath());
+                return;
+            }
+            Files.createDirectories(f.getParentFile().toPath());
+            Files.write(f.toPath(), (open ? "yes" : "no").getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            log.log(Level.INFO, "Friend play: the answer was not saved, will ask again", e);
+        }
+    }
+
     /** true: позначка була, і її прибрано. */
     public static boolean unmark(Instance instance) {
+        answer(instance, null);
         File f = marker(instance);
         return f != null && f.isFile() && f.delete();
     }
@@ -123,19 +173,44 @@ public final class FriendNet {
 
     /**
      * Прапорці для гри, з якими агент зможе запустити тунель; порожньо, якщо він цій грі не потрібен чи не підготувався.
-     * Мод для гри через інтернет, який уже є у збірці, відкриває світ в інтернет і сам: другої адреси не робимо.
+     * Мод для гри через інтернет, який уже є у збірці, відкриває світ в інтернет і сам: другої адреси не робимо, хіба що
+     * його ретранслятор не працює ({@link RelayHealth}).
+     *
+     * @param internet адреса потрібна цьому запуску (інакше лише про запас, і Java заради неї не завантажуємо)
      */
-    static List<String> flags(File baseDir, Instance instance) {
+    static List<String> flags(File baseDir, Instance instance, boolean internet) {
         ARMED.put(instance.getName(), false);
+        List<String> f = tunnel(baseDir, instance, internet);
+        if (f.isEmpty() && netModFree(instance)) NEAR_ONLY.add(instance.getName());
+        else NEAR_ONLY.remove(instance.getName());
+        return f;
+    }
+
+    private static boolean netModFree(Instance instance) {
         try {
-            if (!fits(instance) || FriendPlay.netModIn(instance) != null) return Collections.emptyList();
+            return FriendPlay.netModIn(instance) == null;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Гру запущено без тунелю (немає Java для нього чи версія гри надто стара): друг зайде лише з цієї самої мережі. */
+    public static boolean nearOnly(Instance instance) {
+        return instance != null && NEAR_ONLY.contains(instance.getName());
+    }
+
+    private static List<String> tunnel(File baseDir, Instance instance, boolean internet) {
+        try {
+            if (!fits(instance) || FriendPlay.netModIn(instance) != null && !RelayHealth.e4mcDown()) return Collections.emptyList();
             File jar = LanAgent.ensure(baseDir, RESOURCE, "gummer-friend-tunnel-");
             if (jar == null) return Collections.emptyList();
             List<String> out = new ArrayList<String>();
             out.add("-Dgummer.lan.tunnel=" + jar.getAbsolutePath());
+            String brokers = com.gummer.launcher.manage.ModSets.relays();
+            if (!brokers.isEmpty()) out.add("-Dgummer.lan.broker=" + brokers);
             if (gameJavaOld(instance)) {
                 File java = javaFor(baseDir);
-                if (java == null && mode(instance) == FriendPlay.Mode.INTERNET && prepareJava(instance)) java = javaFor(baseDir);
+                if (java == null && internet && prepareJava(instance)) java = javaFor(baseDir);
                 if (java == null) {
                     log.info("No Java " + MIN_JAVA + "+ for the friend play tunnel, " + instance.getName() + " will open for LAN only");
                     return Collections.emptyList();
@@ -160,7 +235,7 @@ public final class FriendNet {
     public static boolean armed(Instance instance) {
         if (instance == null) return false;
         Boolean known = ARMED.get(instance.getName());
-        return known != null ? known : fits(instance) && mode(instance) == FriendPlay.Mode.INTERNET && FriendPlay.netModIn(instance) == null;
+        return known != null ? known : fits(instance) && configured(instance) && FriendPlay.netModIn(instance) == null;
     }
 
     /** Гра отримає адресу без вікна «Граємо з другом» (мод писав її в чат): її показує сповіщення лаунчера. */
@@ -215,6 +290,13 @@ public final class FriendNet {
         return new File(dir, "bin/java");
     }
 
+    /** Є на чому запустити тунель, без завантажень. */
+    public static boolean javaReady(Instance instance) {
+        if (!gameJavaOld(instance)) return true;
+        Launcher launcher = CurseBrowse.shared();
+        return launcher != null && javaFor(launcher.getBaseDir()) != null;
+    }
+
     /** Чи буде на чому запустити тунель; за потреби завантажує Java 17 нашого CDN. Мережа, не з потоку інтерфейсу. */
     public static boolean prepareJava(Instance instance) {
         if (!gameJavaOld(instance)) return true;
@@ -226,7 +308,12 @@ public final class FriendNet {
         try {
             JavaUpdates.update(launcher, String.valueOf(JAVAS[0]), os, p -> { });
         } catch (Exception e) {
-            log.log(Level.WARNING, "Could not download Java for the friend play tunnel", e);
+            log.log(Level.WARNING, "Could not download Java for the friend play tunnel, trying Mojang", e);
+            try {
+                JavaUpdates.java17FromMojang(launcher, os, p -> { });
+            } catch (Exception x) {
+                log.log(Level.WARNING, "No Java for the friend play tunnel at Mojang either", x);
+            }
         }
         return javaFor(launcher.getBaseDir()) != null;
     }

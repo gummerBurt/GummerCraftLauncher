@@ -53,14 +53,18 @@ public final class CurseBlockedDialog {
         boolean g = false;
         for (CurseForge.Blocked b : files) g |= b.gone;
         final boolean gone = g; // 25.12.2026 (тікет #669)
-        final String title = SharedLocale.tr(map ? "curseforge.blocked.titleMap" : "curseforge.blocked.title");
+        // 27.12.2026: один мод (каталог, «Гра з другом»): текст про нього, а не про «ці моди зі збірки»
+        final boolean mod = files.size() == 1 && !map && !gone && files.get(0).file.classId == 6;
+        final boolean one = map || mod;
+        final String title = SharedLocale.tr(map ? "curseforge.blocked.titleMap" : mod ? "curseforge.blocked.titleMod" : "curseforge.blocked.title");
         final JDialog d = new com.gummer.launcher.look.SizedDialog(owner, title, Dialog.ModalityType.APPLICATION_MODAL);
         d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         LookTheme.Palette pal = LookTheme.palette();
         JPanel root = new JPanel(Mig.of("insets 18 20 16 20, wrap 1, gap 0 8, fill", "[grow,fill]", "[][][grow,fill][][]"));
         root.setBackground(pal.surface);
         root.add(LookUi.title(title, 16f));
-        root.add(LookUi.body(SharedLocale.tr(map ? "curseforge.blocked.hintMap" : gone ? "curseforge.blocked.hintGone" : "curseforge.blocked.hint", packTitle, files.size()), true), "w 560!, wmin 0");
+        root.add(LookUi.body(mod ? SharedLocale.tr("curseforge.blocked.hintMod", files.get(0).file.title())
+                : SharedLocale.tr(map ? "curseforge.blocked.hintMap" : gone ? "curseforge.blocked.hintGone" : "curseforge.blocked.hint", packTitle, files.size()), true), "w 560!, wmin 0");
 
         JPanel list = new JPanel(Mig.of("insets 4, wrap 2, gap 8 6, fillx", "[grow,fill][]", ""));
         list.setOpaque(false);
@@ -96,19 +100,19 @@ public final class CurseBlockedDialog {
         scroll.setOpaque(false);
         scroll.getViewport().setOpaque(false);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
-        root.add(scroll, map ? "h 60!, wmin 0" : "h 120:320:420, wmin 0");
+        root.add(scroll, one ? "h 60!, wmin 0" : "h 120:320:420, wmin 0");
 
         final JLabel counter = new JLabel();
         counter.setForeground(pal.text3);
-        if (!map) root.add(counter);
+        if (!one) root.add(counter);
 
         JButton openAll = LookUi.secondary(new JButton(SharedLocale.tr("curseforge.blocked.openAll")));
-        JButton skip = LookUi.secondary(new JButton(SharedLocale.tr(map ? "button.cancel" : "curseforge.blocked.skip")));
+        JButton skip = LookUi.secondary(new JButton(SharedLocale.tr(map ? "button.cancel" : mod ? "curseforge.blocked.skipMod" : "curseforge.blocked.skip")));
         JButton folder = LookUi.secondary(new JButton(SharedLocale.tr("curseforge.blocked.folder")));
         JPanel bottom = new JPanel(Mig.of("insets 0, gap 8", "[][]push[]", "[34!]"));
         bottom.setOpaque(false);
-        if (!map) bottom.add(openAll, "h 34!");
-        bottom.add(folder, map ? "h 34!, span 2" : "h 34!");
+        if (!one) bottom.add(openAll, "h 34!");
+        bottom.add(folder, one ? "h 34!, span 2" : "h 34!");
         bottom.add(skip, "h 34!");
         root.add(bottom, "gaptop 6");
 
@@ -184,7 +188,7 @@ public final class CurseBlockedDialog {
         timer.start();
         d.setContentPane(root);
         d.pack();
-        if (!map) d.setMinimumSize(new Dimension(600, 360));
+        if (!one) d.setMinimumSize(new Dimension(600, 360));
         LookUi.center(d, owner);
         d.setVisible(true);
     }

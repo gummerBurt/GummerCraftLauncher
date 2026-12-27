@@ -509,7 +509,7 @@ public final class CurseBrowse {
 
     private static JsonNode call(Launcher launcher, Map<String, Object> body) throws IOException, InterruptedException {
         // 12.12.2026 (тікет #359): з повтором на 429 (CurseForge.proxyPost)
-        return MAPPER.readTree(CurseForge.proxyPost(launcher, body));
+        return com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(CurseForge.proxyPost(launcher, body)));
     }
 
     private static final Map<String, Object[]> PAGES = new java.util.concurrent.ConcurrentHashMap<String, Object[]>();
@@ -756,6 +756,27 @@ public final class CurseBrowse {
         return installFile(launcher, kind, hit, game, loaders, dir, installed, missing, conflicts, new java.util.HashSet<String>(), 0, fileId);
     }
 
+    private static final Map<String, ModrinthBrowse.Hit> PACKS = new java.util.concurrent.ConcurrentHashMap<String, ModrinthBrowse.Hit>();
+
+    /** 27.12.2026: модпак за нашим id ({@code cf-<номер>}), null: в каталозі його немає або це не модпак. Мережа. */
+    public static ModrinthBrowse.Hit modpack(Launcher launcher, String id) throws IOException, InterruptedException {
+        ModrinthBrowse.Hit known = PACKS.get(id);
+        if (known != null) return known;
+        JsonNode mod;
+        try {
+            mod = call(launcher, Collections.<String, Object>singletonMap("packFiles", numericId(id))).path("mod");
+        } catch (IOException e) {
+            // 400: це не модпак; 502: сам CurseForge не дав проєкту, тобто його прибрали
+            String m = String.valueOf(e.getMessage());
+            if (m.contains("got 400") || m.contains("got 502")) return null;
+            throw e;
+        }
+        if (mod.path("id").asInt() <= 0) return null;
+        ModrinthBrowse.Hit h = hitOf(mod, ModrinthBrowse.Kind.MODPACK);
+        PACKS.put(id, h);
+        return h;
+    }
+
     /** 25.12.2026: назва, slug та іконка мода за нашим id, або null, якщо це не мод чи CurseForge не відповів. */
     public static ModrinthBrowse.Hit project(Launcher launcher, String id) throws InterruptedException {
         try {
@@ -769,6 +790,30 @@ public final class CurseBrowse {
         } catch (IOException e) {
             return null;
         }
+    }
+
+    /**
+     * 27.12.2026: проєкт за адресою сторінки ({@link com.gummer.launcher.manage.ProjectLink}). CurseForge шукає лише за номером
+     * або словами, тож без номера беремо зі знайденого той, чия адреса така сама. null: немає.
+     */
+    public static ModrinthBrowse.Hit bySlug(Launcher launcher, ModrinthBrowse.Kind kind, String slug, int id) throws IOException, InterruptedException {
+        ModrinthBrowse.Hit h = null;
+        if (id > 0) {
+            if (kind == ModrinthBrowse.Kind.MODPACK) h = modpack(launcher, ID_PREFIX + id);
+            else {
+                JsonNode mod = projectFiles(launcher, ID_PREFIX + id, null, null).path("mod");
+                if (mod.path("id").asInt() == id && mod.path("classId").asInt() == classOf(kind)) h = hitOf(mod, kind);
+            }
+            if (h != null && !slug.equalsIgnoreCase(h.slug)) h = null; // номер від іншого проєкту: віримо адресі
+        }
+        for (String q : new String[]{slug.replace('-', ' '), slug}) {
+            if (h != null) break;
+            for (ModrinthBrowse.Hit x : search(launcher, kind, q, null, null, null, Sort.BEST, 0).hits) {
+                if (h == null && slug.equalsIgnoreCase(x.slug)) h = x;
+            }
+        }
+        if (h != null) h.kind = kind;
+        return h;
     }
 
     /**

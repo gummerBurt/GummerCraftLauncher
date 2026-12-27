@@ -394,7 +394,7 @@ public final class Launcher {
         URL url = packagesUrlFrom("packageListUrlV2");
         // анонімний ID установки для статистики (com.gummer.launcher.stats.InstallId): лише в цьому запиті і лише на наш CDN
         String id = com.gummer.launcher.stats.InstallId.get(getBaseDir());
-        if (id != null && url.getHost().toLowerCase(java.util.Locale.ROOT).endsWith("gummercraft.fun")) {
+        if (id != null && ("." + url.getHost().toLowerCase(java.util.Locale.ROOT)).endsWith(".gummercraft.fun")) {
             url = HttpRequest.url(url.toString() + (url.getQuery() != null ? "&" : "?") + "i=" + id);
         }
         return url;

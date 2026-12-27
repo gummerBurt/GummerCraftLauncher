@@ -212,6 +212,16 @@ public final class InstanceMods {
         return out;
     }
 
+    /** 27.12.2026: увімкнені моди теки з розміром з того самого переліку (без окремого звертання до диска на кожен файл). */
+    public static List<File> enabledFiles(File mods) {
+        List<File> out = new ArrayList<File>();
+        File[] files = listSnapped(mods);
+        if (files != null) for (File f : files) {
+            if (isModFile(f) && !f.getName().toLowerCase(Locale.ROOT).endsWith(DISABLED)) out.add(f);
+        }
+        return out;
+    }
+
     /** Моди в теці mods (без підтек: туди Forge кладе бібліотеки за версією гри), за назвою. */
     public static List<Mod> list(Instance instance) {
         List<Mod> out = new ArrayList<Mod>();

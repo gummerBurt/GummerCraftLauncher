@@ -244,7 +244,7 @@ public final class Lobby {
     public static World create(Instance in) throws IOException {
         String[] ld = com.gummer.launcher.manage.ModrinthBrowse.loadersOf(com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD, in);
         String key = BuildId.ensure(in.getDir()), mc = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(in);
-        return new World(Friends.ask("lobby_new", "title", in.getTitle(), "key", key, "mc", mc == null ? "" : mc,
+        return new World(Friends.ask("lobby_new", "title", plainTitle(in.getTitle()), "key", key, "mc", mc == null ? "" : mc,
                 "loader", ld == null || ld.length == 0 ? "" : ld[0], "pack_id", key).path("world"));
     }
 
@@ -355,15 +355,19 @@ public final class Lobby {
             told = "";
             return;
         }
-        if (in == null || !s.lobby.open.isEmpty() || w.address.equals(told) && System.currentTimeMillis() - toldAt < 30_000) return;
+        if (in == null || !s.lobby.open.isEmpty() || w.address.equals(told) && System.currentTimeMillis() - toldAt < (refused ? REFUSED_MS : 30_000)) return;
         told = w.address;
         toldAt = System.currentTimeMillis();
+        refused = false;
         String share = FOR_ALL.get(in.getName());
         try {
             open(in, w, share);
         } catch (ServerAccount.AccountException e) {
             log.info("Lobby: the world page was not opened: " + e.code);
-            if (share == null) return;
+            if (share == null) {
+                refused = true;
+                return;
+            }
             FOR_ALL.remove(in.getName());
             java.util.function.Consumer<String> f = failed;
             if (f != null) f.accept(e.code);
@@ -377,10 +381,19 @@ public final class Lobby {
         }
     }
 
+    /** 27.12.2026: сервер не прийняв сторінку світу: той самий запит раз на 45 с нічого не змінить. */
+    private static final long REFUSED_MS = 10 * 60_000L;
+    private static volatile boolean refused;
+
+    /** Назву збірки перевіряє той самий фільтр, що і чат: «MyPack.net» для нього посилання. Крапка зникає лише на сторінці світу. */
+    static String plainTitle(String title) {
+        return title == null ? "" : title.replaceAll("(?i)[a-z][a-z0-9+.-]*://|\\bwww[.]", "").replaceAll("[.](?=\\p{L})", " ");
+    }
+
     private static void open(Instance in, Friends.World w, String share) throws IOException {
         String[] ld = com.gummer.launcher.manage.ModrinthBrowse.loadersOf(com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD, in);
         String key = BuildId.ensure(in.getDir());
-        Friends.act("lobby_open", "world", w.address, "title", in.getTitle(), "key", key == null || key.isEmpty() ? in.getName() : key,
+        Friends.act("lobby_open", "world", w.address, "title", plainTitle(in.getTitle()), "key", key == null || key.isEmpty() ? in.getName() : key,
                 "mc", w.mc, "loader", ld == null || ld.length == 0 ? "" : ld[0], "pack_id", key == null ? "" : key,
                 "mode", share == null ? "friends" : "all", "share", share == null ? "" : share);
     }

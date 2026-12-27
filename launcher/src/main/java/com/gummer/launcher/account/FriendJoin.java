@@ -17,14 +17,15 @@ import java.util.concurrent.ConcurrentHashMap;
  * <li>Яка збірка в мене відповідає збірці друга: після встановлення з запрошення запам'ятовується
  *     «нік друга + назва збірки» і id запрошення → ім'я моєї збірки ({@code launcher-ui.json}, ключ {@value #KEY}).</li>
  * <li>Разова адреса для автовходу: кнопка кладе її сюди, {@code Runner.addQuickJoin} забирає при запуску цієї збірки
- *     ({@code --quickPlayMultiplayer} з 1.20, {@code --server}/{@code --port} до 1.20).</li>
+ *     ({@code --quickPlayMultiplayer} з 1.20, {@code --server}/{@code --port} до 1.20). Світ друга з цієї самої мережі він
+ *     шукає сам ({@link com.gummer.launcher.lan.NearWorld}).</li>
  * </ul>
  */
 public final class FriendJoin {
 
     static final String KEY = "friendPacks";
     private static final ObjectMapper MAPPER = Json.newMapper();
-    private static final Map<String, String> PENDING = new ConcurrentHashMap<String, String>();
+    private static final Map<String, Target> PENDING = new ConcurrentHashMap<String, Target>();
 
     private FriendJoin() {
     }
@@ -32,7 +33,29 @@ public final class FriendJoin {
     // ------------------------------------------------------------------ разова адреса
 
     public static void joinOnNextLaunch(String instanceName, String address) {
-        PENDING.put(instanceName, address);
+        PENDING.put(instanceName, new Target(address, null, false));
+    }
+
+    /** 27.12.2026: адреси в інтернеті у світу друга немає, але друг у моїй мережі: знайти світ за ніком. */
+    public static void joinNearOnNextLaunch(String instanceName, String nick) {
+        PENDING.put(instanceName, new Target(null, nick, false));
+    }
+
+    /** 27.12.2026: світ друга ще не відкрито, гра стартує заздалегідь ({@link com.gummer.launcher.lan.EarlyJoin}). */
+    public static void waitOnNextLaunch(String instanceName, String nick) {
+        PENDING.put(instanceName, new Target(null, nick, true));
+    }
+
+    /** Куди заходить запуск: {@code address} або, якщо вона null, світ гравця {@code nick} у цій самій мережі. */
+    public static final class Target {
+        public final String address, nick;
+        public final boolean early;
+
+        Target(String address, String nick, boolean early) {
+            this.early = early;
+            this.address = address;
+            this.nick = nick;
+        }
     }
 
     /** 26.12.2026: цей запуск уже веде на сервер або до друга, помічник гри з другом тут зайвий. */
@@ -40,8 +63,8 @@ public final class FriendJoin {
         return instance != null && PENDING.containsKey(instance.getName());
     }
 
-    /** Адреса друга для цього запуску (одноразово) або null. */
-    public static String take(Instance instance) {
+    /** Куди заходить цей запуск (одноразово) або null. */
+    public static Target take(Instance instance) {
         return instance == null ? null : PENDING.remove(instance.getName());
     }
 
@@ -80,6 +103,23 @@ public final class FriendJoin {
         ObjectNode m = map();
         m.put("i:" + inviteId, instanceName);
         LauncherPrefs.set(KEY, m.toString());
+    }
+
+    /**
+     * 27.12.2026: збірка друга з цим {@code pack_id} підходить моїй {@code instance} (щойно встановлена з неї або звірена за
+     * модами, {@link com.gummer.launcher.manage.SamePack}). Діє, доки в мене ті самі моди.
+     */
+    public static synchronized void rememberSame(String packId, Instance instance) {
+        if (instance == null || BuildId.parse(packId) == null) return;
+        ObjectNode m = map();
+        m.put(packId, instance.getName() + "|" + BuildId.fingerprint(instance));
+        LauncherPrefs.set(KEY, m.toString());
+    }
+
+    /** {ім'я моєї збірки, відбиток її модів} або null. */
+    static String[] sameAs(String packId) {
+        String[] v = map().path(packId).asText("").split("[|]");
+        return v.length == 2 ? v : null;
     }
 
     /** Ім'я моєї збірки для запрошення чи для «нік + збірка», або null, якщо ще не ставилась (чи її видалили). */

@@ -272,7 +272,15 @@ public final class LoaderVersion {
         if ("forge".equals(loader) && "1.18.2".equals(game) && "e4mc".equalsIgnoreCase(mi.id) && mi.version != null
                 && ModVersionFix.compare(mi.version, "6.0.6") >= 0
                 && (need == null || ModVersionFix.compare(need, UMLB_1182) < 0)) return UMLB_1182;
+        // 27.12.2026 (тікет #711, Forge 43.4.0): мод хоче FMLJavaModLoadingContext у конструкторі і про версію Forge мовчить
+        String ctx = "forge".equals(loader) && info.contextCtor ? ContextCtor.since(game) : null;
+        if (ctx != null && (need == null || ModVersionFix.compare(need, ctx) < 0)) return ctx;
         return need;
+    }
+
+    /** Версія Forge, якої бракує моду з цього вильоту (тікет #711, {@link ContextCtor}), або null. */
+    public static String contextNeed(String crash) {
+        return ContextCtor.neededIn(crash);
     }
 
     /** Перший Forge 1.19.2 з {@code BakedQuad.hasAmbientOcclusion()} (список змін Forge, #9019). */

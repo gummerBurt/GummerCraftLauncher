@@ -188,6 +188,15 @@ public final class FriendTransfer {
     static void download(String action, String inviteId, long size, String sha, File target, LongConsumer progress) throws IOException, InterruptedException {
         Login l = ServerAccount.saved();
         if (l == null) throw new AccountException("token_invalid", 0, null);
+        fetch(action, l.token, inviteId, size, sha, target, progress);
+    }
+
+    /** 27.12.2026: файл за посиланням «Гра з другом», без входу ({@link PlayLink}). */
+    static void downloadOpen(String action, String id, long size, String sha, File target, LongConsumer progress) throws IOException, InterruptedException {
+        fetch(action, null, id, size, sha, target, progress);
+    }
+
+    private static void fetch(String action, String token, String inviteId, long size, String sha, File target, LongConsumer progress) throws IOException, InterruptedException {
         TrustedTls.install();
         HttpURLConnection c;
         try {
@@ -198,7 +207,7 @@ public final class FriendTransfer {
             c.setDoOutput(true);
             c.setRequestProperty("User-Agent", LauncherUa.USER_AGENT);
             c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
-            byte[] body = ("token=" + URLEncoder.encode(l.token, "UTF-8") + "&id=" + URLEncoder.encode(inviteId, "UTF-8"))
+            byte[] body = ((token == null ? "" : "token=" + URLEncoder.encode(token, "UTF-8") + "&") + "id=" + URLEncoder.encode(inviteId, "UTF-8"))
                     .getBytes(StandardCharsets.UTF_8);
             try (OutputStream os = c.getOutputStream()) {
                 os.write(body);

@@ -162,6 +162,8 @@ public final class ModrinthBrowse {
     /** Один результат пошуку. */
     public static final class Hit {
         public String id, slug, title, author, description, iconUrl;
+        /** 27.12.2026: що це за проєкт, лише коли його знайдено за адресою ({@link ProjectLink}). */
+        public Kind kind;
         /** 17.11.2026 ~23:15: головна картинка галереї проєкту (featured_gallery, інакше перша), або null: фон збірки модпака. */
         public String galleryUrl;
         /** 1.40.0: сторінка проєкту на сайті (CurseForge), або null: тоді адреса Modrinth за slug. */
@@ -670,11 +672,7 @@ public final class ModrinthBrowse {
         List<JsonNode[]> releases = new ArrayList<JsonNode[]>(), others = new ArrayList<JsonNode[]>();
         JsonNode[] pinned = null;
         for (JsonNode v : versions) {
-            JsonNode primary = null;
-            for (JsonNode f : v.path("files")) {
-                if (f.path("primary").asBoolean(false)) primary = f;
-            }
-            if (primary == null && v.path("files").size() > 0) primary = v.path("files").get(0);
+            JsonNode primary = SourcesJar.mainFile(v); // 27.12.2026 (тікет #717): не «-sources.jar»
             if (primary == null) continue;
             // 16.12.2026 (тікети #455, #456): проект кількох видів (guns_plus_plus, gamingbarns-guns: мод .jar і ресурспак
             // .zip) у вкладці ресурспаків чи шейдерів давав версію мода, і встановлення падало «Unexpected file name:
@@ -1112,6 +1110,7 @@ public final class ModrinthBrowse {
             for (JsonNode f : v.path("files")) {
                 if (f.path("primary").asBoolean(false) || primary == null && f.path("filename").asText("").endsWith(".jar")) primary = f;
             }
+            if (primary != null && SourcesJar.auxiliary(primary.path("filename").asText(""))) primary = SourcesJar.mainFile(v);
             if (primary == null || !primary.path("filename").asText("").toLowerCase(Locale.ROOT).endsWith(".jar")) continue;
             PackVersion pv = new PackVersion();
             pv.id = v.path("id").asText(null);
@@ -1446,6 +1445,33 @@ public final class ModrinthBrowse {
 
     private static final Map<String, String> ICON_OF = new java.util.concurrent.ConcurrentHashMap<String, String>();
 
+    /** 27.12.2026: модпак за номером проєкту, null: немає або це не модпак. Мережа. */
+    static Hit modpack(String projectId) throws IOException, InterruptedException {
+        Hit h = project(projectId);
+        return h == null || h.kind != Kind.MODPACK ? null : h;
+    }
+
+    /** 27.12.2026: мод, шейдер, ресурспак чи модпак за номером або словом з адреси, null: немає. Мережа. */
+    static Hit project(String idOrSlug) throws IOException, InterruptedException {
+        JsonNode p;
+        try {
+            p = getJson(API + "project/" + enc(idOrSlug));
+        } catch (IOException e) {
+            if (String.valueOf(e.getMessage()).contains("got 404")) return null;
+            throw e;
+        }
+        Hit h = new Hit();
+        for (Kind k : Kind.values()) if (k != Kind.WORLD && k.projectType.equals(p.path("project_type").asText(""))) h.kind = k;
+        if (h.kind == null) return null;
+        h.id = p.path("id").asText(idOrSlug);
+        h.slug = p.path("slug").asText(null);
+        h.title = p.path("title").asText(idOrSlug);
+        h.description = p.path("description").asText("");
+        h.iconUrl = p.hasNonNull("icon_url") ? p.path("icon_url").asText() : null;
+        h.downloads = p.path("downloads").asLong(0);
+        return h;
+    }
+
     /** 22.12.2026: іконка проєкту за його номером («Недавні збірки» інших гравців); ходить у мережу, не для EDT. */
     public static BufferedImage projectIcon(String projectId) throws IOException, InterruptedException {
         if (projectId == null || !projectId.matches("[A-Za-z0-9]{6,12}")) return null;
@@ -1626,7 +1652,7 @@ public final class ModrinthBrowse {
         for (int wait = 2000; ; wait *= 3) {
             try {
                 String body = HttpRequest.get(new URL(url)).execute().expectResponseCode(200).returnContent().asString("UTF-8");
-                return MAPPER.readTree(body);
+                return com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(body));
             } catch (IOException e) {
                 if (wait > 20_000 || !busy(e) || javax.swing.SwingUtilities.isEventDispatchThread()) throw e;
                 log.info("Modrinth is busy, retrying in " + wait + " ms: " + e.getMessage());

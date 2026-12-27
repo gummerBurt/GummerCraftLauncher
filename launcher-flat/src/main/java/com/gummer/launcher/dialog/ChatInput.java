@@ -54,6 +54,7 @@ final class ChatInput extends JPanel {
             }
         };
         area.getAccessibleContext().setAccessibleName(placeholder);
+        com.gummer.launcher.look.SearchFocus.box(this, area); // 27.12.2026: клац по рамці чи поряд з нею теж у поле
         area.setLineWrap(true);
         area.setWrapStyleWord(true);
         area.setOpaque(false);

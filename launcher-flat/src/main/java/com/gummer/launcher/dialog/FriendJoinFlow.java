@@ -151,7 +151,7 @@ final class FriendJoinFlow {
 
     /** «Попроситись у гру»: запит другу; відповідь прийде сповіщенням ({@link FriendNotices}). */
     static void ask(JButton button, Friend f) {
-        boolean have = FriendNotices.mine(f.nick, f.playing.title) != null;
+        boolean have = FriendNotices.mine(f, f.playing.title) != null;
         button.setEnabled(false);
         Thread t = new Thread(() -> {
             String err = null, id = "";

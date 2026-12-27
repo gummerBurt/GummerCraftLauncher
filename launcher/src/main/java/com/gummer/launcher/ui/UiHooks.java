@@ -90,6 +90,12 @@ public final class UiHooks {
     public static volatile LaunchHelper launchHelper;
 
     /**
+     * 27.12.2026: «Відкрити світ для друзів?» після звичайної «Грати» у збірці, налаштованій для гри з другом, модальне.
+     * true: запускати далі (з друзями чи без), false: вікно закрито хрестиком, запуск скасовано.
+     */
+    public static volatile LaunchHelper askFriends;
+
+    /**
      * 26.12.2026: у збірки сервера ГК хоста є новіша версія. Модальне вікно з потоку інтерфейсу. true: запускати гру далі, false:
      * вікно закрито або збірка оновлюється, і гра запуститься після цього.
      */
@@ -129,6 +135,16 @@ public final class UiHooks {
 
     /** 28.11.2026: перечитати список збірок і вибрати збірку на ім'я (після опитувальника ванілі з модами). */
     public static volatile java.util.function.Consumer<String> showInstance;
+
+    /**
+     * 27.12.2026: показати модпак, мод, шейдер, ресурспак чи мапу в «Додати +» (Modrinth чи CurseForge). false: такої сторінки в
+     * цьому вікні немає.
+     */
+    public interface OpenProject {
+        boolean open(com.gummer.launcher.manage.ModrinthBrowse.Hit hit, com.gummer.launcher.manage.ModrinthBrowse.Kind kind, boolean curse);
+    }
+
+    public static volatile OpenProject openProject;
 
     /** 29.11.2026: запустити збірку як кнопкою «Грати» (вибір акаунта, встановлення): «Приєднатись до друга». */
     public static volatile java.util.function.Consumer<com.skcraft.launcher.Instance> launchInstance;

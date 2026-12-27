@@ -185,7 +185,7 @@ public final class MrpackPacks implements ProgressObservable {
                 JsonNode n = null;
                 if (mtime != 0) {
                     try {
-                        n = MAPPER.readTree(f);
+                        n = com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(f));
                     } catch (IOException e) {
                         n = null;
                     }
@@ -300,7 +300,7 @@ public final class MrpackPacks implements ProgressObservable {
             if (ie == null) return importLoose(launcher, zip, mrpack);
             JsonNode index;
             try (InputStream in = zip.getInputStream(ie)) {
-                index = MAPPER.readTree(in);
+                index = com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(in));
             }
             if (!"minecraft".equals(index.path("game").asText())) throw new IOException("Not a Minecraft modpack");
             JsonNode deps = index.path("dependencies");
@@ -360,6 +360,9 @@ public final class MrpackPacks implements ProgressObservable {
                 final com.gummer.launcher.curseforge.CurseBrowse.SiteLater later = new com.gummer.launcher.curseforge.CurseBrowse.SiteLater();
                 final java.util.Map<String, JsonNode> waiting = new java.util.concurrent.ConcurrentHashMap<String, JsonNode>();
                 final java.util.Set<String> broken = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
+                // 27.12.2026: той самий файл з іншої збірки гравця не качається вдруге
+                final com.gummer.launcher.manage.SamePack.OnDisk disk = new com.gummer.launcher.manage.SamePack.OnDisk(launcher.getInstancesDir());
+                final java.util.concurrent.atomic.AtomicInteger copied = new java.util.concurrent.atomic.AtomicInteger();
                 java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(16, // 24.11.2026: 6 -> 16, як HttpDownloader
                          r -> {
                     Thread t = new Thread(r, "mrpack-download");
@@ -372,11 +375,12 @@ public final class MrpackPacks implements ProgressObservable {
                         jobs.add(pool.submit(() -> {
                             String path = f.path("path").asText("");
                             File target = safe(content, path);
-                            byte[] data = null;
+                            byte[] data = disk.get(f.path("fileSize").asLong(0), f.path("hashes").path("sha1").asText(null));
+                            if (data != null) copied.incrementAndGet();
                             IOException last = null;
                             inFlight.add(path);
                             try {
-                            for (JsonNode u : f.path("downloads")) {
+                            if (data == null) for (JsonNode u : f.path("downloads")) {
                                 URL url = new URL(u.asText());
                                 if (!"https".equals(url.getProtocol()) || !HOSTS.contains(url.getHost().toLowerCase(Locale.ROOT))) {
                                     last = new IOException("Download host not allowed by the .mrpack format: " + url.getHost());
@@ -450,6 +454,7 @@ public final class MrpackPacks implements ProgressObservable {
                     pool.shutdownNow();
                     filesPhase = false;
                 }
+                if (copied.get() > 0) log.info(copied.get() + " of " + total + " files taken from the builds already on this PC");
                 if (!waiting.isEmpty()) {
                     java.util.Map<String, File> got = later.resolve(content, title);
                     for (java.util.Map.Entry<String, JsonNode> w : waiting.entrySet()) {
@@ -652,7 +657,7 @@ public final class MrpackPacks implements ProgressObservable {
     private String importCurseForge(Launcher launcher, ZipFile zip, File source, String projectId) throws Exception {
         JsonNode m;
         try (InputStream in = zip.getInputStream(zip.getEntry("manifest.json"))) {
-            m = MAPPER.readTree(in);
+            m = com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(in));
         }
         if (!"minecraftModpack".equals(m.path("manifestType").asText("minecraftModpack"))) {
             throw new IOException("Not a CurseForge Minecraft modpack");
@@ -805,6 +810,7 @@ public final class MrpackPacks implements ProgressObservable {
             filesDone.set(0);
             bytesDone.set(0);
             filesPhase = true;
+            final com.gummer.launcher.manage.SamePack.OnDisk disk = new com.gummer.launcher.manage.SamePack.OnDisk(launcher.getInstancesDir()); // 27.12.2026
             java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(16, // 24.11.2026: 6 -> 16, як HttpDownloader
                      r -> {
                 Thread t = new Thread(r, "curseforge-download");
@@ -817,10 +823,10 @@ public final class MrpackPacks implements ProgressObservable {
                     jobs.add(pool.submit(() -> {
                         String path = i.folder() + "/" + i.fileName;
                         File target = safe(content, path);
-                        byte[] data;
+                        byte[] data = disk.get(i.length, i.sha1);
                         inFlight.add(path);
                         try {
-                            data = fetch(com.gummer.launcher.curseforge.CurseForge.fileUrl(i.downloadUrl), active); // 24.11.2026: з повторами
+                            if (data == null) data = fetch(com.gummer.launcher.curseforge.CurseForge.fileUrl(i.downloadUrl), active); // 24.11.2026: з повторами
                         } catch (IOException e) {
                             if (!com.gummer.launcher.curseforge.CurseForge.gone(e)) throw e;
                             log.warning("CurseForge no longer has " + path + ": " + e.getMessage());

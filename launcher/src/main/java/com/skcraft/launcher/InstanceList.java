@@ -245,6 +245,7 @@ public class InstanceList {
                         instance.setTitle(com.gummer.launcher.modrinth.MrpackPacks.titleOf(instance));
                         instance.setPriority(-10);
                     }
+                    com.gummer.launcher.util.PlaySession.recover(instance); // 27.12.2026: сеанс, який минулий лаунчер не дорахував
                     local.add(instance);
 
                     log.info(instance.getName() + " local instance found at " + dir.getAbsolutePath());

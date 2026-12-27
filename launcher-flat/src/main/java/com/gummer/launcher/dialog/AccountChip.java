@@ -145,11 +145,14 @@ final class AccountChip extends JPanel {
     public void addNotify() {
         super.addNotify();
         com.gummer.launcher.account.AccountCache.addListener(cacheListener);
+        ServerAccount.addAccountListener(cacheListener); // 27.12.2026: плашок кілька, тож кожна сама бачить вхід, вихід і зміну
+        refresh();
     }
 
     @Override
     public void removeNotify() {
         com.gummer.launcher.account.AccountCache.removeListener(cacheListener);
+        ServerAccount.removeAccountListener(cacheListener);
         super.removeNotify();
     }
 

@@ -429,14 +429,8 @@ public final class ModSources {
     /** Чи є версії, і в кожній головний файл відомий вильотом на цій грі ({@link ModSets#knownBad}). */
     static boolean allBad(JsonNode versions, String game) {
         for (JsonNode v : versions) {
-            JsonNode main = v.path("files").path(0);
-            for (JsonNode f : v.path("files")) {
-                if (f.path("primary").asBoolean(false)) {
-                    main = f;
-                    break;
-                }
-            }
-            if (!ModSets.knownBad(main.path("filename").asText(""), game)) return false;
+            JsonNode main = SourcesJar.mainFile(v);
+            if (main == null || !ModSets.knownBad(main.path("filename").asText(""), game)) return false;
         }
         return versions.size() > 0;
     }

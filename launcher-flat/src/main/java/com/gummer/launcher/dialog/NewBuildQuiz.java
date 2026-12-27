@@ -212,7 +212,7 @@ final class NewBuildQuiz {
             java.io.File dir = instance.getDir();
             if (dir == null || !dir.isDirectory() || !dir.getParentFile().equals(instancesDir)) return;
             java.util.Set<String> meta = new java.util.HashSet<String>(java.util.Arrays.asList(
-                    "instance.json", "copy-files.json", "minecraft", "fabric-loader.txt", "updates-check.json"));
+                    "instance.json", "instance.json.bak", "copy-files.json", "minecraft", "fabric-loader.txt", "updates-check.json"));
             java.io.File[] top = dir.listFiles();
             if (top == null) return;
             for (java.io.File f : top) if (!meta.contains(f.getName())) return;

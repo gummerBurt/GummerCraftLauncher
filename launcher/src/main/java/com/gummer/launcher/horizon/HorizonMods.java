@@ -424,7 +424,7 @@ public final class HorizonMods {
             File[] old = dir.listFiles((d, n) -> n.startsWith("index-") && n.endsWith(".json") && !n.equals(index.getName()));
             if (old != null) for (File f : old) if (!f.delete()) log.info("Horizon registry: could not remove " + f);
         }
-        Catalog c = parse(MAPPER.readTree(bytes));
+        Catalog c = parse(com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(bytes)));
         c.issuedAt = record.path("issued_at").asText(null);
         c.offline = offline;
         last = c;

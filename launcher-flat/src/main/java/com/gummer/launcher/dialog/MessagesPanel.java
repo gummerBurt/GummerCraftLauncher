@@ -88,7 +88,7 @@ final class MessagesPanel extends JPanel {
      * 20.12.2026 (гаммер: «повідомлення писалось не в один довгий рядок, а як в телеграмі»): те саме поле, що в загальному
      * чаті, росте до п'яти рядків; Enter надсилає, Shift+Enter новий рядок. Емодзі і «Поділитись збіркою» в самому полі.
      */
-    private final ChatInput box = new ChatInput(tr("friends.msg.hint"), MAX_LEN, this::doSend, Stickers.button(this::sendText), BuildShare.button(this::sendText)).images();
+    private final ChatInput box = new ChatInput(tr("friends.msg.hint"), MAX_LEN, this::doSend, Stickers.button(this::sendText), BuildShare.button(this::sendText, () -> this.current)).images();
     private final JTextArea input = box.area;
     private final JButton send = new DockUi.Round(new FunIcon(FunIcon.Kind.SEND, 18), 38, LookTheme.palette().accent, tr("friends.msg.send"), null, this::doSend); // як у чаті та «Обговоренні»
     private final JLabel counter = new JLabel(" ");
@@ -105,6 +105,20 @@ final class MessagesPanel extends JPanel {
     private final Runnable cacheListener = () -> SwingUtilities.invokeLater(this::fromCache);
     /** Повідомлення відкритої розмови (для кешу). */
     private final List<JsonNode> shown = new ArrayList<JsonNode>();
+    /**
+     * 27.12.2026: старіші за {@link #shown}, уже в пам'яті, але бульбашок ще немає. Розмова зі 100 повідомлень будувалась уся
+     * одразу і тримала вікно 40-60 мс на кожному відкритті (перше 135). Тепер стільки, скільки видно, решта на підході до верху.
+     */
+    private List<JsonNode> rest = new ArrayList<JsonNode>();
+    /** Скільки з них додається за раз. */
+    private static final int STEP = 8;
+
+    /** Уся завантажена розмова, для пам'яті лаунчера. */
+    private List<JsonNode> loadedAll() {
+        List<JsonNode> all = new ArrayList<JsonNode>(rest);
+        all.addAll(shown);
+        return all;
+    }
     /** Що зараз у списку друзів: однаковий стан не перебудовує список. */
     private String friendsKey;
 
@@ -246,7 +260,7 @@ final class MessagesPanel extends JPanel {
             if (below > 0 && smart.atBottom()) below = 0;
             translateSeen();
             // 21.12.2026 (гаммер: «"доскролити" до початку можливо?»): біля верху довантажити старші
-            if (e.getValue() < UIScale.scale(60) && !e.getValueIsAdjusting() && more && !loadingOlder && !shown.isEmpty()) SwingUtilities.invokeLater(this::loadOlder);
+            if (e.getValue() < (rest.isEmpty() ? UIScale.scale(60) : threadScroll.getHeight()) && !e.getValueIsAdjusting() && (more || !rest.isEmpty()) && !loadingOlder && !shown.isEmpty()) SwingUtilities.invokeLater(this::loadOlder);
         });
         gate = new DotsGate(smart);
         gate.opened = () -> layoutNow(true);
@@ -412,6 +426,7 @@ final class MessagesPanel extends JPanel {
         below = 0;
         readTo = 0;
         shown.clear();
+        rest = new ArrayList<JsonNode>();
         clearThread();
         error.setText(" ");
         input.setText(ChatPics.draft("dm." + nick)); // 21.12.2026: чернетка живе і після закриття лаунчера
@@ -427,13 +442,20 @@ final class MessagesPanel extends JPanel {
         gate.hold(() -> !unread);
         if (cached != null) {
             if (cached.isEmpty()) thread.add(nothingYet(nick), "growx, wmin 0");
-            append(cached);
+            append(lastOf(cached));
         }
         relayout(true);
         gate.settle();
         load(cached == null);
         input.requestFocusInWindow();
         if (dock) SwingUtilities.invokeLater(input::requestFocusInWindow); // розмова щойно стала видимою замість списку
+    }
+
+    /** Останні повідомлення на два екрани (найнижча бульбашка з часом близько 45 px); старші чекають у {@link #rest}. */
+    private List<JsonNode> lastOf(List<JsonNode> all) {
+        int from = Math.max(0, all.size() - Math.max(16, 2 * threadScroll.getHeight() / UIScale.scale(45)));
+        rest = new ArrayList<JsonNode>(all.subList(0, from));
+        return all.subList(from, all.size());
     }
 
     /** Нове з кешу (фон прочитав розмову наперед) у відкриту розмову. */
@@ -932,7 +954,7 @@ final class MessagesPanel extends JPanel {
             }));
             return;
         }
-        if (!more || loadingOlder || shown.isEmpty() || shown.get(0).path("id").asLong() <= id) return;
+        if (!more && rest.isEmpty() || loadingOlder || shown.isEmpty() || shown.get(0).path("id").asLong() <= id) return;
         foundList.removeAll();
         foundList.add(new DockUi.Dots(tr("community.loading")));
         fitFound(UIScale.scale(48));
@@ -970,7 +992,7 @@ final class MessagesPanel extends JPanel {
             if (first && list.size() == 0 && lastId == 0) {
                 clearThread();
                 thread.add(nothingYet(nick), "growx, wmin 0");
-                AccountCache.putThread(nick, shown);
+                AccountCache.putThread(nick, loadedAll());
                 relayout(false);
                 gate.settle();
                 return;
@@ -979,9 +1001,11 @@ final class MessagesPanel extends JPanel {
             for (JsonNode m : list) got.add(m);
             boolean low = first || smart.atBottom(), own = false;
             for (JsonNode m : got) own |= m.path("mine").asBoolean();
-            boolean hadUnread = append(got);
+            boolean hadUnread = false;
+            for (JsonNode m : got) hadUnread |= !m.path("mine").asBoolean();
+            append(lastId == 0 ? lastOf(got) : got);
             if (!low && !own) below += got.size();
-            AccountCache.putThread(nick, shown);
+            AccountCache.putThread(nick, loadedAll());
             if (got.isEmpty()) return;
             relayout(low || own); // читає старе: нове не збиває з місця, лише число на кнопці вниз
             gate.settle();
@@ -1001,7 +1025,21 @@ final class MessagesPanel extends JPanel {
     }
 
     private void loadOlder(final Runnable then) {
-        if (current == null || shown.isEmpty() || loadingOlder || !more) return;
+        if (current == null || shown.isEmpty() || loadingOlder) return;
+        if (!rest.isEmpty()) {
+            // стільки, щоб над видимим знову був запас на екран; для переходу до знайденого одразу все
+            int from = then != null ? 0 : Math.max(0, rest.size() - STEP);
+            List<JsonNode> all = new ArrayList<JsonNode>(rest.subList(from, rest.size()));
+            rest = new ArrayList<JsonNode>(rest.subList(0, from));
+            JScrollBar v = threadScroll.getVerticalScrollBar();
+            int fromEnd = v.getMaximum() - v.getValue();
+            prepend(all);
+            relayout(false);
+            if (then != null) then.run();
+            else v.setValue(Math.max(0, v.getMaximum() - fromEnd));
+            return;
+        }
+        if (!more) return;
         loadingOlder = true;
         final String nick = current;
         final int my = session;
@@ -1016,7 +1054,7 @@ final class MessagesPanel extends JPanel {
             final JScrollBar v = threadScroll.getVerticalScrollBar();
             final int fromEnd = v.getMaximum() - v.getValue();
             prepend(all);
-            AccountCache.putThread(nick, shown);
+            AccountCache.putThread(nick, loadedAll());
             relayout(false);
             if (then != null) {
                 then.run();

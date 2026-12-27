@@ -22,14 +22,21 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 
@@ -43,7 +50,8 @@ import java.util.logging.Level;
  * Друзі, заявки і запрошення вже тримає {@link Friends} (раз на 45 с).</p>
  *
  * <p>Профіль і скіни ще й на диску ({@code <лаунчер>/account-cache/}), тож перше відкриття після перезапуску теж
- * миттєве; при виході з акаунта і зміні гравця тека стирається. Повідомлення лише в пам'яті, на диск не пишуться.
+ * миттєве; при виході з акаунта і зміні гравця тека стирається. 27.12.2026: акаунт, з якого перейшли на інший
+ * («Змінити акаунт»), до закриття лаунчера тримається в пам'яті ({@link #swap}), тож назад він відкривається одразу. Повідомлення лише в пам'яті, на диск не пишуться.
  * Розмови наперед читаються з {@code peek=1}: сервер не позначає їх прочитаними, поки гравець сам не відкриє розмову.</p>
  *
  * <p>Слухачі ({@link #addListener}) викликаються у фоновому потоці: інтерфейс сам переходить у свій потік.</p>
@@ -84,7 +92,30 @@ public final class AccountCache {
     private static final Map<String, Integer> threadUnread = new ConcurrentHashMap<String, Integer>();
     private static final AtomicBoolean refreshQueued = new AtomicBoolean();
 
+    /** Дані акаунта, з якого перейшли на інший: лише в пам'яті. */
+    private static final class Kept {
+        JsonNode profile;
+        byte[] ownPng;
+        BufferedImage own;
+        final Map<Target, Skin> skins = new HashMap<Target, Skin>();
+        final Map<String, List<JsonNode>> threads = new HashMap<String, List<JsonNode>>();
+        final Map<String, Integer> unread = new HashMap<String, Integer>();
+    }
+
+    /** Під цим замком міняються власник і його дані: відповідь для попереднього акаунта не потрапить до нового. */
+    private static final Object LOCK = new Object();
+    private static final Map<String, Kept> kept = new HashMap<String, Kept>();
+
     private static ExecutorService exec;
+    /**
+     * 27.12.2026 (гаммер: «вікно аккаунта прям тупить дуже сильно»): листування наперед читається окремо. Воно стояло в
+     * одній черзі з кабінетом, і після «Змінити акаунт» кабінет чекав, доки прочитаються 12 розмов (до 3 с).
+     */
+    private static ExecutorService mail;
+    /** Кабінет і скіни двох серверів одночасно, а не один за одним. */
+    private static ExecutorService parts;
+    /** Запити, на які зараз чекає {@link #refreshWork}: перейшли на інший акаунт, чекати їх більше немає сенсу. */
+    private static volatile List<Future<Boolean>> running = Collections.emptyList();
     private static ServerAccount api;
     private static File dir;
     private static volatile String owner;
@@ -101,18 +132,23 @@ public final class AccountCache {
         if (exec != null) return;
         api = new ServerAccount(launcherProperties);
         dir = new File(baseDir, "account-cache");
-        exec = Executors.newSingleThreadExecutor(r -> {
-            Thread t = new Thread(r, "GummerCraft account cache");
+        exec = threads(1, "GummerCraft account cache");
+        mail = threads(1, "GummerCraft account mail");
+        parts = threads(6, "GummerCraft account part");
+        exec.execute(AccountCache::loadDisk);
+        refresh();
+        Friends.addListener(() -> mail.execute(AccountCache::prefetchThreads));
+    }
+
+    private static ExecutorService threads(int n, String name) {
+        ThreadPoolExecutor p = new ThreadPoolExecutor(n, n, 20, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>(), r -> {
+            Thread t = new Thread(r, name);
             t.setDaemon(true);
             t.setPriority(Thread.NORM_PRIORITY - 1);
             return t;
         });
-        exec.execute(AccountCache::loadDisk);
-        refresh();
-        Friends.addListener(() -> {
-            ExecutorService e = exec;
-            if (e != null) e.execute(AccountCache::prefetchThreads);
-        });
+        p.allowCoreThreadTimeOut(true);
+        return p;
     }
 
     // ------------------------------------------------------------------ читання (будь-який потік, без мережі і диска)
@@ -175,9 +211,11 @@ public final class AccountCache {
         e.execute(() -> {
             BufferedImage img = decode(png);
             if (img == null) return;
-            Skin old = skins.get(target);
-            skins.put(target, new Skin(true, png, img, old != null && old.prev));
-            pickOwn();
+            synchronized (LOCK) {
+                Skin old = skins.get(target);
+                skins.put(target, new Skin(true, png, img, old != null && old.prev));
+                pickOwn();
+            }
             saveDisk();
             fire();
         });
@@ -186,8 +224,62 @@ public final class AccountCache {
 
     /** Вихід з акаунта: забути все, і на диску теж. */
     public static void clear() {
+        synchronized (LOCK) {
+            if (owner != null) kept.remove(key(owner));
+            wipe();
+        }
         ExecutorService e = exec;
-        if (e != null) e.execute(AccountCache::clearNow);
+        if (e != null) e.execute(AccountCache::afterWipe);
+    }
+
+    /** «Прибрати з цього ПК»: акаунт зникає і з пам'яті. */
+    static void forget(String nick) {
+        synchronized (LOCK) {
+            kept.remove(key(nick));
+        }
+    }
+
+    /**
+     * 27.12.2026: перейшли на інший акаунт. Дані попереднього лишаються в пам'яті, а нового, якщо він уже був у цьому
+     * запуску, стають на місце одразу (потім їх тихо оновлює {@link #refresh}). Диск завжди лише для теперішнього.
+     */
+    static void swap(String nick) {
+        synchronized (LOCK) {
+            if (nick.equalsIgnoreCase(owner)) return;
+            if (owner != null && (profile != null || !skins.isEmpty())) {
+                Kept k = new Kept();
+                k.profile = profile;
+                k.ownPng = ownPng;
+                k.own = own;
+                k.skins.putAll(skins);
+                k.threads.putAll(threads);
+                k.unread.putAll(threadUnread);
+                kept.put(key(owner), k);
+            }
+            wipe();
+            error = null;
+            owner = nick;
+            Kept k = kept.remove(key(nick));
+            if (k != null) {
+                profile = k.profile;
+                ownPng = k.ownPng;
+                own = k.own;
+                skins.putAll(k.skins);
+                threads.putAll(k.threads);
+                threadUnread.putAll(k.unread);
+            }
+        }
+        ExecutorService e = exec;
+        if (e != null) e.execute(AccountCache::afterWipe);
+    }
+
+    /** Пам'ять уже інша: файли попереднього з диска геть, а нового, якщо є, на диск. */
+    private static void afterWipe() {
+        File d = dir;
+        File[] files = d == null ? null : d.listFiles();
+        if (files != null) for (File f : files) f.delete();
+        if (profile != null) saveDisk();
+        fire();
     }
 
     // ------------------------------------------------------------------ фон
@@ -202,49 +294,91 @@ public final class AccountCache {
         return nick.toLowerCase(Locale.ROOT);
     }
 
+    private interface Part {
+        /** @return чи щось змінилось (викликається під замком, коли в акаунті той самий гравець) */
+        boolean put();
+    }
+
+    /** Мережа в {@code work}, потім результат у кеш, якщо гравець за цей час не перейшов на інший акаунт. */
+    private static Future<Boolean> part(Login l, Callable<Part> work) {
+        return parts.submit(() -> {
+            Part p = work.call();
+            synchronized (LOCK) {
+                if (!l.nick.equalsIgnoreCase(owner) || !p.put()) return false;
+            }
+            fire();
+            return true;
+        });
+    }
+
     private static void refreshWork() {
+        ServerAccount a = api;
         Login l = ServerAccount.saved();
         if (l == null) {
-            if (owner != null) clearNow();
+            if (owner != null) clear();
             return;
         }
-        if (owner != null && !owner.equalsIgnoreCase(l.nick)) clearNow();
-        owner = l.nick;
-        boolean changed = false;
-        try {
-            JsonNode p = api.profile(l);
-            if (!p.equals(profile)) {
+        if (!l.nick.equalsIgnoreCase(owner)) swap(l.nick);
+        List<Future<Boolean>> all = new ArrayList<Future<Boolean>>();
+        all.add(part(l, () -> {
+            JsonNode p = a.profile(l);
+            return () -> {
+                if (p.equals(profile)) return false;
                 profile = p;
-                changed = true;
-            }
-            for (Target t : Target.values()) {
-                ServerAccount.Status st = api.status(t, l);
+                return true;
+            };
+        }));
+        for (Target t : Target.values()) {
+            all.add(part(l, () -> {
+                ServerAccount.Status st = a.status(t, l);
                 // без свого скіна сервер віддає стандартного Стіва: його і показуємо з підписом «Скін ще не завантажено»
-                byte[] png = api.currentSkin(t, st.uuid);
-                Skin old = skins.get(t);
-                if (old == null || old.has != st.hasSkin || old.prev != st.hasPrev || !Arrays.equals(old.png, png)) {
-                    skins.put(t, new Skin(st.hasSkin, png, png == null ? null : decode(png), st.hasPrev));
-                    changed = true;
+                byte[] png = a.currentSkin(t, st.uuid);
+                Skin fresh = new Skin(st.hasSkin, png, png == null ? null : decode(png), st.hasPrev);
+                return () -> {
+                    Skin old = skins.get(t);
+                    if (old != null && old.has == st.hasSkin && old.prev == st.hasPrev && Arrays.equals(old.png, png)) return false;
+                    skins.put(t, fresh);
+                    if (skins.size() == Target.values().length) pickOwn(); // з одним сервером голова могла б змінитись двічі
+                    return true;
+                };
+            }));
+        }
+        running = all;
+        if (!l.nick.equalsIgnoreCase(owner)) return;
+        boolean changed = false;
+        String failed = null;
+        boolean invalid = false;
+        for (Future<Boolean> f : all) {
+            try {
+                changed |= f.get();
+            } catch (CancellationException e) {
+                return;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (ExecutionException e) {
+                Throwable c = e.getCause();
+                if (c instanceof ServerAccount.AccountException) {
+                    failed = ((ServerAccount.AccountException) c).code;
+                    invalid |= ((ServerAccount.AccountException) c).isTokenInvalid();
+                } else {
+                    log.log(Level.FINE, "Account cache refresh failed", c);
+                    if (failed == null) failed = "network";
                 }
             }
-            changed |= pickOwn();
-            error = null;
-        } catch (ServerAccount.AccountException e) {
-            error = e.code;
-            if (e.isTokenInvalid()) {
-                clearNow();
-                return;
-            }
-            fire();
-        } catch (IOException | RuntimeException e) {
-            log.log(Level.FINE, "Account cache refresh failed", e);
-            error = "network";
-            fire();
         }
-        if (changed) {
-            saveDisk();
-            fire();
+        synchronized (LOCK) {
+            if (!l.nick.equalsIgnoreCase(owner)) return; // уже інший акаунт: для нього своя черга
+            error = invalid ? "token_invalid" : failed;
+            if (!invalid) changed |= pickOwn();
         }
+        if (invalid) {
+            clear();
+            return;
+        }
+        if (changed) saveDisk();
+        if (changed || failed != null) fire();
+        a.renew(); // раз на тиждень новий строк входу; після кабінету, щоб він на це не чекав
     }
 
     /** Голова: свій скін з GummerCraft, інакше зі StalDayZ, інакше стандартний з GummerCraft (як {@link ServerAccount#ownSkin}). */
@@ -261,6 +395,7 @@ public final class AccountCache {
     private static void prefetchThreads() {
         Friends.State s = Friends.state();
         if (s == null || !mine()) return;
+        String me = owner;
         int n = 0;
         boolean changed = false;
         for (Friend f : s.friends) {
@@ -268,14 +403,18 @@ public final class AccountCache {
             String k = key(f.nick);
             Integer seen = threadUnread.get(k);
             if (threads.containsKey(k) && seen != null && seen == f.unread) continue;
+            if (me == null || !me.equals(owner) || !mine()) return;
             try {
                 JsonNode resp = Friends.ask("msg_list", "rich", "1", "nick", f.nick, "after", "0", "peek", "1");
                 List<JsonNode> list = new ArrayList<JsonNode>();
                 for (JsonNode m : resp.path("messages")) list.add(m);
-                List<JsonNode> old = threads.get(k);
-                threads.put(k, Collections.unmodifiableList(list));
-                threadUnread.put(k, f.unread);
-                if (old == null || !old.equals(list)) changed = true;
+                synchronized (LOCK) {
+                    if (!me.equals(owner)) return; // розмова попереднього акаунта
+                    List<JsonNode> old = threads.get(k);
+                    threads.put(k, Collections.unmodifiableList(list));
+                    threadUnread.put(k, f.unread);
+                    if (old == null || !old.equals(list)) changed = true;
+                }
             } catch (IOException | RuntimeException e) {
                 log.log(Level.FINE, "Message prefetch failed", e);
                 break;
@@ -284,7 +423,8 @@ public final class AccountCache {
         if (changed) fire();
     }
 
-    private static void clearNow() {
+    private static void wipe() {
+        for (Future<Boolean> f : running) f.cancel(false);
         owner = null;
         profile = null;
         own = null;
@@ -292,10 +432,6 @@ public final class AccountCache {
         skins.clear();
         threads.clear();
         threadUnread.clear();
-        File d = dir;
-        File[] files = d == null ? null : d.listFiles();
-        if (files != null) for (File f : files) f.delete();
-        fire();
     }
 
     private static void loadDisk() {
@@ -305,16 +441,18 @@ public final class AccountCache {
         try {
             JsonNode m = MAPPER.readTree(meta);
             if (!l.nick.equalsIgnoreCase(m.path("nick").asText(""))) return;
-            if (profile != null) return; // мережа встигла першою
-            owner = l.nick;
-            profile = m.path("profile").isObject() ? m.path("profile") : null;
-            for (Target t : Target.values()) {
-                File f = new File(dir, t.name().toLowerCase(Locale.ROOT) + ".png");
-                if (!f.isFile() || skins.containsKey(t)) continue;
-                byte[] png = Files.readAllBytes(f.toPath());
-                skins.put(t, new Skin(m.path("skins").path(t.name()).asBoolean(false), png, decode(png), false));
+            synchronized (LOCK) {
+                if (profile != null || owner != null && !owner.equalsIgnoreCase(l.nick)) return; // мережа встигла першою
+                owner = l.nick;
+                profile = m.path("profile").isObject() ? m.path("profile") : null;
+                for (Target t : Target.values()) {
+                    File f = new File(dir, t.name().toLowerCase(Locale.ROOT) + ".png");
+                    if (!f.isFile() || skins.containsKey(t)) continue;
+                    byte[] png = Files.readAllBytes(f.toPath());
+                    skins.put(t, new Skin(m.path("skins").path(t.name()).asBoolean(false), png, decode(png), false));
+                }
+                pickOwn();
             }
-            pickOwn();
             fire();
         } catch (IOException | RuntimeException e) {
             log.log(Level.FINE, "Account cache read failed", e);

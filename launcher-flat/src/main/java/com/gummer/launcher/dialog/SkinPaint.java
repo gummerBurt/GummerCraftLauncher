@@ -60,6 +60,7 @@ final class SkinPaint {
     });
 
     private final JDialog d;
+    private final File baseDir;
     private final Drafts drafts;
     private final int[] mine;
     private final boolean mineSlim;
@@ -85,7 +86,7 @@ final class SkinPaint {
      * @param fresh почати саме з {@code skin}, а не з чернетки
      */
     static void open(Window owner, File baseDir, String where, String title, int[] skin, boolean slim, boolean fresh, Done done) {
-        new SkinPaint(owner, new Drafts(baseDir, where), title, skin, slim, fresh, done);
+        new SkinPaint(owner, baseDir, new Drafts(baseDir, where), title, skin, slim, fresh, done);
     }
 
     /** Чернетка застосована: більше не потрібна. */
@@ -94,7 +95,8 @@ final class SkinPaint {
         DISK.execute(dr::drop);
     }
 
-    private SkinPaint(Window owner, Drafts drafts, String title, int[] skin, boolean skinSlim, boolean fresh, Done done) {
+    private SkinPaint(Window owner, File baseDir, Drafts drafts, String title, int[] skin, boolean skinSlim, boolean fresh, Done done) {
+        this.baseDir = baseDir;
         this.drafts = drafts;
         this.done = done;
         mine = skin == null ? SkinCanvas.blank() : skin;
@@ -223,7 +225,7 @@ final class SkinPaint {
     }
 
     private JPanel foot() {
-        JPanel p = row("gap 8 0", "[][]push[][]");
+        JPanel p = row("gap 8 0", "[][][]push[][]");
         final JButton from = LookUi.secondary(new JButton(tr("skinPaint.from")));
         from.addActionListener(e -> {
             JPopupMenu m = DockUi.menu();
@@ -232,7 +234,13 @@ final class SkinPaint {
             DockUi.item(m, FunIcon.Kind.FOLDER, tr("skinPaint.fromFile"), this::openFile);
             m.show(from, 0, -m.getPreferredSize().height - 4);
         });
-        JButton save = LookUi.secondary(new JButton(tr("skinPaint.save")));
+        // 27.12.2026 (гаммер: «Пряма кнопка "скачати" намальований в малювалці скін, питали вже про це»): вона вже була, але
+        // звалась «Зберегти PNG», і гравці її не впізнавали
+        JButton save = KidUi.iconButton(LookUi.secondary(new JButton(tr("skin.download"))), FunIcon.Kind.DOWNLOAD);
+        save.setToolTipText(tr("skinPaint.saveTip"));
+        JButton keep = KidUi.iconButton(LookUi.secondary(new JButton(tr("mySkins.to"))), FunIcon.Kind.FOLDER);
+        keep.setToolTipText(tr("skinPaint.keepTip"));
+        keep.addActionListener(e -> keep(true));
         save.addActionListener(e -> saveFile());
         JButton close = LookUi.secondary(new JButton(tr("skinPaint.close")));
         close.setToolTipText(tr("skinPaint.closeTip"));
@@ -240,6 +248,7 @@ final class SkinPaint {
         apply.addActionListener(e -> apply());
         p.add(from, "h 36!");
         p.add(save, "h 36!");
+        p.add(keep, "h 36!");
         p.add(close, "h 36!");
         p.add(apply, "h 36!");
         return p;
@@ -358,19 +367,33 @@ final class SkinPaint {
     }
 
     private void saveFile() {
-        File f = new NativeFileDialog(d).filter(tr("serverAccount.pngFilter"), "png").fileName("my-skin.png").saveFile();
-        if (f == null) return;
         try {
-            Files.write(f.toPath(), png(canvas.px));
-            say(tr("serverAccount.skinSaved", f.getName()));
+            String f = SkinWear.save(d, png(canvas.px), "my-skin.png");
+            if (f == null) return;
+            keep(false);
+            say(tr("serverAccount.skinSaved", f));
         } catch (IOException e) {
             say(tr("serverAccount.skinSaveFailed", String.valueOf(e.getMessage())));
         }
     }
 
+    /** Готовий малюнок у «Мої скіни»: кнопкою, а ще сам собою зі «Скачати» і «Застосувати», якщо щось намальовано. */
+    private void keep(final boolean tell) {
+        if (!tell && !changed()) return;
+        final int[] px = canvas.px.clone();
+        final boolean s = canvas.slim;
+        CommunityDock.background(() -> MySkins.add(baseDir, px, s), fresh -> {
+            if (tell && d.isDisplayable()) say(tr("mySkins.added"));
+        }, ex -> {
+            java.util.logging.Logger.getLogger(SkinPaint.class.getName()).log(java.util.logging.Level.WARNING, "Skin not kept", ex);
+            if (tell && d.isDisplayable()) say(tr("serverAccount.skinSaveFailed", String.valueOf(ex.getMessage())));
+        });
+    }
+
     private void apply() {
         try {
             byte[] png = png(canvas.px);
+            keep(false);
             store(); // доки сервер не прийняв скін, чернетка лишається
             applied = true;
             d.dispose();

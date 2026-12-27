@@ -168,4 +168,18 @@ public class SkinPaintTest {
         d.drop();
         assertNull(d.read());
     }
+
+    /** 27.12.2026: намальоване лише на верхньому шарі не «порожнє місце»; справді порожня частина не проходить. */
+    @Test
+    public void skinDrawnOnTheOuterLayerIsWhole() {
+        int[] p = SkinCanvas.blank();
+        assertTrue(SkinModel.whole(p));
+        for (int y = 8; y < 16; y++) for (int x = 8; x < 16; x++) {
+            p[y * 64 + x + 32] = p[y * 64 + x];
+            p[y * 64 + x] = 0;
+        }
+        assertTrue(SkinModel.whole(p));
+        for (int y = 8; y < 16; y++) for (int x = 40; x < 48; x++) p[y * 64 + x] = 0;
+        assertFalse(SkinModel.whole(p));
+    }
 }

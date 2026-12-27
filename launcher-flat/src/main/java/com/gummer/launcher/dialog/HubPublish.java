@@ -489,6 +489,10 @@ final class HubPublish {
 
     /** {@code given}: збірка, з якої відкрито форму, або null. */
     private static void open(final Window owner, String kind, final Hub.Item old, Instance given, final Consumer<String> done) {
+        if (Hub.SKIN.equals(kind)) {
+            SkinPublish.open(owner, null, false, old, done);
+            return;
+        }
         boolean look = Hub.LOOK.equals(kind);
         if (old == null && !Hub.SCHEM.equals(kind)) {
             if (look && !lookReady(owner)) return;

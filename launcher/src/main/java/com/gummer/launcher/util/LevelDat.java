@@ -292,6 +292,6 @@ public final class LevelDat {
     }
 
     private static String str(Object o) {
-        return o instanceof String && !((String) o).trim().isEmpty() ? (String) o : null;
+        return o instanceof String && !((String) o).trim().isEmpty() ? Json.noHtml((String) o) : null;
     }
 }

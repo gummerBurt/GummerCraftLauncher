@@ -239,7 +239,7 @@ final class SchemUi {
     // ------------------------------------------------------------------ додати в збірку
 
     /** Збірки, у які взагалі можна щось покласти: встановлені, крім Vanilla (Rust), остання запущена перша. */
-    private static List<Instance> builds(Launcher l) {
+    static List<Instance> builds(Launcher l) {
         List<Instance> out = new ArrayList<Instance>();
         for (Instance in : new ArrayList<Instance>(l.getInstances().getInstances())) {
             if (in.isLocal() && in.isInstalled() && !in.isHorizon() && !InstanceTableModel.isBrowser(in) && !InstanceTableModel.isDesktopRow(in)) out.add(in);
@@ -250,8 +250,18 @@ final class SchemUi {
         return out;
     }
 
+    /** Звідки взяти файл схематики. Не потік Swing. */
+    interface Fetch {
+        void get(File target, java.util.function.LongConsumer progress) throws Exception;
+    }
+
     /** «Додати в збірку» на сторінці схематики: вибір збірки, мод для схематик за потреби, файл. */
     static void add(Window owner, Hub.Item i, Runnable done) {
+        add(owner, i, (f, progress) -> Hub.download(i, f, progress), done);
+    }
+
+    /** 27.12.2026: те саме для схематики з повідомлення. */
+    static void add(Window owner, Hub.Item i, Fetch from, Runnable done) {
         Launcher l = BuildShare.launcher;
         if (l == null || !CommunityDock.needLogin()) return;
         List<Instance> all = builds(l);
@@ -259,7 +269,7 @@ final class SchemUi {
             JOptionPane.showMessageDialog(owner, KidUi.dialogText(tr("community.schem.noBuilds"), 400), tr("community.schem.add"), JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        new Add(owner, l, i, all, done).show();
+        new Add(owner, l, i, from, all, done).show();
     }
 
     private static final class Add {
@@ -267,6 +277,7 @@ final class SchemUi {
         private final Window owner;
         private final Launcher launcher;
         private final Hub.Item item;
+        private final Fetch from;
         private final Runnable done;
         private final JDialog d;
         private final DefaultListModel<Instance> model = new DefaultListModel<Instance>();
@@ -280,10 +291,11 @@ final class SchemUi {
         /** Гравець уже обрав збірку сам: далі вибір не міняємо. */
         private boolean touched, picking;
 
-        Add(Window owner, Launcher l, Hub.Item i, List<Instance> all, Runnable done) {
+        Add(Window owner, Launcher l, Hub.Item i, Fetch from, List<Instance> all, Runnable done) {
             this.owner = owner;
             this.launcher = l;
             this.item = i;
+            this.from = from;
             this.done = done;
             d = DockUi.dialog(owner, tr("community.schem.add"), true);
             content.add(DockUi.head(FunIcon.Kind.BLUEPRINT, tr("community.schem.which"), HubView.name(i), W));
@@ -444,7 +456,7 @@ final class SchemUi {
                     File f = new File(launcher.getTemporaryDir(), "schem-" + System.currentTimeMillis() + "." + item.format);
                     f.getParentFile().mkdirs();
                     try {
-                        Hub.download(item, f, got -> {
+                        from.get(f, got -> {
                             status = tr("friends.stepDownload", FriendInvite.mb(got), FriendInvite.mb(item.size));
                             progress = item.size > 0 ? (double) got / item.size : -1;
                         });

@@ -162,6 +162,53 @@ public final class Worlds {
         return zip;
     }
 
+    /** Чого в надісланому світі не буде: програми (сервер такого не прийме) і кеш далеких чанків, він буває на гігабайти. */
+    private static final java.util.regex.Pattern NOT_SENT = java.util.regex.Pattern.compile("(?i)(session\\.lock|DistantHorizons\\.sqlite.*|.*\\.(jar|class|exe|bat|cmd|ps1|psm1"
+            + "|vbs|vbe|jse|wsf|wsh|hta|scr|pif|com|cpl|msi|msp|lnk|reg|sh|command|app|dll|so|dylib|jnilib|rar|7z|iso|html|htm|php|svg|url))");
+    /** Те саме, що LD_WORLD_RAW на сервері. */
+    private static final long SEND_MAX = 3L << 30;
+
+    /**
+     * 27.12.2026: світ одним файлом для друга, у теку {@code dir}. Завеликий ще до стиснення: {@code null}.
+     */
+    public static File pack(File world, File dir) throws IOException {
+        java.util.Map<String, File> files = new java.util.LinkedHashMap<String, File>();
+        long[] sum = {0};
+        collect(world, world.getName() + "/", files, sum);
+        if (sum[0] > SEND_MAX) return null;
+        dir.mkdirs();
+        File zip = new File(dir, "world-" + System.currentTimeMillis() + ".zip");
+        byte[] buf = new byte[65536];
+        boolean ok = false;
+        try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(zip))) {
+            for (java.util.Map.Entry<String, File> e : files.entrySet()) {
+                if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
+                out.putNextEntry(new ZipEntry(e.getKey()));
+                try (InputStream in = new FileInputStream(e.getValue())) {
+                    for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                }
+                out.closeEntry();
+            }
+            ok = true;
+        } finally {
+            if (!ok) zip.delete();
+        }
+        return zip;
+    }
+
+    private static void collect(File dir, String prefix, java.util.Map<String, File> out, long[] sum) {
+        File[] kids = dir.listFiles();
+        if (kids == null) return;
+        for (File k : kids) {
+            if (k.isDirectory()) {
+                if (!k.getName().equals("voxy")) collect(k, prefix + k.getName() + "/", out, sum);
+            } else if (!NOT_SENT.matcher(k.getName()).matches()) {
+                out.put(prefix + k.getName(), k);
+                sum[0] += k.length();
+            }
+        }
+    }
+
     private static void zipDir(File dir, String prefix, ZipOutputStream out) throws IOException {
         File[] kids = dir.listFiles();
         if (kids == null) return;

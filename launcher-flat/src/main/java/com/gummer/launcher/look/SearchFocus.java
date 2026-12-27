@@ -42,7 +42,9 @@ public final class SearchFocus {
             Component c = ((MouseEvent) e).getComponent();
             if (e.getID() == MouseEvent.MOUSE_PRESSED) {
                 fresh = c instanceof JTextField && !c.isFocusOwner() && ((JTextField) c).isEditable() ? (JTextField) c : null;
-                pressed(c);
+                JTextComponent near = SwingUtilities.isLeftMouseButton((MouseEvent) e) ? near((MouseEvent) e) : null;
+                if (near != null) aim(near, (MouseEvent) e);
+                else pressed(c);
             } else if (e.getID() == MouseEvent.MOUSE_RELEASED && fresh != null && c == fresh) {
                 toEnd(fresh);
                 fresh = null;
@@ -61,6 +63,91 @@ public final class SearchFocus {
         SwingUtilities.invokeLater(() -> {
             if (f.getCaretPosition() == 0 && f.getCaret().getMark() == 0) f.setCaretPosition(f.getDocument().getLength());
         });
+    }
+
+    private static final String BOX = "gc.fieldBox";
+    /** Скільки пікселів повз поле ще рахуються клацом у нього. */
+    static final int NEAR = 13;
+
+    /** Рамка, намальована навколо поля (поле чату з кнопками): клац по ній веде в саме поле. */
+    public static void box(JComponent frame, JTextComponent field) {
+        frame.putClientProperty(BOX, field);
+    }
+
+    /**
+     * 27.12.2026 (гаммер: «коли гравець клацнув дуже близько до поля вводу, але не прямо на ньому, поле вводу вмикається»):
+     * поле, повз яке клацнули не далі ніж на {@link #NEAR} пікселів, або null. Кнопка, посилання, текст повідомлення, список
+     * чи край вікна поряд з полем працюють як раніше: клац належить їм. Поле, закрите іншим вікном чи сховане прокруткою,
+     * не рахується, бо шукаємо те, що справді намальовано поряд з курсором. З двох сусідніх полів перемагає ближче, а якщо
+     * ближче кнопка, гравець схибив по ній, і клац нічого не робить.
+     */
+    static JTextComponent near(MouseEvent e) {
+        Component c = e.getComponent();
+        JRootPane root = c instanceof RootPaneContainer ? ((RootPaneContainer) c).getRootPane() : SwingUtilities.getRootPane(c);
+        if (root == null) return null;
+        Point at = SwingUtilities.convertPoint(c, e.getPoint(), root);
+        Component under = SwingUtilities.getDeepestComponentAt(root, at.x, at.y);
+        if (under == null || own(c, root) || own(under, root)) return null;
+        JTextComponent f = fieldOf(under);
+        for (int r = 1; f == null && r <= NEAR; r++) {
+            boolean rival = false;
+            for (int i = 0; i < 16 && f == null; i++) {
+                double a = Math.PI * i / 8;
+                Component x = SwingUtilities.getDeepestComponentAt(root, at.x + (int) Math.round(r * Math.cos(a)), at.y + (int) Math.round(r * Math.sin(a)));
+                f = fieldOf(x);
+                rival |= f == null && control(x, root);
+            }
+            if (rival && f == null) return null;
+        }
+        return f;
+    }
+
+    /** Те, по чому гравець міг цілитись: кнопка, список вибору, повзунок. Напис і текст повідомлення полю не суперники. */
+    private static boolean control(Component c, JRootPane root) {
+        for (Component x = c; x != null && x != root; x = x.getParent()) {
+            if (x instanceof AbstractButton || x instanceof JComboBox || x instanceof JSlider || x instanceof JSpinner) return true;
+        }
+        return false;
+    }
+
+    /** Те, що на клац відповідає саме: кнопка, список, будь-який текст, смуга прокрутки, меню, посилання, край вікна. */
+    private static boolean own(Component c, JRootPane root) {
+        for (Component x = c; x != null && x != root; x = x.getParent()) {
+            if (x instanceof AbstractButton || x instanceof JTextComponent || x instanceof JList || x instanceof JTable
+                    || x instanceof JTree || x instanceof JScrollBar || x instanceof JSlider || x instanceof JComboBox
+                    || x instanceof JSpinner || x instanceof JPopupMenu || x instanceof Window) return !(x instanceof Window);
+        }
+        int cur = c.getCursor() == null ? Cursor.DEFAULT_CURSOR : c.getCursor().getType();
+        return cur != Cursor.DEFAULT_CURSOR && cur != Cursor.TEXT_CURSOR;
+    }
+
+    private static JTextComponent fieldOf(Component c) {
+        for (int i = 0; c != null && i < 6; i++, c = c.getParent()) {
+            Object f = c instanceof JTextComponent ? c : c instanceof JScrollPane ? ((JScrollPane) c).getViewport().getView()
+                    : c instanceof JComponent ? ((JComponent) c).getClientProperty(BOX) : null;
+            if (f instanceof JTextComponent) {
+                JTextComponent t = (JTextComponent) f;
+                return t.isEditable() && t.isEnabled() && t.isFocusable() && t.isShowing() ? t : null;
+            }
+        }
+        return null;
+    }
+
+    /** У полі, де вже пишуть, курсор стає на найближче до клацу місце; в інше поле просто переходимо, чернетку до кінця. */
+    private static void aim(JTextComponent f, MouseEvent e) {
+        if (!f.isFocusOwner()) {
+            f.requestFocusInWindow();
+            if (f.getCaretPosition() == 0) f.setCaretPosition(f.getDocument().getLength());
+            return;
+        }
+        if (e.isShiftDown()) return;
+        Point p = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), f);
+        Rectangle v = f.getVisibleRect();
+        if (v.isEmpty()) return;
+        p.x = Math.max(v.x, Math.min(v.x + v.width - 1, p.x));
+        p.y = Math.max(v.y, Math.min(v.y + v.height - 1, p.y));
+        int pos = f.viewToModel(p);
+        if (pos >= 0) f.setCaretPosition(pos);
     }
 
     private static final String KEEP = "gc.searchKeep";

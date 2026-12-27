@@ -124,6 +124,8 @@ public final class ModrinthPage extends JPanel {
     private ModrinthBrowse.Hit pendingFocus;
     /** 05.12.2026: мод, чия картка після пошуку стає першою, з рамкою. */
     private ModrinthBrowse.Hit focusHit;
+    /** 27.12.2026: вкладка картки {@link #focusHit}: мод із пошуку збірки чи модпак зі сторінки гравця. */
+    private ModrinthBrowse.Kind focusAs = ModrinthBrowse.Kind.MOD;
     /** 20.12.2026: замість картки мода повторити пошук іншої сторінки: {запит, вкладка, модлоадер, версія гри}. */
     private Object[] pendingLike;
     /** 20.12.2026: відкрити знайдене на сторінці другого сайту (дає вікно, див. {@link #otherSite}). */
@@ -316,8 +318,15 @@ public final class ModrinthPage extends JPanel {
      * натиснуту кнопку "встановити" втф»): меню «Встановити» більше не відкривається без кліку.
      */
     public void focusMod(ModrinthBrowse.Hit hit) {
+        focus(hit, ModrinthBrowse.Kind.MOD);
+    }
+
+    /** 27.12.2026: те саме для будь-якого виду: його вкладка, картка проєкту першою з рамкою. */
+    public void focus(ModrinthBrowse.Hit hit, ModrinthBrowse.Kind as) {
         pendingFocus = hit;
+        focusAs = as;
         if (hit == null) pendingLike = null;
+        mapsFor = null;
         if (loadedOnce) applyFocus();
     }
 
@@ -347,7 +356,7 @@ public final class ModrinthPage extends JPanel {
             adjusting = false;
         }
         debounce.stop();
-        ModrinthBrowse.Kind want = like == null ? ModrinthBrowse.Kind.MOD : (ModrinthBrowse.Kind) like[1];
+        ModrinthBrowse.Kind want = like == null ? focusAs : (ModrinthBrowse.Kind) like[1];
         if (kind != want && tabs != null) {
             tabs.select(java.util.Arrays.asList(TABS).indexOf(want)); // слухач вкладок: setKind, а він перешукує
             debounce.stop();
@@ -821,7 +830,7 @@ public final class ModrinthPage extends JPanel {
             scroll.getVerticalScrollBar().setValue(0);
         }
         results.remove(more);
-        final ModrinthBrowse.Hit want = from == 0 && kind == ModrinthBrowse.Kind.MOD ? focusHit : null;
+        final ModrinthBrowse.Hit want = from == 0 && kind == focusAs ? focusHit : null;
         if (from == 0) focusHit = null;
         if (want != null) {
             // мод з пошуку збірки першим, навіть якщо пошук за назвою поставив його нижче чи не знайшов
@@ -1193,9 +1202,21 @@ public final class ModrinthPage extends JPanel {
                     SwingHelper.openURL(url, ModrinthPage.this);
                 }
             });
+            JLabel send = new JLabel(tr("send.link")); // 27.12.2026: картка цього проєкту в чат чи другу
+            send.setFont(site.getFont());
+            send.setForeground(LookTheme.palette().accent);
+            send.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            send.setToolTipText(tr("send.linkTip"));
+            send.addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override
+                public void mouseClicked(java.awt.event.MouseEvent e) {
+                    if (SwingUtilities.isLeftMouseButton(e)) ShareCards.share(SwingUtilities.getWindowAncestor(ModrinthPage.this), com.gummer.launcher.manage.ProjectLink.of(cardKind, hit), LookUi.plainText(hit.title));
+                }
+            });
             JPanel metaRow = new JPanel(Mig.of("insets 0, gap 10", "[][][]", "[]"));
             metaRow.setOpaque(false);
             metaRow.add(meta, "wmin 0");
+            metaRow.add(send); // перед довгим посиланням на сайт: з відкритою панеллю той край картки не видно
             metaRow.add(site);
             card.add(metaRow, "cell 1 1, wmin 0");
             // 14.12.2026: опис українською, поки перекладу немає, три крапки

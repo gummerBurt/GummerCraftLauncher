@@ -5,6 +5,7 @@
 package com.gummer.launcher.support;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.gummer.launcher.server.ServerPing;
 import com.gummer.launcher.util.Json;
 
 import java.io.File;
@@ -151,6 +152,7 @@ public final class DisconnectReport {
         if (colon > 0 && h.indexOf(':') == colon) h = h.substring(0, colon);
         if (h.endsWith(".")) h = h.substring(0, h.length() - 1);
         if (h.isEmpty()) return true;
+        if (h.endsWith(ServerPing.OWN_RELAY)) return false; // світ друга
         for (String d : new String[]{"gummercraft.fun", "staldayz.com"}) {
             if (h.equals(d) || h.endsWith("." + d)) return true;
         }
@@ -225,6 +227,13 @@ public final class DisconnectReport {
         return !isPassword() && reason.toLowerCase(java.util.Locale.ROOT).contains("already connected to this proxy");
     }
 
+    /** 27.12.2026 (тікет #714): антибот нашого проксі не пускає ніки з кирилицею («Нажаль ваш нікнейм недійсний»). */
+    public boolean isBadNick() {
+        if (isPassword()) return false;
+        String r = reason.toLowerCase(java.util.Locale.ROOT);
+        return r.contains("нікнейм недійсний") || r.contains("invalid characters in username");
+    }
+
     /** Тема форми підтримки (ті самі, що в {@link SupportService#TOPICS}). */
     public String topic() {
         return "staldayz".equalsIgnoreCase(game) ? "StalDayZ" : "Main (GummerCraft)";
@@ -250,8 +259,17 @@ public final class DisconnectReport {
     public boolean isAuthTimeout() {
         if (isPassword()) return false;
         String r = reason.toLowerCase(java.util.Locale.ROOT);
-        return r.contains("час очікування авторизації") || r.contains("время авторизации") || r.contains("login timeout")
-                || r.contains("неправильний пароль") || r.contains("неверный пароль") || r.contains("wrong password");
+        // «Час для авторизації сплинув»: так пише AuthMe на наших серверах (messages_uk.yml, timeout_error)
+        return r.contains("час очікування авторизації") || r.contains("час для авторизації") || r.contains("время авторизации") || r.contains("login timeout")
+                || isWrongPassword();
+    }
+
+    /** 27.12.2026 (тікет #722): AuthMe на наших серверах пише «Невірний пароль!», а чекали лише «неправильний». */
+    public boolean isWrongPassword() {
+        if (isPassword()) return false;
+        String r = reason.toLowerCase(java.util.Locale.ROOT);
+        return r.contains("невірний пароль") || r.contains("неправильний пароль") || r.contains("неверный пароль")
+                || r.contains("wrong password");
     }
 
     private static final java.util.regex.Pattern WRONG_CASE =
@@ -321,6 +339,7 @@ public final class DisconnectReport {
         String h = norm(address);
         int colon = h.lastIndexOf(':');
         if (colon > 0) h = h.substring(0, colon);
+        if (h.endsWith(ServerPing.OWN_RELAY)) return null; // світ друга
         return h.equals("gummercraft.fun") || h.endsWith(".gummercraft.fun") ? new String[]{saved, nick} : null;
     }
 

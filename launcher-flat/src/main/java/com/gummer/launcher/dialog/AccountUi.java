@@ -578,12 +578,7 @@ final class AccountUi {
 
     /** Рядок-статус під ніком: кольоровий (зелений, коли друг у лаунчері чи світ відкритий). */
     static JLabel status(String text, boolean green) {
-        JLabel l = new JLabel(text) {
-            @Override
-            public FontMetrics getFontMetrics(Font f) { // остання крапка довгої назви збірки зрізалась на 125%
-                return com.gummer.launcher.look.ScreenMetrics.of(f, super.getFontMetrics(f), getGraphicsConfiguration());
-            }
-        };
+        JLabel l = new SeenLabel(text);
         l.setFont(l.getFont().deriveFont(12.5f));
         l.setForeground(green ? ONLINE : LookTheme.palette().text3);
         return l;

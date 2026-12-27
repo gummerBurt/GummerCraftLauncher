@@ -45,7 +45,9 @@ public final class FunIcon implements Icon {
         /** 23.12.2026: значки за досягнення ({@link AwardIcons}) */
         RINGS, MOON, TROPHY, BUOY, DRAGON, WITHER, MEDAL, COMPASS, GC,
         /** 23.12.2026: «Крамничка»: ятка зі смугастим дашком */
-        SHOP
+        SHOP,
+        /** 27.12.2026: скін гравця і «Скачати» */
+        SKIN, DOWNLOAD
     }
 
     private final Kind kind;
@@ -200,12 +202,50 @@ public final class FunIcon implements Icon {
             case COMPASS: AwardIcons.compass(g); break;
             case GC: AwardIcons.gc(g); break;
             case SHOP: shop(g); break;
+            case SKIN: skin(g); break;
+            case DOWNLOAD: download(g); break;
         }
         g.dispose();
     }
 
     private static void stroke(Graphics2D g, float w) {
         g.setStroke(new BasicStroke(w, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+    }
+
+    /** Фігурка гравця: волосся, обличчя, футболка, штани. */
+    private static void skin(Graphics2D g) {
+        g.setColor(new Color(0x2E4C9B));
+        g.fill(new Rectangle2D.Double(.32, .66, .36, .28));
+        g.setColor(new Color(0x25407F));
+        g.fill(new Rectangle2D.Double(.49, .66, .02, .28));
+        g.setColor(new Color(0x23A6A0));
+        g.fill(new Rectangle2D.Double(.16, .38, .68, .14));
+        g.fill(new Rectangle2D.Double(.32, .38, .36, .29));
+        g.setColor(new Color(0xE0A57F));
+        g.fill(new Rectangle2D.Double(.16, .52, .14, .14));
+        g.fill(new Rectangle2D.Double(.7, .52, .14, .14));
+        g.fill(new Rectangle2D.Double(.33, .06, .34, .31));
+        g.setColor(new Color(0x5A3A22));
+        g.fill(new Rectangle2D.Double(.33, .06, .34, .1));
+        g.fill(new Rectangle2D.Double(.33, .06, .05, .17));
+        g.fill(new Rectangle2D.Double(.62, .06, .05, .17));
+        g.setColor(new Color(0x2B2B3A));
+        g.fill(new Rectangle2D.Double(.41, .22, .05, .06));
+        g.fill(new Rectangle2D.Double(.54, .22, .05, .06));
+    }
+
+    /** Стрілка вниз у лоток. */
+    private static void download(Graphics2D g) {
+        g.setColor(new Color(0x3FA7F0));
+        Path2D a = new Path2D.Double();
+        a.moveTo(.4, .08); a.lineTo(.6, .08); a.lineTo(.6, .38); a.lineTo(.78, .38); a.lineTo(.5, .68); a.lineTo(.22, .38); a.lineTo(.4, .38);
+        a.closePath();
+        g.fill(a);
+        g.setColor(new Color(0x9FB4C7));
+        stroke(g, .1f);
+        Path2D t = new Path2D.Double();
+        t.moveTo(.12, .66); t.lineTo(.12, .9); t.lineTo(.88, .9); t.lineTo(.88, .66);
+        g.draw(t);
     }
 
     /** Ятка: прилавок і дашок у червоно-білу смугу. */

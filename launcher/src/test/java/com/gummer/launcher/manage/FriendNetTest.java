@@ -43,6 +43,30 @@ public class FriendNetTest {
             assertFalse(v, FriendNet.fits(v));
     }
 
+    /** Мод, який автор дозволяє лише на сайті CurseForge, шукаємо тільки там, де він справді потрібен і працює. */
+    @Test
+    public void retroOnlyForForge1710() {
+        assertEquals("e4mc-retro", FriendPlay.netMods("1.7.10", new String[]{"forge"})[2]);
+        for (String v : new String[]{null, "1.6.4", "1.7.2", "1.8.9", "1.12.2", "1.16.5", "26.4.1"})
+            assertEquals(v, 2, FriendPlay.netMods(v, new String[]{"forge"}).length);
+        assertEquals(2, FriendPlay.netMods("1.7.10", new String[]{"fabric"}).length);
+        assertEquals(2, FriendPlay.netMods("1.7.10", null).length);
+    }
+
+    /** На 1.7.10 мода лише для своєї мережі замало, щоб кликати друга звідки завгодно. */
+    @Test
+    public void lanModIsNotInternet() throws Exception {
+        Instance i = build("forge", "1.7.10");
+        mod(i, "easylan");
+        assertTrue(FriendPlay.hasFriendMod(i));
+        assertFalse(FriendPlay.readyForInternet(i));
+        assertTrue(FriendPlay.internetPossible(i));
+        assertFalse(FriendPlay.internetPossible(build("forge", "1.6.4")));
+        assertTrue(FriendPlay.internetPossible(build("fabric", "1.21.1")));
+        mod(i, "e4mc_retro_minecraft");
+        assertTrue(FriendPlay.readyForInternet(i));
+    }
+
     /** Нічого не встановлюється, збірка лише пам'ятає вибір; наступне відкриття помічника його показує. */
     @Test
     public void setupLeavesNoMods() throws Exception {
@@ -52,16 +76,14 @@ public class FriendNetTest {
         assertFalse(FriendPlay.hasFriendMod(i));
         assertFalse(FriendPlay.readyForInternet(i));
 
-        FriendPlay.Result r = FriendPlay.setup(i, FriendPlay.Mode.LAN, false, false);
-        assertTrue(r.own());
+        i.setJavaRuntime("25");
+        FriendPlay.Result r = FriendPlay.setup(i, false, false);
+        assertTrue(r.own() && r.internet());
         assertTrue(FriendPlay.hasFriendMod(i));
-        assertEquals(FriendPlay.Mode.LAN, FriendPlay.existing(i).mode);
-        assertFalse("для гри поруч: запрошення через інтернет налаштує збірку заново", FriendPlay.readyForInternet(i));
         assertFalse(FriendNet.offline(i));
 
-        i.setJavaRuntime("25");
-        r = FriendPlay.setup(i, FriendPlay.Mode.INTERNET, true, false);
-        assertTrue(r.own());
+        r = FriendPlay.setup(i, true, false);
+        assertTrue(r.own() && r.internet());
         assertNull(r.why);
         r = FriendPlay.existing(i);
         assertEquals(FriendPlay.Mode.INTERNET, r.mode);
@@ -74,12 +96,45 @@ public class FriendNetTest {
         assertFalse(FriendNet.unmark(i));
     }
 
+    /** До 27.12.2026 гравець обирав «поруч»: така збірка тепер теж відкривається обома шляхами, без нових питань. */
+    @Test
+    public void oldNearChoiceOpensBothWays() throws Exception {
+        Instance i = build("fabric", "1.21.1");
+        i.setJavaRuntime("21");
+        File f = new File(i.getDir(), "minecraft/" + FriendNet.MARKER);
+        assertTrue(f.getParentFile().mkdirs());
+        Files.write(f.toPath(), "mode=lan\noffline=1\n".getBytes(StandardCharsets.UTF_8));
+        assertTrue(FriendNet.configured(i));
+        FriendPlay.Result r = FriendPlay.existing(i);
+        assertTrue(r.own() && r.internet() && r.offline);
+        assertTrue(FriendPlay.readyForInternet(i));
+
+        Instance old = build("fabric", "1.21.1"); // мод для гри поруч від давнішого лаунчера
+        old.setJavaRuntime("21");
+        mod(old, "mcwifipnp");
+        assertTrue(FriendPlay.existing(old).internet());
+        assertEquals("mcwifipnp", FriendPlay.existing(old).slug);
+    }
+
+    /** Java для тунелю немає (Minecraft до 1.16.5 на Java 8, завантажити нема звідки): друг з цієї самої мережі все одно зайде. */
+    @Test
+    public void withoutJavaOpensNear() throws Exception {
+        Instance i = build("fabric", "1.16.5");
+        i.setJavaRuntime("8");
+        FriendPlay.Result r = FriendPlay.setup(i, true, false);
+        assertTrue(r.own());
+        assertFalse(r.internet());
+        assertEquals("friend.noneJava", r.why);
+        assertTrue("наступний запуск спробує завантажити Java ще раз", FriendNet.configured(i));
+        assertFalse(FriendPlay.readyForInternet(i));
+    }
+
     /** Мод для гри через інтернет, який гравець уже має, відкриває світ сам: другої адреси лаунчер не робить. */
     @Test
     public void ownModStays() throws Exception {
         Instance i = build("fabric", "1.21.1");
         mod(i, "e4mc");
-        FriendPlay.Result r = FriendPlay.setup(i, FriendPlay.Mode.INTERNET, true, false);
+        FriendPlay.Result r = FriendPlay.setup(i, true, false);
         assertFalse(r.own());
         assertEquals("e4mc", r.slug);
         assertEquals("e4mc", FriendPlay.netModIn(i));

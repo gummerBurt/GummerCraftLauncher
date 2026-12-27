@@ -3159,7 +3159,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                     toggleLock();
                 }
             });
-            meta.add(lockLink, meta.getComponentCount() - 1); // перед «Видалити»
+            meta.add(lockLink, meta.getComponentCount() - 2); // перед «Надіслати» і «Видалити»
             paintLock(com.gummer.launcher.manage.ModLock.locked(mod.file));
         }
 
@@ -3336,6 +3336,12 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                 });
                 meta.add(del);
             }
+            // значком, а не словом: в рядку вже три посилання, і розмір файла обрізався б; перед «Видалити»
+            JLabel send = sendLink(() -> SendThing.file(InstanceManageDialog.this, this.mod.file, info.name, com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD));
+            send.getAccessibleContext().setAccessibleName(send.getText());
+            send.setText(null);
+            send.setIcon(new FunIcon(FunIcon.Kind.SEND, 16));
+            meta.add(send, mod.source == InstanceMods.Source.OWN && !mod.locked ? meta.getComponentCount() - 1 : -1);
             add(meta, "skip 1, wmin 0, wrap");
             add(warn, "skip 1, wmin 0, hidemode 3");
 
@@ -4867,6 +4873,8 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                 name.setForeground(pal.text);
                 row.add(name, "wmin 0, growx");
                 row.add(small(f.isDirectory() ? tr("manage.files.folder") : size(f.length())), "gapleft 8");
+                if (f.isFile()) row.add(sendLink(() -> SendThing.file(this, f, SendThing.noExt(f.getName()), list == packsList ? com.gummer.launcher.manage.ModrinthBrowse.Kind.RESOURCEPACK
+                        : com.gummer.launcher.manage.ModrinthBrowse.Kind.SHADER)), "gapleft 10");
                 if (list == packsList && com.gummer.launcher.manage.ModrinthBrowse.isXray(f.getName())) {
                     row.add(xrayWarning(), "newline, span, wmin 0"); // 24.11.2026: ресурспак X-ray
                 }
@@ -4951,6 +4959,22 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         return tabbed(SCHEMS, mine, new SchemPage.Search(launcher, instance, done), "manage.tab.mineSchems", "manage.tab.findSchems");
     }
 
+    /** 27.12.2026 (гаммер: «аби гравці могли надіслати окремо моди, шейдери, ресурспаки, схематики»): «Надіслати» в рядку. */
+    private JLabel sendLink(final Runnable run) {
+        JLabel l = new JLabel(tr("send.link"));
+        l.setFont(l.getFont().deriveFont(12f));
+        l.setForeground(pal.accent);
+        l.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        l.setToolTipText(tr("send.linkTip"));
+        l.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e)) run.run();
+            }
+        });
+        return l;
+    }
+
     private void fillSchems() {
         List<File> files = com.gummer.launcher.schem.SchemFiles.mine(instance);
         String sig = filesSignature(files.toArray(new File[0]));
@@ -4964,6 +4988,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             name.setForeground(pal.text);
             row.add(name, "wmin 0, growx");
             row.add(small(size(f.length())), "gapleft 8");
+            row.add(sendLink(() -> SendThing.schem(this, f, instance)), "gapleft 10");
             schemsList.add(row, "wmin 0");
         }
         emptyTexts.get(schemsList).setVisible(files.isEmpty());
@@ -5105,6 +5130,8 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         grid.add(backup, "wmin 0");
         grid.add(new KidUi.Tile(FunIcon.Kind.COPY, tr("manage.worlds.kid.copy"), tr("manage.worlds.kid.copySub"), 230)
                 .onClick(() -> worldTargets(d, w)), "wmin 0");
+        grid.add(new KidUi.Tile(FunIcon.Kind.SEND, tr("send.world.tile"), tr("send.world.tileSub"), 230)
+                .onClick(() -> SendThing.world(d, w)), "wmin 0");
         grid.add(new KidUi.Tile(FunIcon.Kind.FOLDER, tr("manage.worlds.open"), tr("manage.worlds.kid.openSub"), 230)
                 .onClick(() -> SwingHelper.browseDir(w, d)), "wmin 0");
         // 16.12.2026 (гаммер: «бракує кнопки "видалити світ" (от чел випадково залив бекап і хоче його видалити). але через

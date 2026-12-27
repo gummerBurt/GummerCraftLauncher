@@ -29,6 +29,7 @@ public final class StableScroll {
     private static final class Layout extends ScrollPaneLayout.UIResource {
         @Override
         public void layoutContainer(Container parent) {
+            if (whole(parent)) return;
             super.layoutContainer(parent);
             if (vsb == null || viewport == null || vsb.isVisible()) return;
             if (vsbPolicy == ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER) return;
@@ -41,6 +42,30 @@ public final class StableScroll {
                 Rectangle h = colHead.getBounds();
                 colHead.setBounds(ltr ? h.x : h.x + w, h.y, Math.max(0, h.width - w), h.height);
             }
+        }
+
+        /**
+         * 27.12.2026: вміст увесь уміщається: одразу остаточна ширина. Інакше звичайна розкладка щоразу спершу розтягувала вид
+         * на місце смуги, а рядки вище звужували назад; текст з переносом від кожної зміни ширини просив нову розкладку, і
+         * короткий список (пошук з одним результатом) перемальовував усе вікно без кінця: 700 разів на секунду, ядро на 100 %.
+         */
+        private boolean whole(Container parent) {
+            if (!(parent instanceof JScrollPane) || vsb == null || viewport == null || vsbPolicy != ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED) return false;
+            if (colHead != null || rowHead != null || ((JScrollPane) parent).getViewportBorder() != null) return false;
+            Component view = viewport.getView();
+            if (view == null) return false;
+            Scrollable s = view instanceof Scrollable ? (Scrollable) view : null;
+            boolean wide = s != null && s.getScrollableTracksViewportWidth();
+            if (!wide && hsb != null && hsbPolicy != ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER) return false;
+            Insets in = parent.getInsets();
+            int w = parent.getWidth() - in.left - in.right - vsb.getPreferredSize().width, h = parent.getHeight() - in.top - in.bottom;
+            if (w <= 0 || h <= 0) return false;
+            if (!(s != null && s.getScrollableTracksViewportHeight()) && view.getPreferredSize().height > h) return false;
+            boolean ltr = parent.getComponentOrientation().isLeftToRight();
+            vsb.setVisible(false);
+            if (hsb != null) hsb.setVisible(false);
+            viewport.setBounds(ltr ? in.left : parent.getWidth() - in.right - w, in.top, w, h);
+            return true;
         }
     }
 }

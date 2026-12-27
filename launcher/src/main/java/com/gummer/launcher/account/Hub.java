@@ -29,7 +29,7 @@ import java.util.function.LongConsumer;
  */
 public final class Hub {
 
-    public static final String BUILD = "build", LOOK = "look", SCHEM = "schem";
+    public static final String BUILD = "build", LOOK = "look", SCHEM = "schem", SKIN = "skin";
     /** Межі сервера. */
     public static final long BUILD_MAX = 50L * 1024 * 1024, LOOK_MAX = 30L * 1024 * 1024, SCHEM_MAX = com.gummer.launcher.schem.Schem.MAX_BYTES;
     public static final int SHOTS = 6, TITLE = 60, ABOUT = 2000, COMMENT = 500, NEWS = 600, SHOT_BYTES = 6 * 1024 * 1024;
@@ -77,6 +77,8 @@ public final class Hub {
         public final int w, h, l, blocks;
         public final List<String> needs;
         public final boolean commands;
+        /** 27.12.2026: скін з тонкими руками. */
+        public final boolean slim;
         public final long size, created, updated;
         public final int[] shots;
         public final int likes, got, comments;
@@ -119,6 +121,7 @@ public final class Hub {
             for (String x : m.path("ns").asText("").split(",")) if (x.matches("[a-z0-9_.-]{1,64}")) ns.add(x);
             needs = Collections.unmodifiableList(ns);
             commands = "1".equals(m.path("cmd").asText(""));
+            slim = "1".equals(m.path("slim").asText(""));
             size = n.path("size").asLong(0);
             created = n.path("created").asLong(0);
             updated = n.path("updated").asLong(0);
@@ -150,7 +153,12 @@ public final class Hub {
 
         /** Збірка: у неї є моди, версії та «Грати». */
         public boolean isBuild() {
-            return !isLook() && !isSchem();
+            return !isLook() && !isSchem() && !isSkin();
+        }
+
+        /** 27.12.2026: скін гравця. */
+        public boolean isSkin() {
+            return SKIN.equals(kind);
         }
 
         public boolean hidden() {
@@ -403,6 +411,51 @@ public final class Hub {
     public static String createSchem(String title, String about, String mc, com.gummer.launcher.schem.Schem s, String tags, String utags) throws IOException {
         return Friends.ask("pub_new", "kind", SCHEM, "title", title, "about", about, "tags", tags, "utags", utags, "mc", mc == null ? "" : mc,
                 "loader", "", "meta", meta(s)).path("id").asText("");
+    }
+
+    /**
+     * 27.12.2026: опублікувати скін ({@code png} 64x64). Сервер записує файл заново і сам малює картинку публікації, тож
+     * {@link #shot} тут не потрібен. Повертає номер публікації.
+     */
+    public static String publishSkin(String title, String about, boolean slim, String tags, String utags, byte[] png, File temp) throws IOException, InterruptedException {
+        temp.mkdirs();
+        File f = File.createTempFile("skin", ".png", temp);
+        String id = "";
+        boolean ok = false;
+        try {
+            java.nio.file.Files.write(f.toPath(), png);
+            id = Friends.ask("pub_new", "kind", SKIN, "title", title, "about", about, "tags", tags, "utags", utags, "mc", "", "loader", "",
+                    "meta", slim ? "{\"slim\":\"1\"}" : "{}").path("id").asText("");
+            if (id.isEmpty()) throw FriendTransfer.error("server_error");
+            FriendTransfer.upload("pub_upload", id, f, SKIN_MAX, "skin_invalid", n -> {
+            });
+            done(id);
+            ok = true;
+            return id;
+        } finally {
+            f.delete();
+            if (!ok && !id.isEmpty()) {
+                try {
+                    delete(id); // чернетка без файла нікому не потрібна
+                } catch (IOException ignored) {
+                    // сервер прибере покинуту чернетку за добу
+                }
+            }
+        }
+    }
+
+    static final int SKIN_MAX = 65536;
+
+    /** PNG скіна для фігурки: «вдягнув» не рахується. */
+    public static byte[] skin(String id) throws IOException {
+        return FriendTransfer.bytes("pub_img", SKIN_MAX * 2, "id", id, "p", "1");
+    }
+
+    /** PNG скіна, який гравець вдягає, скачує чи забирає у «Мої скіни»: автор побачить це в лічильнику. */
+    public static byte[] takeSkin(String id) throws IOException {
+        ServerAccount.Login l = ServerAccount.saved();
+        if (l == null) throw FriendTransfer.error("token_invalid");
+        return FriendTransfer.bytes("pub_get", SKIN_MAX * 2, "id", id, "token", l.token);
     }
 
     /** Нові дані файлу опублікованої схематики. */

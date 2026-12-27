@@ -145,6 +145,7 @@ final class HubFilters extends JPanel {
     private static String[] keys(String kind) {
         // 21.12.2026: і теги гравців (Find.UTAG) у всіх трьох вкладках
         if (Hub.SCHEM.equals(kind)) return new String[]{Find.TAG, Find.MC, Find.UTAG};
+        if (Hub.SKIN.equals(kind)) return new String[]{Find.TAG, Find.UTAG};
         return Hub.LOOK.equals(kind) ? new String[]{Find.UTAG} : Hub.BUILD.equals(kind) ? new String[]{Find.MC, Find.LOADER, Find.TAG, Find.UTAG}
                 : new String[]{Find.PACK, Find.MC, Find.UTAG};
     }
@@ -157,15 +158,20 @@ final class HubFilters extends JPanel {
 
     /** Напис значення: модлоадер і категорія мають назви, решта як є. */
     private static String text(String key, String v) {
-        if (Find.TAG.equals(key)) return tr("community.tag." + v);
+        if (Find.TAG.equals(key)) return tag(v);
         if (Find.UTAG.equals(key)) return "#" + com.gummer.launcher.look.Say.tag(v);
         String s = Find.LOADER.equals(key) ? HubView.version(v, "") : v;
         return s.isEmpty() ? v : s;
     }
 
+    /** Назва категорії; у скінів вони ті самі, що в «Каталозі скінів». */
+    private static String tag(String t) {
+        return tr((Find.SKIN_TAGS.contains(t) ? "skinCatalog.cat." : "community.tag.") + t);
+    }
+
     static String tags(Collection<String> tags) {
         StringBuilder b = new StringBuilder();
-        for (String t : tags) if (Find.TAGS.contains(t) || Find.SCHEM_TAGS.contains(t)) b.append(b.length() > 0 ? ", " : "").append(tr("community.tag." + t));
+        for (String t : tags) if (Find.TAGS.contains(t) || Find.SCHEM_TAGS.contains(t) || Find.SKIN_TAGS.contains(t)) b.append(b.length() > 0 ? ", " : "").append(tag(t));
         return b.toString();
     }
 
@@ -471,7 +477,11 @@ final class HubFilters extends JPanel {
 
     /** Поле тегів у формі: через кому, підказка з прикладом. */
     static JTextField tagField(java.util.List<String> was, boolean schem) {
-        JTextField f = AccountUi.field(new JTextField(), tr(schem ? "community.schem.utagHint" : "community.utag.hint"));
+        return tagField(was, schem ? "community.schem.utagHint" : "community.utag.hint");
+    }
+
+    static JTextField tagField(java.util.List<String> was, String hint) {
+        JTextField f = AccountUi.field(new JTextField(), tr(hint));
         ((javax.swing.text.AbstractDocument) f.getDocument()).setDocumentFilter(new CommunityDock.Limit(Find.UTAGS_MAX * (Find.UTAG_LEN + 2)));
         f.setText(String.join(", ", was));
         f.setToolTipText(tr("community.utag.tip", Find.UTAGS_MAX));
@@ -496,7 +506,7 @@ final class HubFilters extends JPanel {
             setOpaque(false);
             for (String t : was) if (all.contains(t)) on.add(t);
             for (final String t : all) {
-                final Chip c = new Chip(tr("community.tag." + t), on.contains(t), false);
+                final Chip c = new Chip(tag(t), on.contains(t), false);
                 c.addActionListener(e -> {
                     if (!on.remove(t)) {
                         if (on.size() >= Find.TAGS_MAX) return;

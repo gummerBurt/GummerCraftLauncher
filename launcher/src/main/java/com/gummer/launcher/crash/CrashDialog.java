@@ -555,6 +555,8 @@ public final class CrashDialog {
                         + (d.freeBytes >= 0 && d.freeBytes < CrashAnalyzer.PAGE_FILE_DISK ? "Disk" : "")
                 // 30.11.2026 (тікет #171): виліт у коді OpenGL під час гри: ширша порада про драйвер
                 // 05.12.2026 (тікети #234, #241): стара Intel HD на останньому драйвері: оновлювати нема куди
+                // 27.12.2026 (тікет #719): гра зависла, коли шейдерпак збирав свої програми
+                : "playHang".equals(d.key) && d.shaderCrash && d.action == CrashAnalyzer.Action.DISABLE_SHADERS ? "crash.playHang.adviceShaders"
                 : (frozen || "noStart".equals(d.key)) && d.oneDrive ? "crash." + d.key + ".adviceOneDrive"
                 // 07.12.2026 (тікет #300): гравець сам закрив вікно, поки гра вантажилась
                 : "loadHang".equals(d.key) && d.closed ? (d.memoryFull ? "crash.loadHang.adviceClosedFull" : "crash.loadHang.adviceClosed")

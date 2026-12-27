@@ -46,6 +46,9 @@ public class ZipExtract implements Runnable {
             while ((entry = zis.getNextEntry()) != null) {
                 if (matches(entry)) {
                     File file = new File(getDestination(), entry.getName());
+                    // 27.12.2026 (аудит безпеки): «../» в архіві не має писати поза своєю текою
+                    if (!file.getCanonicalFile().toPath().startsWith(getDestination().getCanonicalFile().toPath()))
+                        throw new IOException("Bad path in archive: " + entry.getName());
                     if (entry.isDirectory()) {
                         file.mkdirs();
                     } else {

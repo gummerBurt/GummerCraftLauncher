@@ -10,7 +10,7 @@
 
 **English** · **[Українська](README.uk.md)**
 
-[![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fcdn.gummer.cc%2Flauncher%2Finstall%2Frelease.json&query=%24.version&label=version&color=22b35e)](https://gummercraft.fun/en/launcher)
+[![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fcdn.gummercraft.fun%2Flauncher%2Finstall%2Frelease.json&query=%24.version&label=version&color=22b35e)](https://gummercraft.fun/en/launcher)
 [![License: LGPL-3.0](https://img.shields.io/badge/license-LGPL--3.0-blue)](LICENSE.txt)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Steam%20Deck%20%7C%20macOS-555)](https://gummercraft.fun/en/launcher)
 [![UI: English / Ukrainian](https://img.shields.io/badge/UI-English%20%7C%20%D0%A3%D0%BA%D1%80%D0%B0%D1%97%D0%BD%D1%81%D1%8C%D0%BA%D0%B0-ffd500)](https://gummercraft.fun/en/launcher)
@@ -81,16 +81,21 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.48.3
+## What's new in 1.48.4
 
-- **"Play with a friend" without a mod in your build.** Your friend can join your world without any mod installed: the launcher opens the world for them. So "Play with a friend" no longer breaks other mods, and it works in Minecraft 1.8 and newer, even in a vanilla build. The launcher now shows the address of your world, and when a friend asks to join in the middle of a game, there is no need to restart it.
-- **More accurate crash causes.** If Vanilla (Rust) closed because Windows did not give it access to a file, the launcher says so and suggests what to do. It used to show only the error code.
-- **Personal data stays out of a build you share.** Some mods keep account login keys, server addresses and the names of players you played with in their settings. When you send a build to a friend, save it to a file or publish it in Community, these files are no longer included. They stay in your own build and in the cloud.
-- **Joining a server right after the game starts.** On Minecraft before 1.20.1, a game that was meant to join a server or a friend's world right away sometimes showed "Timed out". Now it joins on the first try.
-- **Modpacks with missing mods.** Some Modrinth modpacks need mods that are only on CurseForge. Without them the game did not start or, as in Better MC, showed a "Missing Mods" window and closed. Now the launcher checks the build right after it is installed or updated and downloads what is missing. If you already have such a build, open the "Helper" and press "Fix the build".
-- **"Play with a friend" and the Krypton mod.** New versions of the e4mc mod do not work together with Krypton, and the game did not let you into even your own world. If your build already has both, the Helper replaces e4mc with a version that works with Krypton.
-- **Quilt for Minecraft 26.4 and 26.4.1.** Quilt builds for these versions install again.
-- **When other programs have taken the memory.** The launcher no longer offers to start a build with mods when there is clearly not enough free memory for it. After a crash like this, it suggests closing the programs you do not need.
+- **"Play with a friend" now works out the connection for you - LAN or internet.** You used to choose whether your friend was nearby (on the same LAN) or far away, and after a wrong choice your friend could not join the "server". Now the world opens for both cases at once: a friend on your network joins directly, and a friend outside it joins over the internet.
+- **Less waiting when you join a friend.** As soon as your friend lets you into their world or starts the build they invited you to, your game starts loading too. It joins your friend's world the moment it is available, so your friend no longer waits while your mods load. If the world never opens, the game closes after 15 minutes so it does not keep your computer busy.
+- **Your friend's build is not downloaded twice.** If you already have the same modpack or the same mods installed, the launcher starts your build and does not download another copy. And if your friend's build is a little different, only the mods you do not have yet are downloaded.
+- **The "My skins" tab and skins in the Community.** Skins you paint or upload from a file are now kept in the "My skins" gallery. From there you can wear them, edit them, download them as a PNG file or publish them in the new "Skins" tab in the Community. You can turn another player's skin around, wear it with one button or edit it to your taste.
+- **Your mods, skins and worlds in messages.** You can now send a mod, shader, resource pack, map, schematic or skin to the general chat, a lobby or a private message. A card appears, and from it you can add them to your own build, or put a skin on right away or add it to your skin library. A Modrinth or CurseForge link turns into the same card. Your own world, up to 300 MB, can be sent to a friend in a private message. You will find the button next to the message field, in the catalogs and in the build window.
+- **A link for your friend.** In the "Playing with a friend" window you will find a "Copy link" button. Your friend opens the link, and the launcher installs your build for them and takes them to your world, even if they have no GummerCraft account. The link works for 7 days, and the direct world address is still there next to it - use whichever is easier.
+- **Your world for friends after the usual "Play".** If a build is already set up for playing with a friend, the launcher asks before the game whether to open this world for friends. If you agree, they can join as soon as you enter your world. The answer can be remembered for this build.
+- **A backup route for "Play with a friend".** If the e4mc.link service, which friends use to join your world over the internet, stops working, the launcher opens the world through a GummerCraft server. Before, there was no way to join a friend in that situation.
+- **"Play with a friend" on Forge 1.7.10.** A friend can now join your world over the internet in old Forge 1.7.10 builds too. The launcher installs the mod this needs automatically.
+- **Switch accounts without a password.** If several people play on one computer, the "GummerCraft account" window now has a "Switch account" button. Pick an account from the list, and the launcher logs in without a password. On someone else's computer, uncheck "Remember on this PC", and nobody can get into your account after the launcher is closed. In the Liquid Glass look, the "GC account" button is now also on the Desktop page and in the Modrinth and CurseForge catalogues.
+- **Joining the GummerCraft server without a password.** If the computer went to sleep or the internet dropped while the game was open, the server could ask for the password again. This is fixed. And if the password was wrong or you did not enter it in time, the launcher explains what to do next and helps you get the password back.
+- **Settings and builds after a power cut.** If the computer turns off while the launcher is saving your settings or a build, they stay in place. Before, a build could disappear from the list and the settings could be reset.
+- **Fewer crashes in builds.** Older Forge versions for Minecraft 1.16.3 - 1.16.5 start again. If your Forge is too old for one of the mods, the Helper notices it before launch and updates it. And if the game freezes while shaders are being turned on, the launcher explains it and offers to turn them off.
 
 The full list of changes is in the [CHANGELOG](CHANGELOG.md#english-changelog).
 
@@ -150,7 +155,7 @@ The official launcher on our CDN is built from this same code. Anyone can check 
 python tools/verify-cdn.py
 ```
 
-The script (Python 3 only, no third-party packages) takes the URL and SHA-256 of the current version from `cdn.gummer.cc/launcher/install/release.json`, downloads the official jar, checks the hash and compares its contents with your build file by file. Only `launcher.properties` should differ: the Microsoft app ID (not in the repository) and build data (`commit`, `branch`). The official jar contains the commit of this repository it was built from; if your build is from another commit, the script tells you which `git checkout` to do. The hash of the whole jar never matches, because zip stores file dates, so the contents are compared.
+The script (Python 3 only, no third-party packages) takes the URL and SHA-256 of the current version from `cdn.gummercraft.fun/launcher/install/release.json`, downloads the official jar, checks the hash and compares its contents with your build file by file. Only `launcher.properties` should differ: the Microsoft app ID (not in the repository) and build data (`commit`, `branch`). The official jar contains the commit of this repository it was built from; if your build is from another commit, the script tells you which `git checkout` to do. The hash of the whole jar never matches, because zip stores file dates, so the contents are compared.
 
 ## Modules
 

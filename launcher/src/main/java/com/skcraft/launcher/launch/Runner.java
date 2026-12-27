@@ -441,6 +441,8 @@ public class Runner implements Callable<Process>, ProgressObservable {
             }
 
             File path = new File(launcher.getLibrariesDir(), library.getPath(environment));
+            // 27.12.2026 (тікет #715): Forge 1.16.3-1.16.5 зі старим ModLauncher не запускається на теперішній Java 8
+            path = com.gummer.launcher.forge.ModLauncherFix.pick(launcher, String.valueOf(library.getName()), path);
 
             if (path.exists()) {
                 Library.Extract extract = library.getExtract();
@@ -839,11 +841,22 @@ public class Runner implements Callable<Process>, ProgressObservable {
             log.info("This version has no --quickPlaySingleplayer, opening the menu instead of " + world);
         }
         // 29.11.2026: «Приєднатись до друга» (друзі, етап 3): разова адреса світу друга, для будь-якої збірки
-        String address = com.gummer.launcher.account.FriendJoin.take(instance);
-        if (address != null) {
-            log.info("Joining a friend's world at " + address);
-            // 26.12.2026 (тікет #620): гра довго вантажилась і лише тоді казала «Unknown server»
-            if (com.gummer.launcher.server.ServerPing.relayLost(address)) {
+        com.gummer.launcher.account.FriendJoin.Target friend = com.gummer.launcher.account.FriendJoin.take(instance);
+        String address = friend == null ? null : friend.address;
+        if (friend != null && friend.early) { // 27.12.2026: світ ще не відкрито: гра вантажиться і чекає (EarlyJoin)
+            address = com.gummer.launcher.lan.EarlyJoin.target(instance);
+            log.info("Starting the game before the world of " + friend.nick + " is open: " + address);
+        } else if (friend != null) {
+            log.info("Joining a friend's world at " + (address != null ? address : "this network, host " + friend.nick));
+            // 27.12.2026: світ друга в моїй мережі відкривається навпростець, інакше за адресою в інтернеті
+            String near = address == null || com.gummer.launcher.server.ServerPing.relay(address)
+                    ? com.gummer.launcher.lan.NearWorld.find(address, friend.nick) : null;
+            if (near != null) {
+                address = near;
+            } else if (address == null) {
+                log.info("The world is not seen in this network, opening the menu");
+                return;
+            } else if (com.gummer.launcher.server.ServerPing.relayLost(address)) { // 26.12.2026 (тікет #620): гра довго вантажилась і лише тоді казала «Unknown server»
                 log.info("The relay does not know " + address + " any more, not starting the game");
                 throw new LauncherException("Friend's world at " + address + " is gone", SharedLocale.tr("friends.worldGone"));
             }

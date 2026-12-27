@@ -5,6 +5,7 @@
 package com.gummer.launcher.dialog;
 
 import com.gummer.launcher.account.Community;
+import com.gummer.launcher.account.Drops;
 import com.gummer.launcher.account.Forum;
 import com.gummer.launcher.account.Friends;
 import com.gummer.launcher.account.Hub;
@@ -13,6 +14,8 @@ import com.gummer.launcher.account.Party;
 import com.gummer.launcher.account.Shots;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
+import com.gummer.launcher.manage.ModrinthBrowse;
+import com.gummer.launcher.manage.ProjectLink;
 import com.gummer.launcher.swing.Mig;
 
 import javax.swing.*;
@@ -39,11 +42,12 @@ final class ShareCards {
     }
 
     static boolean has(String text) {
-        return text.contains("[gc") && Community.MARK.matcher(text).find();
+        return text.contains("[gc") && Community.MARK.matcher(text).find() || ProjectLink.has(text);
     }
 
-    /** Текст без позначок. */
+    /** Текст без позначок і без адрес проєктів окремим рядком: їх показують картки. */
     static String words(String text) {
+        text = ProjectLink.strip(text);
         return text.contains("[gc") ? Community.MARK.matcher(text).replaceAll("").trim() : text.trim();
     }
 
@@ -58,7 +62,8 @@ final class ShareCards {
         if (!text.contains("[gc")) return text;
         Matcher m = Community.MARK.matcher(text);
         StringBuffer b = new StringBuffer();
-        while (m.find()) m.appendReplacement(b, Matcher.quoteReplacement("pack".equals(m.group(1)) ? tr("share.inText") : tr("share.in." + m.group(1), m.group(2))));
+        while (m.find()) m.appendReplacement(b, Matcher.quoteReplacement("pack".equals(m.group(1)) ? tr("share.inText")
+                : "file".equals(m.group(1)) ? tr("share.in.file" + (Drops.kindOf(m.group(2)).isEmpty() ? "" : "." + Drops.kindOf(m.group(2)))) : tr("share.in." + m.group(1), m.group(2))));
         return m.appendTail(b).toString().trim();
     }
 
@@ -72,6 +77,7 @@ final class ShareCards {
     /** Картки повідомлення, до {@link #MAX}. */
     static List<JComponent> cards(String text) {
         List<JComponent> out = new ArrayList<JComponent>();
+        for (ProjectLink l : ProjectLink.in(text)) if (out.size() < MAX) out.add(project(l));
         if (!text.contains("[gc")) return out;
         Matcher m = Community.MARK.matcher(text);
         List<String> had = new ArrayList<String>();
@@ -94,7 +100,7 @@ final class ShareCards {
                 return new Card(FunIcon.Kind.ROCKET, "pub:" + ref, () -> {
                     Hub.Item i = Hub.info(ref).item;
                     boolean look = Hub.LOOK.equals(i.kind);
-                    return new Data(i.title, i.isSchem() ? tr("community.schem.one") + " · " + i.by.nick : look ? tr("community.share.look", i.by.nick) : tr("community.share.build", HubView.version(i.loader, i.mc), i.by.nick), i, null);
+                    return new Data(i.title, i.isSchem() || i.isSkin() ? HubView.one(i.kind) + " · " + i.by.nick : look ? tr("community.share.look", i.by.nick) : tr("community.share.build", HubView.version(i.loader, i.mc), i.by.nick), i, null);
                 }, () -> CommunityDock.openPub(ref));
             case "shot":
                 return new Card(FunIcon.Kind.CAMERA, "shot:" + ref, () -> {
@@ -117,6 +123,8 @@ final class ShareCards {
                     Lobby.World w = Lobby.peek(ref);
                     return new Data(w.title, tr("community.share.lobby", LobbyView.about(w), w.by.nick), w);
                 }, () -> LobbyView.openPage(ref));
+            case "file":
+                return SendThing.card(ref);
             case "user":
                 Card c = new Card(null, "user:" + ref, () -> user(ref), () -> PlayerCard.open(CommunityDock.mainWindow(), ref));
                 c.face.setIcon(new AccountUi.Avatar(ref, 34, null, false));
@@ -126,6 +134,30 @@ final class ShareCards {
         }
     }
 
+    /** 27.12.2026: мод, шейдер, ресурспак, мапа чи модпак за адресою. Клік відкриває його в каталозі, а там і «Встановити». */
+    private static JComponent project(final ProjectLink l) {
+        final ModrinthBrowse.Hit[] hit = {null};
+        String key = l.key();
+        ModrinthBrowse.Hit had = PROJECTS.get(key);
+        if (had != null) hit[0] = had;
+        return new Card(SendThing.icon(l.kind), Card.PIC_H, key, () -> {
+            ModrinthBrowse.Hit h = l.find(BuildShare.launcher);
+            if (h == null) throw com.gummer.launcher.account.FriendTransfer.error("project_gone");
+            PROJECTS.put(key, h);
+            hit[0] = h;
+            Data d = new Data(LookUi.plainText(h.title), tr("send.card." + SendThing.key(h.kind), l.curse ? "CurseForge" : "Modrinth"), null, null);
+            d.mine = true; // назву мода не перекладаємо
+            d.icon = ModrinthBrowse.icon(h.iconUrl);
+            return d;
+        }, () -> {
+            ModrinthBrowse.Hit h = hit[0];
+            com.gummer.launcher.ui.UiHooks.OpenProject open = com.gummer.launcher.ui.UiHooks.openProject;
+            if (h != null && (open == null || !open.open(h, h.kind, l.curse))) com.skcraft.launcher.swing.SwingHelper.openURL(ModrinthBrowse.projectUrl(h.kind, h), CommunityDock.mainWindow());
+        }).act(tr("send.card.add"), tr("send.card.tip"));
+    }
+
+    private static final Map<String, ModrinthBrowse.Hit> PROJECTS = new ConcurrentHashMap<String, ModrinthBrowse.Hit>();
+
     /** Нік не перекладається. */
     private static Data user(String nick) {
         Data d = new Data(nick, tr("community.share.user"), null, null);
@@ -134,10 +166,12 @@ final class ShareCards {
     }
 
     /** Що показує картка: назва, другий рядок, картинка публікації чи скріншота. */
-    private static final class Data {
+    static final class Data {
         final String title, sub, shot;
         final Hub.Item pub;
         Lobby.World lobby;
+        /** Іконка проєкту: видно цілою, а не обрізаною під скріншот. */
+        BufferedImage icon;
         /** Збірка, у якій зроблено скрін. */
         String pack = "";
         /** Тема форуму: її назва перекладається в обох мовах, як на форумі; решта назв лише в англійському лаунчері. */
@@ -176,16 +210,23 @@ final class ShareCards {
     /** Те саме посилання в розмові трапляється не раз: дані з першого показу. */
     private static final Map<String, Data> KNOWN = new ConcurrentHashMap<String, Data>();
 
-    private static final class Card extends JPanel {
+    static final class Card extends JPanel {
         private static final int PIC_W = 72, PIC_H = 42;
         /** Вужча картка без кнопки: назві потрібне місце, а відкриває її клік будь-де. */
         private static final int WITH_BUTTON = 380;
         final JLabel face = new JLabel();
         private final JButton b;
         private Data data;
+        /** Ширина картинки: скріншот широкий, іконка проєкту квадратна, і назві з сайтом більше місця. */
+        private final int pw;
 
         Card(FunIcon.Kind icon, final String key, final java.util.concurrent.Callable<Data> load, final Runnable open) {
-            super(Mig.of("insets 8 10 8 10, gap 10 0, fillx, hidemode 3", "[" + (icon == null ? "34" : String.valueOf(PIC_W)) + "!][0:0:,grow,fill][]", "[]1[]"));
+            this(icon, PIC_W, key, load, open);
+        }
+
+        Card(FunIcon.Kind icon, int pw, final String key, final java.util.concurrent.Callable<Data> load, final Runnable open) {
+            super(Mig.of("insets 8 10 8 10, gap 10 0, fillx, hidemode 3", "[" + (icon == null ? "34" : String.valueOf(pw)) + "!][0:0:,grow,fill][]", "[]1[]"));
+            this.pw = pw;
             setOpaque(false);
             LookTheme.Palette pal = LookTheme.palette();
             if (icon != null) face.setIcon(new Pic(icon));
@@ -222,8 +263,17 @@ final class ShareCards {
             else CommunityDock.background(load, set, ex -> {
                 title.setText(tr("community.share.gone"));
                 sub.setText(CommunityDock.errorText(ex));
+                setToolTipText(sub.getText()); // у вузькій розмові рядок обрізається
+                title.setToolTipText(sub.getText());
                 b.setEnabled(false);
             });
+        }
+
+        /** Інший напис на кнопці, ніж «Відкрити», і підказка картки. */
+        Card act(String text, String tip) {
+            b.setText(text);
+            setToolTipText(tip);
+            return this;
         }
 
         @Override
@@ -251,23 +301,24 @@ final class ShareCards {
             public void paintIcon(Component c, Graphics g0, int x, int y) {
                 BufferedImage im = data == null ? null : data.pub != null && data.pub.shots.length > 0 ? HubView.Pics.get(data.pub, data.pub.shots[0], true, Card.this)
                         : data.shot != null ? ShotPage.Pics.get(data.shot, true, Card.this)
-                        : data.lobby != null && data.lobby.has(0) ? HubView.Pics.get(data.lobby, 0, true, Card.this) : null;
+                        : data.lobby != null && data.lobby.has(0) ? HubView.Pics.get(data.lobby, 0, true, Card.this) : data.icon;
                 if (im == null) {
-                    stand.paintIcon(c, g0, x + (PIC_W - 28) / 2, y + (PIC_H - 28) / 2);
+                    stand.paintIcon(c, g0, x + (pw - 28) / 2, y + (PIC_H - 28) / 2);
                     return;
                 }
                 Graphics2D g = DockUi.smooth(g0);
                 g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-                g.clip(new java.awt.geom.RoundRectangle2D.Double(x, y, PIC_W, PIC_H, 10, 10));
-                double k = Math.max(PIC_W / (double) im.getWidth(), PIC_H / (double) im.getHeight());
+                boolean whole = data.icon != null;
+                g.clip(whole ? new java.awt.geom.RoundRectangle2D.Double(x + (pw - PIC_H) / 2.0, y, PIC_H, PIC_H, 10, 10) : new java.awt.geom.RoundRectangle2D.Double(x, y, pw, PIC_H, 10, 10));
+                double k = whole ? Math.min(PIC_H / (double) im.getWidth(), PIC_H / (double) im.getHeight()) : Math.max(pw / (double) im.getWidth(), PIC_H / (double) im.getHeight());
                 int w = (int) Math.ceil(im.getWidth() * k), h = (int) Math.ceil(im.getHeight() * k);
-                g.drawImage(im, x + (PIC_W - w) / 2, y + (PIC_H - h) / 2, w, h, null);
+                g.drawImage(im, x + (pw - w) / 2, y + (PIC_H - h) / 2, w, h, null);
                 g.dispose();
             }
 
             @Override
             public int getIconWidth() {
-                return PIC_W;
+                return pw;
             }
 
             @Override
@@ -301,7 +352,21 @@ final class ShareCards {
             what = plain(tag).trim();
             if (what.length() > 2 && what.startsWith("[") && what.endsWith("]")) what = Character.toUpperCase(what.charAt(1)) + what.substring(2, what.length() - 1);
         }
-        send(owner, what, to(tag), tag);
+        send(owner, what, to(tag), () -> tag);
+    }
+
+    /**
+     * 27.12.2026: спершу файл на сервер, потім повідомлення. {@code tag} працює у фоні один раз, скільком би друзям не
+     * надсилали; з помилкою її видно в рядку, і можна спробувати ще.
+     */
+    static void share(Window owner, final java.util.concurrent.Callable<String> tag, String title) {
+        final String[] got = {null};
+        final java.util.concurrent.Callable<String> once = () -> {
+            synchronized (got) {
+                return got[0] != null ? got[0] : (got[0] = tag.call());
+            }
+        };
+        send(owner, title, (nick, party) -> to(once.call()).go(nick, party), once);
     }
 
     private static To to(final String text) {
@@ -316,7 +381,7 @@ final class ShareCards {
     }
 
     /** Кому надіслати: чат, паті та друзі, спершу ті, з ким листувались останніми. {@code what}: що саме, під заголовком; {@code chat}: текст для загального чату (null: туди не пропонуємо). */
-    private static void send(Window owner, String what, final To to, final String chat) {
+    private static void send(Window owner, String what, final To to, final java.util.concurrent.Callable<String> chat) {
         if (!CommunityDock.needLogin()) return;
         Friends.State s = Friends.state();
         final JDialog d = DockUi.dialog(owner, tr("community.share.title"), false);
@@ -327,7 +392,7 @@ final class ShareCards {
         LookTheme.Palette p = LookTheme.palette();
         if (chat != null) {
             list.add(row(FunIcon.label(FunIcon.Kind.CHAT, 32), tr("community.share.all"), p.text, tr("community.share.toChat"), () -> {
-                Community.send(chat, 0);
+                Community.send(chat.call(), 0);
                 return null;
             }));
         }

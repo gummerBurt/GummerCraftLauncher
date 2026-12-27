@@ -972,7 +972,7 @@ public final class ServerMaker {
         }
         JsonNode n = null;
         try {
-            n = MAPPER.readTree(resp);
+            n = com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(resp));
         } catch (IOException e) {
             // сторінка Cloudflare чи порожня відповідь
         }

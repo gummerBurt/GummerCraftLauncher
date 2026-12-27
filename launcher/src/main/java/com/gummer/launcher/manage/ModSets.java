@@ -67,6 +67,23 @@ public final class ModSets {
         cdnUrl = url == null || url.trim().isEmpty() ? null : url.trim();
     }
 
+    /**
+     * 27.12.2026: звідки «Гра з другом» бере ретранслятор ({@code relay} у списку, основний і запасні), через кому. Так його
+     * можна замінити без нового релізу лаунчера, якщо e4mc.link закриється. Порожньо: той, що вшито в тунель.
+     */
+    public static String relays() {
+        return relays(config());
+    }
+
+    static String relays(JsonNode config) {
+        List<String> out = new ArrayList<String>();
+        for (JsonNode u : config.path("relay")) {
+            String s = u.asText("");
+            if (s.matches("https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?/[A-Za-z0-9._/-]*")) out.add(s);
+        }
+        return String.join(",", out);
+    }
+
     /** Список наборів: з CDN (раз за запуск), інакше копія з jar. Не з потоку інтерфейсу. */
     static JsonNode config() {
         JsonNode c = config;
@@ -127,6 +144,22 @@ public final class ModSets {
                 }
             }
         }
+    }
+
+    /**
+     * 27.12.2026: id і slug модів з усіх наборів: у світ друга пускає і з ними, і без них ({@link SamePack}). The One Probe
+     * додає в гру свій предмет, тож він сюди не входить.
+     */
+    static Set<String> ids() {
+        Set<String> out = new HashSet<String>();
+        for (JsonNode set : config().path("sets")) {
+            for (JsonNode g : set.path("groups")) {
+                out.addAll(strings(g.path("same")));
+                for (JsonNode o : g.path("pick")) out.addAll(o.isArray() ? strings(o) : java.util.Collections.singleton(o.asText()));
+            }
+        }
+        out.remove("theoneprobe");
+        return out;
     }
 
     /** Для проб: інший список замість CDN і jar. */

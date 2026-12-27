@@ -3330,7 +3330,7 @@ public final class CommunityDock extends JPanel {
                     slim.me.who(new AccountUi.Avatar(l.nick, 30, null, false, l.uuid, av), l.nick);
                 }
             }
-            chat.refresh();
+            chat.refreshSoon();
             if (section != Section.CHAT && open) view(section).refresh();
             if (chatOn() && isShowing()) Community.markSeen();
         }
@@ -3531,7 +3531,7 @@ public final class CommunityDock extends JPanel {
         private final ChatRows list = new ChatRows();
         private final JScrollPane scroll = new JScrollPane(list, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         // 18.12.2026: емодзі і «Поділитись збіркою» в самому полі; 20.12.2026: кілька рядків (Shift+Enter)
-        private final JButton share = BuildShare.button(tag -> sendText(tag, false));
+        private final JButton share = BuildShare.button(tag -> sendText(tag, false), null);
         private final ChatInput box = new ChatInput(tr("community.placeholder"), 300, this::doSend, Stickers.button(tag -> sendText(tag, false)), share)
                 .images(1); // 25.12.2026: одна картинка на повідомлення: сервер приймає повідомлення раз на 3 с, а чотири скріни підряд це вже спам
         /** 22.12.2026: «Шукають компанію: N» над чатом, коли колонці праворуч немає місця. */
@@ -4104,7 +4104,97 @@ public final class CommunityDock extends JPanel {
         /** Намалювати рядки ще раз, хоч повідомлення ті самі. */
         void again() {
             shownVersion = -2;
+            refreshSoon();
+        }
+
+        /**
+         * 25.12.2026: чат на переклад не чекає. Чуже іншою мовою стоїть одразу, з крапками замість тексту (не довше
+         * 1,5 с), і стає перекладеним. До того одне повідомлення тримало все нове в чаті, разом зі щойно надісланим.
+         */
+        private void translate(List<Community.Message> ms) {
+            List<String> said = new ArrayList<String>();
+            for (Community.Message m : ms) {
+                if (!m.mine()) said.add(words(m));
+                if (m.replyId > 0 && !m.replyGone) said.add(replied(m, ms));
+            }
+            com.gummer.launcher.look.Say.fetch(said, com.gummer.launcher.manage.DescTranslate.TALK, 1500, translated);
+        }
+
+        private boolean preparing;
+        private final Timer pause = new Timer(250, e -> {
+            ((Timer) e.getSource()).stop();
+            refreshSoon();
+        });
+        /** Скільки нових рядків будується за один такт. */
+        private static final int PART = 4;
+
+        /**
+         * 27.12.2026: вхід в інший акаунт, старша історія чи перший чат після старту будували до 100 рядків одним шматком
+         * (50-117 мс завмирання, навіть коли чат закритий). Тепер потрібні рядки готуються по кілька за такт, а
+         * {@link #refresh} ставить уже готові. Хто далі шукає рядок за номером, кличе саме {@code refresh}.
+         */
+        void refreshSoon() {
+            if (preparing) return;
+            // найперший чат після старту ще ніхто не бачить: перша розкладка ста рядків (до 170 мс) чекає паузи миші.
+            // Відкриють чат раніше, його одразу заповнить settle()
+            if (shownLast < 0 && !list.isShowing() && com.gummer.launcher.look.PackPrewarm.idleMs() < 700) {
+                if (!pause.isRunning()) pause.restart();
+                return;
+            }
+            List<Community.Message> ms = Community.messages();
+            long last = ms.isEmpty() ? 0 : ms.get(ms.size() - 1).id;
+            if (ms.size() > PART && !(last == shownLast && ms.size() == shownCount && Community.version() == shownVersion)) {
+                if (builtW == 0) builtW = panel.chatW();
+                translate(ms); // крапки замість тексту теж частина вигляду рядка
+                final List<Runnable> todo = new ArrayList<Runnable>();
+                Community.Message prev = null;
+                for (final Community.Message m : ms) {
+                    final boolean newDay = newDay(prev, m), more = more(prev, m, newDay);
+                    prev = m;
+                    MsgRow row = rowCache.get(m.id);
+                    if (row == null || !(rowSig(m, more) + newDay).equals(row.sig)) todo.add(() -> rowCache.put(m.id, row(m, more, newDay)));
+                }
+                if (todo.size() > PART) {
+                    preparing = true;
+                    part(todo.iterator());
+                    return;
+                }
+            }
             refresh();
+        }
+
+        private void part(final java.util.Iterator<Runnable> todo) {
+            SwingUtilities.invokeLater(() -> {
+                boolean on = false;
+                try {
+                    for (int i = 0; i < PART && todo.hasNext(); i++) todo.next().run();
+                    on = todo.hasNext();
+                } finally {
+                    preparing = on;
+                }
+                if (on) part(todo);
+                else refresh();
+            });
+        }
+
+        private boolean newDay(Community.Message prev, Community.Message m) {
+            return prev == null || !ChatScroll.sameDay(prev.at, m.at);
+        }
+
+        /** Кілька повідомлень підряд від того самого за 5 хвилин: нік і голова лише над першим. */
+        private boolean more(Community.Message prev, Community.Message m, boolean newDay) {
+            return !newDay && m.id != freshId && prev.nick.equals(m.nick) && prev.discord == m.discord && m.at - prev.at < 300;
+        }
+
+        /** Рядок цього повідомлення: готовий, якщо в ньому нічого не змінилось. */
+        private MsgRow row(Community.Message m, boolean more, boolean newDay) {
+            String sg = rowSig(m, more) + newDay;
+            MsgRow row = rowCache.get(m.id);
+            if (row != null && sg.equals(row.sig)) return row;
+            row = new MsgRow(m, more);
+            row.sig = sg;
+            row.newDay = newDay;
+            return row;
         }
 
         void refresh() {
@@ -4125,14 +4215,7 @@ public final class CommunityDock extends JPanel {
                 gate.settle();
                 return;
             }
-            // 25.12.2026: чат на переклад не чекає. Чуже іншою мовою стоїть одразу, з крапками замість тексту (не довше
-            // 1,5 с), і стає перекладеним. До того одне повідомлення тримало все нове в чаті, разом зі щойно надісланим
-            List<String> said = new ArrayList<String>();
-            for (Community.Message m : ms) {
-                if (!m.mine()) said.add(words(m));
-                if (m.replyId > 0 && !m.replyGone) said.add(replied(m, ms));
-            }
-            com.gummer.launcher.look.Say.fetch(said, com.gummer.launcher.manage.DescTranslate.TALK, 1500, translated);
+            translate(ms);
             JScrollBar bar = scroll.getVerticalScrollBar();
             boolean atBottom = shownLast < 0 || low() || bar.getValue() + bar.getVisibleAmount() >= bar.getMaximum() - 40;
             /*
@@ -4162,18 +4245,10 @@ public final class CommunityDock extends JPanel {
             Community.Message prev = null;
             java.util.Map<Long, MsgRow> next = new java.util.HashMap<Long, MsgRow>();
             for (Community.Message m : ms) {
-                // кілька повідомлень підряд від того самого за 5 хвилин: нік і голова лише над першим
-                boolean newDay = prev == null || !ChatScroll.sameDay(prev.at, m.at);
+                boolean newDay = newDay(prev, m);
                 if (newDay) rows.add(ChatScroll.line(ChatScroll.dayName(m.at), false));
                 if (m.id == freshId) rows.add(ChatScroll.line(tr("chat.newMessages"), true));
-                boolean more = !newDay && m.id != freshId && prev.nick.equals(m.nick) && prev.discord == m.discord && m.at - prev.at < 300;
-                String sg = rowSig(m, more) + newDay;
-                MsgRow row = rowCache.get(m.id);
-                if (row == null || !sg.equals(row.sig)) {
-                    row = new MsgRow(m, more);
-                    row.sig = sg;
-                    row.newDay = newDay;
-                }
+                MsgRow row = row(m, more(prev, m, newDay), newDay);
                 next.put(m.id, row);
                 rows.add(row);
                 prev = m;
@@ -4579,10 +4654,10 @@ public final class CommunityDock extends JPanel {
         b.append(bubble()).append('|').append(m.edited).append('|');
         b.append(m.text).append('|').append(m.avatar).append('|').append(m.badges).append('|').append(more).append('|')
                 .append(m.replyId).append(m.replyGone).append(m.replyText).append('|').append(m.mine()).append('|');
-        ServerAccount.Login l = ServerAccount.saved();
         b.append(speak(m, words(m))).append('|').append(m.replyId > 0 && !m.replyGone ? quoted(m) + com.gummer.launcher.look.Say.waiting(replied(m, null)) : "").append('|');
         if (!m.mine()) b.append(com.gummer.launcher.look.Say.waiting(words(m))).append(com.gummer.launcher.look.Say.asking(words(m))).append('|');
-        b.append(l != null ? l.nick : "").append('|').append(m.fresh && panel.chat.canGreet(m)).append('|');
+        // не нік акаунта, а те, що від нього залежить: після «Змінити акаунт» наново будуються кілька рядків, а не весь чат
+        b.append(m.mentionsMe()).append('|').append(m.fresh && panel.chat.canGreet(m)).append('|');
         java.util.Map<String, Community.Reaction> rx = m.reactions;
         if (rx != null) for (java.util.Map.Entry<String, Community.Reaction> e : new java.util.TreeMap<String, Community.Reaction>(rx).entrySet()) {
             Community.Reaction r = e.getValue();
@@ -5615,7 +5690,7 @@ public final class CommunityDock extends JPanel {
                         key.append('|').append(g).append(groups.get(g));
                     }
                     at = g;
-                    String sig = (part == friends ? "+" : "") + pl.nick + '|' + pl.uuid + '|' + pl.avatar + '|' + pl.badges + '|' + statusText(pl, true);
+                    String sig = (part == friends ? "+" : "") + pl.nick + '|' + pl.uuid + '|' + pl.avatar + '|' + pl.badges + '|' + statusText(pl);
                     key.append('|').append(sig);
                     Component row = rowCache.get(sig);
                     if (row == null) row = new PlayerRow(pl, part == friends);
@@ -5691,7 +5766,7 @@ public final class CommunityDock extends JPanel {
             } else {
                 row.add(DockUi.plain(rel == Rel.SELF ? "" : PlayerCard.friendLabel(rel), 11.5f, false, p.text3), "spany 2, wrap");
             }
-            row.add(AccountUi.status(tr(f.online ? "community.inLauncher" : "friends.offline"), f.online), "wmin 0");
+            row.add(AccountUi.status(f.online ? tr("community.inLauncher") : FriendsPanel.offlineSince(f.lastSeen), f.online), "wmin 0");
             add(row);
         }
     }
@@ -5713,7 +5788,7 @@ public final class CommunityDock extends JPanel {
             ProfileBadges.addIcons(nameRow, pl.badges, 14);
             row.add(nameRow, friend ? "wmin 0" : "wrap, wmin 0");
             if (friend) row.add(new DockUi.Round(new FunIcon(FunIcon.Kind.CHAT, 17), 28, null, tr("friends.msg.write"), null, () -> openMail(pl.nick)), "spany 2, aligny center, wrap");
-            String what = statusText(pl, true);
+            String what = statusText(pl);
             row.add(PeopleView.statusLabel(what, !what.equals(tr("community.inLauncher"))), "wmin 0"); // вужче: без версії, а не «(Neo...»
             add(row);
         }
@@ -5898,8 +5973,7 @@ public final class CommunityDock extends JPanel {
     }
 
     /** «Грає на Main 1.21», «Хоче грати разом», «У лаунчері». */
-    static String statusText(Community.Player pl, boolean online) {
-        if (!online) return tr("friends.offline");
+    static String statusText(Community.Player pl) {
         // назву своєї збірки сервер віддає всім без неї (гравець погоджувався показувати її лише друзям); другу з «Друзів»
         Friends.Playing play = pl.playing;
         Friends.State st = Friends.state();
@@ -5957,17 +6031,16 @@ public final class CommunityDock extends JPanel {
                 return tr(ban ? "community.err.banned" : "community.err.muted", new SimpleDateFormat("dd.MM HH:mm").format(new Date(until * 1000)));
             }
             if ("msg_too_long".equals(ae.code)) return tr("community.err.long");
-            String k = "community.err." + ae.code;
-            String s = tr(k);
-            if (s != null && !s.startsWith("${") && !s.equals(k)) return s;
+            String s = com.skcraft.launcher.util.SharedLocale.trOr("community.err." + ae.code, null);
+            if (s != null) return s;
         }
         return FriendsPanel.errorText(ex);
     }
 
     /** Текст помилки сервера за її кодом. */
     static String errorCode(String code) {
-        String k = "community.err." + code, s = tr(k);
-        return s == null || s.startsWith("${") || s.equals(k) ? tr("friends.noNet") : s;
+        String s = com.skcraft.launcher.util.SharedLocale.trOr("community.err." + code, null);
+        return s == null ? tr("friends.noNet") : s;
     }
 
     static void toastError(Throwable ex) {

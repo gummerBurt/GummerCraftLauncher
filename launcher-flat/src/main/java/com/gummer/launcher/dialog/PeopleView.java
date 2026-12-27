@@ -506,7 +506,7 @@ final class PeopleView extends DockView {
         if (f.world != null) return tr("friends.inWorld", f.world.pack.isEmpty() ? f.world.address : f.world.pack);
         if (f.online && f.playing != null) return FriendJoinFlow.playingText(f.playing);
         if (f.online) return tr("community.inLauncher");
-        return f.seen > 0 ? tr("friends.offlineAgo", FriendsPanel.ago(s.now - f.seen)) : tr("friends.offline");
+        return FriendsPanel.offline(f.seen > 0 ? Math.max(1, s.now - f.seen) : 0);
     }
 
     /** Кнопка друга в мережі: зайти до нього, попроситись або покликати до себе. */
@@ -597,7 +597,7 @@ final class PeopleView extends DockView {
 
     private static final class FoundRow extends Line {
         FoundRow(final Community.Found f, final CommunityDock.Rel rel) {
-            super(f.nick, new AccountUi.Avatar(f.nick, 36, f.online, false, f.uuid, ""), f.badges, tr(f.online ? "community.inLauncher" : "friends.offline"), f.online,
+            super(f.nick, new AccountUi.Avatar(f.nick, 36, f.online, false, f.uuid, ""), f.badges, f.online ? tr("community.inLauncher") : FriendsPanel.offlineSince(f.lastSeen), f.online,
                     () -> PlayerCard.open(CommunityDock.mainWindow(), f.nick));
             final JButton b = rel == CommunityDock.Rel.SENT ? LookUi.secondary(new JButton(PlayerCard.friendLabel(rel))) : LookUi.primary(new JButton(PlayerCard.friendLabel(rel)));
             b.setFont(b.getFont().deriveFont(12f));

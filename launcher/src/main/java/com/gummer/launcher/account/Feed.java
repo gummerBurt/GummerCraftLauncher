@@ -106,17 +106,18 @@ public final class Feed {
      * {@code pub}: номер публікації спільноти (встановив збірку) або порожньо.
      */
     public static void add(final String kind, Friends.Playing p, String pub) {
-        add(kind, p, pub, 0, "");
+        add(kind, p, pub, 0, "", "");
     }
 
     /** {@code sec}: скільки вже зіграно у збірці (0: не казати), {@code src}: звідки модпак, для іконки в «Недавніх збірках». */
-    public static void add(final String kind, Friends.Playing p, String pub, long sec, String src) {
+    public static void add(final String kind, Friends.Playing p, String pub, long sec, String src, String playId) {
         if (p == null || ServerAccount.saved() == null || !Friends.showPlaying()) return;
         final ObjectNode d = new ObjectMapper().createObjectNode();
         d.put("title", p.title).put("ver", p.ver).put("mc", p.mc).put("loader", p.loader).put("pkind", p.kind);
         if (pub != null && !pub.isEmpty()) d.put("pub", pub);
         if (sec >= 60) d.put("sec", String.valueOf(sec));
         if (src != null && !src.isEmpty()) d.put("src", src);
+        if (playId != null && !playId.isEmpty()) d.put("pid", playId); // 27.12.2026: чий це рахунок ({@link com.gummer.launcher.util.PlayTime#id})
         Thread t = new Thread(() -> {
             try {
                 Friends.ask("feed_add", "kind", kind, "data", d.toString());

@@ -46,7 +46,7 @@ public final class Friends {
     public static final class Friend {
         public final String nick;
         public final boolean online;
-        /** Коли лаунчер друга востаннє давав сигнал (с, час сервера), 0 = закрив лаунчер або ще не відкривав. */
+        /** Коли лаунчер друга востаннє давав сигнал (с, час сервера), 0 = ще не відкривав (до 27.12.2026 і коли закрив). */
         public final long seen;
         /** Відкритий світ друга (адреса ретранслятора) або null. */
         public final World world;
@@ -154,6 +154,8 @@ public final class Friends {
     /** 29.11.2026: у що грає гравець; kind: {@code main}, {@code staldayz}, {@code own} (своя збірка). */
     public static final class Playing {
         public final String kind, title, ver, mc, loader;
+        /** 27.12.2026: номер і моди своєї збірки ({@link BuildId#packId}) або порожньо (старий лаунчер друга). */
+        public String pack = "";
 
         public Playing(String kind, String title, String ver, String mc, String loader) {
             this.kind = kind;
@@ -170,13 +172,16 @@ public final class Friends {
         String json() {
             com.fasterxml.jackson.databind.node.ObjectNode o = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
             o.put("kind", kind).put("title", title).put("ver", ver).put("mc", mc).put("loader", loader);
+            if (!pack.isEmpty()) o.put("pack", pack);
             return o.toString();
         }
 
         public static Playing of(JsonNode n) {
             if (n == null || !n.isObject() || n.path("kind").asText("").isEmpty()) return null;
-            return new Playing(n.path("kind").asText(), n.path("title").asText(""), n.path("ver").asText(""), n.path("mc").asText(""),
+            Playing p = new Playing(n.path("kind").asText(), n.path("title").asText(""), n.path("ver").asText(""), n.path("mc").asText(""),
                     n.path("loader").asText(""));
+            p.pack = n.path("pack").asText("");
+            return p;
         }
     }
 
@@ -373,6 +378,45 @@ public final class Friends {
     private static final java.util.concurrent.atomic.AtomicBoolean pollQueued = new java.util.concurrent.atomic.AtomicBoolean();
 
     /**
+     * 27.12.2026 (журнал сервера: у п'яти господарів світ зникав у друзів кожні 45 с): в одного гравця бувають відкриті два
+     * лаунчери, а «світу немає» і «не граю» слав кожен, тож другий стирав те, що сказав перший. Тепер лаунчер каже «немає»
+     * лише про те, що сам і сказав; «не граю» ще раз після входу, на випадок, що минулий лаунчер закрито силою.
+     */
+    static final class Said {
+        private String nick = "";
+        private boolean world, playing;
+
+        synchronized String[] next(String who, World w, String play, String worldTo) {
+            forget(who);
+            List<String> kv = new ArrayList<String>(java.util.Arrays.asList("party", "1", "wc", "1"));
+            if (w != null) kv.addAll(java.util.Arrays.asList("world", w.address, "world_pack", w.pack, "world_mc", w.mc, "world_to", worldTo));
+            else if (world) kv.addAll(java.util.Arrays.asList("world", "-"));
+            if (playing || !"-".equals(play)) kv.addAll(java.util.Arrays.asList("playing", play));
+            return kv.toArray(new String[0]);
+        }
+
+        synchronized void sent(String who, World w, String play) {
+            forget(who);
+            world = w != null;
+            playing = !"-".equals(play);
+        }
+
+        /** Чи є що прибирати з сервера, коли лаунчер закривається. */
+        synchronized boolean any() {
+            return world || playing;
+        }
+
+        private void forget(String who) {
+            if (who.equals(nick)) return;
+            nick = who;
+            world = false;
+            playing = true;
+        }
+    }
+
+    private static final Said SAID = new Said();
+
+    /**
      * Дія з вікна (add, answer, cancel, remove) у потоці виклику; після неї стан оновлюється у фоні.
      *
      * @throws ServerAccount.AccountException з кодом сервера ({@code friend_unknown}, {@code friend_sent}...)
@@ -419,9 +463,8 @@ public final class Friends {
             // 29.11.2026: у що я граю (друзі бачать «Грає на Main»), якщо гравець не вимкнув це в «Друзях»
             Playing pl = myPlaying;
             String playing = pl != null && showPlaying() ? pl.json() : "-";
-            JsonNode n = w == null ? api.social(l, "state", TIMEOUT_MS, "world", "-", "playing", playing, "party", "1", "wc", "1")
-                    : api.social(l, "state", TIMEOUT_MS, "world", w.address, "world_pack", w.pack, "world_mc", w.mc, "playing", playing,
-                    "world_to", worldTo(), "party", "1", "wc", "1");
+            JsonNode n = api.social(l, "state", TIMEOUT_MS, SAID.next(l.nick, w, playing, w == null ? "" : worldTo()));
+            SAID.sent(l.nick, w, playing);
             byeSent = false;
             State fresh = parse(n);
             set(fresh, null);
@@ -786,7 +829,7 @@ public final class Friends {
     /** Лаунчер закривається: у друзів одразу «закритий» (без цього червоний буде за ~100 с). Не довше 3 с. */
     public static void bye() {
         Login l = ServerAccount.saved();
-        if (l == null || api == null || byeSent) return;
+        if (l == null || api == null || byeSent || !SAID.any()) return;
         byeSent = true;
         try {
             api.social(l, "bye", 3000);

@@ -63,6 +63,7 @@ public class CommunityListTest {
             all.putAll(p);
             for (String k : keys) assertFalse(lang + " " + k, all.getProperty(k, "").trim().isEmpty());
             for (String t : Find.TAGS) assertFalse(lang + " " + t, all.getProperty("community.tag." + t, "").trim().isEmpty());
+            for (String t : Find.SKIN_TAGS) assertFalse(lang + " " + t, all.getProperty("skinCatalog.cat." + t, "").trim().isEmpty());
             for (String f : new String[]{Find.MC, Find.LOADER, Find.TAG, Find.PACK, "all"}) {
                 assertFalse(lang + " " + f, all.getProperty("community.filter." + f, "").trim().isEmpty());
             }

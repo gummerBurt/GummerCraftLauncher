@@ -34,6 +34,7 @@ public final class LaunchAbort {
         if (instanceName == null) return;
         log.info("Launch of " + instanceName + " ended before the game started");
         com.gummer.launcher.lan.LanAgent.forgetHost(instanceName);
+        com.gummer.launcher.lan.EarlyJoin.forget(instanceName);
         for (Consumer<String> l : LISTENERS) {
             try {
                 l.accept(instanceName);

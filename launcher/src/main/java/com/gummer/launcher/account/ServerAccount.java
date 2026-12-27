@@ -129,6 +129,8 @@ public final class ServerAccount {
     private static final String K_NICK = "serverAccountNick";
     private static final String K_UUID = "serverAccountUuid";
     private static final String K_EXPIRES = "serverAccountExpires";
+    /** 27.12.2026: увійшли без «Запам'ятати на цьому ПК»: наступний запуск лаунчера цей вхід забуває. */
+    private static final String K_TEMP = "serverAccountTemp";
 
     private final Properties properties;
 
@@ -170,8 +172,30 @@ public final class ServerAccount {
         }
     }
 
+    /** Вхід без «Запам'ятати» зроблено в цьому запуску. */
+    private static volatile boolean tempHere;
+    private static volatile boolean keepNext = true;
+
+    /** Галочка «Запам'ятати на цьому ПК» для наступного входу чи реєстрації. */
+    public static void keepNext(boolean keep) {
+        keepNext = keep;
+    }
+
+    /** Теперішній вхід діє лише до закриття лаунчера. */
+    static boolean temporary() {
+        return tempHere;
+    }
+
+    private static void dropOldTemporary() {
+        if (tempHere || !LauncherPrefs.getBoolean(K_TEMP, false)) return;
+        LauncherPrefs.set(K_TEMP, false);
+        LauncherPrefs.set(K_TOKEN, "");
+        LauncherPrefs.set(K_EXPIRES, "0");
+    }
+
     /** Збережений вхід або null (немає чи прострочений). */
     public static Login saved() {
+        dropOldTemporary();
         String stored = LauncherPrefs.getString(K_TOKEN, "");
         if (stored.isEmpty()) return null;
         String token = unprotect(stored);
@@ -214,6 +238,7 @@ public final class ServerAccount {
 
     /** Нік збереженого входу, без розшифровки токена; порожній: входу немає. */
     public static String savedNick() {
+        dropOldTemporary();
         return LauncherPrefs.getString(K_TOKEN, "").isEmpty() ? "" : LauncherPrefs.getString(K_NICK, "");
     }
 
@@ -237,16 +262,87 @@ public final class ServerAccount {
 
     private static void remember(Login l) {
         String was = savedNick();
+        boolean same = was.equalsIgnoreCase(l.nick);
+        if (!was.isEmpty() && !same) { // інший акаунт: спершу повний вихід, щоб чат, друзі та прикраси старого не перейшли до нового
+            Friends.signingOut();
+            forget();
+            was = "";
+        }
+        boolean temp = same ? tempHere : !keepNext;
+        tempHere = temp;
+        LauncherPrefs.set(K_TEMP, temp);
+        if (temp) KnownAccounts.remove(l.nick);
+        else KnownAccounts.put(l);
         LauncherPrefs.set(K_NICK, l.nick);
         LauncherPrefs.set(K_UUID, l.uuid);
         LauncherPrefs.set(K_EXPIRES, String.valueOf(l.expires));
         LauncherPrefs.set(K_TOKEN, protect(l.token));
+        if (!same) AccountCache.swap(l.nick);
         accountChanged(was);
+    }
+
+    /** Вийти з усім, що належить цьому акаунту: друзі бачать, що ти не в мережі, кеш вікна порожній. */
+    public static void leave() {
+        Friends.signingOut();
+        forget();
+        AccountCache.clear();
+    }
+
+    /**
+     * 27.12.2026, «Змінити акаунт»: увійти в акаунт зі списку без пароля.
+     *
+     * @return null: вхід уже не діє, потрібен пароль
+     */
+    public static Login use(String nick) {
+        KnownAccounts.Entry e = KnownAccounts.find(nick);
+        Login l = e == null ? null : e.login();
+        if (l == null) return null;
+        keepNext = true;
+        remember(l);
+        return l;
+    }
+
+    private static final long RENEW_LEFT_SEC = 23 * 86400L, RENEW_EVERY_MS = 12 * 3600_000L;
+    private static final java.util.concurrent.atomic.AtomicLong renewAt = new java.util.concurrent.atomic.AtomicLong();
+
+    /**
+     * 27.12.2026: вхід діє 30 днів, але доки лаунчером користуються, раз на тиждень береться новий строк для кожного акаунта
+     * цього ПК. Персонал сервер не подовжує. Мережа, у фоні.
+     */
+    void renew() {
+        long now = System.currentTimeMillis(), last = renewAt.get();
+        if (now - last < RENEW_EVERY_MS || !renewAt.compareAndSet(last, now)) return;
+        java.util.Map<String, Login> all = new java.util.LinkedHashMap<String, Login>();
+        for (KnownAccounts.Entry e : KnownAccounts.list()) {
+            if (due(e.expires, now) && e.login() != null) all.put(e.nick, e.login());
+        }
+        for (Login l : all.values()) {
+            try {
+                renewed(loginFrom(post(Target.GUMMERCRAFT, "s/renew", form("token", l.token), TIMEOUT_MS)), l.token);
+            } catch (IOException | RuntimeException e) {
+                java.util.logging.Logger.getLogger(ServerAccount.class.getName()).info("Sign-in not renewed: " + e.getMessage());
+            }
+        }
+    }
+
+    static boolean due(long expires, long nowMs) {
+        long left = expires - nowMs / 1000L;
+        return left > 0 && left < RENEW_LEFT_SEC;
+    }
+
+    private static synchronized void renewed(Login l, String was) {
+        KnownAccounts.renewed(l, was);
+        Login now = saved();
+        if (now == null || !now.token.equals(was)) return; // поки сервер відповідав, акаунт змінили
+        LauncherPrefs.set(K_EXPIRES, String.valueOf(l.expires));
+        LauncherPrefs.set(K_TOKEN, protect(l.token));
     }
 
     /** Вийти: забути токен (на сервері нічого не міняється). */
     public static void forget() {
         String was = savedNick();
+        tempHere = false;
+        LauncherPrefs.set(K_TEMP, false);
         LauncherPrefs.set(K_TOKEN, "");
         LauncherPrefs.set(K_EXPIRES, "0");
         accountChanged(was);
@@ -380,12 +476,14 @@ public final class ServerAccount {
      * state, add, answer, cancel, remove, bye. Див. {@link Friends}.
      */
     public JsonNode social(Login login, String action, int timeoutMs, String... kv) throws IOException {
-        String[] all = new String[kv.length + 4];
+        String[] all = new String[kv.length + 6];
         all[0] = "token";
         all[1] = login.token;
         all[2] = "ui_lang"; // 25.12.2026: якою мовою лаунчер автора, щоб чужий лаунчер знав, чи перекладати його слова
         all[3] = com.gummer.launcher.manage.DescTranslate.ukrainian() ? "uk" : "en";
-        System.arraycopy(kv, 0, all, 4, kv.length);
+        all[4] = "skins"; // 27.12.2026: цей лаунчер знає публікації-скіни; без цього сервер їх не показує в стрічці і новинах
+        all[5] = "1";
+        System.arraycopy(kv, 0, all, 6, kv.length);
         return post(Target.GUMMERCRAFT, "s/" + action, form(all), timeoutMs);
     }
 
@@ -394,7 +492,10 @@ public final class ServerAccount {
      * рахуватись в онлайні можуть і ті, хто не ввійшов. Див. {@link Community}.
      */
     public JsonNode socialPublic(String action, int timeoutMs, String... kv) throws IOException {
-        return post(Target.GUMMERCRAFT, "s/" + action, form(kv), timeoutMs);
+        String[] all = java.util.Arrays.copyOf(kv, kv.length + 2);
+        all[kv.length] = "skins";
+        all[kv.length + 1] = "1";
+        return post(Target.GUMMERCRAFT, "s/" + action, form(all), timeoutMs);
     }
 
     /**
@@ -585,7 +686,7 @@ public final class ServerAccount {
         }
         JsonNode n;
         try {
-            n = MAPPER.readTree(resp);
+            n = com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(resp));
         } catch (IOException e) {
             n = null;
         }
@@ -595,6 +696,7 @@ public final class ServerAccount {
         if (!n.path("ok").asBoolean(false)) {
             String err = n.path("error").asText("server_error");
             if ("token_invalid".equals(err)) {
+                if (body.token != null) KnownAccounts.stale(body.token);
                 if (rejectsSaved(body)) forget();
                 else if (body.token == null) err = "server_error"; // публічна дія без токена: сервер її не знає
             }

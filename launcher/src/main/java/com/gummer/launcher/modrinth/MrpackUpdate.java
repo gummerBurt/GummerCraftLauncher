@@ -475,7 +475,7 @@ public final class MrpackUpdate implements ProgressObservable {
         ZipEntry me = zip.getEntry("manifest.json");
         if (me == null) throw new IOException("Not a CurseForge modpack: no manifest.json");
         try (InputStream in = zip.getInputStream(me)) {
-            m = MAPPER.readTree(in);
+            m = com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(in));
         }
         ObjectNode index = MAPPER.createObjectNode();
         index.put("versionId", m.path("version").asText(""));

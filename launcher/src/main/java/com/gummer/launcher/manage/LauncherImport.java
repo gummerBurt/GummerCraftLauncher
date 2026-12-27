@@ -537,7 +537,7 @@ public final class LauncherImport implements ProgressObservable {
         File pack = new File(dir, "mmc-pack.json");
         if (!pack.isFile()) return null;
         Found f = new Found();
-        f.title = cfg(new File(dir, "instance.cfg"), "name");
+        f.title = com.gummer.launcher.util.Json.noHtml(cfg(new File(dir, "instance.cfg"), "name"));
         if (f.title == null) f.title = dir.getName();
         File game = new File(dir, ".minecraft");
         if (!game.isDirectory()) game = new File(dir, "minecraft");
@@ -635,7 +635,7 @@ public final class LauncherImport implements ProgressObservable {
         f.gameDir = dir;
         f.title = dir.getName();
         try {
-            JsonNode j = MAPPER.readTree(new File(dir, "minecraftinstance.json"));
+            JsonNode j = com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(new File(dir, "minecraftinstance.json")));
             f.title = j.path("name").asText(dir.getName());
             JsonNode b = j.path("baseModLoader");
             f.mc = b.path("minecraftVersion").asText(null);
@@ -659,7 +659,7 @@ public final class LauncherImport implements ProgressObservable {
         f.gameDir = dir;
         f.title = dir.getName();
         try {
-            JsonNode j = MAPPER.readTree(new File(dir, "instance.json"));
+            JsonNode j = com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(new File(dir, "instance.json")));
             JsonNode l = j.path("launcher");
             if (l.isMissingNode() && !j.has("id")) return null; // чужий instance.json
             f.title = l.path("name").asText(dir.getName());
@@ -682,7 +682,7 @@ public final class LauncherImport implements ProgressObservable {
         f.gameDir = dir;
         f.title = dir.getName();
         try {
-            JsonNode j = MAPPER.readTree(new File(dir, "profile.json"));
+            JsonNode j = com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(new File(dir, "profile.json")));
             JsonNode m = j.path("metadata");
             f.title = m.path("name").asText(dir.getName());
             f.mc = m.path("game_version").asText(null);
@@ -708,7 +708,7 @@ public final class LauncherImport implements ProgressObservable {
             String who = pf.toLowerCase(Locale.ROOT).startsWith("tlauncher") ? "TLauncher" : sk ? "SKlauncher" : "Minecraft Launcher";
             if (!f.isFile()) continue;
             try {
-                JsonNode ps = MAPPER.readTree(f).path("profiles");
+                JsonNode ps = com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(f)).path("profiles");
                 for (Iterator<Map.Entry<String, JsonNode>> it = ps.fields(); it.hasNext(); ) {
                     JsonNode p = it.next().getValue();
                     String v = p.path("lastVersionId").asText(null);

@@ -150,6 +150,9 @@ public class LaunchSupervisor {
     /** Скільки чекати на сервіс ГК хоста. Без мережі гра має запуститись як завжди. */
     private static final long SERVER_MS = 2500;
 
+    /** Скільки чекати на перегляд модів збірки перед запитом про друзів (зазвичай це кеш, мілісекунди). */
+    private static final long FRIENDS_MS = 1500;
+
     /** 26.12.2026: на сервері ГК хоста змінились моди: спершу запитати про оновлення збірки. false: запуск скасовано. */
     private boolean askServer(Window window, final Instance instance) {
         com.gummer.launcher.ui.UiHooks.ServerNews sn = com.gummer.launcher.ui.UiHooks.serverNews;
@@ -186,6 +189,26 @@ public class LaunchSupervisor {
         t.setDaemon(true);
         t.start();
         return true;
+    }
+
+    /** «Відкрити світ для друзів?» у налаштованій збірці ({@code FriendNet.asks}); false: запуск скасовано. */
+    private boolean askFriends(Window window, Instance instance) {
+        com.gummer.launcher.ui.UiHooks.LaunchHelper ask = com.gummer.launcher.ui.UiHooks.askFriends;
+        if (ask == null || !instance.isInstalled()) return true;
+        final boolean[] asks = new boolean[1];
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        Thread t = new Thread(() -> {
+            try {
+                asks[0] = com.gummer.launcher.lan.FriendNet.asks(instance);
+            } finally {
+                done.countDown();
+            }
+        }, "friends-ask");
+        t.setDaemon(true);
+        t.start();
+        if (!await(window, done, FRIENDS_MS) || !asks[0] || ask.ask(window, instance)) return true;
+        com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
+        return false;
     }
 
     public void launch(LaunchOptions options) {
@@ -294,6 +317,8 @@ public class LaunchSupervisor {
                     // 27.11.2026: ваніль з галочкою: помічник робить копію з завантажувачем і продовжує вже в ній, а сама
                     // ваніль не запускається (у ній гра з другом не працює). 27.12.2026: лише для версій, старших за 1.8
                     if (instance.isVanilla() && !com.gummer.launcher.manage.FriendPlay.playable(instance)) return;
+                } else if (!askFriends(window, instance)) {
+                    return;
                 }
             }
 

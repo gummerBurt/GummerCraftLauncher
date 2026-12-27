@@ -137,6 +137,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         com.gummer.launcher.discord.DiscordPresence.gameStarted(instance, startedAt);
         // 29.11.2026: друзі бачать «Грає на Main (1.21)» чи «Грає в «Назва»»
         com.gummer.launcher.account.PlayingNow.started(instance);
+        com.gummer.launcher.util.PlaySession.started(instance, process, startedAt); // 27.12.2026: час не губиться, якщо лаунчер закрити
         // 21.12.2026: спільнота поверх гри (комбінація клавіш): чиє вікно зараз на передньому плані
         com.gummer.launcher.util.RunningGame.started(process, instance);
 
@@ -177,7 +178,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         com.gummer.launcher.util.Uninstall.RUNNING_GAMES.decrementAndGet();
         com.gummer.launcher.util.Uninstall.RUNNING_BUILDS.remove(instance.getName());
         // 29.11.2026: час гри збірки (власник: «писати, скільки гравець на якій збірці зіграв», лише новий час)
-        com.gummer.launcher.util.PlayTime.add(instance, System.currentTimeMillis() - startedAt);
+        com.gummer.launcher.util.PlaySession.ended(instance, startedAt);
         com.gummer.launcher.discord.DiscordPresence.gameEnded();
         com.gummer.launcher.account.PlayingNow.ended();
         log.info("Process ended, re-showing launcher...");
@@ -528,7 +529,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                 SwingUtilities.invokeLater(new Runnable() {
                     @Override
                     public void run() {
-                        showBadNick();
+                        showBadNick("disconnect.badNick.textLocal");
                     }
                 });
                 return true;
@@ -629,12 +630,12 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
      * ним поруч (нагорі списку). Старий акаунт не чіпаємо: StalDayZ і версії до 1.17.1 кирилицю пускають, а привати, речі,
      * донат і пароль на сервері прив'язані до старого ніка. Там, де гра відмовила, даних зі старим ніком і не було.
      */
-    private void showBadNick() {
+    private void showBadNick(String text) {
         String title = tr("disconnect.badNick.title");
         String hint = com.gummer.launcher.account.GameNick.suggest(offlineNick);
         String name = hint != null ? hint : "";
         while (true) {
-            Object answer = JOptionPane.showInputDialog(owner, tr("disconnect.badNick.textLocal", offlineNick), title,
+            Object answer = JOptionPane.showInputDialog(owner, tr(text, offlineNick), title,
                     JOptionPane.INFORMATION_MESSAGE, null, null, name);
             if (answer == null) return;
             name = answer.toString().trim();
@@ -703,6 +704,9 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                     showPortOnlyHint(report.server.replace(":25565", ""));
                 } else if (com.gummer.launcher.support.DisconnectReport.commaFixed(report.server) != null) {
                     showCommaHint(report.server);
+                } else if (report.isBadNick() && offlineNick != null && !com.gummer.launcher.account.GameNick.gameSafe(offlineNick)) {
+                    // 27.12.2026 (тікет #714): сервер не пустив нік з кирилицею: одразу новий нік, а не звернення
+                    showBadNick(report.isOurServer() ? "disconnect.badNick.textServer" : "disconnect.badNick.textLocal");
                 } else if (report.isStillIn()) {
                     // 24.12.2026 (тікет #631): спершу «зачекай», звернення лише на кнопку
                     String text = tr("disconnect.stillIn.text"), title = tr("disconnect.stillIn.title");
@@ -755,8 +759,9 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                     // 1.41.6 (тікети #146, #148, #149): спершу пояснення про /login, звернення лише якщо гравець хоче
                     Object[] options = {tr("disconnect.authTimeout.forgot"), tr("disconnect.authTimeout.support"),
                             tr("disconnect.authTimeout.ok")};
-                    int choice = JOptionPane.showOptionDialog(owner, tr("disconnect.authTimeout.text"),
-                            tr("disconnect.authTimeout.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE,
+                    String about = report.isWrongPassword() ? "disconnect.wrongPassword." : "disconnect.authTimeout.";
+                    int choice = JOptionPane.showOptionDialog(owner, tr(about + "text"),
+                            tr(about + "title"), JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE,
                             null, options, options[2]);
                     if (choice == 0 && !newPassword(report.nick)) support.open(null, report.topic(), report.passwordText(null));
                     else if (choice == 1) support.open(null, report.topic(), report.text());

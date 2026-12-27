@@ -295,6 +295,25 @@ public final class JavaUpdates {
     public static void update(Launcher launcher, String component, String os, IntConsumer progress) throws Exception {
         JavaManifest want = manifestFor(launcher, component, os);
         if (want == null || want.getManifest() == null) throw new IOException("No CDN manifest for Java " + key(component, os));
+        install(launcher, component, os, want, progress);
+    }
+
+    /** Java від Mojang: той самий вигляд маніфесту, що і в нашого CDN. */
+    private static final String MOJANG = "https://piston-meta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
+
+    /**
+     * 27.12.2026: наш CDN не відповідає, а без Java 17 «Гра з другом» на Minecraft до 1.16.5 іде лише поруч. Та сама Java
+     * є в Mojang, звідки завантажується і сама гра. Наступна перевірка оновлень запропонує вже нашу.
+     */
+    public static void java17FromMojang(Launcher launcher, String os, IntConsumer progress) throws Exception {
+        com.fasterxml.jackson.databind.ObjectMapper m = com.gummer.launcher.util.Json.newMapper();
+        com.fasterxml.jackson.databind.JsonNode found = m.readTree(HttpRequest.get(new URL(MOJANG)).execute().expectResponseCode(200)
+                .returnContent().asString("UTF-8")).path(os).path("java-runtime-gamma").path(0);
+        if (!found.path("manifest").path("url").isTextual()) throw new IOException("Mojang has no Java 17 for " + os);
+        install(launcher, "17", os, m.treeToValue(found, JavaManifest.class), progress);
+    }
+
+    private static void install(Launcher launcher, String component, String os, JavaManifest want, IntConsumer progress) throws Exception {
         File dir = BundledJava.getJavaDir(launcher, component, os);
         if (inUse(dir)) throw new InUseException();
         JavaVersionManifest vm = HttpRequest.get(HttpRequest.url(want.getManifest().getUrl())).execute()
@@ -370,7 +389,7 @@ public final class JavaUpdates {
 
     /** Теку до стану маніфесту: зайве прибрати (наші маркери лишаються), змінене докачати зі звіркою sha1. */
     private static void sync(File dir, JavaVersionManifest vm, IntConsumer progress) throws Exception {
-        final Path base = dir.getAbsoluteFile().toPath();
+        final Path base = dir.getAbsoluteFile().toPath().normalize();
         dir.mkdirs();
         final Set<Path> keep = new HashSet<Path>();
         List<JavaFile> files = new ArrayList<JavaFile>();

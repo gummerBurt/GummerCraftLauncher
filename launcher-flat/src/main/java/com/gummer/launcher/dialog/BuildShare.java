@@ -213,10 +213,11 @@ final class BuildShare {
     }
 
     /**
-     * Кнопка «Поділитись збіркою» біля поля вводу: меню своїх збірок, які можна зберегти файлом (модпаки GummerCraft
-     * не можна, як і в «Поділитися збіркою» налаштувань); після вивантаження {@code send} отримує позначку.
+     * Кнопка «Поділитись» біля поля вводу: своя збірка файлом (модпаки GummerCraft не можна, як і в «Поділитися збіркою»
+     * налаштувань), з 27.12.2026 ще мод, ресурспак, шейдер, мапа, скін, схематика і, в особистих, світ. {@code send} отримує
+     * позначку чи посилання; {@code friend}: з ким розмова, null: загальний чат або паті.
      */
-    static JButton button(final Consumer<String> send) {
+    static JButton button(final Consumer<String> send, final java.util.function.Supplier<String> friend) {
         final JButton b = new JButton(new FunIcon(FunIcon.Kind.BOX, 20));
         b.setToolTipText(tr("share.button"));
         b.setContentAreaFilled(false);
@@ -236,16 +237,18 @@ final class BuildShare {
             JLabel head = DockUi.plain(tr("share.pick"), 12.5f, true, LookTheme.palette().text3);
             head.setBorder(new EmptyBorder(6, 14, 6, 14));
             menu.add(head);
+            JMenu packs = DockUi.submenu(menu, FunIcon.Kind.BOX, tr("send.kind.build"));
             int n = 0;
             for (int i = 0; i < l.getInstances().size(); i++) {
                 final Instance in = l.getInstances().get(i);
                 if (!MrpackExport.canExport(in)) continue;
-                DockUi.item(menu, FunIcon.Kind.BOX, in.getTitle(), () -> FriendInvite.share(SwingUtilities.getWindowAncestor(b), l, in, send));
+                DockUi.item(packs, FunIcon.Kind.BOX, in.getTitle(), () -> FriendInvite.share(SwingUtilities.getWindowAncestor(b), l, in, send));
                 if (++n >= 25) break;
             }
             if (n == 0) {
-                DockUi.item(menu, FunIcon.Kind.CONFUSED, tr("share.none"), null);
+                DockUi.item(packs, FunIcon.Kind.CONFUSED, tr("share.none"), null);
             }
+            SendThing.items(menu, b, send, friend == null ? null : friend.get());
             menu.show(b, 0, -menu.getPreferredSize().height);
         });
         return b;

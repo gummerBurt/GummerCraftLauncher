@@ -57,7 +57,6 @@ import java.util.logging.Logger;
 public final class LauncherJreUpdate {
 
     static final String[] INFO_URLS = {
-            "https://cdn.gummer.cc/launcher/install/installer.json",
             "https://cdn.gummercraft.fun/launcher/install/installer.json",
     };
     static final String TRIED = "jre-update-tried.txt";
@@ -320,6 +319,12 @@ public final class LauncherJreUpdate {
         if (!bak.exists()) Files.deleteIfExists(note.toPath());
     }
 
+    /** 27.12.2026: лише наш домен. Раніше годився і {@code evilgummercraft.fun}, а {@code gummer.cc} належить не нам. */
+    static boolean ours(URL u) {
+        String h = u.getHost().toLowerCase(Locale.ROOT);
+        return "https".equals(u.getProtocol()) && (h.equals("gummercraft.fun") || h.endsWith(".gummercraft.fun"));
+    }
+
     /**
      * Скачати exe з {@code installer.json} у теку {@code temp} лаунчера (sha256 звіряється), з вікном «Оновлюю лаунчер».
      * null: адреса підозріла, ліміт спроб, помилка. Викликати не з потоку Swing: чекає завантаження.
@@ -329,8 +334,7 @@ public final class LauncherJreUpdate {
         final String url = info.path("url").asText("");
         final String sha256 = info.path("sha256").asText("");
         URL u = new URL(url);
-        if (!"https".equals(u.getProtocol()) || !u.getHost().toLowerCase(Locale.ROOT).endsWith("gummercraft.fun")
-                && !u.getHost().toLowerCase(Locale.ROOT).endsWith("gummer.cc")) {
+        if (!ours(u)) {
             log.warning("installer.json: unexpected host " + u.getHost());
             return null;
         }

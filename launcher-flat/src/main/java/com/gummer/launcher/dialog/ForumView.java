@@ -1574,7 +1574,7 @@ final class ForumView extends DockView {
         JPanel col = new JPanel(Mig.of("insets 0, gap 0 2, wrap 1, fillx", "[0:0:,grow,fill]", ""));
         col.setOpaque(false);
         col.add(DockUi.plain(a.pubTitle, 13.5f, true, p.text), "wmin 0");
-        String what = tr(Hub.SCHEM.equals(a.pubKind) ? "community.schem.one" : Hub.LOOK.equals(a.pubKind) ? "profile.works.look" : "profile.works.build");
+        String what = HubView.one(a.pubKind);
         col.add(DockUi.plain(what + (a.pubBy.isEmpty() ? "" : "  •  " + a.pubBy), 12f, false, p.text3), "wmin 0");
         r.add(col, "wmin 0, aligny center");
         r.setToolTipText(tr("profile.works.open"));

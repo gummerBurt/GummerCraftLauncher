@@ -139,13 +139,20 @@ final class SkinModel {
         return b;
     }
 
-    /** Чи це справді скін гравця: у галереї багато заготовок, де намальовано лише голову чи шматок. */
+    /**
+     * Чи це справді скін гравця: у галереї багато заготовок, де намальовано лише голову чи шматок. Намальоване лише на
+     * верхньому шарі теж рахується (27.12.2026: з 856 скінів гравців через це хибно не проходили 2 з 4).
+     */
     static boolean whole(int[] p) {
         if (p == null) return false;
         for (Face f : CLASSIC) {
             if (f.over || f.side != FRONT) continue;
+            Face top = null;
+            for (Face t : CLASSIC) if (t.over && t.side == FRONT && t.part == f.part) top = t;
             int n = 0, w = f.part == R_ARM || f.part == L_ARM ? 3 : f.w;
-            for (int y = f.y; y < f.y + f.h; y++) for (int x = f.x; x < f.x + w; x++) if (p[y * S + x] >>> 24 >= 128) n++;
+            for (int y = 0; y < f.h; y++) for (int x = 0; x < w; x++) {
+                if (p[(f.y + y) * S + f.x + x] >>> 24 >= 128 || p[(top.y + y) * S + top.x + x] >>> 24 >= 128) n++;
+            }
             if (n * 10 < w * f.h * 9) return false;
         }
         return true;

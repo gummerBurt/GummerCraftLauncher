@@ -71,14 +71,16 @@ final class HostGuest {
         reading = true;
         CommunityDock.background(() -> {
             try {
-                Object s = Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor);
-                return HostInvite.code((String) s);
+                String s = (String) Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor);
+                String play = com.gummer.launcher.account.PlayLink.id(s);
+                return play != null ? play : HostInvite.code(s);
             } catch (java.awt.datatransfer.UnsupportedFlavorException | java.io.IOException | IllegalStateException e) {
                 return null; // картинка, файл або буфер зайнятий
             }
         }, code -> {
             reading = false;
-            if (code != null && !code.equals(LauncherPrefs.getString(SEEN, ""))) ask(frame, launcher, code, true);
+            if (code != null && code.length() == 24) PlayGuest.copied(frame, launcher, code); // 27.12.2026: посилання «Гра з другом»
+            else if (code != null && !code.equals(LauncherPrefs.getString(SEEN, ""))) ask(frame, launcher, code, true);
         }, e -> reading = false);
     }
 
@@ -94,14 +96,15 @@ final class HostGuest {
     }
 
     private static void look(Window owner, Launcher launcher, String link) {
+        if (PlayGuest.look(owner, launcher, link)) return;
         String code = HostInvite.code(link);
-        if (code == null) JOptionPane.showMessageDialog(owner, KidUi.dialogText(tr("hostGuest.bad"), 400), tr("hostGuest.title"), JOptionPane.INFORMATION_MESSAGE);
+        if (code == null) JOptionPane.showMessageDialog(owner, KidUi.dialogText(tr("playLink.bad"), 400), tr("playLink.title"), JOptionPane.INFORMATION_MESSAGE);
         else ask(owner, launcher, code, false);
     }
 
-    /** «Зайти за запрошенням» у меню. */
+    /** «Зайти за посиланням друга» у меню: і до друга у світ, і на сервер ГК хоста. */
     static void paste(Window owner, Launcher launcher) {
-        Object s = JOptionPane.showInputDialog(owner, tr("hostGuest.paste"), tr("hostGuest.title"), JOptionPane.PLAIN_MESSAGE, null, null, "");
+        Object s = JOptionPane.showInputDialog(owner, tr("hostGuest.paste"), tr("playLink.title"), JOptionPane.PLAIN_MESSAGE, null, null, "");
         if (s != null && !s.toString().trim().isEmpty()) look(owner, launcher, s.toString());
     }
 

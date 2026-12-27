@@ -39,11 +39,14 @@ public final class Find {
     /** 22.12.2026: категорії схематик (LH_STAGS на сервері). */
     public static final List<String> SCHEM_TAGS = Collections.unmodifiableList(java.util.Arrays.asList(
             "house", "castle", "modern", "city", "farm", "redstone", "machine", "decor", "interior", "nature", "statue", "spawn"));
+    /** 27.12.2026: категорії скінів (LH_KTAGS на сервері), ті самі, що в каталозі; назви {@code skinCatalog.cat.*}. */
+    public static final List<String> SKIN_TAGS = Collections.unmodifiableList(java.util.Arrays.asList(
+            "girls", "boys", "anime", "fantasy", "military", "animals", "monsters", "robots", "funny", "xmas"));
     public static final int TAGS_MAX = 3;
 
     /** Категорії цього виду публікацій; у інтерфейсів їх немає. */
     public static List<String> tagsOf(String kind) {
-        return Hub.SCHEM.equals(kind) ? SCHEM_TAGS : Hub.BUILD.equals(kind) ? TAGS : Collections.<String>emptyList();
+        return Hub.SCHEM.equals(kind) ? SCHEM_TAGS : Hub.SKIN.equals(kind) ? SKIN_TAGS : Hub.BUILD.equals(kind) ? TAGS : Collections.<String>emptyList();
     }
 
     public final String sort, q, from;

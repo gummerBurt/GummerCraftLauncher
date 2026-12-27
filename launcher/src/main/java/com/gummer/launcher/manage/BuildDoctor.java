@@ -139,6 +139,8 @@ public final class BuildDoctor {
         /** 26.12.2026 (тікети #696, #699): файли з CurseForge, без яких модпак зупиняє гру. */
         List<com.gummer.launcher.modrinth.PackExtras.Want> packExtras = Collections.emptyList();
         List<InstanceMods.Mod> brokenJars = Collections.emptyList();
+        /** 27.12.2026 (тікет #717): замість мода встановлено файл з його кодом ({@link SourcesJar}). */
+        List<InstanceMods.Mod> sourcesJars = Collections.emptyList();
         boolean javaBroken;
         boolean gameFiles;
         boolean optionsBroken;
@@ -432,6 +434,16 @@ public final class BuildDoctor {
             }
         } catch (RuntimeException e) {
             log.log(Level.WARNING, "Helper: broken jar check failed", e);
+        }
+        try {
+            r.sourcesJars = SourcesJar.find(instance);
+            if (!r.sourcesJars.isEmpty()) {
+                List<String> n = new ArrayList<String>();
+                for (InstanceMods.Mod m : r.sourcesJars) n.add(m.name);
+                r.findings.add(new Finding(Kind.BROKEN_JAR, tr("helper.find.sourcesJar", names(n)), true, false));
+            }
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "Helper: sources jar check failed", e);
         }
         // 5. порожні конфіги модів
         try {
@@ -985,6 +997,15 @@ public final class BuildDoctor {
             } catch (IOException e) {
                 res.failed.add(tr("helper.fail.brokenJar", m.name));
             }
+        }
+        // 2б. код мода замість мода (27.12.2026, тікет #717): сам мод з Modrinth, а немає там, то з CurseForge
+        for (InstanceMods.Mod m : before.sourcesJars) {
+            check();
+            say.accept(tr("helper.step.sourcesJar", m.name));
+            List<String> missing = new ArrayList<String>();
+            File nf = LoaderSwap.replace(instance, m.file, ModInfo.of(m.file), missing);
+            if (nf != null) res.done.add(tr("helper.done.sourcesJar", m.name, nf.getName()));
+            else res.failed.add(tr("helper.fail.sourcesJar", m.name));
         }
         // 3. моди, два кола
         for (int round = 0; round < 2; round++) {
@@ -1667,6 +1688,15 @@ public final class BuildDoctor {
             if (!configs.isEmpty()) n.add(HelperSeen.line("config|" + configs));
             // 13.12.2026 (статистика: 63 тихі вильоти «пошкоджені файли» за тиждень): битий jar видно до запуску
             for (InstanceMods.Mod m : brokenJars(i, Collections.<String>emptyList())) n.add("jar|" + m.file.getName());
+            for (InstanceMods.Mod m : SourcesJar.find(i)) n.add("sources|" + m.file.getName()); // 27.12.2026 (тікет #717)
+            // 27.12.2026 (тікет #711): Forge, старший за потрібний моду, про що сам мод мовчить: виліт певний
+            LoaderVersion forge = LoaderVersion.of(i);
+            if (forge != null) for (InstanceMods.Mod m : InstanceMods.list(i)) {
+                if (!m.enabled) continue;
+                ModInfo mi = ModInfo.of(m.file);
+                String need = mi.contextCtor ? forge.needOf(mi, m.file.getParentFile()) : null;
+                if (need != null && !forge.satisfies(need) && forge.forGame(need)) n.add("loader|" + need + "|" + m.file.getName());
+            }
             // 16.12.2026 (тікет #453): Horizon з таким модом не запуститься зовсім
             if (i.isHorizon() && launcher != null) {
                 for (String id : com.gummer.launcher.horizon.HorizonMods.blocked(launcher.getBaseDir(), i.getContentDir(),

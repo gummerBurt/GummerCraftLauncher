@@ -325,7 +325,9 @@ final class NickHints {
             name.add(DockUi.plain(f.nick, 13f, true, ProfileBadges.nickColor(f.badges, p.text)));
             ProfileBadges.addIcons(name, f.badges, 14);
             add(name, "wmin 0, wrap");
-            add(DockUi.plain(tr(f.online ? "community.inLauncher" : "friends.offline"), 11.5f, false, f.online ? AccountUi.ONLINE : p.text3), "wmin 0");
+            JLabel st = AccountUi.status(f.online ? tr("community.inLauncher") : FriendsPanel.offlineSince(f.lastSeen), f.online);
+            st.setFont(st.getFont().deriveFont(11.5f));
+            add(st, "wmin 0");
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             MouseAdapter m = new MouseAdapter() {
                 @Override

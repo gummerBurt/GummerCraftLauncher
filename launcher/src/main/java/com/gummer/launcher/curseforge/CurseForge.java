@@ -175,7 +175,7 @@ public final class CurseForge {
         for (int from = 0; from < ids.size(); from += 1000) {
             List<Integer> chunk = ids.subList(from, Math.min(ids.size(), from + 1000));
             Map<String, Object> body = Collections.<String, Object>singletonMap("files", chunk);
-            JsonNode answer = MAPPER.readTree(proxyPost(launcher, body));
+            JsonNode answer = com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(proxyPost(launcher, body)));
             for (JsonNode m : answer.path("mods")) mods.put(m.path("id").asInt(), m);
             for (JsonNode f : answer.path("files")) {
                 FileInfo i = new FileInfo();
@@ -312,7 +312,7 @@ public final class CurseForge {
         List<Long> all = new ArrayList<Long>(fingerprints);
         for (int from = 0; from < all.size(); from += 1000) {
             Map<String, Object> body = Collections.<String, Object>singletonMap("fingerprints", all.subList(from, Math.min(all.size(), from + 1000)));
-            JsonNode answer = MAPPER.readTree(proxyPost(launcher, body));
+            JsonNode answer = com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(proxyPost(launcher, body)));
             if (!answer.has("matches")) throw new IOException("The CurseForge proxy does not know fingerprints yet");
             for (JsonNode m : answer.path("matches")) {
                 long fp = m.path("fingerprint").asLong(-1);

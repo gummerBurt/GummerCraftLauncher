@@ -2035,6 +2035,7 @@ public class LauncherFrameFlat2 extends JFrame {
             if (accountChip != null) ServerAccountDialog.showFor(this, launcher, supportService, this::getSelectedInstance, () -> accountChip.refresh(), true);
         };
         com.gummer.launcher.ui.UiHooks.launchInstance = this::launchFor; // 29.11.2026: «Приєднатись до друга»
+        com.gummer.launcher.ui.UiHooks.openProject = this::openProject; // 27.12.2026: збірка зі сторінки гравця, мод з повідомлення
         HostGuest.install(this, launcher); // 26.12.2026: запрошення на сервер ГК хоста
         // 29.11.2026: клік по сповіщенню про друзів відкриває «Акаунт ГК» (лише коли вікно лаунчера видно, не посеред гри)
         // 29.11.2026: вікно «Акаунт ГК» будується наперед, через 2,5 с після появи головного (перше відкриття без
@@ -2444,11 +2445,10 @@ public class LauncherFrameFlat2 extends JFrame {
                 popup.add(menuItem);
             }
             HubPublish.menu(this, popup, selected, downloadIcon); // 22.12.2026: «Поділитися зі спільнотою»
-            if (com.gummer.launcher.manage.ServerMaker.open()) { // 26.12.2026: ГК хост поки лише для тестерів
-                menuItem = new JMenuItem(tr("hostGuest.menu"), downloadIcon);
-                menuItem.addActionListener(e -> HostGuest.paste(this, launcher));
-                popup.add(menuItem);
-            }
+            // 27.12.2026: посилання «Гра з другом» для всіх (те саме вікно приймає і запрошення на сервер ГК хоста)
+            menuItem = new JMenuItem(tr("playLink.menu"), downloadIcon);
+            menuItem.addActionListener(e -> HostGuest.paste(this, launcher));
+            popup.add(menuItem);
             menuItem = new JMenuItem(tr("mrpack.importMenu"), downloadIcon);
             menuItem.addActionListener(e -> importMrpack());
             popup.add(menuItem);
@@ -2746,6 +2746,16 @@ public class LauncherFrameFlat2 extends JFrame {
         page.focusMod(hit);
         if (showCatalogRow(row)) return true;
         page.focusMod(null);
+        return false;
+    }
+
+    /** 27.12.2026: модпак зі сторінки гравця чи мод з повідомлення: «Додати +», вкладка цього виду на його сайті. */
+    private boolean openProject(com.gummer.launcher.manage.ModrinthBrowse.Hit hit, com.gummer.launcher.manage.ModrinthBrowse.Kind kind, boolean curse) {
+        ModrinthPage page = curse ? curseforgePage : modrinthPage;
+        if (page == null || hit == null) return false;
+        page.focus(hit, kind);
+        if (showCatalogRow(curse ? InstanceTableModel.CURSEFORGE : InstanceTableModel.MODRINTH)) return true;
+        page.focus(null, kind);
         return false;
     }
 

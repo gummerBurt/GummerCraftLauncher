@@ -134,7 +134,7 @@ public final class MineMev {
             Object[] was = SEEN.get(path);
             if (was != null && System.currentTimeMillis() - (Long) was[0] < KEEP_MS) return (Page) was[1];
         }
-        Page p = page(JSON.readTree(get(SITE + path, JSON_MAX)), sort, page);
+        Page p = page(com.gummer.launcher.util.Json.noHtml(JSON.readTree(get(SITE + path, JSON_MAX))), sort, page);
         if (sort == Sort.POPULAR) namedFirst(p.posts, english(query));
         synchronized (SEEN) {
             SEEN.put(path, new Object[]{System.currentTimeMillis(), p});
@@ -170,7 +170,7 @@ public final class MineMev {
 
     /** Файли схематик публікації (без архівів та іншого). Мережа. */
     public static List<Item> files(Post p) throws IOException {
-        return files(JSON.readTree(get(SITE + "/api/v2/files/" + enc(p.vendor) + "/" + enc(p.id) + "/", JSON_MAX)));
+        return files(com.gummer.launcher.util.Json.noHtml(JSON.readTree(get(SITE + "/api/v2/files/" + enc(p.vendor) + "/" + enc(p.id) + "/", JSON_MAX))));
     }
 
     static List<Item> files(JsonNode n) {

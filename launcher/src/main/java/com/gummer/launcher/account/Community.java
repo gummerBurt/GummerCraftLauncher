@@ -107,11 +107,15 @@ public final class Community {
     public static final class Card {
         public final Player player;
         public final boolean online, usesLauncher, muted;
+        /** 27.12.2026: коли був у лаунчері востаннє (с, годинник цього ПК); 0: невідомо, приховано чи старий сервер. */
+        public final long lastSeen;
         /** Дата акаунта (с) або 0. */
         public final long registered;
         public final int chatMessages;
         /** 18.12.2026: профіль: статус, улюблена збірка, години на серверах GummerCraft (-1: сховано чи невідомо). */
         public final String about, fav;
+        /** 27.12.2026: звідки улюблений модпак ({@link com.gummer.launcher.manage.PackSource}) або порожньо. */
+        public final String favSrc;
         public final int hours;
         public final boolean showHours, tester;
 
@@ -119,16 +123,24 @@ public final class Community {
             about = n.path("about").asText("");
             com.gummer.launcher.manage.DescTranslate.wrote(n.path("lang").asText(""), about);
             fav = n.path("fav").asText("");
+            favSrc = n.path("fav_src").asText("");
             hours = n.path("hours").asInt(-1);
             showHours = n.path("show_hours").asBoolean(true);
             tester = n.path("tester").asBoolean(false);
             player = new Player(n);
             online = n.path("online").asBoolean(false);
+            lastSeen = lastSeen(n);
             usesLauncher = n.path("launcher").asBoolean(false);
             muted = n.path("muted").asBoolean(false);
             registered = n.path("registered").asLong(0);
             chatMessages = n.path("chat").asInt(0);
         }
+    }
+
+    /** Сервер каже, скільки секунд тому: годинник ПК може бути збитий. */
+    static long lastSeen(JsonNode n) {
+        long ago = n.path("ago").asLong(0);
+        return ago > 0 ? System.currentTimeMillis() / 1000 - ago : 0;
     }
 
     static List<String> badgesOf(JsonNode a) {
@@ -509,7 +521,7 @@ public final class Community {
         return c;
     }
 
-    private static ServerAccount api() {
+    static ServerAccount api() {
         ServerAccount a = api;
         return a != null ? a : new ServerAccount(null);
     }
@@ -861,6 +873,8 @@ public final class Community {
     public static final class Found {
         public final String nick, uuid;
         public final boolean online, launcher;
+        /** 27.12.2026: як {@link Card#lastSeen}. */
+        public final long lastSeen;
         /** 19.12.2026: значки і в пошуку (старий сервер їх не віддає: порожньо). */
         public final List<String> badges;
 
@@ -870,6 +884,7 @@ public final class Community {
             uuid = n.path("uuid").asText("");
             online = n.path("online").asBoolean(false);
             launcher = n.path("launcher").asBoolean(false);
+            lastSeen = lastSeen(n);
         }
     }
 
@@ -888,9 +903,9 @@ public final class Community {
 
     /**
      * 22.12.2026: усе, що лаунчер малює замість тексту: збірка файлом, наліпка (1-{@link #STICKERS}), публікація, скріншот,
-     * тема, гравець, лоббі. Старим лаунчерам і Discord сервер замість них дає слова.
+     * тема, гравець, лоббі, з 27.12.2026 скін, схематика чи світ ({@link Drops}). Старим лаунчерам і Discord сервер замість них дає слова.
      */
-    public static final java.util.regex.Pattern MARK = java.util.regex.Pattern.compile("\\[gc(pack|pub|shot|topic|user|lobby|st):(\\w{1,40})\\]");
+    public static final java.util.regex.Pattern MARK = java.util.regex.Pattern.compile("\\[gc(pack|pub|shot|topic|user|lobby|st|file):(\\w{1,40})\\]");
     public static final int STICKERS = 16;
 
     public static String shareTag(String id) {
@@ -926,13 +941,21 @@ public final class Community {
         }
     }
 
+    private static final java.util.Set<String> GONE = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final java.util.Map<String, Share> SHARES = new java.util.concurrent.ConcurrentHashMap<String, Share>();
 
     /** Дані збірки (без входу). Готові кешуються. Немає чи минуло 7 днів: {@code share_gone}. */
     public static Share shareInfo(String id) throws IOException {
         Share s = SHARES.get(id);
         if (s != null) return s;
-        s = new Share(api().socialPublic("share_info", TIMEOUT_MS, "id", id));
+        // 27.12.2026: картку малюють наново з кожним відкриттям чату, а збірка, якої вже немає, не повернеться
+        if (GONE.contains(id) || !id.matches("[0-9a-f]{24}")) throw new ServerAccount.AccountException("share_gone", 0, null);
+        try {
+            s = new Share(api().socialPublic("share_info", TIMEOUT_MS, "id", id));
+        } catch (ServerAccount.AccountException e) {
+            if ("share_gone".equals(e.code)) GONE.add(id);
+            throw e;
+        }
         if (s.ready) SHARES.put(id, s);
         return s;
     }
@@ -954,8 +977,8 @@ public final class Community {
     }
 
     /** 18.12.2026: мій профіль: статус, улюблена збірка (порожньо: не показувати) і чи видно години гри. */
-    public static void setProfile(String about, String fav, boolean hours) throws IOException {
-        Friends.ask("profile_set", "about", about, "fav", fav, "hours", hours ? "1" : "0");
+    public static void setProfile(String about, String fav, String favSrc, boolean hours) throws IOException {
+        Friends.ask("profile_set", "about", about, "fav", fav, "fav_src", favSrc, "hours", hours ? "1" : "0");
     }
 
     /** 22.12.2026: які значки (до двох) видно на моїй сторінці одразу. */
