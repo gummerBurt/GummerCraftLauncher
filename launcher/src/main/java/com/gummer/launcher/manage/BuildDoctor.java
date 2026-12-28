@@ -100,12 +100,25 @@ public final class BuildDoctor {
         public final boolean warning;
         /** Проблема з модами, з якої зроблено знахідку ({@link Kind#MODS}), або null. */
         public PreLaunchCheck.Issue issue;
+        /** 28.12.2026: застара залежність, з якої зроблено знахідку ({@link Kind#DEP_OLD}), або null. */
+        public ModVersionFix.Problem old;
 
         Finding(Kind kind, String text, boolean fixable, boolean warning) {
             this.kind = kind;
             this.text = text;
             this.fixable = fixable;
             this.warning = warning;
+        }
+
+        /**
+         * 28.12.2026: та сама проблема в новому скані. Текст міг змінитись (бракувало двох модів, лишився один), тому моди
+         * порівнюються за видом проблеми і назвою мода, застарі залежності за назвою, решта за видом.
+         */
+        boolean sameAs(Finding o) {
+            if (kind != o.kind) return false;
+            if (issue != null && o.issue != null) return issue.kind == o.issue.kind && issue.mod.equals(o.issue.mod);
+            if (old != null && o.old != null) return old.by.equals(o.old.by) && old.dep.equals(o.old.dep);
+            return kind != Kind.HIDDEN_LIB && kind != Kind.BROKEN_JAR && kind != Kind.PACK_FILE || text.equals(o.text);
         }
 
         /** 01.12.2026: несумісна пара, з якої гравець сам вибирає, що лишити. */
@@ -185,6 +198,11 @@ public final class BuildDoctor {
         public File snapshot;
         /** 13.12.2026 (тікет #399): моди, яких не знайшлось ні на Modrinth, ні на CurseForge (для кнопки пошуку на сайті). */
         public final List<String> notFound = new ArrayList<String>();
+        /**
+         * 28.12.2026: знахідки, яких після лагодження вже немає ({@link com.gummer.launcher.stats.HelperStats}). Без
+         * попереджень і без «минулого разу гра вилетіла»: ту відмітку лагодження прибирає, а не виправляє.
+         */
+        public final List<Finding> fixed = new ArrayList<Finding>();
     }
 
     private BuildDoctor() {
@@ -265,6 +283,11 @@ public final class BuildDoctor {
         String[] names = dir.list();
         if (removed.isEmpty() || names == null) return out;
         java.util.Set<String> now = modIds(instance);
+        // 28.12.2026: прибраний мод потрібен тому, що є (Sodium Extra без Sodium): «Помічник» його поверне, тож і
+        // конфіги його не зайві
+        for (InstanceMods.Mod m : InstanceMods.list(instance)) {
+            if (m.enabled) for (String dep : ModInfo.of(m.file).depends) if (removed.contains(dep)) now.add(dep);
+        }
         for (String name : names) {
             String base = name.toLowerCase(Locale.ROOT);
             int dot = base.lastIndexOf('.');
@@ -353,7 +376,9 @@ public final class BuildDoctor {
         try {
             r.depOld = ModVersionFix.find(instance);
             for (ModVersionFix.Problem p : r.depOld) {
-                r.findings.add(new Finding(Kind.DEP_OLD, tr("helper.find.depOld", p.by, p.dep, p.need, p.have), true, false));
+                Finding f = new Finding(Kind.DEP_OLD, tr("helper.find.depOld", p.by, p.dep, p.need, p.have), true, false);
+                f.old = p;
+                r.findings.add(f);
             }
         } catch (RuntimeException e) {
             log.log(Level.WARNING, "Helper: dependency version check failed", e);
@@ -375,6 +400,13 @@ public final class BuildDoctor {
             }
         } catch (RuntimeException e) {
             log.log(Level.WARNING, "Helper: login check failed", e);
+        }
+        // 2б1. 28.12.2026: мод, через який минулого разу не зайшов друг
+        try {
+            InstanceMods.Mod join = JoinClash.find(instance);
+            if (join != null) r.findings.add(new Finding(Kind.HIDDEN_LIB, tr("helper.find.joinClash", JoinClash.nameOf(join)), true, false));
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "Helper: friend join check failed", e);
         }
         // 2в. 26.12.2026 (тікети #696, #699): файли, без яких модпак зупиняє гру
         try {
@@ -494,7 +526,8 @@ public final class BuildDoctor {
         }
         // 8а. версію завантажувача модпака змінено (13.12.2026, LoaderChoice): виліт після зміни - повернути версію автора
         try {
-            if (LoaderChoice.changedFromAuthor(instance)) {
+            // 28.12.2026: версія автора застара для теперішніх модів: не повертати її і не радити повертати
+            if (LoaderChoice.changedFromAuthor(instance) && LoaderChoice.authorFits(instance)) {
                 LoaderVersion lv = LoaderVersion.of(instance);
                 String author = LoaderChoice.author(instance);
                 if (r.crash != null) {
@@ -692,7 +725,7 @@ public final class BuildDoctor {
      * {@link ModInfo} з тим самим розміром і датою, цілий, тож відкривається лише непрочитане: на збірці з кешем це
      * мілісекунди. {@code skip}: шляхи модпака Modrinth, які лагодить {@link Kind#PACK_FILE}.
      */
-    static List<InstanceMods.Mod> brokenJars(Instance instance, List<String> skip) {
+    public static List<InstanceMods.Mod> brokenJars(Instance instance, List<String> skip) {
         List<InstanceMods.Mod> out = new ArrayList<InstanceMods.Mod>();
         if (!supported(instance)) return out;
         for (InstanceMods.Mod m : InstanceMods.list(instance)) {
@@ -869,8 +902,84 @@ public final class BuildDoctor {
             res.after = before;
             return res;
         }
+        // 28.12.2026 (журнал CDN: після «Лагодити» з «бракує мода» не вдавалось ще 40% запусків, часто через інший мод):
+        // після кожного кола новий скан, і лагодиться те, чого ще не пробували, доки щось знаходиться
+        java.util.Set<String> tried = new java.util.HashSet<String>();
+        List<Finding> attempted = new ArrayList<Finding>();
+        Report now = before;
+        untried(now, tried);
+        for (int round = 0; round < MAX_ROUNDS; round++) {
+            for (Finding f : now.findings) if (f.fixable && !f.warning) attempted.add(f);
+            int done = res.done.size();
+            pass(launcher, instance, now, res, say, round == 0);
+            if (res.done.size() == done || round + 1 == MAX_ROUNDS) break;
+            say.accept(tr("helper.step.again"));
+            now = scan(launcher, instance);
+            // виліт був до лагодження, його вже враховано в першому колі
+            now.crash = null;
+            now.loaderAuthor = null;
+            if (!untried(now, tried)) break;
+            log.info("Helper round " + (round + 2) + " of " + instance.getName() + ": " + now.findings);
+        }
+        return finish(launcher, instance, res, attempted);
+    }
+
+    /** Скільки разів поспіль лагодити і перевіряти знову (кожне коло це мережа, а гравець чекає). */
+    static final int MAX_ROUNDS = 5;
+
+    /**
+     * Лишити у звіті тільки те, чого ще не лагодили, і запам'ятати його в {@code tried}: друга спроба того самого лише
+     * ще раз пішла б у мережу чи відкрила б те саме вікно «Скачай з CurseForge». false: лагодити вже нічого.
+     */
+    static boolean untried(Report r, java.util.Set<String> tried) {
+        List<PreLaunchCheck.Issue> issues = new ArrayList<PreLaunchCheck.Issue>();
+        for (PreLaunchCheck.Issue is : r.issues) {
+            boolean fresh = false;
+            if (is.kind == PreLaunchCheck.Kind.MISSING && is.detail != null) {
+                for (String d : is.detail.split(",\\s*")) fresh |= tried.add("mod|" + is.kind + "|" + is.mod + "|" + d.trim());
+            } else {
+                String file = is.disable.isEmpty() ? "" : is.disable.get(0).name;
+                fresh = tried.add("mod|" + is.kind + "|" + is.mod + "|" + is.detail + "|" + is.extra + "|" + file);
+            }
+            if (fresh) issues.add(is);
+        }
+        r.issues = issues;
+        List<ModVersionFix.Problem> old = new ArrayList<ModVersionFix.Problem>();
+        for (ModVersionFix.Problem p : r.depOld) if (tried.add("old|" + p.by + "|" + p.dep + "|" + p.need)) old.add(p);
+        r.depOld = old;
+        List<String> files = new ArrayList<String>();
+        for (String f : r.badPackFiles) if (tried.add("file|" + f)) files.add(f);
+        r.badPackFiles = files;
+        List<com.gummer.launcher.modrinth.PackExtras.Want> extras = new ArrayList<com.gummer.launcher.modrinth.PackExtras.Want>();
+        for (com.gummer.launcher.modrinth.PackExtras.Want w : r.packExtras) if (tried.add("extra|" + w.folder + "/" + w.file)) extras.add(w);
+        r.packExtras = extras;
+        List<InstanceMods.Mod> jars = new ArrayList<InstanceMods.Mod>();
+        for (InstanceMods.Mod m : r.brokenJars) if (tried.add("jar|" + m.name)) jars.add(m);
+        r.brokenJars = jars;
+        List<InstanceMods.Mod> sources = new ArrayList<InstanceMods.Mod>();
+        for (InstanceMods.Mod m : r.sourcesJars) if (tried.add("src|" + m.name)) sources.add(m);
+        r.sourcesJars = sources;
+        java.util.Map<String, String> horizon = new LinkedHashMap<String, String>();
+        for (java.util.Map.Entry<String, String> e : r.horizonBlocked.entrySet()) if (tried.add("horizon|" + e.getKey())) horizon.put(e.getKey(), e.getValue());
+        r.horizonBlocked = horizon;
+        if (r.loaderNeed != null && !tried.add("loader|" + r.loaderNeed)) r.loaderNeed = null;
+        if (r.loaderWrong) r.loaderWrong = tried.add("loaderWrong");
+        if (r.blankConfigs) r.blankConfigs = tried.add("configs");
+        if (r.optionsBroken) r.optionsBroken = tried.add("options");
+        if (r.javaBroken) r.javaBroken = tried.add("java");
+        if (r.gameFiles) r.gameFiles = tried.add("game");
+        boolean lib = false;
+        for (Finding f : r.findings) if (f.kind == Kind.HIDDEN_LIB) lib |= tried.add("lib|" + f.text);
+        return lib || r.loaderNeed != null || r.loaderWrong || r.blankConfigs || r.optionsBroken || r.javaBroken || r.gameFiles
+                || !(issues.isEmpty() && old.isEmpty() && files.isEmpty() && extras.isEmpty() && jars.isEmpty() && sources.isEmpty() && horizon.isEmpty());
+    }
+
+    /** Одне коло лагодження: лише те, що є у звіті {@code before}. */
+    private static void pass(Launcher launcher, Instance instance, Report before, Result res, Consumer<String> say, boolean first) throws InterruptedException {
+        int was = res.done.size();
         // 1а. версія завантажувача автора модпака (13.12.2026): після неї вимога модів нижче перевіряється заново
-        if (before.loaderAuthor != null) {
+        // 28.12.2026: ще раз, чи вона підходить модам: звіт міг застаріти, поки вікно Помічника було відкрите
+        if (before.loaderAuthor != null && LoaderChoice.authorFits(instance)) {
             LoaderVersion lv = LoaderVersion.of(instance);
             if (lv != null) {
                 say.accept(tr("helper.step.loaderAuthor", lv.title(), before.loaderAuthor));
@@ -888,13 +997,16 @@ public final class BuildDoctor {
         // 0. завантажувач іншої гри (тікет #405): версія автора, якщо вона під цю гру, інакше рекомендована
         if (before.loaderWrong) {
             LoaderVersion lv = LoaderVersion.of(instance);
-            if (lv != null) {
+            if (lv != null && !lv.forGame(lv.version)) {
                 String to = LoaderChoice.author(instance);
                 if (to != null && !lv.forGame(LoaderChoice.plain(lv, to))) to = null;
                 if (to == null) {
                     List<String> all = LoaderChoice.versions(launcher, lv);
                     to = LoaderChoice.defaultFor(launcher, lv, all);
                 }
+                // 28.12.2026: версія автора чи рекомендована може бути застара для теперішніх модів
+                String more = to == null ? null : LoaderChoice.shortfall(instance, lv, LoaderChoice.plain(lv, to));
+                if (more != null && lv.pick(launcher, more) != null) to = lv.pick(launcher, more);
                 if (to == null || !lv.forGame(LoaderChoice.plain(lv, to))) {
                     res.failed.add(tr("helper.fail.loaderWrong", lv.title(), lv.game, lv.shortTitle()));
                 } else {
@@ -914,6 +1026,7 @@ public final class BuildDoctor {
         // 1. завантажувач
         if (before.loaderNeed != null) {
             LoaderVersion lv = LoaderVersion.of(instance);
+            if (lv != null && lv.satisfies(before.loaderNeed)) lv = null; // вже досить: щойно повернуто версію автора
             String to = lv == null ? null : lv.pick(launcher, before.loaderNeed);
             if (lv != null && to == null) {
                 res.failed.add(tr("helper.fail.loaderNone", lv.title(), before.loaderNeed, lv.game));
@@ -1007,31 +1120,16 @@ public final class BuildDoctor {
             if (nf != null) res.done.add(tr("helper.done.sourcesJar", m.name, nf.getName()));
             else res.failed.add(tr("helper.fail.sourcesJar", m.name));
         }
-        // 3. моди, два кола
-        for (int round = 0; round < 2; round++) {
-            List<PreLaunchCheck.Issue> issues = round == 0 ? before.issues : PreLaunchCheck.find(instance);
-            List<ModVersionFix.Problem> dep = round == 0 ? before.depOld : ModVersionFix.find(instance);
-            if (issues.isEmpty() && dep.isEmpty()) break;
-            boolean changed = fixMods(instance, issues, res, say);
-            if (!dep.isEmpty()) {
-                say.accept(tr("helper.step.depOld"));
-                List<String> d = ModVersionFix.fix(instance, true);
-                for (String s : d) res.done.add(tr("helper.done.depOld", s));
-                changed |= !d.isEmpty();
-            }
-            if (!changed) break;
+        // 3. моди (нове, що з'явилось після цього, візьме наступне коло)
+        if (!before.issues.isEmpty()) fixMods(instance, before.issues, res, say);
+        if (!before.depOld.isEmpty()) {
+            say.accept(tr("helper.step.depOld"));
+            for (String s : ModVersionFix.fix(instance, true)) res.done.add(tr("helper.done.depOld", s));
         }
-        HiddenMixinExtras.fix(instance, res.done, res.failed, say); // 25.12.2026 (тікет #675): після модів, бо вони могли оновитись
-        LoginClash.fix(instance, res.done, res.failed, say); // 26.12.2026 (тікет #701)
-        // 06.12.2026 (власник, RLCraft: «тисну полагодити, нічо не відбувається»): що так і лишилось, гравець бачить
-        // прямо, а не той самий екран знову
-        try {
-            for (ModVersionFix.Problem p : ModVersionFix.find(instance)) {
-                String s = tr("helper.fail.depOld", p.by, p.dep, p.need);
-                if (!res.failed.contains(s)) res.failed.add(s);
-            }
-        } catch (RuntimeException e) {
-            log.log(Level.WARNING, "Helper: dependency version recheck failed", e);
+        if (first || res.done.size() > was) {
+            HiddenMixinExtras.fix(instance, res.done, res.failed, say); // 25.12.2026 (тікет #675): після модів, бо вони могли оновитись
+            LoginClash.fix(instance, res.done, res.failed, say); // 26.12.2026 (тікет #701)
+            JoinClash.fix(instance, res.done, res.failed); // 28.12.2026: друг не зміг зайти через мод
         }
         // 4. конфіги
         if (before.blankConfigs) {
@@ -1065,6 +1163,21 @@ public final class BuildDoctor {
             res.done.add(tr("helper.done.gameFiles"));
             res.needsInstall = true;
         }
+    }
+
+    /** Після останнього кола: що не вдалось, позначка вильоту, новий скан. */
+    private static Result finish(Launcher launcher, Instance instance, Result res, List<Finding> attempted) {
+        // 06.12.2026 (власник, RLCraft: «тисну полагодити, нічо не відбувається»): що так і лишилось, гравець бачить
+        // прямо, а не той самий екран знову
+        try {
+            for (ModVersionFix.Problem p : ModVersionFix.find(instance)) res.failed.add(tr("helper.fail.depOld", p.by, p.dep, p.need));
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "Helper: dependency version recheck failed", e);
+        }
+        // кілька кіл могли сказати те саме
+        List<String> failed = new ArrayList<String>(new java.util.LinkedHashSet<String>(res.failed));
+        res.failed.clear();
+        res.failed.addAll(failed);
         if (res.needsInstall && instance.isLocal()) {
             instance.setUpdatePending(true);
             com.skcraft.launcher.persistence.Persistence.commitAndForget(instance);
@@ -1088,6 +1201,12 @@ public final class BuildDoctor {
         }
         Badges.forget(instance);
         res.after = scan(launcher, instance);
+        for (Finding f : attempted) {
+            boolean left = false;
+            for (Finding a : res.after.findings) left |= f.sameAs(a);
+            for (Finding a : res.fixed) left |= f.sameAs(a);
+            if (!left) res.fixed.add(f);
+        }
         log.info("Helper fix of " + instance.getName() + ": done " + res.done + ", failed " + res.failed + ", left " + res.after.findings);
         return res;
     }
@@ -1682,6 +1801,8 @@ public final class BuildDoctor {
             if (hid != null) for (File h : hid.hiders) n.add("hidden|" + h.getName());
             LoginClash.Found login = LoginClash.find(i); // 26.12.2026 (тікет #701)
             if (login != null) n.add("login|" + login.e4mc.getName() + "|" + login.krypton.getName());
+            InstanceMods.Mod join = JoinClash.find(i); // 28.12.2026
+            if (join != null) n.add("join|" + join.name);
             List<com.gummer.launcher.modrinth.PackExtras.Want> extras = com.gummer.launcher.modrinth.PackExtras.missing(i); // #696
             if (!extras.isEmpty()) n.add(HelperSeen.line("extras|" + extras.size() + "|" + extras.get(0).file));
             List<String> configs = ConfigRepair.findFast(i); // 15.12.2026: без повторного читання незмінених

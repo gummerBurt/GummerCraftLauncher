@@ -126,6 +126,8 @@ public final class CrashAnalyzer {
          * міняє (оновлення модпака повернуло б стару): лише порада, винний мод вимкнути.
          */
         public boolean depLocked;
+        /** 28.12.2026: modClassMissing: другого мода у збірці немає зовсім, тож це не «версії не підходять», а «бракує мода». */
+        public boolean depAbsent;
         /** 25.11.2026: loaderTooOld: завантажувач (fabric, quilt, forge, neoforge) і версія, якої досить усім модам. */
         public String loader;
         public String loaderNeed;
@@ -458,6 +460,8 @@ public final class CrashAnalyzer {
         if (keys != null) return keys;
         Diagnosis lacks = friendLacksMod(instance, crashText, source);
         if (lacks != null) return lacks;
+        Diagnosis move = RareCauses.worldSwitch(instance, crashText, source);
+        if (move != null) return move;
         Diagnosis badName = badFileName(instance, crashText, source);
         if (badName != null) return badName;
         Diagnosis cycle = FeatureCycle.find(instance, crashText, source);
@@ -474,6 +478,8 @@ public final class CrashAnalyzer {
         }
         // 05.12.2026 (тікети #235, #236): звіт про збій є, але винного не назвав. Мод, чий код першим стоїть у стеку звіту
         // (Chunky у Fabric, SmoothGUI у NeoForge), певніший за порожні конфіги і за «причину визначити не вдалося»
+        // 28.12.2026 (тікет #741): мод викликав в іншому моді те, чого в його версії немає: винна пара, а не один мод
+        if (d == null) d = otherModMember(instance, crashText != null ? crashHead(crashText) : fatal(t), source);
         if (d == null && crashText != null) d = topFrameMod(instance, crashText, source);
         // 05.12.2026 (тікет #238): Java не отримала пам'ять, хоча грі дано небагато: забився файл підкачки Windows
         // (і #216: «драйвер», а насправді пам'ять закінчилась, див. pageFileFull)
@@ -544,7 +550,10 @@ public final class CrashAnalyzer {
         }
         if (d != null && "accessDenied".equals(d.key)) return withRecent(instance, withProtection(instance, d));
         if (d != null && d.action == Action.RESET_CONFIG) return withConfig(instance, d);
-        if (d != null && "modClassMissing".equals(d.key)) return withRecent(instance, withClassOwner(instance, d));
+        if (d != null && "modClassMissing".equals(d.key)) d = withClassOwner(instance, d);
+        // 28.12.2026: «Файли гри пошкоджені» лише коли це показують самі файли
+        if (d != null && "corrupt".equals(d.key)) d = RareCauses.proven(instance, d, withoutQuietLines(t), crashText);
+        if (d != null && java.util.Arrays.asList("modClassMissing", "depDisabled", "corrupt", "codeMissing", "jarClosed").contains(d.key)) return withRecent(instance, d);
         if (d != null && "modBreaksMod".equals(d.key)) return withRecent(instance, withBreaks(instance, d));
         if (d != null && "packetTwice".equals(d.key)) return withPacketPair(instance, d);
         if (d != null && "libTwice".equals(d.key)) return withRecent(instance, withLibOwner(instance, d));
@@ -580,6 +589,8 @@ public final class CrashAnalyzer {
         // 27.11.2026 (тікет #136): звіт не назвав винного, але в стеку видно мод, зроблений для іншої версії гри
         Diagnosis suspect = suspect(instance, withoutQuietLines(t), source);
         if (suspect != null) return withRecent(instance, suspect);
+        Diagnosis nativeOne = hsErr == null ? null : RareCauses.nativeReport(head(hsErr, 16384), hsErr);
+        if (nativeOne != null) return withRecent(instance, nativeOne);
         Diagnosis noStart = noStart(instance, crash, hsErr, latest.isFile() && latest.lastModified() >= startedAt - 5000, console);
         if (noStart != null) return noStart;
         return withRecent(instance, new Diagnosis("unknown", Action.NONE, null, source));
@@ -1421,6 +1432,8 @@ public final class CrashAnalyzer {
         }
         // 23.12.2026 (тікет #594): пакета baubles.api.expanded у звичайному Baubles немає, він лише у форку Baubles Expanded
         if (missingEntry.startsWith(BAUBLES_EXPANDED_API)) depGuess = BAUBLES_EXPANDED;
+        // 28.12.2026 (тікет #729): AutoConfig і меню Cloth Config лежать в одному моді
+        if (missingEntry.startsWith("me/shedaniel/autoconfig/") || missingEntry.startsWith("me/shedaniel/clothconfig2/")) depGuess = CLOTH_CONFIG;
         com.gummer.launcher.manage.InstanceMods.Mod culprit = null;
         File depJar = null;
         boolean depLocked = false;
@@ -1475,9 +1488,11 @@ public final class CrashAnalyzer {
             // здогад «до кого» з початку пакета (icbm/classic/api/... → icbm), бо «api» вглиб дає «missiles»
             String top = parts.length > 1 && java.util.Arrays.asList("com", "net", "org", "io", "dev", "me", "de", "fr", "ru", "xyz")
                     .contains(parts[0]) && parts.length > 2 ? parts[1] : parts[0];
+            if (CLOTH_CONFIG.equals(depGuess)) top = depGuess;
             Diagnosis named = new Diagnosis("modClassMissing", Action.NONE, d.modName + " → " + top, d.source, null, d.modName);
             named.depId = top;
             named.missingClass = missingEntry;
+            named.depAbsent = absent(instance, pkg.toString(), top);
             return named;
         }
         if (culprit == null) return corrupt;
@@ -1495,7 +1510,7 @@ public final class CrashAnalyzer {
             return off;
         }
         String dep = depJar != null && com.gummer.launcher.manage.ModInfo.of(depJar).name != null ? com.gummer.launcher.manage.ModInfo.of(depJar).name
-                : BAUBLES_EXPANDED.equals(depGuess) ? "Baubles Expanded" : depGuess;
+                : BAUBLES_EXPANDED.equals(depGuess) ? "Baubles Expanded" : CLOTH_CONFIG.equals(depGuess) ? "Cloth Config" : depGuess;
         Diagnosis out = new Diagnosis("modClassMissing", culprit.locked ? Action.NONE : Action.DISABLE_MOD, name + " → " + dep, d.source,
                 culprit.locked ? null : culprit.file, name);
         // 25.11.2026: depId для докачування, якщо залежності немає зовсім (здогад за пакетом: entityculling)
@@ -1503,11 +1518,46 @@ public final class CrashAnalyzer {
         out.depFile = depJar;
         out.depLocked = depLocked;
         out.missingClass = missingEntry;
+        out.depAbsent = depJar == null && absent(instance, pkg.toString(), depGuess);
         return out;
+    }
+
+    /** Пакети гри, модлоадерів і бібліотек: якщо бракує їхнього класу, це не «мода немає в збірці». */
+    private static final String[] NOT_MODS = {"net/minecraft", "net/fabricmc/", "net/neoforged/", "org/quiltmc/", "com/mojang/", "cpw/mods/",
+            "org/spongepowered/", "java/", "javax/", "org/lwjgl/", "org/apache/", "com/google/", "org/joml/"};
+
+    /**
+     * 28.12.2026 (сценарій 300, тікет #729): Liberty's Villagers без Cloth Config отримував «версії цих модів не підходять одна
+     * одній», хоча другого мода в збірці немає. Так кажемо лише тоді, коли жоден увімкнений мод не має ні цього пакета (і
+     * вкладені jar), ні схожого id.
+     */
+    static boolean absent(Instance instance, String pkg, String dep) {
+        String want = plain(dep);
+        if (want.length() < 3 || pkg.isEmpty()) return false;
+        for (String p : NOT_MODS) if (pkg.startsWith(p)) return false;
+        try {
+            java.util.List<com.gummer.launcher.manage.InstanceMods.Mod> mods = com.gummer.launcher.manage.InstanceMods.list(instance);
+            for (com.gummer.launcher.manage.InstanceMods.Mod m : mods) {
+                if (!m.enabled) continue;
+                if (plain(m.file.getName()).startsWith(want) || jarHasPackage(m.file, pkg)) return false;
+                for (String id : com.gummer.launcher.manage.ModInfo.of(m.file).provides) if (plain(id).equals(want)) return false;
+            }
+            return !mods.isEmpty();
+        } catch (RuntimeException e) {
+            return false; // списку модів немає: не стверджувати
+        }
+    }
+
+    private static String plain(String id) {
+        StringBuilder b = new StringBuilder();
+        for (char c : id.toCharArray()) if (Character.isLetterOrDigit(c)) b.append(Character.toLowerCase(c));
+        return b.toString();
     }
 
     /** Мод на Modrinth, у якому є пакет {@code baubles.api.expanded} (тікет #594). */
     public static final String BAUBLES_EXPANDED = "baubles-expanded", BAUBLES_EXPANDED_API = "baubles/api/expanded/";
+
+    private static final String CLOTH_CONFIG = "cloth-config";
 
     /** Ім'я класу (з крапками чи слешами, можливо вкладеного) у шлях усередині jar. */
     private static String classEntry(String cls) {
@@ -1587,6 +1637,13 @@ public final class CrashAnalyzer {
     static final Pattern FORGE12_CAUGHT = Pattern.compile("LoaderExceptionModCrash: Caught exception from ([^\\r\\n]+?) \\(([A-Za-z0-9_\\-.]+)\\)");
     /** Forge 1.13+ і NeoForge: «Failed to create mod instance. ModID: dragonrise_reforge, class ...» (тікет #474). */
     static final Pattern FORGE_MOD_INSTANCE = Pattern.compile("Failed to create mod instance\\. ModID: ([A-Za-z0-9_\\-.]+)");
+
+    private static final Pattern ZIP_BROKEN = Pattern.compile("java\\.util\\.zip\\.ZipException(?!: ZipFile closed)(?=[:\\s]|$)");
+
+    /** Код гри, Java, завантажувачів чи спільних бібліотек. */
+    static boolean platform(String cls) {
+        return platformClass(cls) || libraryClass(cls);
+    }
 
     /** Код гри, Java і завантажувачів: не «мод, який звертається». */
     private static boolean platformClass(String cls) {
@@ -1959,6 +2016,15 @@ public final class CrashAnalyzer {
             c.depName = option.group(2);
             return c;
         }
+        // 28.12.2026 (тікет #737, Fabric 26.2): два різні AutoTotem з Modrinth, і обидва мають autototem.mixins.json. Fabric
+        // Loader зупиняє гру ще до її старту і називає обидва моди. Кнопки «Вимкнути» для кожного, як в optionClash
+        Matcher sameConfig = MIXIN_CONFIG_CLASH.matcher(t);
+        if (sameConfig.find()) {
+            Diagnosis c = new Diagnosis("optionClash", Action.NONE, sameConfig.group(1) + " / " + sameConfig.group(2), source, null, sameConfig.group(1));
+            c.depName = sameConfig.group(2);
+            c.depId = MIXIN_CONFIG;
+            return c;
+        }
         // 05.12.2026 (тікет #249): мод викликає метод класу гри, якого в цій версії гри немає (e4all 2.5.5+ на Fabric
         // 1.19: «AbstractMethodError: Receiver class link.e4all.E4allTranslations$FallbackLanguage does not define or
         // inherit an implementation of the resolved method ... of abstract class net.minecraft.class_2477»). Мод зроблено
@@ -2102,7 +2168,12 @@ public final class CrashAnalyzer {
                 // defineClass1 не каже, хто звертається, але Forge назвав мод: «Failed to create mod instance. ModID:
                 // dragonrise_reforge». Раніше «файли пошкоджені» і «Перевстанови пак», що не допомагає
                 Matcher inst = FORGE_MOD_INSTANCE.matcher(strict);
-                if (!inst.find()) continue;
+                if (!inst.find()) {
+                    String below = RareCauses.callerBelow(strict, ncd.end());
+                    if (below == null || libraryClass(missing)) continue;
+                    return new Diagnosis("modClassMissing", Action.NONE, below + " → " + missing, source, null,
+                            below.startsWith(MOD_FRAME) ? below.substring(MOD_FRAME.length()) : null);
+                }
                 return new Diagnosis("modClassMissing", Action.NONE, MOD_FRAME + inst.group(1) + " → " + missing, source,
                         null, inst.group(1));
             }
@@ -2165,7 +2236,8 @@ public final class CrashAnalyzer {
         // пошкоджені» з порадою перевстановити. Моди FTB мають id у назві пакета
         Diagnosis noFtb = entrypointWithoutFtb(crashText != null ? crashText : t, source);
         if (noFtb != null) return noFtb;
-        if (t.contains("java.util.zip.ZipException") || t.contains("zip END header not found") || t.contains("Invalid or corrupt jarfile")
+        // 28.12.2026 (тікет #468): «ZipException: ZipFile closed» це гра, що вже закривається, а не битий файл
+        if (ZIP_BROKEN.matcher(t).find() || t.contains("zip END header not found") || t.contains("Invalid or corrupt jarfile")
                 || classErrorFatal && strict.contains("java.lang.NoClassDefFoundError") || strict.contains("java.lang.ClassNotFoundException: net.minecraft")) {
             // 03.12.2026 (тікет #196): strict, а не t: Mixin пише «Error loading class: net/minecraft/... (ClassNotFoundException:
             // net.minecraft...)» попередженням про необов'язкові міксини під іншу версію гри, і це було «пошкоджені файли»
@@ -2824,6 +2896,45 @@ public final class CrashAnalyzer {
         return d;
     }
 
+    /** «NoSuchMethodError: 'тип пакет.Клас.метод(...)'», «NoSuchFieldError: Class пакет.Клас does not have member field»; клас: 1 чи 2. */
+    private static final Pattern MEMBER_MISSING = Pattern.compile("java\\.lang\\.(?:NoSuchMethodError: '(?:[^'\\s(]+ )?([A-Za-z0-9_$.]+)\\.[A-Za-z0-9_$<>]+\\("
+            + "|NoSuchFieldError: Class ([A-Za-z0-9_$.]+) does not have member field)[^\\n]*\\n([^\\n]*)");
+
+    /** Помилка, яка закрила гру без звіту про збій: від останнього «Exception in thread "main"» до кінця. Немає: null. */
+    static String fatal(String t) {
+        int at = t.lastIndexOf("Exception in thread \"main\"");
+        return at < 0 ? null : t.substring(at);
+    }
+
+    /**
+     * 28.12.2026 (тікет #741, Forge 1.20.1): Palladium викликав у ToadLib метод, якого в новій версії ToadLib немає. Гра
+     * закрилась до вікна, без звіту, і лаунчер писав «Причину визначити не вдалось». A: мод першого кадру після помилки, B:
+     * мод, у чиєму jar лежить названий клас. Клас гри, Java чи завантажувача, той самий мод або B не знайдено: null.
+     */
+    static Diagnosis otherModMember(Instance instance, String head, File source) {
+        if (head == null) return null;
+        Matcher m = MEMBER_MISSING.matcher(head);
+        String owner = null, frame = null;
+        while (m.find()) { // причина остання: «Caused by» найглибше
+            owner = m.group(1) != null ? m.group(1) : m.group(2);
+            frame = m.group(3);
+        }
+        if (owner == null || owner.indexOf('.') < 0 || platformClass(owner) || libraryClass(owner)) return null;
+        Diagnosis a = topFrameMod(instance, "---- Minecraft Crash Report ----\n" + frame + "\n", source);
+        if (a == null || a.modFile == null) return null;
+        java.util.Set<String> entry = java.util.Collections.singleton(owner.replace('.', '/') + ".class");
+        if (hasAny(a.modFile, entry)) return null;
+        for (com.gummer.launcher.manage.InstanceMods.Mod b : com.gummer.launcher.manage.InstanceMods.list(instance)) {
+            if (!b.enabled || b.file.equals(a.modFile) || !hasAny(b.file, entry)) continue;
+            com.gummer.launcher.manage.ModInfo ia = com.gummer.launcher.manage.ModInfo.of(a.modFile), ib = com.gummer.launcher.manage.ModInfo.of(b.file);
+            if (ia.id == null || ib.id == null) return null;
+            Diagnosis d = new Diagnosis("modBreaksMod", Action.NONE, ia.id + " → " + ib.id, source);
+            d.depId = ib.id;
+            return d;
+        }
+        return null;
+    }
+
     /**
      * 15.12.2026 (тікети #420, #422): «The path cannot be traversed because it contains an untrusted mount point. (os error
      * 448)». Horizon складає вміст модів через NTFS junction, а наш exe це Inno Setup 6.7+, який вмикає собі RedirectionGuard:
@@ -3256,6 +3367,11 @@ public final class CrashAnalyzer {
     /** Див. тікет #297: jar іншого мода з Mixin у стеку; група 1 назва файлу без версії. */
     private static final Pattern MIXIN_OTHER = Pattern.compile(
             "at org\\.spongepowered\\.asm\\.service\\.MixinService\\.\\w+\\(MixinService\\.java:\\d+\\) ~\\[([A-Za-z][A-Za-z0-9_.]*?)(?:[-_ +][0-9][^\\]:]*)?\\.jar");
+    /** Див. тікет #737: група 1 і 2 id модів, у яких файл mixins має однакову назву. */
+    private static final Pattern MIXIN_CONFIG_CLASH = Pattern.compile(
+            "Non-unique Mixin config name \\S+ used by the mods ([A-Za-z0-9_.\\-]+) and ([A-Za-z0-9_.\\-]+)");
+    /** {@link Diagnosis#depId} для optionClash, коли справа в назві файлу, а не в налаштуванні Sodium. */
+    static final String MIXIN_CONFIG = "mixins.json";
     /** Див. тікет #290: група 1 і 2 моди, що міняють те саме налаштування Sodium. */
     private static final Pattern OPTION_CLASH = Pattern.compile(
             "Multiple overlays for option '[^'\\n]+'! Sources: ([A-Za-z0-9_.\\-]+) and ([A-Za-z0-9_.\\-]+)");
@@ -3307,6 +3423,10 @@ public final class CrashAnalyzer {
                         }
                     }
                     if (names[i] == null) names[i] = ab[i];
+                }
+                // тікет #737: «AutoTotem» і «Autototem». Однакові назви без файлу гравець не розрізнить
+                if (names[0].equalsIgnoreCase(names[1])) {
+                    for (int i = 0; i < 2; i++) names[i] += " (" + (found[i] != null ? found[i].file.getName() : ab[i]) + ")";
                 }
                 int friend = friendNetMod(ab[0]) ? 0 : friendNetMod(ab[1]) ? 1 : -1;
                 int off = friend >= 0 ? friend : found[1] != null && !found[1].locked ? 1 : found[0] != null && !found[0].locked ? 0 : -1;

@@ -156,7 +156,7 @@ public final class FriendNotices {
             if (lobbyTold.add("s" + e.cid) && !first && NotifyPrefs.on(NotifyPrefs.COMMENTS)) {
                 java.util.List<String> words = com.gummer.launcher.look.Say.titles(e.title);
                 words.add(e.text);
-                com.gummer.launcher.look.Say.once(words, () -> Toasts.news(FunIcon.Kind.CHAT, tr("notify.lobbySaidTitle", e.nick, com.gummer.launcher.look.Say.title(e.title, false)), post(e.text), "lobby:" + e.id));
+                com.gummer.launcher.look.Say.once(words, () -> Toasts.news(FunIcon.Kind.CHAT, tr("notify.lobbySaidTitle", e.nick, com.gummer.launcher.look.Say.title(e.title, false)), post(e.text), "said:lobby:" + e.id));
             }
         }
     }
@@ -317,7 +317,7 @@ public final class FriendNotices {
                 String head = "pub".equals(m.kind) ? tr("notify.commentPub", m.title) : "wallc".equals(m.kind) ? tr("notify.commentWallPost", m.title) : tr("shot".equals(m.kind) ? "notify.commentShot" : "notify.commentWall");
                 com.gummer.launcher.look.Say.once(java.util.Collections.singletonList(m.text), () -> {
                     String words = post(m.text), text = m.nick + ": " + (words.length() > 140 ? words.substring(0, 140) + "…" : words);
-                    ChatNotices.show(FunIcon.Kind.CHAT, head, m.count > 1 ? text + " " + tr("notify.commentMore", m.count - 1) : text, mineAct(m.kind, m.ref, s.me));
+                    ChatNotices.show(FunIcon.Kind.CHAT, head, m.count > 1 ? text + " " + tr("notify.commentMore", m.count - 1) : text, (m.kind.startsWith("wall") ? "" : "said:") + mineAct(m.kind, m.ref, s.me));
                 });
             }
         }
@@ -517,8 +517,8 @@ public final class FriendNotices {
                     joinChecking.remove(ask.id);
                     if (joinCards.containsKey(ask.id) || !NotifyPrefs.on(NotifyPrefs.JOIN_ASK)) return;
                     if (lan[0]) {
-                        joinCards.put(ask.id, Toasts.show(FunIcon.Kind.HAND, tr("notify.joinTitle", ask.nick),
-                                tr("notify.joinFarLan", ask.nick, ask.pack), ms, null,
+                        joinCards.put(ask.id, Toasts.news(FunIcon.Kind.HAND, tr("notify.joinTitle", ask.nick),
+                                tr("notify.joinFarLan", ask.nick, ask.pack), ms, "calls:" + ask.nick,
                                 new String[]{tr("notify.joinFarHow"), tr("notify.joinYes")}, k -> {
                                     if (k == 0) setup(ask, in);
                                     else answer(ask, true);
@@ -543,8 +543,8 @@ public final class FriendNotices {
     }
 
     private static JWindow joinCard(JoinAsk ask, int ms) {
-        return Toasts.show(FunIcon.Kind.HAND, tr("notify.joinTitle", ask.nick), tr("notify.join", ask.pack),
-                ms, null, new String[]{tr("notify.joinYes"), tr("notify.joinNo")}, k -> answer(ask, k == 0));
+        return Toasts.news(FunIcon.Kind.HAND, tr("notify.joinTitle", ask.nick), tr("notify.join", ask.pack),
+                ms, "calls:" + ask.nick, new String[]{tr("notify.joinYes"), tr("notify.joinNo")}, k -> answer(ask, k == 0));
     }
 
     /**
@@ -561,6 +561,10 @@ public final class FriendNotices {
 
     private static void showAddress(final Instance in) {
         com.gummer.launcher.lan.HostWatch old = hosting.put(in.getName(), com.gummer.launcher.lan.HostWatch.start(in, (ev, address) -> {
+            if (ev == com.gummer.launcher.lan.HostWatch.Event.MOD_CLASH) {
+                FriendClash clash = FriendClash.of(in, address);
+                SwingUtilities.invokeLater(clash::tell);
+            }
             if (ev != com.gummer.launcher.lan.HostWatch.Event.ADDRESS) return;
             SwingUtilities.invokeLater(() -> Toasts.show(FunIcon.Kind.GLOBE, tr("friend.address.title"), tr("friend.address.text", FriendsPanel.withPort(address)),
                     20000, null, com.gummer.launcher.account.ServerAccount.saved() == null || launcher == null ? new String[]{tr("friends.copyAddress")}
@@ -627,9 +631,9 @@ public final class FriendNotices {
             if (first) continue; // відповіді до старту лаунчера не сповіщаємо
             if ("ok".equals(a.state)) approved(a, s);
             else if (!NotifyPrefs.on(NotifyPrefs.JOIN_MINE) || FriendWait.watching(a.nick)) continue;
-            else if ("setup".equals(a.state)) Toasts.show(FunIcon.Kind.SUN, tr("notify.joinSetupGuestTitle", a.nick), tr("wait.ask.setup", a.nick), null);
-            else if ("no".equals(a.state)) Toasts.show(FunIcon.Kind.SUN, tr("notify.joinNoTitle", a.nick), tr("notify.joinNoText"), null);
-            else if ("expired".equals(a.state)) Toasts.show(FunIcon.Kind.SUN, tr("notify.joinLateTitle", a.nick), tr("notify.joinLateText"), null);
+            else if ("setup".equals(a.state)) Toasts.news(FunIcon.Kind.SUN, tr("notify.joinSetupGuestTitle", a.nick), tr("wait.ask.setup", a.nick), "calls:" + a.nick);
+            else if ("no".equals(a.state)) Toasts.news(FunIcon.Kind.SUN, tr("notify.joinNoTitle", a.nick), tr("notify.joinNoText"), "calls:" + a.nick);
+            else if ("expired".equals(a.state)) Toasts.news(FunIcon.Kind.SUN, tr("notify.joinLateTitle", a.nick), tr("notify.joinLateText"), "calls:" + a.nick);
         }
     }
 
@@ -647,29 +651,29 @@ public final class FriendNotices {
                 }
             }
             if (!Boolean.TRUE.equals(a.sameNet)) {
-                if (say) Toasts.show(FunIcon.Kind.CONFUSED, tr("notify.joinOkTitle", a.nick),
-                        tr(Boolean.FALSE.equals(a.sameNet) ? "wait.ask.farLan" : "wait.ask.noWorld", a.nick), null);
+                if (say) Toasts.news(FunIcon.Kind.CONFUSED, tr("notify.joinOkTitle", a.nick),
+                        tr(Boolean.FALSE.equals(a.sameNet) ? "wait.ask.farLan" : "wait.ask.noWorld", a.nick), "calls:" + a.nick);
                 return;
             }
         }
         if (!a.have) {
-            if (say) Toasts.show(FunIcon.Kind.SEND, tr("notify.joinOkTitle", a.nick), tr("notify.joinOkPack"), CommunityDock::openCalls);
+            if (say) Toasts.news(FunIcon.Kind.SEND, tr("notify.joinOkTitle", a.nick), tr("notify.joinOkPack"), "calls:" + a.nick);
             return;
         }
         Instance in = mine(a.nick, a.pack);
         if (in == null) {
-            if (say) Toasts.show(FunIcon.Kind.CONFUSED, tr("notify.joinOkTitle", a.nick), tr("notify.joinOkNoPack"), CommunityDock::openCalls);
+            if (say) Toasts.news(FunIcon.Kind.CONFUSED, tr("notify.joinOkTitle", a.nick), tr("notify.joinOkNoPack"), "calls:" + a.nick);
             return;
         }
         // 27.12.2026 (гаммер: «Ранній старт гри в друга - робимо»): світу ще немає: гра вантажиться вже зараз
         boolean open = false;
         for (Friend x : s.friends) open |= x.nick.equalsIgnoreCase(a.nick) && x.world != null;
         if (!open && early(in, a.nick, false)) {
-            if (say) Toasts.show(FunIcon.Kind.PLAY, tr("notify.joinOkTitle", a.nick), tr("notify.joinOkEarly"), null);
+            if (say) Toasts.news(FunIcon.Kind.PLAY, tr("notify.joinOkTitle", a.nick), tr("notify.joinOkEarly"), "calls:" + a.nick);
             return;
         }
         waitOn(new Waiting(in, a.nick, false, false));
-        if (say) Toasts.show(FunIcon.Kind.CHECK, tr("notify.joinOkTitle", a.nick), tr("notify.joinOkWait"), null);
+        if (say) Toasts.news(FunIcon.Kind.CHECK, tr("notify.joinOkTitle", a.nick), tr("notify.joinOkWait"), "calls:" + a.nick);
         worldWaits(s);
     }
 
@@ -726,7 +730,7 @@ public final class FriendNotices {
                 go(w.in, open.address, w.nick);
             } else if (now - w.since > WAIT_WORLD_MS) {
                 waitingWorld.remove(key);
-                if (NotifyPrefs.on(NotifyPrefs.JOIN_MINE)) Toasts.show(FunIcon.Kind.CONFUSED, tr("notify.joinNoWorldTitle", w.nick), tr("notify.joinNoWorld"), null);
+                if (NotifyPrefs.on(NotifyPrefs.JOIN_MINE)) Toasts.news(FunIcon.Kind.CONFUSED, tr("notify.joinNoWorldTitle", w.nick), tr("notify.joinNoWorld"), "calls:" + w.nick);
             }
         }
     }
@@ -739,7 +743,7 @@ public final class FriendNotices {
     /** 27.12.2026 (гаммер: «Чи буде вічно грузити комп?»): гру закрито, бо друг так і не відкрив світ; гравець має знати чому. */
     private static void closed(final Waiting w) {
         CommunityDock.background(() -> com.gummer.launcher.lan.EarlyJoin.closed(w.in), yes -> {
-            if (yes) Toasts.show(FunIcon.Kind.CONFUSED, tr("notify.joinClosedTitle", w.nick), tr("notify.joinClosed"), null);
+            if (yes) Toasts.news(FunIcon.Kind.CONFUSED, tr("notify.joinClosedTitle", w.nick), tr("notify.joinClosed"), "calls:" + w.nick);
         }, ex -> {
         });
     }

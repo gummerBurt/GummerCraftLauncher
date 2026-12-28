@@ -39,6 +39,7 @@ final class ModTools {
         final JMenuItem un = DockUi.item(mod, FunIcon.Kind.CHECK, tr("community.mod.unpunish"), () -> unpunish(nick, after));
         un.setEnabled(false);
         CommunityDock.background(() -> Community.card(nick), c -> un.setEnabled(c.muted), ex -> un.setEnabled(true));
+        DockUi.item(mod, FunIcon.Kind.SKIN, tr("community.modskin.menu", DockUi.shortNick(nick)), () -> ModPage.openSkin(owner, nick));
         DockUi.item(mod, FunIcon.Kind.SHIELD, tr("community.modpage.openOn", DockUi.shortNick(nick)), () -> ModPage.open(owner, nick));
     }
 

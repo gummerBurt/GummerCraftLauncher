@@ -34,6 +34,11 @@ final class DockUi {
         SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> {
             JScrollPane sp = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, body);
             if (sp == null) return;
+            // 28.12.2026: доки картинки їдуть, замість рядків крапки, і кінець списку ще вгорі
+            if (body instanceof DockFlow && ((DockFlow) body).gated()) {
+                ((DockFlow) body).whenOpen(() -> toEnd(body));
+                return;
+            }
             sp.validate();
             sp.getVerticalScrollBar().setValue(sp.getVerticalScrollBar().getMaximum());
         }));

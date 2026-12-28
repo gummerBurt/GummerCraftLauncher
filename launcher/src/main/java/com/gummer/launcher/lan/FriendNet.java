@@ -162,6 +162,52 @@ public final class FriendNet {
         }
     }
 
+    /** 28.12.2026: чити у світі, який відкриває лаунчер. Файл є: дозволено. */
+    static final String CHEATS = ".gummer/friend-cheats.txt";
+    private static final Pattern MENU = Pattern.compile("(\\d+)\\.(\\d+).*");
+
+    /**
+     * Чи питати про чити. До 26.1 гра дає їх увімкнути лише в «Відкрити для LAN», а відкритий світ відкрити вдруге не дає
+     * (FlyAJok у чаті: «мені не дозволяє це зробити, тому що сервер відкривається ще до того»). З 26.2 те саме меню
+     * міняє налаштування і відкритого світу.
+     */
+    public static boolean asksCheats(String game) {
+        if (!fits(game)) return false;
+        Matcher m = MENU.matcher(game);
+        if (!m.matches()) return false; // знімки
+        int year = Integer.parseInt(m.group(1));
+        return year == 1 || year == 26 && Integer.parseInt(m.group(2)) < 2;
+    }
+
+    public static boolean asksCheats(Instance instance) {
+        try {
+            return instance != null && asksCheats(ModrinthBrowse.gameVersionOf(instance));
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    public static boolean cheats(Instance instance) {
+        File dir = instance == null ? null : instance.getContentDir();
+        return dir != null && new File(dir, CHEATS).isFile();
+    }
+
+    public static void cheats(Instance instance, boolean on) {
+        File dir = instance == null ? null : instance.getContentDir();
+        if (dir == null || on == cheats(instance)) return;
+        File f = new File(dir, CHEATS);
+        try {
+            if (on) {
+                Files.createDirectories(f.getParentFile().toPath());
+                Files.write(f.toPath(), new byte[]{'1'});
+            } else {
+                Files.delete(f.toPath());
+            }
+        } catch (IOException e) {
+            log.log(Level.INFO, "Friend play: the cheats choice was not saved", e);
+        }
+    }
+
     /** true: позначка була, і її прибрано. */
     public static boolean unmark(Instance instance) {
         answer(instance, null);

@@ -19,7 +19,7 @@ import java.util.Map;
  * «Крамнички» і рахунок. Кошик живе в налаштуваннях лаунчера окремо для кожного ніка; ціни завжди з сервера.
  *
  * <p>Набір: рухома рамка, рухомий фон, шапка (будь-яка) і колір (ніку чи повідомлень). Зібрався в кошику, знижка рахується
- * одразу; дві повні четвірки це два набори. Викликати лише з потоку інтерфейсу.</p>
+ * одразу; дві повні четвірки це два набори. Набори з назвою: {@link Cosmetics.Kit}. Викликати лише з потоку інтерфейсу.</p>
  */
 public final class ShopCart {
 
@@ -126,10 +126,23 @@ public final class ShopCart {
 
     /** Порахувати: у набір ідуть найдорожчі з кожної частини, щоб гравцю вийшло дешевше. */
     public static Sum sum(Collection<Cosmetics.Item> items, boolean patron, int patronPrice, int setPrice) {
+        return sum(items, patron, patronPrice, setPrice, Collections.<Cosmetics.Kit>emptyList());
+    }
+
+    /** {@code kits}: набори з назвою. Вони рахуються першими, і їхні прикраси у звичайний набір уже не йдуть: дві знижки на одне не складаються. */
+    public static Sum sum(Collection<Cosmetics.Item> items, boolean patron, int patronPrice, int setPrice, List<Cosmetics.Kit> kits) {
         int full = patron ? patronPrice : 0, off = 0, sets = 0;
+        List<Cosmetics.Item> free = new ArrayList<Cosmetics.Item>(items);
+        for (Cosmetics.Kit k : kits) {
+            int s = whole(free, k);
+            if (s == 0) continue;
+            free.removeIf(i -> k.items.contains(i.id));
+            full += s;
+            off += s - k.price;
+        }
         Map<String, List<Integer>> parts = new LinkedHashMap<String, List<Integer>>();
         for (String p : PARTS) parts.put(p, new ArrayList<Integer>());
-        for (Cosmetics.Item i : items) {
+        for (Cosmetics.Item i : free) {
             full += i.price;
             String p = part(i);
             if (p != null) parts.get(p).add(i.price);
@@ -150,13 +163,39 @@ public final class ShopCart {
     }
 
     public Sum sum(Cosmetics.Mine m) {
-        return sum(items(m), has(PATRON), m.patronPrice, m.setPrice);
+        return sum(items(m), has(PATRON), m.patronPrice, m.setPrice, m.kits);
     }
 
-    /** Що з набору вже в кошику: частина -> предмет (перший доданий). */
+    /** Скільки прикраси набору коштують окремо, якщо тут він увесь і разом дешевше; інакше 0. */
+    private static int whole(List<Cosmetics.Item> items, Cosmetics.Kit k) {
+        int s = 0, n = 0;
+        for (Cosmetics.Item i : items) {
+            if (!k.items.contains(i.id)) continue;
+            s += i.price;
+            n++;
+        }
+        return k.price > 0 && n > 0 && n == k.items.size() && s > k.price ? s : 0;
+    }
+
+    /** Що з набору ще можна купити. */
+    public static List<Cosmetics.Item> left(Cosmetics.Mine m, Cosmetics.Kit k) {
+        List<Cosmetics.Item> l = new ArrayList<Cosmetics.Item>();
+        for (String id : k.items) if (sold(find(m, id))) l.add(find(m, id));
+        return l;
+    }
+
+    /** Набір, у який входить прикраса і який цей гравець ще може купити цілим; null: немає. */
+    public static Cosmetics.Kit kit(Cosmetics.Mine m, String id) {
+        for (Cosmetics.Kit k : m.kits) if (k.price > 0 && k.items.contains(id) && left(m, k).size() == k.items.size()) return k;
+        return null;
+    }
+
+    /** Що зі звичайного набору вже в кошику: частина -> предмет (перший доданий). Прикраси набору з назвою сюди не рахуються. */
     public Map<String, Cosmetics.Item> parts(Cosmetics.Mine m) {
         Map<String, Cosmetics.Item> out = new LinkedHashMap<String, Cosmetics.Item>();
-        for (Cosmetics.Item i : items(m)) {
+        List<Cosmetics.Item> l = items(m);
+        for (Cosmetics.Kit k : m.kits) if (whole(l, k) > 0) l.removeIf(i -> k.items.contains(i.id));
+        for (Cosmetics.Item i : l) {
             String p = part(i);
             if (p != null && !out.containsKey(p)) out.put(p, i);
         }

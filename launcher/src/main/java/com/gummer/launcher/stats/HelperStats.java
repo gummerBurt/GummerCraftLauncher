@@ -45,12 +45,16 @@ import java.util.regex.Pattern;
  *   <li>{@code e=pc}: перевірка перед запуском щось знайшла; {@code x} що саме, {@code c} що вибрав гравець
  *       ({@code fetch}, {@code fix}, {@code anyway}, {@code helper}, {@code cancel});</li>
  *   <li>{@code e=hd}: вікно «Помічника» закрито; {@code x} перші знахідки, {@code a} дії гравця ({@code fix},
- *       {@code keep}, {@code restore}, {@code share}, {@code play}), {@code s} звідки відкрито ({@code launch}, {@code menu});</li>
+ *       {@code keep}, {@code restore}, {@code share}, {@code play}), {@code s} звідки відкрито ({@code launch}, {@code menu});
+ *       з 28.12.2026 {@code d}: які саме знахідки полагоджено (після «Лагодити» їх у збірці вже немає), {@code none} нічого;</li>
  *   <li>{@code e=go}: гра закрилась (лише збірки, де працює перевірка модів); {@code o} чим скінчилось: {@code menu}
  *       дійшла до меню, {@code modfail} екран помилок модів, {@code crash} виліт (з {@code k}: вид вильоту),
  *       {@code quit} закрили до меню; {@code w} що було перед цим запуском ({@code none} перевірка нічого не казала,
  *       або вибір гравця) і {@code y} що тоді знайшли; {@code x} чого, за словами самої гри, бракувало; з 13.12.2026
- *       для {@code modfail} ще {@code f}: вид помилки модів словами з білого списку ({@link #failKinds}).</li>
+ *       для {@code modfail} ще {@code f}: вид помилки модів словами з білого списку ({@link #failKinds}); з 28.12.2026
+ *       {@code d}, що з {@code y} полагоджено ({@code w=fix} лише тоді, коли полагоджено хоч щось; попередження про пам'ять
+ *       чи минулий виліт полагодженими не рахуються), а для {@code k=unknown} і {@code f=other} клас помилки {@code ec} і
+ *       пакет {@code ep} ({@link ErrorSpot}).</li>
  * </ul>
  *
  * <p>Знахідка з модом: літера виду ({@code M} бракує, {@code L} не той модлоадер, {@code G} не та версія гри,
@@ -60,7 +64,7 @@ import java.util.regex.Pattern;
  * ({@code lo} старий модлоадер, {@code pf} пошкоджені файли модпака, {@code bc} порожні конфіги, {@code op}
  * {@code options.txt}, {@code jv} Java гри, {@code gf} файли гри, {@code lc} останній виліт, {@code oc} старі конфіги,
  * {@code dk} місце на диску, {@code mm} пам'ять; з 13.12.2026 {@code bj} битий jar мода, {@code mc} Windows зараз не
- * дасть стільки пам'яті). Ніка, акаунта, шляхів, назв файлів, назв збірок і тексту логів
+ * дасть стільки пам'яті; з 28.12.2026 {@code hl} мод ховає бібліотеку чи не пускає у світ). Ніка, акаунта, шляхів, назв файлів, назв збірок і тексту логів
  * немає. Запити у фоні, помилки мовчки ігноруються.</p>
  */
 public final class HelperStats {
@@ -78,11 +82,18 @@ public final class HelperStats {
     private static final class Pending {
         final String choice;
         final String items;
+        /** Що з цього полагоджено, або null: «Помічник» нічого не лагодив (вибір з вікна перед запуском). */
+        final String fixed;
         final long at = System.currentTimeMillis();
 
         Pending(String choice, String items) {
+            this(choice, items, null);
+        }
+
+        Pending(String choice, String items, String fixed) {
             this.choice = choice;
             this.items = items;
+            this.fixed = fixed;
         }
     }
 
@@ -112,7 +123,7 @@ public final class HelperStats {
                 Pending was = PENDING.get(instance.getName());
                 boolean fresh = was != null && was.at > System.currentTimeMillis() - 600_000L && !was.items.isEmpty();
                 // перевірка модів щойно щось знайшла: її вибір лишається, «mc» додається до знахідок
-                PENDING.put(instance.getName(), fresh ? new Pending(was.choice, was.items + "~mc") : new Pending(choice, "mc"));
+                PENDING.put(instance.getName(), fresh ? new Pending(was.choice, was.items + "~mc", was.fixed) : new Pending(choice, "mc"));
             }
             send(launcher(), "e=pc" + scope(instance) + "&c=" + safe(choice) + "&x=mc");
         });
@@ -120,22 +131,27 @@ public final class HelperStats {
 
     /**
      * Вікно «Помічника» закрито. {@code first}: перший показаний звіт (що помічник сказав спершу), {@code acts}: дії
-     * гравця за цей раз, {@code fromLaunch}: відкрито з «Запуску», {@code play}: гравець пішов грати. Ніколи не кидає.
+     * гравця за цей раз, {@code fixed}: що полагоджено ({@link BuildDoctor.Result#fixed}), {@code fromLaunch}: відкрито з «Запуску», {@code play}: гравець пішов грати. Ніколи не кидає.
      */
     public static void helperClosed(final Launcher launcher, final Instance instance, final BuildDoctor.Report first,
-                                    final Collection<String> acts, final boolean fromLaunch, final boolean play) {
+                                    final Collection<BuildDoctor.Finding> fixed, final Collection<String> acts,
+                                    final boolean fromLaunch, final boolean play) {
         if (first == null) return;
         final List<String> a = new ArrayList<String>(acts);
+        final List<BuildDoctor.Finding> done = new ArrayList<BuildDoctor.Finding>(fixed);
         background(() -> {
-            String x = helperItems(first);
+            String x = helperItems(first.findings);
+            String d = a.contains("restore") ? "" : helperItems(done); // «Повернути як було»: полагоджене повернуто назад
+            boolean tried = a.contains("fix");
             if (!first.findings.isEmpty()) {
                 // що піде у «w» наступного запуску: полагодив (хоч щось) чи лишив як є
-                String choice = a.contains("fix") || a.contains("keep") ? "fix" : "anyway";
-                PENDING.put(instance.getName(), new Pending(choice, x));
+                String choice = !d.isEmpty() || a.contains("keep") ? "fix" : "anyway";
+                PENDING.put(instance.getName(), new Pending(choice, x, tried ? d : null));
             }
             if (play) a.add("play");
             send(launcher, "e=hd" + scope(instance) + "&s=" + (fromLaunch ? "launch" : "menu")
-                    + "&a=" + (a.isEmpty() ? "none" : String.join("_", new LinkedHashSet<String>(a))) + "&x=" + x);
+                    + "&a=" + (a.isEmpty() ? "none" : String.join("_", new LinkedHashSet<String>(a))) + "&x=" + x
+                    + (tried ? "&d=" + (d.isEmpty() ? "none" : d) : ""));
         });
     }
 
@@ -161,16 +177,34 @@ public final class HelperStats {
             if (outcome == null) outcome = exitCode != 0 ? "crash" : "quit";
             if (exitCode != 0 && "menu".equals(outcome)) outcome = "crash"; // дійшла до меню, а потім вилетіла
             StringBuilder q = new StringBuilder("e=go").append(scope(instance)).append("&o=").append(outcome);
-            if ("crash".equals(outcome) && crash != null && crash.key != null) q.append("&k=").append(safe(crash.key));
+            // 28.12.2026: і для екрана помилок модів: «other» у f це лише вид тексту гри, а причину лаунчер міг назвати
+            boolean failed = "crash".equals(outcome) || "modfail".equals(outcome);
+            if (failed && crash != null && crash.key != null) q.append("&k=").append(safe(crash.key));
             q.append("&w=").append(p != null ? safe(p.choice) : "none");
             if (p != null && !p.items.isEmpty()) q.append("&y=").append(p.items);
+            if (p != null && p.fixed != null) q.append("&d=").append(p.fixed.isEmpty() ? "none" : p.fixed);
             if ("modfail".equals(outcome) || "crash".equals(outcome)) {
                 String x = gameMissing(instance, text);
                 if (!x.isEmpty()) q.append("&x=").append(x);
             }
-            if ("modfail".equals(outcome)) q.append("&f=").append(failKinds(text));
+            String kinds = "modfail".equals(outcome) ? failKinds(text) : null;
+            if (kinds != null) q.append("&f=").append(kinds);
+            if (("other".equals(kinds) || "crash".equals(outcome)) && (crash == null || "unknown".equals(crash.key))) {
+                q.append("&n=").append(exitCode).append(ErrorSpot.query(reportText(crash), text));
+            }
             send(launcher, q.toString());
         });
+    }
+
+    /** Звіт про збій, з якого аналізатор брав причину (до 1 МБ), або null. */
+    private static String reportText(CrashAnalyzer.Diagnosis crash) {
+        File f = crash == null ? null : crash.source;
+        if (f == null || !f.isFile() || f.length() > 1024 * 1024 || !f.getName().startsWith("crash-")) return null;
+        try {
+            return new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+        } catch (java.io.IOException e) {
+            return null;
+        }
     }
 
     // ------------------------------------------------------------------ чим скінчилась гра
@@ -355,18 +389,23 @@ public final class HelperStats {
     }
 
     /** Звіт «Помічника»: моди як вище, решта знахідок словом. */
-    static String helperItems(BuildDoctor.Report r) {
+    static String helperItems(Collection<BuildDoctor.Finding> findings) {
         List<PreLaunchCheck.Issue> issues = new ArrayList<PreLaunchCheck.Issue>();
+        List<ModVersionFix.Problem> old = new ArrayList<ModVersionFix.Problem>();
         List<String> other = new ArrayList<String>();
-        for (BuildDoctor.Finding f : r.findings) {
+        for (BuildDoctor.Finding f : findings) {
             if (f.issue != null) {
                 issues.add(f.issue);
+                continue;
+            }
+            if (f.old != null) {
+                old.add(f.old);
                 continue;
             }
             String w = word(f.kind);
             if (w != null) other.add(w);
         }
-        String mods = items(issues, r.oldDeps());
+        String mods = items(issues, old);
         String rest = join(other);
         return mods.isEmpty() ? rest : rest.isEmpty() ? mods : mods + "~" + rest;
     }
@@ -385,6 +424,7 @@ public final class HelperStats {
             case OLD_CONFIGS: return "oc";
             case DISK: return "dk";
             case MEMORY: return "mm";
+            case HIDDEN_LIB: return "hl"; // 28.12.2026
             default: return null; // MODS (вище, з модом), DEP_OLD (вище, з залежністю)
         }
     }

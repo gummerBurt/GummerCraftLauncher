@@ -139,6 +139,13 @@ public final class SkinCatalog {
         return b;
     }
 
+    /** PNG, який уже завантажено, або null: без мережі, для потоку Swing. */
+    public static byte[] cached(String tex) {
+        synchronized (PNGS) {
+            return PNGS.get(tex);
+        }
+    }
+
     private static byte[] load(String url) {
         try {
             HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();

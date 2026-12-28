@@ -252,6 +252,6 @@ public final class McRange {
         if (v == null) return null;
         int plus = v.indexOf('+');
         if (plus >= 0) v = v.substring(0, plus);
-        return parse(v) == null ? null : v.trim();
+        return parse(v) == null ? KnownBadVersions.named(v) : v.trim();
     }
 }

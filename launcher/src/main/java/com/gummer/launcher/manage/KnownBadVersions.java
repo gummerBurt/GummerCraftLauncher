@@ -52,6 +52,32 @@ public final class KnownBadVersions {
         return false;
     }
 
+    /** ToadLib 1.3.5S-2 і 1.3.5S-3 (на Modrinth «1.3.5S-3-1.20.1-forge», у самому jar обидві звуться «1.3.5S-2»). */
+    private static final Pattern TOADLIB_NEW = Pattern.compile("^1\\.3\\.5S-[23](?![0-9])");
+
+    /**
+     * 28.12.2026 (тікет #741): версія з літерами, яку {@link McRange} не порівнює, а правило {@link #needs} знає. Решта: null.
+     */
+    static String named(String version) {
+        Matcher m = version == null ? null : TOADLIB_NEW.matcher(version.trim());
+        return m != null && m.find() ? m.group() : null;
+    }
+
+    /**
+     * 28.12.2026 (тікет #741, Forge 1.20.1): автор дозволяє залежність «1.2.2 і новіші», а з новою гра не запускається.
+     * Palladium від Mr.Toad (до 1.1.6.2 включно) кличе в ToadLib {@code withWarning(HighlightWarning)}, а з 1.3.5S-2
+     * (31.05.2026) там {@code withWarning(TooltipSuffix)}: NoSuchMethodError ще до вікна. Перевірено класами всіх версій обох
+     * модів для 1.20.1. Лаунчер сам довантажував найновішу. Мод {@code palladium} від Threetag (супергерої) ToadLib не просить.
+     *
+     * @return версія, яка працює, якщо {@code have} не працює з цим модом; інакше null
+     */
+    static String needs(String owner, String ownerVersion, String dep, String have) {
+        if (owner == null || ownerVersion == null || dep == null || named(have) == null) return null;
+        String o = owner.toLowerCase(Locale.ROOT);
+        return dep.equalsIgnoreCase("toadlib") && (o.equals("mr_toad_palladium") || o.equals("palladium"))
+                && compare(ownerVersion, "1.1.6.2") <= 0 ? "1.3.5S" : null;
+    }
+
     /** Порівняння за числами на початку («2.6.0-fabric» = 2.6.0, «1.19» = 1.19.0). Без чисел: 0. */
     static int compare(String a, String b) {
         int[] x = nums(a), y = nums(b);

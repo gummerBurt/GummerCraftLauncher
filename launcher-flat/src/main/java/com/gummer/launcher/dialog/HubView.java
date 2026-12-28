@@ -1745,6 +1745,17 @@ final class HubView extends DockView {
         openItem(id);
     }
 
+    /** 28.12.2026: публікація ({@code shot}: скріншот) на останньому коментарі. */
+    void openSaid(String id, boolean shot) {
+        if (shot) {
+            openShot(id);
+            shotOpen.end();
+        } else {
+            openItem(id);
+            open.toEnd = true; // сторінка вже завантажується
+        }
+    }
+
     void openItem(String id) {
         Toasts.visited("pub:" + id);
         shotOpen = null;

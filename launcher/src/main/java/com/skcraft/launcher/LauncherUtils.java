@@ -88,6 +88,19 @@ public final class LauncherUtils {
     public static void interruptibleDelete(File file, List<File> failures) throws IOException, InterruptedException {
         checkInterrupted();
 
+        // 28.12.2026: посилання (junction, symlink) прибирається, а тека, на яку воно вказує, лишається цілою: раніше
+        // видалення збірки, у якій mods чи saves ведуть в інше місце, стирало і оригінал
+        try {
+            java.nio.file.Path p = file.toPath();
+            if (com.gummer.launcher.util.CloudFiles.isLink(p, java.nio.file.Files.readAttributes(p,
+                    java.nio.file.attribute.BasicFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS))) {
+                java.nio.file.Files.delete(p);
+                return;
+            }
+        } catch (java.nio.file.NoSuchFileException e) {
+            throw new FileNotFoundException("Does not exist: " + file);
+        }
+
         if (!file.exists()) {
             throw new FileNotFoundException("Does not exist: " + file);
         }

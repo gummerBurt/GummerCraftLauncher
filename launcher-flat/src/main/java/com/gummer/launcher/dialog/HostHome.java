@@ -266,9 +266,15 @@ final class HostHome {
 
     private void address(JPanel body, JsonNode t) {
         List<JComponent> right = new ArrayList<JComponent>();
-        for (JsonNode b : described("address")) right.add(button(b, false, true));
-        body.add(HostPages.pair(HostWindow.named("address", text(t, "address").replace("%s", p.version()), p.version()), text(w.st, "address"),
-                w.ui.path("open").asBoolean(true) ? "" : text(t, "soon"), right), "gaptop 14");
+        for (JsonNode b : described("address")) if (!text(b, "do").equals("copy")) right.add(button(b, false, true));
+        // 28.12.2026 (гаммер: «адреса має бути окремим блоком, котрий копіюється на "клац" по ньому»)
+        JButton all = new HostSkin.Address(HostWindow.named("address", text(t, "address").replace("%s", p.version()), p.version()), text(w.st, "address"), tr("copy"));
+        all.addActionListener(e -> {
+            SwingHelper.setClipboard(text(w.st, "address"));
+            w.say(tr("copied"), false);
+        });
+        body.add(all, "gaptop 14");
+        body.add(HostPages.line(w.ui.path("open").asBoolean(true) ? "" : text(t, "soon"), right), "gaptop 8");
         Instance in = w.build();
         final JButton other = new HostSkin.Block(tr(in == null ? "buildPick" : "buildOther"), HostSkin.Kind.LINK, false);
         other.addActionListener(e -> w.buildMenu(other, false));
@@ -339,24 +345,34 @@ final class HostHome {
         if (w.ask(title, DockUi.fixed(HostPages.words(about, true), 430), danger, yes) == 0) w.send("/copies/" + to, HostWindow.q().put("copy", i.path("id").asLong()), null);
     }
 
+    /** Плитка «Про сервер»: значок, назва і під нею значення. */
+    static JPanel fact(String icon, String name, String value) {
+        JPanel one = new HostSkin.Fill(Mig.of("insets 9 12 10 12, gap 12 0, wrap 2, fillx", "[][0:0:,grow,fill]", ""), HostSkin.CARD, HostSkin.LINE, false);
+        one.add(HostSkin.picture(icon, 28), "spany 2, aligny center");
+        one.add(HostSkin.label(name, 12.5f, false, HostSkin.SOFT), "wmin 0");
+        one.add(HostSkin.label(value, 15f, true, HostSkin.INK), "wmin 0");
+        return one;
+    }
+
     private void about(JPanel body) {
         JsonNode t = w.ui.path("core"), f = t.path("facts"), l = w.st.path("limits"), d = p.get("core");
         HostPages.section(body, HostWindow.named("about", text(t, "title")));
-        HostSkin.Flow row = new HostSkin.Flow(0, 26, 4);
+        HostSkin.Flow row = new HostSkin.Flow(200, 10, 10);
         String core = text(w.st, "core"), build = text(w.st, "build");
         boolean numbered = core.matches("paper|purpur|mohist|youer");
         String made = build.isEmpty() || build.equals("-") ? "" : numbered ? text(t, "builds").replace("%s", build) : build;
-        String[][] all = {{"mc", text(w.st, "mc")}, {"core", p.core(core)}, {"build", made}, {"mem", l.path("mem").asLong() > 0 ? HostPages.size(l.path("mem").asLong()) : ""},
-                {"disk", l.path("disk").asLong() > 0 ? HostPages.size(l.path("disk").asLong()) : ""}};
+        JsonNode z = w.ui.path("sleep");
+        int after = w.st.path("sleeps").asInt();
+        String sleep = !w.ui.path("open").asBoolean() || !w.ui.path("gate").asBoolean() ? ""
+                : after > 0 ? HostWindow.named("sleepAfter", text(z, "after").replace("%s", "" + after), after) : HostWindow.named("sleepNever", text(z, "never"));
+        String[][] all = {{"globe", "mc", text(w.st, "mc")}, {"box", "core", p.core(core)}, {"wrench", "build", made},
+                {"gauge", "mem", l.path("mem").asLong() > 0 ? HostPages.size(l.path("mem").asLong()) : ""},
+                {"chest", "disk", l.path("disk").asLong() > 0 ? HostPages.size(l.path("disk").asLong()) : ""}, {"moon", "sleep", sleep}};
         for (String[] x : all) {
-            if (x[1].isEmpty()) continue;
-            JPanel one = new JPanel(Mig.of("insets 0, gap 7", "", ""));
-            one.setOpaque(false);
-            one.add(HostSkin.label(HostWindow.named("fact." + x[0], text(f, x[0])), 12.5f, false, HostSkin.SOFT));
-            one.add(HostSkin.label(x[1], 13.5f, true, HostSkin.INK));
-            row.add(one);
+            if (x[2].isEmpty()) continue;
+            row.add(fact(x[0], HostWindow.named("fact." + x[1], x[1].equals("sleep") ? text(z, "fact") : text(f, x[1])), x[2]));
         }
-        body.add(row, "gaptop 6");
+        body.add(row, "gaptop 8");
         String next = d == null ? "" : text(d, "next"), fresh = d == null ? "" : text(d, "fresh");
         String news = !next.isEmpty() ? HostWindow.named("coreNext", text(t, "next").replace("%s", next), next)
                 : !fresh.isEmpty() ? HostWindow.named("coreFresh", text(t, "fresh").replace("%s", numbered ? text(t, "builds").replace("%s", fresh) : fresh), fresh) : "";

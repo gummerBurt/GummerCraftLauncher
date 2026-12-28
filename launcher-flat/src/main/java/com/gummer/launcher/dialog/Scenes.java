@@ -26,7 +26,7 @@ final class Scenes {
 
     /** Стільки точок екрана в одному пікселі сцени. */
     static final int U = 3;
-    static final List<String> ALL = Arrays.asList("wd_forest", "wd_nether", "wd_deep", "wd_end", "wd_xmas");
+    static final List<String> ALL = Arrays.asList("wd_forest", "wd_nether", "wd_deep", "wd_end", "wd_xmas", "wd_castle");
 
     private Scenes() {
     }
@@ -121,6 +121,7 @@ final class Scenes {
         else if (id.equals("wd_nether")) nether(p, s, r);
         else if (id.equals("wd_deep")) deep(p, s, r);
         else if (id.equals("wd_xmas")) xmas(p, s, r);
+        else if (id.equals("wd_castle")) castle(p, s, r);
         else end(p, s, r);
     }
 
@@ -129,6 +130,7 @@ final class Scenes {
         else if (id.equals("wd_nether")) netherMove(p, s, t);
         else if (id.equals("wd_deep")) deepMove(p, s, t);
         else if (id.equals("wd_xmas")) xmasMove(p, s, t);
+        else if (id.equals("wd_castle")) castleMove(p, s, t);
         else endMove(p, s, t);
     }
 
@@ -803,5 +805,252 @@ final class Scenes {
                 p.mix(x + 1, y + 1, 0xE8F0FF, .6);
             }
         }
+    }
+
+    // ------------------------------------------------------------------ чарівний замок (28.12.2026)
+
+    /*
+     * Гаммер: «анімований фон "Чарівний замок": ніч, річкою до замку пливе багато лодочок, а на фоні замок на горі».
+     * Замок власний: башти, їх місця і пропорції придумано тут, з жодного зображення не перемальовано.
+     */
+    private static final String[] BOAT = {"...1..........", "...K...2...2..", "...K..222.222.", "..222.244..44.", "..244.333.555.", "Bb555b222b222b", ".BbbbbbbbbbbB.", "..BKBKBKBKBB..", "...BBBBBBBB..."};
+    private static final String[] BOATLET = {"..1......", "..K.2.2..", "..K2424..", "Bb23252b.", ".BbbbbB..", "..BBBB..."};
+    private static final String[][] FLYER = {{"WW.......WW", ".WWW...WWW.", "..WWWWWWW..", "...wWWWw...", "....wOw....", "...sssss...", "...sSrSs..."},
+            {"...........", "...........", "..WWWWWWW..", ".WWwWWWwWW.", "WW..wOw..WW", "...sssss...", "...sSrSs..."}};
+
+    private static int river(int h) {
+        return (int) (h * .77);
+    }
+
+    private static int castleW(int s, int h) {
+        return (int) Math.max(24, Math.min(s * .92, h * .95));
+    }
+
+    private static int castleX(int w, int s, int h) {
+        return (int) (w - Math.max(s * .5, castleW(s, h) * .53) - castleW(s, h) / 2.0);
+    }
+
+    /** Земля під замком. */
+    private static int hill(int h) {
+        return river(h) - (int) (h * .22);
+    }
+
+    private static int castleH(int s, int h) {
+        return (int) Math.min(h * .47, castleW(s, h) * 1.25);
+    }
+
+    /** Башти: лівий край, ширина, висота стін, висота даху (частки замку); далі ближчі. */
+    private static final double[][] TOWERS = {{.33, .1, .52, .2}, {.86, .1, .46, .2}, {.7, .08, .6, .19}, {.02, .09, .34, .17}, {.52, .15, .7, .3}, {.45, .07, .36, .15}, {.93, .08, .24, .14}};
+
+    private static void castle(Px p, int s, Random r) {
+        int w = p.w, h = p.h, wl = river(h);
+        p.sky(0x050818, 0x0B1336, 0x1A2860, 0x33498A, 0x4A5F9C);
+        for (int i = 0; i < w * h / 170; i++) p.mix(r.nextInt(w), (int) (r.nextDouble() * r.nextDouble() * h * .62), pick(r.nextDouble(), 0xE6EEFF, 0xFFF3CF, 0xC9D6FF), .25 + r.nextDouble() * .7);
+        double mx = s * .42, my = Math.max(18, h * .16), mr = Math.min(15, Math.max(6, s * .22));
+        p.glow(mx, my, mr * 3.6, 0xC9DAFF, .6);
+        p.disc(mx, my, mr, 0xFBF6DE);
+        p.disc(mx - mr * .35, my - mr * .2, mr * .24, 0xE0DABD);
+        p.disc(mx + mr * .3, my + mr * .4, mr * .28, 0xE4DEC4);
+        p.disc(mx + mr * .1, my - mr * .55, mr * .15, 0xE4DEC4);
+        for (int i = 0; i < 5; i++) { // тонкі хмари біля місяця
+            double cx = noise(i, 1, 141) * w, cy = h * (.1 + .3 * noise(i, 2, 141)), len = 10 + noise(i, 3, 141) * 26;
+            for (int x = (int) -len; x <= len; x++) for (int y = -1; y <= 1; y++) p.mix((int) cx + x, (int) cy + y + (int) (Math.sin(x * .2 + i) * 1.2), 0x8FA3D8, .22 * (1 - Math.abs(x) / len) * (y == 0 ? 1 : .5));
+        }
+        for (int row = 0; row < 3; row++) { // гори, ближчі темніші
+            for (int x = 0; x < w; x++) {
+                double k = hills(x, 40 - row * 9, 143 + row) + hills(x, 9, 146 + row) * .2;
+                int top = (int) (wl - h * (.1 - row * .025) - k * h * (.24 - row * .06));
+                for (int y = top; y < wl; y++) p.dot(x, y, y == top ? lerp(row == 0 ? 0x3E5088 : row == 1 ? 0x2B3A6C : 0x1B2850, 0xA9BEE6, .3) : row == 0 ? 0x3E5088 : row == 1 ? 0x2B3A6C : 0x1B2850);
+            }
+        }
+        for (int x = 0; x < w; x++) for (int y = wl - 5; y < wl; y++) p.mix(x, y, 0x9FB4DC, .09 * (y - wl + 6)); // туман над водою
+        for (int y = wl; y < h; y++) for (int x = 0; x < w; x++) p.dot(x, y, lerp(lerp(0x2C4078, 0x0A1130, Math.pow((y - wl) / (double) (h - wl), .6)), 0x3A528E, y == wl ? .8 : noise(x / 3, y, 149) > .86 ? .35 : 0));
+        viaduct(p, s, wl);
+        cliffs(p, s, wl);
+        walls(p, s);
+        for (int y = wl + 1; y < h; y++) { // доріжка від місяця
+            double wide = 2 + (y - wl) * .28;
+            for (int x = (int) -wide; x <= wide; x++) if (noise(x, y, 150) > .45) p.mix((int) mx + x, y, 0xE9EEFF, .42 * (1 - Math.abs(x) / (wide + 1)));
+        }
+        for (int x = 0; x < w; x++) { // берег ліворуч унизу
+            double in = x / (s * .5);
+            if (in >= 1) break;
+            int top = (int) (h - (1 - in * in) * h * .07 - hills(x, 8, 151) * 3);
+            for (int y = top; y < h; y++) p.dot(x, y, y == top ? 0x3A4E86 : pick(noise(x / 2, y / 2, 152), 0x101834, 0x0D142C, 0x141D3C));
+        }
+        nightPine(p, (int) (s * .07), h - 2, (int) (h * .34), s * .15);
+        nightPine(p, (int) (s * .24), h - 1, (int) (h * .2), s * .1);
+    }
+
+    private static void nightPine(Px p, int x, int base, int height, double half) {
+        half = Math.min(Math.max(4, half), height * .34);
+        for (int y = 0; y < height; y++) {
+            double in = y % 9 / 9.0, hw = half * ((double) y / height * .75 + in * .28) + .4;
+            for (int i = (int) -hw; i <= hw; i++) p.dot(x + i, base - height + y, i > hw - 1.5 && in > .2 ? 0x32487E : 0x0B1229);
+        }
+    }
+
+    /** Міст на високих арках від замкової гори до сусідньої. */
+    private static void viaduct(Px p, int s, int wl) {
+        int w = p.w, h = p.h, cw = castleW(s, h), x1 = castleX(w, s, h), y = hill(h) + 5, span = Math.max(7, cw / 8), x0 = x1 - span * 5, r = (span - 2) / 2;
+        for (int x = Math.max(0, x0 - cw / 3); x < x0 + 4; x++) { // дальній берег моста
+            int top = y + 1 + (int) (Math.pow(Math.max(0, (x0 - x) / (cw / 3.0)), 1.6) * (wl - y)) + (int) (hills(x, 5, 159) * 2);
+            for (int j = top; j <= wl; j++) p.dot(x, j, j == top ? 0x33594F : pick(noise(x / 2, j / 3, 160), 0x1D2850, 0x25325F, 0x18224A));
+        }
+        for (int x = x0; x < x1 + 2; x++) {
+            int in = Math.floorMod(x - x0, span);
+            for (int j = y; j <= wl; j++) {
+                double up = in >= 2 ? r - Math.sqrt(Math.max(0, r * r - Math.pow(in - 2 - (span - 3) / 2.0, 2))) : 0;
+                if (in >= 2 && j > y + 3 + up) break;
+                p.dot(x, j, j == y ? 0x94A6D6 : in == 0 ? 0x7383B8 : in == 1 ? 0x3E4A7C : 0x4C598E);
+            }
+        }
+    }
+
+    /** Скеля під замком: круто з боку води, унизу грот, куди заходять човни. */
+    private static void cliffs(Px p, int s, int wl) {
+        int w = p.w, h = p.h, cw = castleW(s, h), x0 = castleX(w, s, h), gy = hill(h);
+        for (int x = Math.max(0, x0 - cw / 5); x < w; x++) {
+            double in = (x - (x0 - cw / 5.0)) / (cw * .2);
+            int top = in < 1 ? (int) (wl - (wl - gy) * Math.pow(Math.max(0, in), .45)) : gy;
+            top += (int) (hills(x, 5, 153) * 3);
+            for (int y = top; y < wl + 1; y++) {
+                double n = noise(x / 2, y / 3, 154);
+                int c = pick(n, 0x1D2850, 0x25325F, 0x18224A, 0x2C3B6C);
+                double ridge = hills(x + y * .35 + Math.sin(y * .5) * 1.5, 7, 155);
+                c = ridge > .66 ? lerp(c, 0x6F86BE, .3) : ridge < .25 ? lerp(c, 0x0A1026, .4) : c; // грані і тріщини
+                p.dot(x, y, y <= top + 1 ? 0x33594F : c);
+            }
+        }
+        int gx = grotto(w, s, h), gh = Math.max(4, (wl - gy) / 2);
+        for (int y = 0; y < gh; y++) {
+            int hw = (int) (gh * .75 * Math.sqrt(1 - Math.pow(1 - y / (double) gh, 2)));
+            for (int i = -hw; i <= hw; i++) p.dot(gx + i, wl - gh + 1 + y, Math.abs(i) >= hw - 1 || y == 0 ? 0x0F1733 : lerp(0x3A2413, 0xE8A24A, y / (double) gh * .75 * (1 - Math.abs(i) / (hw + 1.0))));
+        }
+    }
+
+    private static int grotto(int w, int s, int h) {
+        return castleX(w, s, h) + (int) (castleW(s, h) * .3);
+    }
+
+    private static final int WALL = 0x5E6CA0, SHADE = 0x3E4A7C, LIT = 0x94A6D6, ROOF = 0x26335F, ROOF_LIT = 0x5570AC;
+
+    private static void walls(Px p, int s) {
+        int w = p.w, h = p.h, cw = castleW(s, h), ch = castleH(s, h), x0 = castleX(w, s, h), gy = hill(h) + 2;
+        for (int i = 0; i < 4; i++) tower(p, x0, cw, ch, gy, i);
+        // стіна з зубцями між баштами
+        int wy = gy - (int) (ch * .2);
+        stones(p, x0 + (int) (cw * .3), wy, (int) (cw * .66), gy - wy);
+        for (int x = 0; x < cw * .66; x += 4) p.rect(x0 + (int) (cw * .3) + x, wy - 2, 2, 2, LIT);
+        // велика зала: довгий дах, високі вікна, шпилі на кутах
+        int hx = x0 + (int) (cw * .1), hw = (int) (cw * .27), hy = gy - (int) (ch * .24), roof = Math.max(3, (int) (ch * .13));
+        stones(p, hx, hy, hw, gy - hy);
+        for (int j = 0; j < roof; j++) {
+            int cut = j / 3;
+            p.rect(hx - 1 + cut, hy - 1 - j, hw + 2 - 2 * cut, 1, j == roof - 1 ? ROOF_LIT : (j & 3) == 3 ? 0x1D284E : ROOF);
+        }
+        for (int k = 0; k < 2; k++) spire(p, k == 0 ? hx : hx + hw - 1, hy, Math.max(4, roof));
+        for (int i = 4; i < TOWERS.length; i++) tower(p, x0, cw, ch, gy, i);
+        for (int[] q : windows(w, h, s)) for (int y = 0; y < q[3]; y++) for (int x = 0; x < q[2]; x++) p.dot(q[0] + x, q[1] + y, y == 0 && q[3] > 3 ? 0xFFE9A8 : 0xFFC75E);
+    }
+
+    private static void stones(Px p, int x0, int y0, int sw, int sh) {
+        for (int y = 0; y < sh; y++) for (int x = 0; x < sw; x++) {
+            int c = x == 0 ? LIT : x >= sw - Math.max(1, sw / 4) ? SHADE : WALL;
+            if (noise((x0 + x) / 2, y0 + y, 157) > .8) c = lerp(c, 0x2C3768, .35);
+            p.dot(x0 + x, y0 + y, c);
+        }
+    }
+
+    private static void spire(Px p, int x, int base, int height) {
+        p.rect(x, base - height / 2, 1, height / 2 + 2, LIT);
+        p.rect(x, base - height, 1, height / 2, ROOF_LIT);
+    }
+
+    private static void tower(Px p, int x0, int cw, int ch, int gy, int i) {
+        double[] t = TOWERS[i];
+        int tw = Math.max(3, (int) Math.round(cw * t[1])) | 1, tx = x0 + (int) (cw * t[0]), th = (int) (ch * t[2]), roof = Math.max(4, (int) (ch * t[3])), top = gy - th;
+        stones(p, tx, top, tw, th);
+        p.rect(tx - 1, top, tw + 2, Math.max(1, tw / 6), SHADE); // виступ під дахом
+        p.rect(tx - 1, top, 1, Math.max(1, tw / 6), LIT);
+        for (int j = 0; j < roof; j++) {
+            double hw = (tw / 2.0 + 1.6) * Math.pow(1 - j / (double) roof, 1.15);
+            for (int x = (int) Math.ceil(-hw); x <= hw; x++) p.dot(tx + tw / 2 + x, top - 1 - j, x < -hw + 1.2 ? ROOF_LIT : x > hw * .4 ? 0x1B2549 : ROOF);
+        }
+        p.rect(tx + tw / 2, top - roof - 2, 1, 3, LIT);
+    }
+
+    /** Вікна, що світяться: x, y, ширина, висота. */
+    private static List<int[]> windows(int w, int h, int s) {
+        int cw = castleW(s, h), ch = castleH(s, h), x0 = castleX(w, s, h), gy = hill(h) + 2;
+        List<int[]> l = new java.util.ArrayList<int[]>();
+        int hx = x0 + (int) (cw * .1), hw = (int) (cw * .27), hh = (int) (ch * .24), n = Math.max(2, hw / 5);
+        for (int i = 0; i < n; i++) l.add(new int[]{hx + 2 + (int) ((hw - 4) * (i + .5) / n), gy - hh + Math.max(2, hh / 5), hw > 22 ? 2 : 1, Math.max(3, hh / 2)});
+        for (int i = 0; i < TOWERS.length; i++) {
+            double[] t = TOWERS[i];
+            int tw = Math.max(3, (int) Math.round(cw * t[1])) | 1, th = (int) (ch * t[2]), tx = x0 + (int) (cw * t[0]), step = Math.max(6, ch / 11), big = tw > 8 ? 2 : 1;
+            for (int y = Math.max(3, tw / 3 + 1), k = 0; y < th - ch * .24; y += step, k++) {
+                if (k > 0 && noise(i, k, 158) < .3) continue;
+                l.add(new int[]{tx + tw / 2 - (k % 2 == 0 ? 0 : tw / 5), gy - th + y, big, big + 1});
+            }
+        }
+        for (int i = 0; i < 4; i++) l.add(new int[]{x0 + (int) (cw * (.62 + .08 * i)), gy - (int) (ch * .1), 1, 2});
+        return l;
+    }
+
+    private static void castleMove(Px p, int s, double t) {
+        int w = p.w, h = p.h, wl = river(h);
+        for (int i = 0; i < 18; i++) p.mix((int) (noise(i, 2, 161) * w), (int) (noise(i, 3, 161) * h * .32), 0xFFFFFF, .5 + .5 * Math.sin(t * (.8 + noise(i, 1, 161)) + i));
+        double fall = t % 11;
+        if (fall < .9) for (int i = 0; i < 12; i++) { // падає зірка
+            double q = fall / .9 * s * .8 - i;
+            p.mix((int) (s * .1 + q), (int) (h * .06 + q * .4), 0xFFFFFF, (1 - i / 12.0) * (1 - fall / .9 * .6));
+        }
+        // вікна мерехтять, наче всередині свічки, і тремтять у воді
+        int i = 0;
+        for (int[] q : windows(w, h, s)) {
+            double k = .5 + .22 * Math.sin(t * (1.1 + noise(i, 1, 162)) + i * 1.9) + .1 * Math.sin(t * 5 + i);
+            p.glow(q[0] + q[2] / 2.0, q[1] + q[3] / 2.0, 3 + q[3], 0xFFB648, .5 * k);
+            if (i % 2 == 0) for (int y = 0; y < (h - wl) * .55; y += 2) {
+                p.mix(q[0] + (int) Math.round(Math.sin(t * 1.6 + y * .8 + i) * (1 + y * .05)), wl + 2 + y, 0xFFC75E, .42 * k * (1 - y / ((h - wl) * .55)));
+            }
+            i++;
+        }
+        for (i = 0; i < Math.max(24, w * (h - wl) / 260); i++) { // відблиски на воді
+            int x = (int) ((noise(i, 1, 163) * (w + 20) + t * (1.5 + noise(i, 2, 163) * 2)) % (w + 20)) - 10, y = wl + 2 + (int) (noise(i, 3, 163) * (h - wl - 2));
+            double k = .16 + .16 * Math.sin(t * 1.4 + i * 2.2);
+            for (int j = 0; j < 3 + i % 4; j++) p.mix(x + j, y, 0xB9CBF5, k);
+        }
+        int gx = grotto(w, s, h);
+        p.glow(gx, wl - 1, Math.max(8, s * .16), 0xFFB04A, .42 + .06 * Math.sin(t * 2.3));
+        // човни: з усієї ширини річки сходяться до грота, далі менші; спершу малюємо дальші
+        int n = Math.max(9, Math.min(22, w / 10)), east = n / 5; // останні пливуть з правого краю
+        for (int k = 0; k < n; k++) {
+            // на сторінці гравця праворуч від вмісту теж має бути людно, а шлях звідти короткий: пливуть частіше
+            boolean left = k >= n - east;
+            double at = left ? t * .028 + k / (double) east : t * .013 + k / (double) (n - east);
+            boat(p, gx, wl, h, noise(k + (int) Math.floor(at) * 7, 1, 164), at % 1, left, t, k);
+        }
+        // сова з листом летить до замку
+        double fly = t % 26 / 17;
+        if (fly < 1) {
+            int x = (int) (fly * (w + 24)) - 12, y = (int) (h * (.36 - .16 * fly) + Math.sin(t * .9) * 4);
+            p.sprite(FLYER[Math.sin(t * 7) > 0 ? 0 : 1], x, y, false);
+        }
+    }
+
+    private static void boat(Px p, int gx, int wl, int h, double lane, double q, boolean left, double t, int k) {
+        double from = left ? p.w + 14 : -14, x = from + (gx - from) * q, deep = (h - wl) * (.25 + .62 * lane) * (1 - Math.pow(q, 3)), y = wl + 1 + deep;
+        boolean near = h > 90 && deep > (h - wl) * .22;
+        String[] art = near ? BOAT : BOATLET;
+        int bx = (int) x - art[0].length() / 2, by = (int) (y + Math.sin(t * 1.5 + k * 1.7) * .8) - art.length + 1;
+        double in = Math.min(1, (1 - q) * 16), lamp = .75 + .2 * Math.sin(t * 3 + k * 2.1);
+        if (in < .35) return; // уже в гроті
+        for (int j = 1; j < 9; j++) p.mix(left ? bx + art[0].length() - 1 + j : bx - j, by + art.length - 1, 0xC9D8FA, .3 * (1 - j / 9.0)); // слід на воді
+        p.sprite(art, bx, by, !left, 0, 0xFFE9A8, 0x141A3A, 0x8E2A34, 0xE8B894, 0x2F5FA8);
+        int lamp0 = near ? 3 : 2, lx = left ? bx + lamp0 : bx + art[0].length() - 1 - lamp0;
+        p.glow(lx + .5, by + .5, near ? 7 : 5, 0xFFC25A, .7 * lamp);
+        p.mix(lx, by, 0xFFF6D8, lamp);
+        for (int j = 0; j < (near ? 6 : 3); j++) p.mix(lx + (int) Math.round(Math.sin(t * 2 + j + k)), by + art.length + 1 + j, 0xFFC25A, .5 * lamp * (1 - j / 6.0));
     }
 }

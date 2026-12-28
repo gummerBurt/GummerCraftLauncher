@@ -31,6 +31,8 @@ final class DepRanges {
         final String id;
         final List<String> fabric;
         final String maven;
+        /** 28.12.2026 (тікет #741): чий це опис, для {@link KnownBadVersions#needs}. */
+        private String owner, ownerVersion;
 
         Cond(String by, File byFile, String id, List<String> fabric, String maven) {
             this.by = by;
@@ -42,6 +44,8 @@ final class DepRanges {
 
         /** Умова для гравця: «0.5.3», «>=0.5 <0.6 | 0.4.x», «[1.2,2.0)». */
         String text() {
+            String works = KnownBadVersions.needs(owner, ownerVersion, id, "1.3.5S-2");
+            if (works != null) return works;
             return fabric != null ? String.join(" | ", fabric).replaceAll("(\\d)-(?=\\s|$)", "$1") : maven;
         }
 
@@ -49,6 +53,7 @@ final class DepRanges {
         Boolean accepts(String version) {
             String v = McRange.plainModVersion(version);
             if (v == null || isZero(v)) return null;
+            if (KnownBadVersions.needs(owner, ownerVersion, id, v) != null) return Boolean.FALSE;
             return fabric != null ? McRange.fabric(fabric, v) : McRange.maven(maven, v);
         }
 
@@ -69,6 +74,10 @@ final class DepRanges {
             for (Map.Entry<String, String> e : v.needsMaven.entrySet()) out.add(new Cond(name, file, e.getKey(), null, e.getValue()));
         } else {
             for (Map.Entry<String, List<String>> e : v.needsFabric.entrySet()) out.add(new Cond(name, file, e.getKey(), e.getValue(), null));
+        }
+        for (Cond c : out) {
+            c.owner = v.id;
+            c.ownerVersion = v.version;
         }
         return out;
     }

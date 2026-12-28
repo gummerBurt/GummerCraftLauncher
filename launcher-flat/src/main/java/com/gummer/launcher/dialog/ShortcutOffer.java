@@ -47,6 +47,7 @@ final class ShortcutOffer {
                 maybe(launcher);
                 return;
             }
+            if (BuildOffer.taken()) return; // 28.12.2026: по одній картці за запуск, ярлик наступного разу
             Configuration c = launcher.getConfig();
             if (c.getShortcutOffer() >= MAX_SHOWS) return;
             c.setShortcutOffer(c.getShortcutOffer() + 1);

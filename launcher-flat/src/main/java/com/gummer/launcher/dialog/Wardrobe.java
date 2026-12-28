@@ -198,9 +198,9 @@ final class Wardrobe {
         for (String group : GROUPS) {
             java.util.List<Tile> row = new java.util.ArrayList<Tile>();
             if (!WIDE.equals(group)) row.add(new Tile(group, null));
-            for (int turn = 0; turn < 3; turn++) { // вдягнуте, решта доступного, недоступне: у згорнутому ряду видно головне
+            for (int turn = 0; turn < 4; turn++) { // нове, вдягнуте, решта доступного, недоступне: у згорнутому ряду видно головне
                 for (Cosmetics.Item i : m.items) {
-                    if (!in(group, i) || (i.own ? i.id.equals(now(i.slot)) ? 0 : 1 : 2) != turn) continue;
+                    if (!in(group, i) || (Cosmetics.fresh(i.id) ? 0 : i.own ? i.id.equals(now(i.slot)) ? 1 : 2 : 3) != turn) continue;
                     Tile t = new Tile(i.slot, i);
                     row.add(t);
                 }
@@ -497,7 +497,9 @@ final class Wardrobe {
         if (sold) root.add(Sale.price(mine, i.full, i.price, tr("cos.price", i.price), 16f), "al left");
         StringBuilder say = new StringBuilder(tr(sold ? "cos.buy.priced" : i.sale ? "cos.buy.text" : "cos.buy.no"));
         if (i.price > 0 && "patron".equals(i.tier) && mine.patronPrice > 0) say.append("\n\n").append(tr("cos.buy.patron", mine.patronPrice));
-        if (sold && com.gummer.launcher.account.ShopCart.part(i) != null && !"patron".equals(i.tier) && mine.setPrice > 0) say.append("\n\n").append(tr("cos.buy.set", mine.setPrice));
+        final Cosmetics.Kit kit = sold ? com.gummer.launcher.account.ShopCart.kit(mine, i.id) : null;
+        if (kit != null && !com.skcraft.launcher.util.SharedLocale.trOr("cos.kit." + kit.id, "").isEmpty()) say.append("\n\n").append(tr("cos.buy.kit", tr("cos.kit." + kit.id), kit.price));
+        else if (sold && com.gummer.launcher.account.ShopCart.part(i) != null && !"patron".equals(i.tier) && mine.setPrice > 0) say.append("\n\n").append(tr("cos.buy.set", mine.setPrice));
         root.add(DockUi.fixed(KidUi.text(say.toString(), 13.5f, false), 380));
         final boolean worn = i.id.equals(Cosmetics.trial().get(i.slot));
         JButton no = KidUi.iconButton(LookUi.secondary(new JButton(tr(worn ? "cos.try.off" : "cos.try"))), FunIcon.Kind.EYE);

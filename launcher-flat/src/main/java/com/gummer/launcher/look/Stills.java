@@ -536,7 +536,9 @@ public final class Stills {
 
     /** Намалювати кадр з картинок; false: компонент малює себе сам. */
     public boolean paint(Graphics g) {
-        if (!taking) { // 20.12.2026: частка пікселя живого малювання, для картинок (Still.fraction)
+        // 20.12.2026: частка пікселя живого малювання, для картинок (Still.fraction). 28.12.2026: не зі знімка вікна під
+        // скло (Backdrop): він малюється з цілого пікселя, і картинка переходу лягала на піксель убік від живого вікна
+        if (!taking && aside == 0) {
             double[] f = Still.fractionOf(g);
             if (f != null) {
                 liveFrac = f;

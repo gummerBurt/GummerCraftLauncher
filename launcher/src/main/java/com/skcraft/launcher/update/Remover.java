@@ -50,6 +50,12 @@ public class Remover implements Callable<Instance>, ProgressObservable {
 
         Thread.sleep(2000);
 
+        // GummerCraft 28.12.2026: хто ще тримає цю копію (список модів, «Помічник»), питав її теку і цим створював її знову
+        // порожньою. Лише для копій: рядок звичайної збірки живе далі, і встановити її можна ще раз
+        if (instance.getName() != null && instance.getName().startsWith(com.gummer.launcher.manage.InstanceCopies.PREFIX)) {
+            instance.markDirGone(null);
+        }
+
         List<File> failures = new ArrayList<File>();
 
         try {

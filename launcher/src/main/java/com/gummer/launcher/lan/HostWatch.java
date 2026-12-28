@@ -4,6 +4,7 @@
 package com.gummer.launcher.lan;
 
 import com.gummer.launcher.account.WorldWatch;
+import com.gummer.launcher.manage.JoinClash;
 import com.gummer.launcher.util.Uninstall;
 import com.skcraft.launcher.Instance;
 import lombok.extern.java.Log;
@@ -46,6 +47,8 @@ public final class HostWatch {
         JOINED,
         /** Нік вийшов чи не зміг зайти. */
         LEFT,
+        /** 28.12.2026: друга не впустив мод хоста; значення «id мода|нік» ({@link com.gummer.launcher.manage.JoinClash}). */
+        MOD_CLASH,
         /** Світ закрито (вихід у меню, ретранслятор відпав). */
         WORLD_CLOSED,
         /** Гра закрилась. */
@@ -61,8 +64,9 @@ public final class HostWatch {
     static final Pattern ADDRESS_LOST = Pattern.compile("\\[GummerLAN\\] (?:relay connection lost|no internet address yet)");
     static final Pattern CONNECTING = Pattern.compile(
             "letting in '([A-Za-z0-9_]{1,16})'|UUID of player ([A-Za-z0-9_]{1,16}) is");
+    /** 28.12.2026: e4mc 6 пише замість адреси {@code [endpointac3r...]}, без скісної риски, і в українській грі вхід друга не впізнавався. */
     static final Pattern JOINED = Pattern.compile(
-            "(?:\\]: |\\[CHAT\\] )([A-Za-z0-9_]{1,16}) joined the game|\\]: ([A-Za-z0-9_]{1,16})\\[/[^\\]]*\\] logged in with entity id");
+            "(?:\\]: |\\[CHAT\\] )([A-Za-z0-9_]{1,16}) joined the game|\\]: ([A-Za-z0-9_]{1,16})\\[\\S*\\] logged in with entity id");
     static final Pattern LEFT = Pattern.compile(
             "(?:\\]: |\\[CHAT\\] )([A-Za-z0-9_]{1,16}) (?:left the game|lost connection)");
 
@@ -70,7 +74,9 @@ public final class HostWatch {
     private final long since;
     private final BiConsumer<Event, String> listener;
     private volatile boolean stopped;
-    private String me;
+    private String me, last = "";
+    /** Скільки рядків після «Couldn't place player in world» ще шукати винний мод. */
+    private int placing;
 
     private HostWatch(Instance instance, BiConsumer<Event, String> listener) {
         this.instance = instance;
@@ -146,6 +152,19 @@ public final class HostWatch {
             me = m.group(1);
             return;
         }
+        if (JoinClash.PLACE.matcher(line).find()) {
+            placing = 5;
+            return;
+        }
+        if (placing > 0) {
+            placing--;
+            m = JoinClash.PAYLOAD.matcher(line);
+            if (m.find()) {
+                placing = 0;
+                fire(Event.MOD_CLASH, m.group(1) + "|" + last);
+                return;
+            }
+        }
         if (LAN_FAIL.matcher(line).find()) {
             fire(Event.LAN_FAIL, "");
             return;
@@ -172,13 +191,13 @@ public final class HostWatch {
         m = JOINED.matcher(line);
         if (m.find()) {
             String nick = m.group(1) != null ? m.group(1) : m.group(2);
-            if (!nick.equalsIgnoreCase(me)) fire(Event.JOINED, nick);
+            if (!nick.equalsIgnoreCase(me)) fire(Event.JOINED, last = nick);
             return;
         }
         m = CONNECTING.matcher(line);
         if (m.find()) {
             String nick = m.group(1) != null ? m.group(1) : m.group(2);
-            if (!nick.equalsIgnoreCase(me)) fire(Event.CONNECTING, nick);
+            if (!nick.equalsIgnoreCase(me)) fire(Event.CONNECTING, last = nick);
             return;
         }
         m = LEFT.matcher(line);

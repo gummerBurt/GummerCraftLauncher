@@ -390,6 +390,61 @@ final class HostSkin {
         }
     }
 
+    /** Адреса сервера великим блоком на всю ширину: клац по будь-якому його місцю копіює її. Довга адреса зменшується, а не обрізається. */
+    static final class Address extends Block {
+        private final String about, address, word;
+        private final Font small = font(12.5f, false);
+
+        Address(String about, String address, String word) {
+            super("", Kind.FACE, false);
+            this.about = LookUi.plainText(about);
+            this.address = LookUi.plainText(address);
+            this.word = LookUi.plainText(word);
+            getAccessibleContext().setAccessibleName(word + ". " + about + ": " + address);
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            return new Dimension(200, 10 + DockUi.metrics(small).getHeight() + 2 + DockUi.metrics(font(18f, true)).getHeight() + 13);
+        }
+
+        @Override
+        public Dimension getMinimumSize() {
+            return new Dimension(0, getPreferredSize().height);
+        }
+
+        /** Найбільший розмір, з яким адреса стоїть в один рядок. */
+        static Font fit(String s, int room) {
+            float size = 18f;
+            while (size > 11f && DockUi.metrics(font(size, true)).stringWidth(s) > room) size -= .5f;
+            return font(size, true);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g0) {
+            Graphics2D g = begin(g0);
+            block(g);
+            if (down()) g.translate(0, 3);
+            int h = getHeight() - 3, side = 16;
+            g.setFont(getFont());
+            FontMetrics m = g.getFontMetrics();
+            int x = getWidth() - side - m.stringWidth(word), room = x - 24 - side - 16;
+            g.setColor(INK);
+            g.drawString(word, x, (h - m.getHeight()) / 2 + m.getAscent());
+            new Pixel("copy", 20).paintIcon(this, g, x - 28, (h - 20) / 2);
+            g.setFont(small);
+            m = g.getFontMetrics();
+            g.setColor(SOFT);
+            g.drawString(cut(m, about, room), side, 10 + m.getAscent());
+            int y = 10 + m.getHeight() + 2, line = DockUi.metrics(font(18f, true)).getHeight();
+            g.setFont(fit(address, room));
+            m = g.getFontMetrics();
+            g.setColor(INK);
+            g.drawString(cut(m, address, room), side, y + (line - m.getHeight()) / 2 + m.getAscent());
+            g.dispose();
+        }
+    }
+
     /**
      * Плитка: значок і назва, що переноситься. {@code tall}: значок над назвою («День», «Ніч», гравець), інакше збоку, а під
      * назвою може бути пояснення (готові варіанти).

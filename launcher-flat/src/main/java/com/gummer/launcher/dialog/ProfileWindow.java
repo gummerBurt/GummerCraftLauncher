@@ -6,8 +6,12 @@ package com.gummer.launcher.dialog;
 
 import com.gummer.launcher.look.LookUi;
 
+import com.gummer.launcher.account.Cosmetics;
+
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 
 import static com.skcraft.launcher.util.SharedLocale.tr;
 
@@ -42,7 +46,13 @@ final class ProfileWindow implements ProfilePage.Host {
     /** Гравці, зі сторінок яких прийшли сюди. */
     private final java.util.ArrayDeque<String> before = new java.util.ArrayDeque<String>();
     private final JPanel body = new Body();
-    private final JScrollPane sp = new JScrollPane(body, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+    private final JScrollPane sp = new JScrollPane(body, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER) {
+        /** Підказка на фоні гравця. */
+        @Override
+        public String getToolTipText(MouseEvent e) {
+            return onBack(e) ? ProfilePage.shopTip(Cosmetics.BG, page.back()) : null;
+        }
+    };
     private final JPanel bar = new JPanel(new BorderLayout());
     private final DotsGate gate = new DotsGate(sp);
     private ProfilePage page;
@@ -50,6 +60,12 @@ final class ProfileWindow implements ProfilePage.Host {
     private String backWas;
     /** Відкрито з «Акаунта ГК». */
     private boolean account;
+
+    /** 28.12.2026: сторінка гравця одразу на стіні (клік по сповіщенню про запис на ній). */
+    static void openWall(Window from, String nick) {
+        open(from, nick);
+        if (now != null && now.page.nick.equalsIgnoreCase(nick)) now.page.toWall();
+    }
 
     static void open(Window from, final String nick) {
         if (nick == null || nick.isEmpty()) return;
@@ -74,6 +90,7 @@ final class ProfileWindow implements ProfilePage.Host {
                     if (inside) now.before.push(now.page.nick);
                     now.put(nick);
                 } else {
+                    now.leaveShop();
                     now.back();
                 }
                 now.d.toFront();
@@ -111,7 +128,8 @@ final class ProfileWindow implements ProfilePage.Host {
                 if (p.getComponentCount() == 0) return;
                 int w = Math.min(p.getWidth(), p.getComponent(0).getPreferredSize().width);
                 p.getComponent(0).setBounds((p.getWidth() - w) / 2, 0, w, p.getHeight());
-                bar.setBorder(new javax.swing.border.EmptyBorder(12, 20 + (p.getWidth() - w) / 2, 0, 20));
+                beside = (p.getWidth() - w) / 2;
+                pad();
             }
         });
         sp.setBorder(BorderFactory.createEmptyBorder());
@@ -123,7 +141,7 @@ final class ProfileWindow implements ProfilePage.Host {
         bar.setBorder(new javax.swing.border.EmptyBorder(12, 20, 0, 20));
         // 22.12.2026 (гаммер: «фон не до самого верху, виправ»): фон сторінки малює все вікно, і смуга з «Повернутись» теж
         // на ньому; з прокруткою він їде разом зі сторінкою
-        final JPanel root = new JPanel(new BorderLayout()) {
+        root = new JPanel(new BorderLayout()) {
             /** Широкий фон закриває все вікно: того, що під ним, не малювати. */
             @Override
             public boolean isOpaque() {
@@ -131,13 +149,13 @@ final class ProfileWindow implements ProfilePage.Host {
             }
 
             private boolean covered() {
-                return page != null && !gate.held() && page.wide();
+                return shop == null && page != null && !gate.held() && page.wide();
             }
 
             @Override
             protected void paintComponent(Graphics g) {
                 if (!covered()) super.paintComponent(g);
-                if (page != null && !gate.held()) page.paintBack(g, this, sp.getVerticalScrollBar().getValue());
+                if (shop == null && page != null && !gate.held()) page.paintBack(g, this, sp.getVerticalScrollBar().getValue());
             }
         };
         sp.getViewport().setScrollMode(JViewport.SIMPLE_SCROLL_MODE); // інакше зсувались би готові пікселі разом з фоном
@@ -147,6 +165,40 @@ final class ProfileWindow implements ProfilePage.Host {
             if (page == null || !page.hasBack() || !bar.isVisible() || page.wide() && barAt == Alive.now()) return;
             barAt = Alive.now();
             root.repaint(0, 0, root.getWidth(), bar.getHeight());
+        });
+        MouseAdapter look = new MouseAdapter() {
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                e.getComponent().setCursor(onBack(e) ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) : null);
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                e.getComponent().setCursor(null);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && onBack(e)) shop(Cosmetics.BG, page.back());
+            }
+        };
+        for (JComponent c : new JComponent[]{sp, root}) { // смуга з «Повернутись» теж на фоні
+            c.addMouseListener(look);
+            c.addMouseMotionListener(look);
+        }
+        ToolTipManager.sharedInstance().registerComponent(sp);
+        d.getRootPane().registerKeyboardAction(e -> { // Esc у «Крамничці» повертає на сторінку
+            if (MenuSelectionManager.defaultManager().getSelectedPath().length > 0) MenuSelectionManager.defaultManager().clearSelectedPath();
+            else if (shop != null) leaveShop();
+            else d.dispose();
+        }, KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        d.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosed(java.awt.event.WindowEvent e) {
+                Shop s = shop;
+                shop = null;
+                if (s != null) s.over();
+            }
         });
         root.add(bar, BorderLayout.NORTH);
         root.add(gate, BorderLayout.CENTER);
@@ -162,6 +214,76 @@ final class ProfileWindow implements ProfilePage.Host {
         LookUi.center(d, owner);
         d.setVisible(true);
         ready = true;
+    }
+
+    // ------------------------------------------------------------------ «Крамничка» на місці сторінки (28.12.2026)
+
+    private final JPanel root;
+    /** Відкрита замість сторінки; сторінка чекає, з тією самою прокруткою. */
+    private Shop shop;
+    private JPanel shopBox;
+    /** Вікно до «Крамнички» і з нею; null: ширини вистачало. */
+    private Rectangle narrow, broad;
+
+    /** Скільки вікна ліворуч від сторінки. */
+    private int beside;
+
+    /** Кнопка «Повернутись» рівно над лівим краєм вмісту. */
+    private void pad() {
+        bar.setBorder(new javax.swing.border.EmptyBorder(12, beside + (shop != null ? Shop.INSIDE : 20), 0, 20));
+    }
+
+    /**
+     * Нове місце вікна разом з розкладкою. 28.12.2026 (гаммер: «сторінка друга наче "припасовується" на місце та їде трохи
+     * вбік»): без validate перший кадр малювався у вікні нової ширини за старою розкладкою.
+     */
+    private void place(Rectangle r) {
+        d.setBounds(r);
+        d.validate();
+    }
+
+    private boolean onBack(MouseEvent e) {
+        return shop == null && page != null && !gate.held() && page.onBack(SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), page));
+    }
+
+    @Override
+    public void shop(String slot, String id) {
+        if (shop != null) return;
+        shop = Shop.inside(d, slot, id, this::leaveShop);
+        if (shop == null) return;
+        shopBox = new JPanel(com.gummer.launcher.swing.Mig.of("insets 0, fill", "[center]", "[grow,fill]"));
+        shopBox.setOpaque(false);
+        shopBox.add(shop.view());
+        root.remove(gate);
+        root.add(shopBox, BorderLayout.CENTER);
+        d.setTitle(tr("shop.title"));
+        back();
+        Rectangle was = d.getBounds(), s = d.getGraphicsConfiguration().getBounds();
+        int w = shopBox.getPreferredSize().width + d.getInsets().left + d.getInsets().right;
+        broad = null;
+        if (was.width < w - 10) { // кілька пікселів (товща рамка вікна на 100%) забирає бічне поле, вікно не рухається
+            narrow = was;
+            place(new Rectangle(Math.max(s.x + 10, Math.min(was.x + (was.width - w) / 2, s.x + s.width - w - 10)), was.y, w, was.height));
+            broad = d.getBounds();
+        }
+        root.revalidate();
+        root.repaint();
+    }
+
+    private void leaveShop() {
+        if (shop == null) return;
+        Shop was = shop;
+        shop = null;
+        was.over();
+        root.remove(shopBox);
+        shopBox = null;
+        root.add(gate, BorderLayout.CENTER);
+        d.setTitle(page.nick);
+        back();
+        if (d.getBounds().equals(broad)) place(narrow);
+        root.revalidate();
+        root.repaint();
+        resize(); // приміряний фон міг залишитись
     }
 
     /** Вікно вже показане: фон гравця змінює його ширину. */
@@ -183,24 +305,25 @@ final class ProfileWindow implements ProfilePage.Host {
      * гравець обрав сам, не чіпається, доки вид фону той самий.
      */
     private void resize() {
-        if (!ready || page.wide() == wide) return;
+        if (!ready || shop != null || page.wide() == wide) return;
         wide = page.wide();
         Rectangle was = d.getBounds(), s = d.getGraphicsConfiguration().getBounds();
         int w = width(d.getGraphicsConfiguration());
         int x = Math.max(s.x + 10, Math.min(was.x + (was.width - w) / 2, s.x + s.width - w - 10));
-        d.setBounds(x, was.y, w, was.height);
-        d.validate();
+        place(new Rectangle(x, was.y, w, was.height));
     }
 
     /** Показати гравця в цьому вікні. */
     /** Сторінка цього гравця відкрита: вивести її вперед. */
     static boolean front(String nick) {
         if (now == null || !now.d.isShowing() || !now.page.nick.equalsIgnoreCase(nick)) return false;
+        now.leaveShop();
         now.d.toFront();
         return true;
     }
 
     private void put(String nick) {
+        leaveShop();
         d.setTitle(nick);
         Toasts.visited("wall:" + nick);
         Toasts.visited("player:" + nick);
@@ -226,10 +349,13 @@ final class ProfileWindow implements ProfilePage.Host {
     /** Кнопка назад: до попереднього гравця або в «Акаунт ГК»; прийшли нізвідки, то її немає. */
     private void back() {
         bar.removeAll();
-        final String was = before.peek();
+        pad();
+        final String was = shop != null ? page.nick : before.peek();
         if (was != null || account) {
             JButton b = DockView.secondary(FunIcon.Kind.BACK, was != null ? tr("community.card.backTo", was) : tr("community.card.backAccount"), () -> {
-                if (was != null) {
+                if (shop != null) {
+                    leaveShop();
+                } else if (was != null) {
                     before.pop();
                     put(was);
                 } else {

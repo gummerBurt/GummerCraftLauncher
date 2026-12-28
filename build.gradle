@@ -17,7 +17,7 @@ subprojects {
 
     group = 'com.gummer'
     //version = '1.20'
-    version = '1.48.5'
+    version = '1.48.6'
 
     java {
         toolchain {

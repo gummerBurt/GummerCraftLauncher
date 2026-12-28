@@ -34,7 +34,7 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  */
 final class Shop {
 
-    private static final int LEFT = 640, RIGHT = 256, COLS = 5, TILE_H = 138, BUY_H = 26;
+    private static final int LEFT = 640, RIGHT = 256, COLS = 5, TILE_H = 138, BUY_H = 26, KIT_W = 268, KIT_H = 166;
     private static final String ALL = "all";
     private static Shop now;
 
@@ -69,7 +69,45 @@ final class Shop {
         if (!CommunityDock.needLogin()) return;
         ServerAccount.Login me = ServerAccount.saved();
         if (me == null || DockUi.raise(tr("shop.title"))) return;
+        if (isOpen()) { // відкрита на місці сторінки гравця
+            now.d.toFront();
+            return;
+        }
         new Shop(owner, me.nick);
+    }
+
+    /**
+     * 28.12.2026 (гаммер: «коли гравець клацне на боковушки фона, на рамку, плащ ... йому відкриє магазин з тим, на що він
+     * клацнув ... а не окремим вікном»): «Крамничка» всередині вікна {@code d}. Відкриває розділ прикраси {@code id} і
+     * приміряє її; null: усе. {@code leave}: повернутись до того, що було у вікні.
+     */
+    static Shop inside(JDialog d, String slot, String id, Runnable leave) {
+        if (!CommunityDock.needLogin()) return null;
+        ServerAccount.Login me = ServerAccount.saved();
+        if (me == null) return null;
+        if (isOpen()) {
+            Shop was = now;
+            was.close();
+            was.over(); // подія про закрите вікно прийде пізніше, коли тут уже приміряно нове
+        }
+        return new Shop(d, me.nick, slot, id, leave);
+    }
+
+    JPanel view() {
+        return root;
+    }
+
+    /** Закрити «Крамничку», а не вікно, у якому вона відкрита. */
+    private void close() {
+        if (leave != null) leave.run();
+        else d.dispose();
+    }
+
+    /** «Крамнички» на екрані вже немає. */
+    void over() {
+        if (now != null && now != this) return; // приміряне належить уже іншій «Крамничці»
+        now = null;
+        Wardrobe.forgetTrial(nick);
     }
 
     /** Відкрити і покласти в кошик. */
@@ -82,12 +120,38 @@ final class Shop {
         open(owner);
     }
 
+    /** Усе разом із заголовком. */
+    private final JPanel root;
+    /** Поле з боків, коли відкрито на місці сторінки гравця: разом рівно ширина сторінки, і вікно не міняє розміру. */
+    static final int INSIDE = 15;
+    /** null: своє вікно. */
+    private final Runnable leave;
+    /** Прикраса, з якою відкрито; {@code gone}: її не продають, і де про це сказати. */
+    private final String wantSlot, want;
+    private String gone;
+
     private Shop(Window owner, String nick) {
+        this(DockUi.dialog(owner, tr("shop.title"), false), nick, null, null, null);
+        d.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosed(java.awt.event.WindowEvent e) {
+                over();
+            }
+        });
+        DockUi.show(d, root, owner);
+    }
+
+    private Shop(JDialog d, String nick, String slot, String id, Runnable leave) {
+        this.d = d;
         this.nick = nick;
+        this.leave = leave;
+        wantSlot = slot;
+        want = id;
         cart = new ShopCart(nick);
-        d = DockUi.dialog(owner, tr("shop.title"), false);
         now = this;
-        JPanel root = new JPanel(Mig.of("insets 18 20 16 20, wrap 1, gap 0 12", "[" + (LEFT + 16 + RIGHT) + "!,fill]", "[][grow,fill]"));
+        int side = leave != null ? INSIDE : 20;
+        root = new JPanel(Mig.of("insets 18 " + side + " 16 " + side + ", wrap 1, gap 0 12", "[" + (LEFT + 16 + RIGHT) + "!,fill]", "[][grow,fill]"));
+        root.setOpaque(false);
         JPanel top = new JPanel(new BorderLayout(12, 0));
         top.setOpaque(false);
         own.setVisible(false);
@@ -102,13 +166,6 @@ final class Shop {
         sale.setOpaque(false);
         sale.setVisible(false);
         root.add(body, Sale.on() ? "h 330:570:" : "h 330:520:");
-        d.addWindowListener(new java.awt.event.WindowAdapter() {
-            @Override
-            public void windowClosed(java.awt.event.WindowEvent e) {
-                if (now == Shop.this) now = null;
-                Wardrobe.forgetTrial(nick);
-            }
-        });
         Cosmetics.Mine m = Cosmetics.mineNow();
         if (m != null) {
             fill(m);
@@ -116,7 +173,6 @@ final class Shop {
             body.add(new DockUi.Dots(tr("community.loading")));
         }
         load(m != null); // ціни і видане могли змінитись, доки лаунчер працює
-        DockUi.show(d, root, owner);
     }
 
     private void load(final boolean quiet) {
@@ -157,9 +213,8 @@ final class Shop {
 
     private void wardrobe() {
         if (mine == null) return;
-        Window owner = d.getOwner();
-        Wardrobe.open(owner);
-        d.dispose();
+        Wardrobe.open(leave != null ? d : d.getOwner());
+        close();
     }
 
     // ------------------------------------------------------------------ вміст
@@ -187,6 +242,12 @@ final class Shop {
             SwingUtilities.invokeLater(() -> scroll.getVerticalScrollBar().setValue(y));
             return;
         }
+        if (want != null) {
+            group = Scenes.has(want) ? Wardrobe.WIDE : wantSlot;
+            Cosmetics.Item i = ShopCart.find(m, want);
+            if (i == null || !in(group).contains(i)) gone = group;
+            if (in(group).isEmpty()) gone = group = ALL;
+        }
         preview = new Preview();
         JPanel all = new JPanel(Mig.of("insets 0, gap 16 10, fill", "[" + LEFT + "!,fill][" + RIGHT + "!,fill]", "[][grow,fill]"));
         all.setOpaque(false);
@@ -213,9 +274,19 @@ final class Shop {
         scroll.getVerticalScrollBar().setUnitIncrement(24);
         SmoothWheel.attach(scroll);
         all.add(scroll, "hmin 0");
+        if (want != null && gone == null) Cosmetics.tryOn(wantSlot, want);
         goods();
         cartRows();
         swap(all);
+        if (want != null && gone == null) SwingUtilities.invokeLater(() -> find(goods));
+    }
+
+    /** Прокрутити до прикраси, з якою відкрито. */
+    private void find(Container c) {
+        for (Component x : c.getComponents()) {
+            if (x instanceof Tile && ((Tile) x).item.id.equals(want)) ((Tile) x).scrollRectToVisible(new Rectangle(0, 0, x.getWidth(), x.getHeight()));
+            else if (x instanceof Container) find((Container) x);
+        }
     }
 
     private String filled = "";
@@ -224,6 +295,7 @@ final class Shop {
     private static String goodsKey(Cosmetics.Mine m) {
         StringBuilder b = new StringBuilder().append(m.patron).append('|').append(m.patronUntil).append('|').append(m.patronPrice).append('|').append(m.setPrice)
                 .append('|').append(m.patronFull).append('|').append(m.setFull).append('|').append(m.off).append('|').append(m.offUntil).append('|').append(m.onSale());
+        for (Cosmetics.Kit k : m.kits) b.append('|').append(k.id).append(k.price).append(k.items);
         for (Cosmetics.Item i : m.items) b.append(';').append(i.id).append(i.own).append(i.got).append(i.until).append(i.sale).append(i.price).append('/').append(i.full).append(i.tier);
         return b.toString();
     }
@@ -260,13 +332,13 @@ final class Shop {
         scroll.getVerticalScrollBar().setValue(0);
     }
 
-    /** Що продається в розділі: рухоме першим, вже куплене в кінці. */
+    /** Що продається в розділі: нове першим, далі рухоме, вже куплене в кінці. */
     private List<Cosmetics.Item> in(String g) {
         List<Cosmetics.Item> l = new ArrayList<Cosmetics.Item>();
-        for (int turn = 0; turn < 3; turn++) {
+        for (int turn = 0; turn < 4; turn++) {
             for (Cosmetics.Item i : mine.items) {
                 if (!Wardrobe.in(g, i) || !i.sale || i.price <= 0) continue;
-                if ((i.forever() ? 2 : Trinkets.moves(i.id) ? 0 : 1) == turn) l.add(i);
+                if ((i.forever() ? 3 : Cosmetics.fresh(i.id) ? 0 : Trinkets.moves(i.id) ? 1 : 2) == turn) l.add(i);
             }
         }
         return l;
@@ -274,8 +346,13 @@ final class Shop {
 
     private void goods() {
         goods.removeAll();
+        if (group.equals(gone)) goods.add(DockUi.fixed(KidUi.text("«" + tr("cos.item." + want) + "». " + tr("cos.buy.no"), 13f, true), LEFT - 20), "wmin 0");
         if (group.equals(ALL)) {
-            JPanel two = new JPanel(Mig.of("insets 0, gap 10 0, fillx", "[0:0:,grow,fill,sg a][0:0:,grow,fill,sg a]", "[fill]"));
+            kitRows.setLayout(Mig.of("insets 0, wrap 1, gap 0 8, fillx", "[0:0:,grow,fill]", ""));
+            kitRows.setOpaque(false);
+            kitRows();
+            if (kitRows.getComponentCount() > 0) goods.add(kitRows, "gapright 6");
+            two = new JPanel(Mig.of("insets 0, gap 10 0, fillx", "[0:0:,grow,fill,sg a][0:0:,grow,fill,sg a]", "[fill]"));
             two.setOpaque(false);
             if (mine.patronPrice > 0) two.add(patron());
             if (mine.setPrice > 0) two.add(set());
@@ -293,6 +370,16 @@ final class Shop {
         }
         goods.revalidate();
         goods.repaint();
+    }
+
+    private final JPanel kitRows = new JPanel();
+    /** «Меценат» і звичайний набір поруч; null: сервер їх не продає. */
+    private JPanel two;
+
+    private void kitRows() {
+        kitRows.removeAll();
+        for (Cosmetics.Kit k : kits()) kitRows.add(kit(k));
+        kitRows.revalidate();
     }
 
     private static JPanel banner() {
@@ -337,6 +424,136 @@ final class Shop {
         four.setOpaque(false);
         for (String part : ShopCart.PARTS) four.add(new Part(part, have.get(part)), "growy");
         b.add(four, "span 2, growx");
+        return b;
+    }
+
+    // ------------------------------------------------------------------ набір з назвою (28.12.2026)
+
+    /** Лаунчер уміє намалювати все з набору (сервер може знати новіший) і в мене є ще не все. */
+    private List<Cosmetics.Kit> kits() {
+        List<Cosmetics.Kit> l = new ArrayList<Cosmetics.Kit>();
+        for (Cosmetics.Kit k : mine.kits) {
+            boolean known = k.price > 0 && !k.items.isEmpty() && !com.skcraft.launcher.util.SharedLocale.trOr("cos.kit." + k.id, "").isEmpty();
+            for (String id : k.items) known &= Trinkets.known(id) && ShopCart.find(mine, id) != null;
+            if (known && !ShopCart.left(mine, k).isEmpty()) l.add(k);
+        }
+        return l;
+    }
+
+    /** Увесь набір на гравцеві: фон, аватарка в рамці і шапці, плащ. Рухається під мишею, як і плитки. */
+    private final class KitArt extends JComponent {
+        private final Cosmetics.Kit kit;
+        private boolean hover;
+
+        KitArt(Cosmetics.Kit k) {
+            kit = k;
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            setToolTipText(tr("cos.try"));
+            addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseEntered(MouseEvent e) {
+                    hover = true;
+                    repaint();
+                }
+
+                @Override
+                public void mouseExited(MouseEvent e) {
+                    hover = false;
+                    repaint();
+                }
+
+                @Override
+                public void mouseReleased(MouseEvent e) {
+                    if (SwingUtilities.isLeftMouseButton(e) && contains(e.getPoint())) tryKit(kit);
+                }
+            });
+        }
+
+        private String of(String slot) {
+            for (String id : kit.items) if (ShopCart.find(mine, id).slot.equals(slot)) return id;
+            return null;
+        }
+
+        @Override
+        protected void paintComponent(Graphics g0) {
+            Graphics2D g = DockUi.smooth(g0);
+            int w = getWidth(), h = getHeight(), size = 96, y = h - size - 12;
+            Component live = hover ? this : null;
+            Shape clip = g.getClip();
+            g.clip(new java.awt.geom.RoundRectangle2D.Double(0, 0, w, h, 16, 16));
+            String bg = of(Cosmetics.BG), hat = of(Cosmetics.HAT), frame = of(Cosmetics.FRAME), cape = of(Cosmetics.CAPE);
+            if (bg != null) {
+                Graphics2D s = (Graphics2D) g.create();
+                double k = Scenes.has(bg) ? .67 : 1;
+                s.scale(k, k);
+                Trinkets.back(s, bg, (int) Math.ceil(w / k), (int) Math.ceil(h / k), null);
+                s.dispose();
+            }
+            g.setClip(clip);
+            Community.Player pl = Community.known(nick);
+            java.awt.geom.Rectangle2D.Double f = Trinkets.face(hat, frame, 12, y, size);
+            Trinkets.frame(g, hat, frame, 12, y, size, live);
+            AccountUi.Avatar.bare(g, nick, pl.uuid, pl.avatar, f);
+            Trinkets.hat(g, hat, f, y, size, live);
+            if (cape != null) Trinkets.cape(cape, 78).paintIcon(this, g, 12 + size + 10, h - 78 - 16);
+            if (hover) Alive.ask(this, 0, 0, w, h);
+            g.dispose();
+        }
+    }
+
+    private boolean tried(Cosmetics.Kit k) {
+        for (String id : k.items) if (!id.equals(Cosmetics.trial().get(ShopCart.find(mine, id).slot))) return false;
+        return true;
+    }
+
+    private void tryKit(Cosmetics.Kit k) {
+        boolean off = tried(k);
+        for (String id : k.items) {
+            Cosmetics.Item i = ShopCart.find(mine, id);
+            Cosmetics.tryOn(i.slot, off ? null : id);
+        }
+        changed();
+    }
+
+    private JPanel kit(final Cosmetics.Kit k) {
+        LookTheme.Palette p = LookTheme.palette();
+        final List<Cosmetics.Item> left = ShopCart.left(mine, k);
+        boolean all = left.size() == k.items.size(), have = true;
+        int apart = 0, full = 0;
+        for (Cosmetics.Item i : left) {
+            apart += i.price;
+            full += i.full;
+            have &= cart.has(i.id);
+        }
+        final boolean in = have;
+        JPanel b = new DockUi.Box(Mig.of("insets 10 10 10 14, gap 14 0, fill", "[" + KIT_W + "!,fill][0:0:,grow,fill]", "[" + KIT_H + "!,fill]"), p.surface2, 18, null);
+        b.add(new KitArt(k));
+        JPanel r = new JPanel(Mig.of("insets 4 0 2 0, wrap 1, gap 0 4, fill", "[0:0:,grow,fill]", "[][][]push[38!]"));
+        r.setOpaque(false);
+        String name = tr("cos.kit." + k.id);
+        JLabel title = DockUi.plain(tr("shop.kit.title", name), 16f, true, p.text);
+        title.setToolTipText(name);
+        r.add(title, "wmin 0");
+        int price = all ? Math.min(k.price, apart) : apart;
+        // без наліпки з відсотком: під час свят тут складаються дві знижки, і її «-25%» було б неправдою
+        JPanel cost = new JPanel(Mig.of("insets 0, gap 6 0", "[][]", "[center]"));
+        cost.setOpaque(false);
+        if (full > price) cost.add(Sale.struck(String.valueOf(full), 14.5f));
+        cost.add(DockUi.plain(tr("cos.uah", price), 15.5f, true, full > price ? Sale.RED_HOVER : p.accentText));
+        r.add(cost, "al left, wmin 0");
+        r.add(DockUi.fixed(KidUi.text(tr("cos.kit." + k.id + ".text") + (all ? "" : " " + tr("shop.kit.rest")), 12.5f, true), LEFT - KIT_W - 44), "wmin 0");
+        JButton go = in ? LookUi.secondary(new JButton(tr("shop.remove"))) : LookUi.primary(new JButton(tr(all ? "shop.kit.add" : "shop.add")));
+        go.addActionListener(e -> {
+            for (Cosmetics.Item i : left) {
+                if (in) cart.remove(i.id);
+                else cart.add(i.id);
+            }
+            changed();
+        });
+        JButton on = LookUi.secondary(new JButton(tr(tried(k) ? "cos.try.off" : "cos.try")));
+        on.addActionListener(e -> tryKit(k));
+        r.add(DockUi.buttons(on, go));
+        b.add(r);
         return b;
     }
 
@@ -400,8 +617,8 @@ final class Shop {
     private void changed() {
         if (mine == null) return;
         cartRows();
-        if (group.equals(ALL) && goods.getComponentCount() > 0 && (mine.patronPrice > 0 || mine.setPrice > 0)) {
-            JPanel two = (JPanel) goods.getComponent(0);
+        if (group.equals(ALL)) kitRows();
+        if (group.equals(ALL) && two != null && (mine.patronPrice > 0 || mine.setPrice > 0)) {
             two.removeAll();
             if (mine.patronPrice > 0) two.add(patron());
             if (mine.setPrice > 0) two.add(set());
@@ -503,7 +720,7 @@ final class Shop {
             cart.clear();
             if (now == null) return;
             if (now != this) now.cart.clear();
-            now.d.dispose();
+            now.close();
         }, d);
     }
 
@@ -580,6 +797,7 @@ final class Shop {
         private void tryOn() {
             boolean on = item.id.equals(Cosmetics.trial().get(item.slot));
             Cosmetics.tryOn(item.slot, on ? null : item.id);
+            if (group.equals(ALL) && !mine.kits.isEmpty()) kitRows(); // «Приміряти» чи «Зняти»
             preview.repaint();
             tried(goods, item.slot);
         }

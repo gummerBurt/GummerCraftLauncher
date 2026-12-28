@@ -107,6 +107,32 @@ public class Tickets2312Test {
         assertTrue(InstanceMods.versionMods(mods, "fabric", "1.7.10").isEmpty());
     }
 
+    /** 28.12.2026: Sodium прибрали, а Sodium Extra без нього не працює: конфіги Sodium не зайві, доки він комусь потрібен. */
+    @Test
+    public void neededModKeepsItsConfigs() throws Exception {
+        com.skcraft.launcher.Instance in = new com.skcraft.launcher.Instance();
+        in.setName("fabric-1.21.11");
+        in.setDir(Files.createTempDirectory("gc-need").toFile());
+        File mods = InstanceMods.modsDir(in), cfg = new File(in.getContentDir(), "config");
+        assertTrue(cfg.mkdirs());
+        File sodium = new File(mods, "sodium.jar"), extra = new File(mods, "sodium-extra.jar");
+        mods.mkdirs();
+        for (File f : new File[]{sodium, extra}) {
+            try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(f))) {
+                z.putNextEntry(new java.util.zip.ZipEntry("fabric.mod.json"));
+                String id = f.getName().replace(".jar", "");
+                z.write(("{\"schemaVersion\":1,\"id\":\"" + id + "\",\"version\":\"1\""
+                        + (f == extra ? ",\"depends\":{\"sodium\":\"*\"}" : "") + "}").getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        Files.write(new File(cfg, "sodium-options.json").toPath(), new byte[]{1});
+        assertEquals(java.util.Collections.emptyList(), BuildDoctor.oldConfigs(in));
+        assertTrue(sodium.renameTo(new File(in.getDir(), "sodium.jar")));
+        assertEquals(java.util.Collections.emptyList(), BuildDoctor.oldConfigs(in));
+        assertTrue(extra.renameTo(new File(in.getDir(), "sodium-extra.jar")));
+        assertEquals(java.util.Collections.singletonList("config/sodium-options.json"), BuildDoctor.oldConfigs(in));
+    }
+
     /** Атрибути, які Java дає файлу чи теці OneDrive на Windows 11 (відтворено через Cloud Files API). */
     private static BasicFileAttributes cloud(final boolean dir) {
         return new BasicFileAttributes() {

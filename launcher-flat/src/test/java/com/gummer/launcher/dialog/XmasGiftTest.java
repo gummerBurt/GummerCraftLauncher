@@ -56,7 +56,7 @@ public class XmasGiftTest {
     @Test
     public void everyItemHasNameAndSlot() throws Exception {
         List<String> all = Trinkets.all();
-        assertEquals("same number of items as LC_ITEMS on the server", 66, all.size());
+        assertEquals("same number of items as LC_ITEMS on the server", 70, all.size());
         for (String lang : new String[]{"uk_ua", "en_us"}) {
             Properties p = new Properties();
             try (InputStream in = new java.io.FileInputStream("../launcher/src/main/resources/com/gummer/launcher/lang/Launcher_" + lang + ".properties")) {
@@ -78,7 +78,8 @@ public class XmasGiftTest {
         assertEquals("Плащ „Кріпер“", XmasGift.full("cp_creeper", "cape"));
         assertEquals("Золота рамка аватарки", XmasGift.full("gold", "frame"));
         assertEquals("Рамка аватарки „Полум'я“", XmasGift.full("fr_fire", "frame"));
-        assertEquals("Шапка чарівника", XmasGift.full("wizard", "hat"));
+        assertEquals("Зоряна шапка", XmasGift.full("wizard", "hat"));
+        assertEquals("Шапка чарівника", XmasGift.full("ht_sage", "hat"));
         assertEquals("Фон сторінки „Зорепад“", XmasGift.full("bg_stars", "bg"));
         assertEquals("Широкий фон сторінки „Підводні руїни“", XmasGift.full("wd_deep", Trinkets.slot("wd_deep")));
         String[][] kinds = {{"рамка аватарки", "frame"}, {"шапка", "hat"}, {"фон сторінки", "bg"}, {"колір ніку", "nick"}, {"колір повідомлень", "bubble"}, {"плащ", "cape"}};

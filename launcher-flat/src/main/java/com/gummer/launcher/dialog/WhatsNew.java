@@ -52,6 +52,8 @@ public final class WhatsNew {
     static final class Entry {
         final String title;
         final List<String> items = new ArrayList<String>();
+        /** 28.12.2026: картинка під пунктом: його номер -> {файл, підпис}. */
+        final java.util.Map<Integer, String[]> pics = new java.util.HashMap<Integer, String[]>();
 
         Entry(String title) {
             this.title = title;
@@ -115,7 +117,7 @@ public final class WhatsNew {
         if (show) show(owner, launcher, true);
     }
 
-    private static boolean hasBuilds(Launcher launcher) {
+    static boolean hasBuilds(Launcher launcher) {
         File[] dirs = launcher.getInstancesDir().listFiles(File::isDirectory);
         return dirs != null && dirs.length > 0;
     }
@@ -160,8 +162,8 @@ public final class WhatsNew {
      */
     private static final class Pages extends JPanel implements Scrollable {
         private static final int PART = 4;
-        /** Ще не показані шматки, готовий HTML. */
-        private final java.util.ArrayDeque<String> left = new java.util.ArrayDeque<String>();
+        /** Ще не показані шматки: готовий HTML або картинка. */
+        private final java.util.ArrayDeque<Object> left = new java.util.ArrayDeque<Object>();
         private final Window window;
         private boolean busy, guessed;
 
@@ -172,9 +174,19 @@ public final class WhatsNew {
             setBackground(UIManager.getColor("EditorPane.background"));
             if (afterUpdate || entries.isEmpty()) left.add(html(new ArrayList<Entry>(), version, afterUpdate));
             for (Entry e : entries) {
-                for (int i = 0; i == 0 || i < e.items.size(); i += PART) left.add(part(e, i, Math.min(e.items.size(), i + PART)));
+                for (int i = 0, to; i == 0 || i < e.items.size(); i = to) {
+                    to = Math.max(i + 1, Math.min(e.items.size(), i + PART));
+                    for (int k = i; k < to; k++) if (e.pics.containsKey(k)) to = k + 1; // картинка одразу під своїм пунктом
+                    left.add(part(e, i, Math.min(e.items.size(), to)));
+                    if (e.pics.containsKey(to - 1)) left.add(new KitPicture(e.pics.get(to - 1)[1]));
+                }
             }
-            add(text(left.remove()));
+            next();
+        }
+
+        private void next() {
+            Object o = left.remove();
+            add(o instanceof String ? text((String) o) : (Component) o);
         }
 
         private static String part(Entry e, int from, int to) {
@@ -219,7 +231,7 @@ public final class WhatsNew {
             SwingUtilities.invokeLater(() -> {
                 busy = false;
                 if (left.isEmpty()) return;
-                add(text(left.remove()));
+                next();
                 revalidate();
             });
         }
@@ -297,6 +309,9 @@ public final class WhatsNew {
         return b.append("</body></html>").toString();
     }
 
+    /** Рядок-картинка під пунктом: {@code ![підпис](docs/images/файл)}. */
+    private static final Pattern PIC = Pattern.compile("^!\\[([^\\]]*)\\]\\([^)]*?([^/)]+)\\)$");
+
     /** Прочитати зміни з ресурсу jar: українська частина чи англійська. */
     static List<Entry> read(boolean english) {
         String text;
@@ -324,6 +339,11 @@ public final class WhatsNew {
         Entry cur = null;
         for (String raw : lines) {
             String line = raw.trim();
+            Matcher pic = PIC.matcher(line);
+            if (pic.matches()) { // яку лаунчер малювати не вміє, ту видно лише на GitHub
+                if (cur != null && !cur.items.isEmpty() && pic.group(2).equals(KitPicture.FILE)) cur.pics.put(cur.items.size() - 1, new String[]{pic.group(2), pic.group(1)});
+                continue;
+            }
             if (line.startsWith("## ")) {
                 String head = line.substring(3).trim();
                 if (head.equalsIgnoreCase("English changelog")) {

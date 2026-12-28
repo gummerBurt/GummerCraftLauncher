@@ -63,10 +63,23 @@ public final class Ground {
         }
     }
 
-    private static List<Object> key(Rectangle area, double ds, List<Object> what) {
+    /**
+     * 28.12.2026 (гаммер: «перемикаюсь між збірками, і їх бекграунди щоразу на кілька пікселів припасовуються»): частка
+     * пікселя, з якою тло лягає наживо (на 125% це 0,75 і 0,25). Картинка складалась від цілого пікселя, фон у ній
+     * округлювався інакше, ніж наживо, і в мить підміни зсувався на піксель, у кожної збірки у свій бік.
+     */
+    private double fx, fy;
+
+    private static double part(double p) {
+        return Math.max(0, Math.rint((p - Math.floor(p + 1e-6)) * 1024) / 1024);
+    }
+
+    private List<Object> key(Rectangle area, double ds, List<Object> what) {
         List<Object> k = new ArrayList<Object>(what);
         k.add(new Rectangle(area));
         k.add(ds);
+        k.add(fx);
+        k.add(fy);
         return k;
     }
 
@@ -79,17 +92,20 @@ public final class Ground {
         AffineTransform at = g.getTransform();
         if (LookTheme.LITE || broken || area.width <= 0 || area.height <= 0 || !DevicePixels.plain(at) || at.getScaleX() != at.getScaleY()) return false;
         double ds = at.getScaleX();
+        GraphicsConfiguration gc = c.getGraphicsConfiguration();
+        if (gc == null || gc.getDefaultTransform().getScaleX() != ds) return false;
+        double x = at.getTranslateX() + area.x * ds, y = at.getTranslateY() + area.y * ds;
+        fx = part(x);
+        fy = part(y);
         List<Object> k = key(area, ds, what);
         BufferedImage img = made.get(k);
         if (img != null) {
             Graphics2D d = (Graphics2D) g.create();
-            d.setTransform(AffineTransform.getTranslateInstance(Math.round(at.getTranslateX() + area.x * ds), Math.round(at.getTranslateY() + area.y * ds)));
+            d.setTransform(AffineTransform.getTranslateInstance(Math.rint(x - fx), Math.rint(y - fy)));
             d.drawImage(img, 0, 0, null);
             d.dispose();
             return true;
         }
-        GraphicsConfiguration gc = c.getGraphicsConfiguration();
-        if (gc == null || gc.getDefaultTransform().getScaleX() != ds) return false;
         // лише коли вдруге просять те саме чи за мить ніхто не попросив іншого: поки вікно тягнуть за край, кожен кадр інший
         if (k.equals(seen)) make(k, area, ds, layers);
         else {
@@ -118,14 +134,14 @@ public final class Ground {
         final Consumer<Graphics2D> paint = layers.get();
         if (paint == null) return;
         making.add(k);
-        final int ax = area.x, ay = area.y, pw = (int) Math.ceil(area.width * ds) + 1, ph = (int) Math.ceil(area.height * ds) + 1;
+        final double tx = fx - area.x * ds, ty = fy - area.y * ds;
+        final int pw = (int) Math.ceil(area.width * ds) + 2, ph = (int) Math.ceil(area.height * ds) + 2;
         MAKER.execute(() -> {
             BufferedImage img = null;
             try {
                 img = new BufferedImage(pw, ph, BufferedImage.TYPE_INT_RGB);
                 DevicePixels.strips(img, d -> {
-                    d.scale(ds, ds);
-                    d.translate(-ax, -ay);
+                    d.transform(new AffineTransform(ds, 0, 0, ds, tx, ty));
                     paint.accept(d);
                 });
             } catch (RuntimeException | OutOfMemoryError e) {

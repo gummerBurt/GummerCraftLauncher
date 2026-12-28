@@ -36,7 +36,7 @@ final class Trinkets {
     private static final Map<String, String[]> CAPES = new HashMap<String, String[]>();
 
     /** Рамки, що рухаються ({@link #ring}); перший колір і останній ідуть на підкладку. */
-    private static final List<String> LIVE = java.util.Arrays.asList("fr_fire", "fr_bluefire", "fr_darkfire", "fr_rainbow", "fr_portal", "fr_lights", "fr_lava", "fr_frost", "fr_sculk", "fr_sakura", "fr_matrix");
+    private static final List<String> LIVE = java.util.Arrays.asList("fr_fire", "fr_bluefire", "fr_darkfire", "fr_rainbow", "fr_portal", "fr_lights", "fr_lava", "fr_frost", "fr_sculk", "fr_sakura", "fr_matrix", "fr_magic");
     /** Шапки, що рухаються: кадри по колу, кожен {@link #HAT_MS} мс. */
     private static final Map<String, String[][]> HATS_LIVE = new HashMap<String, String[][]>();
     private static final int HAT_MS = 180;
@@ -51,9 +51,9 @@ final class Trinkets {
     }
 
     static {
-        String ink = "RrWwYyOoGgBbPpKLFCTMEl12345";
+        String ink = "RrWwYyOoGgBbPpKLFCTMEl12345NnHhiq";
         int[] rgb = {0xD63A33, 0x9E231F, 0xF7F7F7, 0xD5DAE0, 0xFFD23F, 0xD99A1C, 0xFF8A2B, 0xB8561A, 0x4CB04A, 0x2E7A34, 0x3F7BE0, 0x274F9E,
-                0x8A4BD8, 0x5A2C99, 0x23232B, 0xFFF6B8, 0xF07AB0, 0x7FD4F2, 0x0E4B3A, 0x0A7F5B, 0x00C46A, 0x7DFF5C, 0x2F8CFF, 0x7FE3FF, 0xEAFBFF, 0x1C3FA8, 0xB9F3FF};
+                0x8A4BD8, 0x5A2C99, 0x23232B, 0xFFF6B8, 0xF07AB0, 0x7FD4F2, 0x0E4B3A, 0x0A7F5B, 0x00C46A, 0x7DFF5C, 0x2F8CFF, 0x7FE3FF, 0xEAFBFF, 0x1C3FA8, 0xB9F3FF, 0x1E2C63, 0x121B42, 0x7E5534, 0x4A2F1C, 0xA67A50, 0xEAD6A8};
         for (int i = 0; i < rgb.length; i++) INK.put(ink.charAt(i), c(rgb[i]));
 
         // ширина 10 пікселів при голові 8: шапка трохи ширша за голову, нижні рядки лежать на волоссі
@@ -97,6 +97,12 @@ final class Trinkets {
         INK.put('A', c(0x959CA8));
         INK.put('a', c(0x5B626E));
         HATS_LIVE.put("ht_raccoon", flag());
+        INK.put('s', c(0x9C826A));
+        INK.put('S', c(0x745C49));
+        INK.put('D', c(0x523F32));
+        INK.put('d', c(0x2E221B));
+        INK.put('k', c(0x120D0B));
+        HATS_LIVE.put("ht_sage", sage());
         for (Map.Entry<String, String[][]> e : HATS_LIVE.entrySet()) HATS.put(e.getKey(), e.getValue()[0]);
 
         FRAMES.put("gold", new Color[]{c(0xFFE58A), c(0xE0A21B), c(0xFFF2B8), c(0xB87A0C)});
@@ -154,6 +160,9 @@ final class Trinkets {
         // 25.12.2026, лише для rraccoon (LC_FOR на сервері), та сама картинка в resources/capes/cp_raccoon.png
         CAPES.put("cp_raccoon", new String[]{"gggggggggg", "gGGGGGGGGg", "gAAGGGGAAg", "gAaAAAAaAg", "gAAAAAAAAg", "gWWWAAWWWg", "gKKKWWKKKg", "gKWKAAKWKg",
                 "gWKKWWKKWg", "gGWWKKWWGg", "gGGWWWWGGg", "gGGGGGGGGg", "gGAKAKAKGg", "gGAKAKAKKg", "gGGGGGGGGg", "gggggggggg"});
+        // 28.12.2026: біла сова з листом уночі, та сама картинка в resources/capes/cp_owl.png
+        CAPES.put("cp_owl", new String[]{"nnnnnnnnnn", "nNNNNNNLNn", "nNNWWWWNNn", "nNWWWWWWNn", "nWYYWWYYWn", "nWYKWWKYWn", "nWWWooWWWn", "nNWWooWWNn",
+                "nWWwWWwWWn", "nWwWWWWwWn", "nWWWwwWWWn", "nNwWWWWwNn", "nNNoNNoNNn", "nNqqRRqqNn", "nNqqqqqqNn", "YYYYYYYYYY"});
     }
 
     private Trinkets() {
@@ -193,6 +202,49 @@ final class Trinkets {
             for (int y = 0; y < FLAG_ALL; y++) film[k][y] = new String(g[y]);
         }
         return film;
+    }
+
+    /*
+     * 28.12.2026 (гаммер: «шапка з очима і ротом»): стара пом'ята шапка чарівника, що кліпає і щось бурмоче. Перша була
+     * круглою, з білими очима і червоним ротом, і в ній бачили не шапку, а какашку; у другій було забагато складок. Тепер
+     * рівний конус із загнутим кінчиком, стрічка з пряжкою, широкі криси, а очі та рот це темні складки. Пікселі втричі
+     * дрібніші за звичайні.
+     */
+    private static final String SAGE = "ht_sage";
+    /** Рядків усього і скільки пікселів обличчя треба над ним, щоб кінчик не впирався у край значка. */
+    private static final int SAGE_H = 21;
+    private static final double SAGE_LOW = 1.5, SAGE_UP = SAGE_H / 3.0 - SAGE_LOW;
+
+    private static String[][] sage() {
+        String[] tipA = {"...........dddd...............", ".........ddSSSDdd.............", "........dsSSSSSDDd............", ".......dssdSSSSDDDd...........",
+                "......dSSd.dsDDSSDDd..........", "......ddd..dsSDDSDDd..........", "..........dsSSSSSDDd.........."};
+        String[] tipB = {"...........dddd...............", ".........ddSSSDdd.............", "........dsSSSSSDDd............", ".......dssSSSSSDDDd...........",
+                "......dssddSSDDDDDDd..........", ".....dSSd..dsSDDSDDd..........", ".....ddd..dsSSSSSDDd.........."};
+        // брови, очі, ніс
+        String[] open = {"..........dssSSSSDDDd.........", "..........dDDSSSSDDDd.........", ".........dsdkDSSDkdDd.........", ".........dssdSssSdDDDd........",
+                ".........dssSSsSDSDDDd........"};
+        String[] shut = {"..........dssSSSSDDDd.........", "..........dDDSSSSDDDd.........", ".........dsDDDSSDDDDd.........", ".........dssSSssSDDDDd........",
+                ".........dssSSsSDSDDDd........"};
+        String[] up = {"..........dDDSSSSDDDd.........", "..........dsSSSSSSDDd.........", ".........dsdkkSSkkdDd.........", ".........dsDddSSddDDDd........",
+                ".........dssSSsSDSDDDd........"};
+        String[] high = {"..........dDDSSSSDDDd.........", "..........dsSSSSSSDDd.........", ".........dsdkDSSDkdDd.........", ".........dssdSssSdDDDd........",
+                ".........dssSSsSDSDDDd........"};
+        String[] calm = {"........dsDdSSSSSSdDDd........", "........dsSdddddddDdDDd.......", "........dsssSSSSSSDDDDd......."}, say = {"........dsDSSSSSSSDDDd........", "........dssSDdkkkdDDDDd.......", "........dsssSSSSSSDDDDd......."}, wide = {"........dsDSSDdddDSDDd........", "........dssSDdkkkdDDDDd.......", "........dsssSDdddDDDDDd......."};
+        // стрічка з пряжкою і криси
+        String[] brim = {".......dDDDDDDDDDDsssDDd......", "..ddddddddddddddddsdsdddddd...", "ddsssSSSDDDDDDDDDDsssDDDDDDdd.", "ddsssSSSSSSSSSSSSSSDDDDDDDDDDd",
+                "..dddddSSSSSSSSSSSSDDDDDDDdddd", ".......ddddddddddddddddddd...."};
+        // «.»: спокій, «-»: кліпає, «o» і «O»: говорить, «^»: здивувалась
+        String film = "......-.....^^oO.oOo.OoO.o....-.....";
+        String[][] out = new String[film.length()][];
+        for (int k = 0; k < out.length; k++) {
+            char c = film.charAt(k);
+            java.util.List<String> l = new java.util.ArrayList<String>(java.util.Arrays.asList(k / 5 % 2 == 0 ? tipA : tipB));
+            l.addAll(java.util.Arrays.asList(c == '-' ? shut : c == '^' ? up : c == 'O' ? high : open));
+            l.addAll(java.util.Arrays.asList(c == 'o' ? say : c == 'O' ? wide : calm));
+            l.addAll(java.util.Arrays.asList(brim));
+            out[k] = l.toArray(new String[0]);
+        }
+        return out;
     }
 
     /** Дрібні пікселі на малій аватарці (чат, списки) злились би в сітку зі щілинами: готова картинка, зменшена з усередненням. */
@@ -298,13 +350,18 @@ final class Trinkets {
     static Rectangle2D.Double face(String hat, String frame, int x, int y, int d) {
         boolean h = hat != null && HATS.containsKey(hat);
         if (!framed(frame)) {
-            double s = h ? d * UNDER : d;
+            double s = SAGE.equals(hat) ? tall(d) : h ? d * UNDER : d;
             return new Rectangle2D.Double(x + (d - s) / 2, y + d - s, s, s);
         }
         double in = edge(d) + gap(d);
         if (!h) return new Rectangle2D.Double(x + in, y + in, d - 2 * in, d - 2 * in);
-        double s = (d * RING - 2 * in) * .84;
+        double s = SAGE.equals(hat) ? tall(d - in) : (d * RING - 2 * in) * .84;
         return new Rectangle2D.Double(x + (d - s) / 2, y + d - in - s, s, s);
+    }
+
+    /** Обличчя під високою шапкою: менше, щоб над ним вмістився кінчик. {@code h}: від верху значка до підборіддя. */
+    private static double tall(double h) {
+        return h * 8 / (8 + SAGE_UP);
     }
 
     private static double edge(int d) {
@@ -433,6 +490,7 @@ final class Trinkets {
         Graphics2D g = img.createGraphics(); // рівний край: маска зі згладжуванням
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         if (id.equals("fr_lights")) bulbs(g, px, k);
+        if (id.equals("fr_magic")) magic(g, px, k);
         for (int i = 0; i < 5 && SPARKS.containsKey(id); i++) { // іскри біжать рамкою
             double a = 2 * Math.PI * (i * .2 + (i % 2 == 0 ? 1 : -1) * k / (double) STEPS), r = px / 2.0 * .93 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
             int u = Math.max(2, px / 26);
@@ -491,6 +549,11 @@ final class Trinkets {
                 if (q < 0) q++;
                 return h < .16 ? 0x04210C : ramp(Math.pow(1 - q, 3) * 1.05, 0x03180A, 0x0B5220, 0x22B84A, 0xD6FFE0);
             }
+            case "fr_magic": {
+                double edge = Math.min(Math.min(x, y), Math.min(px - 1 - x, px - 1 - y)) / (double) px;
+                if (edge < .014 || edge > .062) return ramp(.35 + .3 * h + .35 * Math.cos(a - turn), 0x8A5A12, 0xD99A1C, 0xFFE27A);
+                return ramp(.25 + .5 * h + .2 * Math.sin(a * 3 + turn), 0x3A0A16, 0x6A1226, 0x8E1D34);
+            }
             default: // fr_lights: хвойна гілка під гірлянду
                 return ramp(.2 + .8 * h, 0x0D3B1E, 0x155C2D, 0x1F7A3B);
         }
@@ -501,6 +564,81 @@ final class Trinkets {
         int n = x * 374761393 + y * 668265263;
         n = (n ^ n >>> 13) * 1274126177;
         return ((n ^ n >>> 16) & 0xFFFF) / 65535.0;
+    }
+
+    /**
+     * 28.12.2026, рамка «Чари»: бордове оксамитове поле між золотими обідками, на кутах чотири самоцвіти, а навколо
+     * облітає золота кулька з крильцями і лишає по собі іскри.
+     */
+    private static void magic(Graphics2D g, int px, int k) {
+        int[] gem = {0xE2453B, 0x3F8CFF, 0x35C46A, 0xFFD23F};
+        double at = px * .083, r = px * .05;
+        for (int i = 0; i < 4; i++) {
+            double x = i == 0 || i == 3 ? at : px - at, y = i < 2 ? at : px - at, on = .5 + .5 * Math.sin(2 * Math.PI * (k / (double) STEPS + i / 4.0));
+            Color c = c(gem[i]);
+            g.setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(), (int) (120 * on)));
+            g.fill(new java.awt.geom.Ellipse2D.Double(x - r * 1.6, y - r * 1.6, r * 3.2, r * 3.2));
+            java.awt.geom.Path2D.Double d = new java.awt.geom.Path2D.Double();
+            d.moveTo(x, y - r);
+            d.lineTo(x + r, y);
+            d.lineTo(x, y + r);
+            d.lineTo(x - r, y);
+            d.closePath();
+            g.setColor(new Color(ramp(on, c.darker().getRGB(), c.getRGB(), c.brighter().getRGB()) | 0xFF000000));
+            g.fill(d);
+            g.setColor(new Color(255, 255, 255, 120 + (int) (120 * on)));
+            g.fill(new java.awt.geom.Ellipse2D.Double(x - r * .45, y - r * .45, r * .5, r * .5));
+        }
+        for (int i = 16; i >= 0; i--) {
+            double[] q = around(px, k / (double) STEPS - i * .013);
+            if (i > 0) { // іскри позаду
+                double u = px * .016 * (1 - i / 20.0), off = (noise(i, k) - .5) * px * .035;
+                g.setColor(new Color(255, 236, 150, (int) (235 * (1 - i / 17.0))));
+                g.fill(new java.awt.geom.Rectangle2D.Double(q[0] + off - u, q[1] - off - u, 2 * u, 2 * u));
+                continue;
+            }
+            double b = px * .034, flap = k % 2 == 0 ? .1 : .75, wx = Math.cos(q[2]), wy = Math.sin(q[2]);
+            g.setColor(new Color(255, 214, 92, 110));
+            g.fill(new java.awt.geom.Ellipse2D.Double(q[0] - 2 * b, q[1] - 2 * b, 4 * b, 4 * b));
+            g.setColor(new Color(255, 255, 255, 235));
+            for (int side = -1; side <= 1; side += 2) { // крильця вздовж рамки: вшир вона завузька
+                java.awt.geom.Path2D.Double wing = new java.awt.geom.Path2D.Double();
+                double ex = q[0] + wx * side * b * 3, ey = q[1] + wy * side * b * 3;
+                wing.moveTo(q[0] + wy * b * .7, q[1] - wx * b * .7);
+                wing.quadTo(q[0] + wx * side * b * 1.6 + wy * b * 1.5, q[1] + wy * side * b * 1.6 - wx * b * 1.5, ex + wy * b * flap, ey - wx * b * flap);
+                wing.lineTo(q[0] + wx * side * b * .8 - wy * b * .4, q[1] + wy * side * b * .8 + wx * b * .4);
+                wing.closePath();
+                g.fill(wing);
+            }
+            g.setColor(c(0xD99A1C));
+            g.fill(new java.awt.geom.Ellipse2D.Double(q[0] - b, q[1] - b, 2 * b, 2 * b));
+            g.setColor(c(0xFFE27A));
+            g.fill(new java.awt.geom.Ellipse2D.Double(q[0] - b * .75, q[1] - b * .8, b * 1.25, b * 1.25));
+        }
+    }
+
+    /** Точка посередині рамки за часткою кола (рівною швидкістю, з округленими кутами) і напрям руху. */
+    private static double[] around(int px, double part) {
+        double m = px * .042, a = px * .18 - m, side = px - 2 * m - 2 * a, turn = Math.PI / 2 * a, one = side + turn;
+        double at = (part - Math.floor(part)) * 4 * one;
+        int i = (int) Math.min(3, at / one);
+        at -= i * one;
+        double x, y, dir;
+        if (at < side) {
+            x = m + a + at;
+            y = m;
+            dir = 0;
+        } else {
+            dir = (at - side) / a;
+            x = px - m - a + a * Math.sin(dir);
+            y = m + a - a * Math.cos(dir);
+        }
+        for (int j = 0; j < i; j++) { // решта сторін це та сама, повернута на чверть
+            double t = x;
+            x = px - y;
+            y = t;
+        }
+        return new double[]{x, y, dir + i * Math.PI / 2};
     }
 
     /** Гірлянда: ліхтарики по колу загоряються через один. */
@@ -545,6 +683,10 @@ final class Trinkets {
         double unit = f.width / 8, low = f.y + unit * 1.5;
         if (id.equals(FLAG)) {
             fine(g, id, rows, f.x - unit * 1.25, Math.max(top, low - FLAG_UP * unit / 2), unit / 2);
+            return;
+        }
+        if (id.equals(SAGE)) { // криси лягають на волосся, як у звичайних шапок
+            fine(g, id, rows, f.x - unit, Math.max(top, low - SAGE_H * unit / 3), unit / 3);
             return;
         }
         pixels(g, rows, f.x - unit, Math.max(top, low - rows.length * unit), unit);

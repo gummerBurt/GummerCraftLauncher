@@ -307,6 +307,11 @@ public final class GamePrevious {
             java.util.logging.Logger.getLogger(GamePrevious.class.getName()).info("Not to the recycle bin, path too long inside: " + f);
             return false;
         }
+        // 28.12.2026: завелике для кошика чи диск без кошика: Windows стерла б назавжди, а Java сказала б «успішно»
+        if (!com.gummer.launcher.util.RecycleBin.fits(f, com.gummer.launcher.util.Uninstall.size(f))) {
+            java.util.logging.Logger.getLogger(GamePrevious.class.getName()).info("Not to the recycle bin, no place for it there: " + f);
+            return false;
+        }
         return trash(f);
     }
 

@@ -102,7 +102,7 @@ public final class GameSupportWatch {
                 final String text = (body.isEmpty() ? "" : "«" + body + "» ") + (GameOverlay.enabled() ? tr("notify.supportOverlay", GameOverlay.keyLabel()) : tr("notify.supportLater"));
                 SwingUtilities.invokeLater(() -> {
                     if (CommunityDock.looking(CommunityDock.Section.SUPPORT)) return; // розмова в оверлеї перед очима
-                    SupportUnread.card(Toasts.show(FunIcon.Kind.CHAT, tr("notify.supportTitle"), text, GameOverlay.enabled() ? CommunityDock::openSupport : null));
+                    SupportUnread.card(Toasts.news(FunIcon.Kind.CHAT, tr("notify.supportTitle"), text, "support"));
                 });
             } catch (Exception e) {
                 dirty = true;

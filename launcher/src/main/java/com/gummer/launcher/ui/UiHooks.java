@@ -56,6 +56,20 @@ public final class UiHooks {
     }
 
     public static volatile Ring ring;
+
+    /**
+     * 28.12.2026 (гаммер: «без альттабу це не побачити ... Треба щоб увімкнувся оверлей і вже там писалось в підтримку»):
+     * запитання лаунчера під час гри показуються в оверлеї. Реєструє оверлей (launcher-flat). Потік Swing.
+     */
+    public interface GameWindows {
+        /** Гравець зараз у грі: відкрити оверлей і повернути його вікно. null: гра не попереду або оверлей вимкнено. */
+        Window over();
+
+        /** Запитання закрито: оверлей, відкритий лише заради нього, більше не потрібен. */
+        void done();
+    }
+
+    public static volatile GameWindows gameWindows;
     public static volatile Support support;
     public static volatile InstanceAction instanceSettings;
     public static volatile InstanceAction reinstall;

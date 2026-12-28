@@ -218,6 +218,29 @@ public final class LoaderChoice {
     }
 
     /**
+     * 28.12.2026: найвища вимога увімкнених модів, якої не дає версія {@code plainVersion}, або null: підходить усім. Вимога
+     * під модлоадер іншої гри не рахується (такий мод показує перевірка модів).
+     */
+    public static String shortfall(Instance instance, LoaderVersion lv, String plainVersion) {
+        String need = null;
+        for (Clash k : check(instance, lv, plainVersion)) {
+            if (lv.forGame(k.need) && (need == null || ModVersionFix.compare(k.need, need) > 0)) need = k.need;
+        }
+        return need;
+    }
+
+    /**
+     * 28.12.2026 (журнал CDN: після «повернуто версію автора» 49 збоїв з 58 ігор, найчастіше екран «потрібен новіший
+     * модлоадер»): чи можна повернути версію автора, тобто чи вона під цю гру і чи досить її теперішнім модам. Мод,
+     * доданий чи оновлений після встановлення модпака, часто хоче новішу, і саме через нього версію колись підняли.
+     */
+    public static boolean authorFits(Instance instance) {
+        String a = author(instance);
+        LoaderVersion lv = LoaderVersion.of(instance);
+        return a != null && lv != null && lv.forGame(a) && shortfall(instance, lv, a) == null;
+    }
+
+    /**
      * Записати версію {@code raw} (як у {@link #versions}) і позначити збірку до оновлення: завантажувач стане при
      * наступному запуску, моди, світи і налаштування не змінюються.
      */

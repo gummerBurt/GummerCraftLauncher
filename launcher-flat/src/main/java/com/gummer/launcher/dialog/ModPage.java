@@ -30,7 +30,7 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  * де вона не заважатиме»).
  *
  * Окреме вікно з вкладками: «Порушники» (хто скільки матюкався), «Покарані зараз», «Історія» (усі дії модераторів),
- * «Скарги» (з чату, профілів, форуму і публікацій), «Гравець» (усе про одного). Відкривається лише модератору: клік по
+ * «Скарги» (з чату, профілів, форуму і публікацій), «Гравець» (усе про одного), «Скін» ({@link ModSkinTab}). Відкривається лише модератору: клік по
  * своїй аватарці в шапці спільноти і пункт «Сторінка модератора», або з картки гравця. Сервер теж перевіряє
  * ({@code mod_panel}, 403 not_mod). Подвійний клік по рядку: вкладка «Гравець» на ньому; правий клік: дії.
  */
@@ -55,21 +55,33 @@ final class ModPage {
         logBefore = 0;
         loadLog();
     });
+    private final ModSkinTab skin;
     private long logBefore;
     private String shown;
 
+    /** 28.12.2026: одразу вкладка «Скін» на гравці. */
+    static void openSkin(Component parent, String nick) {
+        open(parent, nick, true);
+    }
+
     /** Відкрити (або вивести наперед) і, якщо {@code nick} не порожній, одразу вкладку «Гравець» на ньому. */
     static void open(Component parent, String nick) {
+        open(parent, nick, false);
+    }
+
+    private static void open(Component parent, String nick, boolean skin) {
         if (!PlayerCard.isMod()) return;
         if (open != null && open.isDisplayable()) {
             open.toFront();
-            if (nick != null && !nick.isEmpty()) page.showPlayer(nick);
+            if (skin) page.showSkin(nick);
+            else if (nick != null && !nick.isEmpty()) page.showPlayer(nick);
             return;
         }
         Window owner = parent instanceof Window ? (Window) parent : parent == null ? null : SwingUtilities.getWindowAncestor(parent);
         page = new ModPage(owner);
         open = page.d;
-        if (nick != null && !nick.isEmpty()) page.showPlayer(nick);
+        if (skin) page.showSkin(nick);
+        else if (nick != null && !nick.isEmpty()) page.showPlayer(nick);
         else page.loadSwears();
         open.setVisible(true);
     }
@@ -127,6 +139,8 @@ final class ModPage {
         ps.getVerticalScrollBar().setUnitIncrement(16);
         pp.add(ps, BorderLayout.CENTER);
         tabs.addTab(tr("community.modpage.tab.player"), new FunIcon(FunIcon.Kind.FRIENDS, 18), pp);
+        skin = new ModSkinTab(d);
+        tabs.addTab(tr("community.modpage.tab.skin"), new FunIcon(FunIcon.Kind.SKIN, 18), skin);
         tabs.addChangeListener(e -> {
             int i = tabs.getSelectedIndex();
             if (i == 0 && swears.model.getRowCount() == 0) loadSwears();
@@ -245,6 +259,11 @@ final class ModPage {
         ModTools.remove(d, r.del, r.id, tr("community.mod.removeReported"), tr("community.mod.removeReportedAsk", r.target), r.text, this::loadReports);
     }
 
+    private void showSkin(String nick) {
+        tabs.setSelectedIndex(5);
+        skin.show(nick);
+    }
+
     private void showPlayer(final String nick) {
         tabs.setSelectedIndex(4);
         whoHints.set(nick);
@@ -290,6 +309,9 @@ final class ModPage {
         JButton card = LookUi.secondary(KidUi.iconButton(new JButton(tr("community.modpage.card")), FunIcon.Kind.FRIENDS));
         card.addActionListener(e -> PlayerCard.open(d, x.nick));
         bs.add(card, "h 34!");
+        JButton sk = LookUi.secondary(KidUi.iconButton(new JButton(tr("community.modpage.tab.skin")), FunIcon.Kind.SKIN));
+        sk.addActionListener(e -> showSkin(x.nick));
+        bs.add(sk, "h 34!");
         JButton hist = LookUi.secondary(new JButton(tr("community.modpage.fullLog")));
         hist.addActionListener(e -> {
             logHints.set(x.nick);
@@ -454,6 +476,7 @@ final class ModPage {
                         if (m.getComponentCount() > 0) DockUi.separator(m);
                     }
                     DockUi.item(m, FunIcon.Kind.FRIENDS, tr("community.modpage.openOn", DockUi.shortNick(n)), () -> showPlayer(n));
+                    DockUi.item(m, FunIcon.Kind.SKIN, tr("community.modskin.menu", DockUi.shortNick(n)), () -> showSkin(n));
                     DockUi.item(m, FunIcon.Kind.MIC, tr("community.mod.punishMenu", DockUi.shortNick(n)), () -> ModTools.punish(d, n, ModPage.this::reloadLists));
                     DockUi.item(m, FunIcon.Kind.CHECK, tr("community.mod.unpunish"), () -> ModTools.unpunish(n, ModPage.this::reloadLists));
                     m.show(table, e.getX(), e.getY());

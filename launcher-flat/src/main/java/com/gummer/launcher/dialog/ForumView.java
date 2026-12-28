@@ -1004,6 +1004,11 @@ final class ForumView extends DockView {
     // ------------------------------------------------------------------ сторінка теми
 
     void openTopic(long tid) {
+        openTopic(tid, false);
+    }
+
+    /** {@code end}: одразу на останній відповіді (28.12.2026, клік по сповіщенню), тож читаються всі сторінки теми. */
+    void openTopic(long tid, boolean end) {
         Toasts.visited("topic:" + tid);
         if (open == null || open.tid != tid) {
             open = new TopicPage(tid);
@@ -1012,6 +1017,11 @@ final class ForumView extends DockView {
             itemHost.add(open);
         }
         read.add(tid);
+        if (end) {
+            open.toEnd = true;
+            open.loadedPages = Math.max(open.loadedPages, 50);
+            open.again = open.busy;
+        }
         arrange();
         itemHost.revalidate();
         itemHost.repaint();

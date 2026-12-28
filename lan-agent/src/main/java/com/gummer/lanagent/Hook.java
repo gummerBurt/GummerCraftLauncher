@@ -43,6 +43,8 @@ public final class Hook implements Function<Object, Object> {
         int hold;
         /** 27.12.2026: світ так і не відкрився: закрити гру, а не лишити її в меню з усіма модами в пам'яті. */
         boolean leave;
+        /** 28.12.2026: гравець дозволив чити у світі, який відкриває лаунчер: у меню гри цього вже не обрати. */
+        boolean cheats;
         String host;
 
         static Config parse(String args) {
@@ -61,6 +63,7 @@ public final class Hook implements Function<Object, Object> {
                 else if (k.equals("dayz")) c.dayz = on;
                 else if (k.equals("wire")) c.wire = on;
                 else if (k.equals("net")) c.net = on;
+                else if (k.equals("cheats")) c.cheats = on;
                 else if (k.equals("leave")) c.leave = v.equals("1");
                 else if (k.equals("hold")) c.hold = v.matches("[0-9]{1,5}") ? Integer.parseInt(v) : 0;
                 else if (k.equals("host")) c.host = v.isEmpty() ? null : v;
@@ -70,7 +73,7 @@ public final class Hook implements Function<Object, Object> {
 
         @Override
         public String toString() {
-            return "autolan=" + autolan + " admit=" + admit + " join=" + join + " standby=" + standby + " skins=" + skins + " dayz=" + dayz + " wire=" + wire + " net=" + net + " hold=" + hold + " host=" + host;
+            return "autolan=" + autolan + " admit=" + admit + " join=" + join + " standby=" + standby + " skins=" + skins + " dayz=" + dayz + " wire=" + wire + " net=" + net + " cheats=" + cheats + " hold=" + hold + " host=" + host;
         }
     }
 
@@ -100,6 +103,7 @@ public final class Hook implements Function<Object, Object> {
         cfg.net |= more.net;
         cfg.hold = Math.max(cfg.hold, more.hold);
         cfg.leave |= more.leave;
+        cfg.cheats |= more.cheats;
         if (cfg.host == null) cfg.host = more.host;
         log("second agent merged: " + cfg);
         if ((cfg.standby || cfg.hold > 0) && !listens) startControl();
@@ -222,6 +226,7 @@ public final class Hook implements Function<Object, Object> {
         }
         Method orig = original(owner, renamed);
         if (tag.equals("join")) return join(orig, self, args);
+        if (tag.equals("essential")) return essential(orig, self, args);
         if (tag.equals("tex")) return skins().textures(orig, self, args);
         if (tag.equals("packed")) return skins().packed(orig, self, args);
         if (tag.equals("unpack")) return skins().unpack(orig, self, args);
@@ -515,6 +520,25 @@ public final class Hook implements Function<Object, Object> {
         }
     }
 
+    /**
+     * 28.12.2026: дані Essential, які друг не може прийняти (мода в нього немає або версія інша), просто не йдуть, і він
+     * заходить у світ. Потрібні вони лише для гри через сам Essential. Решта винятків іде далі, як і було.
+     */
+    static Object essential(Method orig, Object self, Object[] args) {
+        try {
+            return orig.invoke(self, args);
+        } catch (InvocationTargetException e) {
+            Throwable t = e.getCause();
+            if (t instanceof UnsupportedOperationException && String.valueOf(t.getMessage()).contains("may not be sent")) {
+                log("Essential data skipped, the friend cannot take it: " + t.getMessage());
+                return null;
+            }
+            throw Hook.<RuntimeException>sneaky(t);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     // ------------------------------------------------------------------ перевірка гравця на хості
 
     private Object hasJoined(Method orig, Object self, Object[] args) {
@@ -697,7 +721,7 @@ public final class Hook implements Function<Object, Object> {
                     log("auto LAN: level.dat not readable, world stays closed");
                     return;
                 }
-                args[i] = world.allowCommands;
+                args[i] = cfg.cheats || world.allowCommands;
             } else if (t.isEnum()) {
                 Object lan = constant(t, "LAN");
                 if (lan != null) {

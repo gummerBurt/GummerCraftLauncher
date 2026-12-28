@@ -52,8 +52,13 @@ import java.util.regex.Pattern;
  * <li>Prism Launcher і MultiMC: {@code instance.cfg} і {@code mmc-pack.json} (тека гри {@code .minecraft} або {@code minecraft});</li>
  * <li>CurseForge: {@code minecraftinstance.json} ({@code baseModLoader.name}: forge-47.2.0, fabric-0.15.7-1.20.1, neoforge-21.1.77);</li>
  * <li>ATLauncher: {@code instance.json} ({@code id} версія гри, {@code launcher.loaderVersion});</li>
- * <li>Modrinth App: {@code profile.json} у теці профілю (старі версії App). Нові версії тримають усе в базі SQLite, тож
- * такий профіль показується з поясненням, що його краще експортувати з Modrinth App у .mrpack;</li>
+ * <li>Modrinth App: база {@code app.db} (28.12.2026, {@link com.gummer.launcher.util.SqliteTable}) або {@code profile.json}
+ * у теці профілю (старі версії App). Базу не прочитати: версія визначається з модів, а як і це не вдалось, профіль
+ * показується з порадою експортувати його в .mrpack;</li>
+ * <li>28.12.2026: GDLauncher ({@code instance.json} з game_configuration, гра в instance; старий: {@code config.json}), FTB App
+ * ({@code instance.json} з mcVersion і modLoader), Technic ({@code bin/version.json} чи {@code bin/modpack.jar}), X Minecraft
+ * Launcher ({@code instance.json} з runtime). Формати взято з відкритого коду цих лаунчерів;</li>
+ * <li>TLauncher і Legacy Launcher з власною текою гри: {@code minecraft.gamedir} у {@code .tlauncher/*.properties};</li>
  * <li>офіційний лаунчер, SKlauncher і TLauncher: профілі з {@code launcher_profiles.json}, версія з {@code versions/<id>/<id>.json}
  * (inheritsFrom і бібліотеки завантажувача). Окрема тека гри профілю копіюється цілком; із самої .minecraft усе, крім
  * файлів гри (versions, libraries, assets), лаунчерів і тек інших профілів.</li>
@@ -72,7 +77,8 @@ public final class LauncherImport implements ProgressObservable {
             "profile.json", "instance.cfg", "mmc-pack.json", "icon.png", ".curseclient", "usercache.json",
             "usernamecache.json", "launcher_profiles.json", "launcher_accounts.json", "launcher_log.txt",
             "launcher_msa_credentials.bin", "launcher_ui_state.json", "launcher_settings.json", "runtime", "bin",
-            "TlauncherProfiles.json", "tlauncher_profiles.json", "webcache", "webcache2", "realms_persistence.json"));
+            "TlauncherProfiles.json", "tlauncher_profiles.json", "webcache", "webcache2", "realms_persistence.json",
+            "millida-settings.json", ".ftba", ".ftbapp"));
     /**
      * Спільна .minecraft офіційного лаунчера, SKlauncher і TLauncher: копіюється все, крім {@link #SKIP} і файлів самих
      * лаунчерів. 21.11.2026 (тікет #97, власник: «зроби імпорт універсальним, ... багато модів люблять робити свої
@@ -159,25 +165,29 @@ public final class LauncherImport implements ProgressObservable {
         File home = new File(System.getProperty("user.home"));
         Platform pl = Environment.getInstance().getPlatform();
         String appdata = System.getenv("APPDATA");
-        List<File> data = new ArrayList<File>(); // теки даних програм на цій ОС
-        if (pl == Platform.WINDOWS && appdata != null) data.add(new File(appdata));
-        if (pl == Platform.MAC_OS_X) data.add(new File(home, "Library/Application Support"));
-        if (pl == Platform.LINUX) {
-            String xdg = System.getenv("XDG_DATA_HOME");
-            data.add(xdg != null && !xdg.isEmpty() ? new File(xdg) : new File(home, ".local/share"));
-            data.add(new File(home, ".var/app/org.prismlauncher.PrismLauncher/data")); // Flatpak
-        }
+        List<File> data = dataDirs();
         // 22.11.2026: кожне місце окремо: помилка в одному (дивний instance.cfg, профіль TLauncher) лише в лог, решта знайдеться
         for (File d : data) {
-            for (String n : new String[]{"PrismLauncher", "prismlauncher", "PolyMC", "polymc"}) {
-                File root = new File(d, n); // PolyMC: попередник Prism, той самий формат
-                safely(root, () -> scanPrism(root, n.toLowerCase(Locale.ROOT).startsWith("poly") ? "PolyMC" : "Prism Launcher", out));
-            }
-            for (String rel : new String[]{"ATLauncher/instances", "atlauncher/instances", "ModrinthApp/profiles",
-                    "com.modrinth.theseus/profiles"}) {
+            safely(d, () -> scanPrisms(d, out));
+            safely(d, () -> scanMillida(new File(d, "net.millida.launcher"), out));
+            for (String rel : new String[]{"ATLauncher/instances", "atlauncher/instances"}) {
                 File dir = new File(d, rel);
                 safely(dir, () -> scanEach(dir, out));
             }
+            for (String n : MODRINTH) safely(d, () -> scanModrinth(new File(d, n), out));
+            safely(d, () -> scanGdl(new File(d, "gdlauncher_carbon"), out));
+            safely(d, () -> scanGdl(new File(d, "gdlauncher_next"), out));
+        }
+        // 28.12.2026: ці лаунчери на різних ОС кладуть дані то в домашню теку, то поруч з іншими програмами
+        List<File> wide = new ArrayList<File>(data);
+        wide.add(home);
+        if (System.getenv("LOCALAPPDATA") != null) wide.add(new File(System.getenv("LOCALAPPDATA")));
+        if (pl == Platform.LINUX) wide.add(new File(home, ".config"));
+        for (File d : wide) {
+            safely(d, () -> scanFtb(new File(d, ".ftba"), out));
+            for (String n : new String[]{".technic", "technic"}) safely(d, () -> scanTechnic(new File(d, n), out));
+            for (String n : new String[]{"xmcl", ".xmcl", ".minecraftx"}) safely(d, () -> scanXmcl(new File(d, n), out));
+            safely(d, () -> scanTlauncher(new File(d, ".tlauncher"), out));
         }
         for (String rel : new String[]{"curseforge/minecraft/Instances", "Documents/curseforge/minecraft/Instances"}) {
             File dir = new File(home, rel);
@@ -187,6 +197,23 @@ public final class LauncherImport implements ProgressObservable {
                 : pl == Platform.MAC_OS_X ? new File(home, "Library/Application Support/minecraft") : new File(home, ".minecraft");
         safely(dot, () -> scanDotMinecraft(dot, out));
         return dedupe(out);
+    }
+
+    /** Теки, де програми тримають свої дані на цій ОС. */
+    private static List<File> dataDirs() {
+        List<File> data = new ArrayList<File>();
+        File home = new File(System.getProperty("user.home"));
+        Platform pl = Environment.getInstance().getPlatform();
+        String appdata = System.getenv("APPDATA");
+        if (pl == Platform.WINDOWS && appdata != null) data.add(new File(appdata));
+        if (pl == Platform.MAC_OS_X) data.add(new File(home, "Library/Application Support"));
+        if (pl == Platform.LINUX) {
+            String xdg = System.getenv("XDG_DATA_HOME");
+            data.add(xdg != null && !xdg.isEmpty() ? new File(xdg) : new File(home, ".local/share"));
+            File[] flatpak = new File(home, ".var/app").listFiles(); // Prism і його форки з Flatpak
+            if (flatpak != null) for (File app : flatpak) data.add(new File(app, "data"));
+        }
+        return data;
     }
 
     private static void safely(File where, Runnable r) {
@@ -212,10 +239,46 @@ public final class LauncherImport implements ProgressObservable {
         return new ArrayList<Found>(m.values());
     }
 
+    /**
+     * 28.12.2026 (TikTok: «не можу перенести збірки, не прісм а фрісм»): FreesmLauncher, PolyMC, PollyMC, ElyPrismLauncher та
+     * інші форки Prism мають той самий формат, а відрізняються лише назвою теки і файла налаштувань. Тому за назвами їх
+     * більше не перелічуємо: підходить кожна тека програми, де є {@code <назва>.cfg} або {@code instances} зі збірками.
+     */
+    static void scanPrisms(File data, List<Found> out) {
+        File[] kids = data.listFiles();
+        if (kids == null) return;
+        for (File root : kids) {
+            if (!root.isDirectory()) continue;
+            if (!new File(root, "instances").isDirectory() && !new File(root, root.getName().toLowerCase(Locale.ROOT) + ".cfg").isFile()) continue;
+            safely(root, () -> scanPrism(root, prismName(root.getName()), out));
+        }
+    }
+
+    /** «PrismLauncher» і «FreesmLauncher» з теки: так, як ця програма підписана в гравця. */
+    static String prismName(String dir) {
+        String low = dir.toLowerCase(Locale.ROOT);
+        if (low.startsWith("prismlauncher")) return "Prism Launcher";
+        if (low.equals("polymc")) return "PolyMC";
+        return low.equals("freesmlauncher") ? "FreesmLauncher" : dir;
+    }
+
+    /** Файл налаштувань Prism чи форка: prismlauncher.cfg, polymc.cfg, freesmlauncher.cfg, multimc.cfg. */
+    private static String prismInstances(File root) {
+        File named = new File(root, root.getName().toLowerCase(Locale.ROOT) + ".cfg");
+        String dir = cfg(named, "InstanceDir");
+        if (dir != null) return dir;
+        File[] all = root.listFiles((d, n) -> n.toLowerCase(Locale.ROOT).endsWith(".cfg"));
+        if (all != null) for (File f : all) {
+            dir = cfg(f, "InstanceDir");
+            if (dir != null) return dir;
+        }
+        return null;
+    }
+
     private static void scanPrism(File root, String source, List<Found> out) {
         if (!root.isDirectory()) return;
         File instances = new File(root, "instances");
-        String custom = cfg(new File(root, root.getName().toLowerCase(Locale.ROOT).startsWith("poly") ? "polymc.cfg" : "prismlauncher.cfg"), "InstanceDir");
+        String custom = prismInstances(root);
         if (custom != null && !custom.trim().isEmpty()) {
             File c = new File(custom.trim());
             instances = c.isAbsolute() ? c : new File(root, custom.trim());
@@ -227,6 +290,380 @@ public final class LauncherImport implements ProgressObservable {
             if (f != null) {
                 f.source = source;
                 out.add(f);
+            }
+        }
+    }
+
+    /**
+     * 28.12.2026 (тікет #726: «перенеслась одна збірка»): Millida Launcher. Його дані в net.millida.launcher, а гра там же в
+     * minecraft або в теці з game-root.txt (гравець обирає її сам, наприклад D:/Millida). Поруч з versions лежить
+     * profiles, де кожна тека це окрема збірка з описом у millida-settings.json.
+     */
+    static void scanMillida(File data, List<Found> out) {
+        if (!data.isDirectory()) return;
+        File root = new File(data, "minecraft"), moved = new File(data, "game-root.txt");
+        if (moved.isFile()) {
+            try {
+                String s = new String(java.nio.file.Files.readAllBytes(moved.toPath()), java.nio.charset.StandardCharsets.UTF_8).trim();
+                if (!s.isEmpty()) root = new File(s);
+            } catch (IOException e) {
+                log.info("Unreadable " + moved + ": " + e);
+            }
+        }
+        scanEach(new File(root, "profiles"), out);
+    }
+
+    /** Збірка Millida Launcher: name, version, loader і loaderVersion записані в її ж теці. */
+    private static Found millida(File dir) {
+        Found f = new Found();
+        f.source = "Millida Launcher";
+        f.title = dir.getName();
+        f.gameDir = dir;
+        try {
+            JsonNode n = com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(new File(dir, "millida-settings.json")));
+            if (!n.path("name").asText("").trim().isEmpty()) f.title = n.path("name").asText().trim();
+            f.mc = n.path("version").asText(null);
+            String kind = n.path("loader").asText("").toLowerCase(Locale.ROOT), v = n.path("loaderVersion").asText("").trim();
+            if (Arrays.asList("fabric", "quilt", "forge", "neoforge").contains(kind)) {
+                f.loader = kind;
+                if (!v.isEmpty()) f.loaderVersion = v; // порожньо: Millida бере рекомендовану
+            }
+        } catch (IOException e) {
+            log.info("Unreadable millida-settings.json in " + dir + ": " + e);
+        }
+        return finish(f);
+    }
+
+    // ------------------------------------------------------------------ 28.12.2026: інші лаунчери
+
+    private static final String[] MODRINTH = {"ModrinthApp", "com.modrinth.theseus"};
+
+    private static String str(JsonNode n, String key) {
+        String s = n.path(key).asText("").trim();
+        return n.path(key).isNull() ? "" : s;
+    }
+
+    private static JsonNode json(File f) {
+        try {
+            return f.isFile() ? com.gummer.launcher.util.Json.noHtml(MAPPER.readTree(f)) : MAPPER.createObjectNode();
+        } catch (IOException e) {
+            log.info("Unreadable " + f + ": " + e);
+            return MAPPER.createObjectNode();
+        }
+    }
+
+    /** Перший рядок файлу з однією текою (runtime_path_override, root), або null. */
+    private static File dirIn(File f) {
+        if (!f.isFile() || f.length() > 8192) return null;
+        try {
+            String s = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim();
+            File d = s.isEmpty() ? null : new File(s);
+            return d != null && d.isAbsolute() && d.isDirectory() ? d : null;
+        } catch (IOException e) {
+            log.info("Unreadable " + f + ": " + e);
+            return null;
+        }
+    }
+
+    /** Секунди чи мілісекунди з 1970 року: лаунчери пишуть по-різному. */
+    private static long epoch(long t) {
+        return t <= 0 ? 0 : t < 100000000000L ? t * 1000 : t;
+    }
+
+    /** Одна збірка Modrinth App з бази: назва, версія гри, модлоадер, модпак на сайті. */
+    private static final class ModrinthRow {
+        String name, mc, loader, loaderVersion, project, version;
+        long played;
+    }
+
+    private static String cell(Map<String, Object> row, String key) {
+        Object v = row == null ? null : row.get(key);
+        return v == null || v.toString().trim().isEmpty() ? null : v.toString().trim();
+    }
+
+    /**
+     * Збірки з {@code app.db}: до середини 2026 року таблиця profiles, далі instances, instance_content_sets і
+     * instance_links (міграції в репозиторії modrinth/code, packages/app-lib/migrations). Ключ: тека збірки в profiles.
+     * У {@code custom} повертається своя тека даних, якщо гравець її переніс. Не вдалось: порожньо.
+     */
+    private static Map<String, ModrinthRow> modrinthDb(File app, File[] custom) {
+        Map<String, ModrinthRow> out = new LinkedHashMap<String, ModrinthRow>();
+        File db = new File(app, "app.db");
+        if (!db.isFile()) return out;
+        try (com.gummer.launcher.util.SqliteTable t = new com.gummer.launcher.util.SqliteTable(db)) {
+            List<Map<String, Object>> settings = t.rows("settings");
+            String dir = settings == null || settings.isEmpty() ? null : cell(settings.get(0), "custom_dir");
+            if (dir != null && new File(dir).isDirectory()) custom[0] = new File(dir);
+            List<Map<String, Object>> list = t.rows("instances");
+            boolean old = list == null;
+            if (old) list = t.rows("profiles");
+            if (list == null) return out;
+            Map<String, Map<String, Object>> sets = new java.util.HashMap<String, Map<String, Object>>(), links = new java.util.HashMap<String, Map<String, Object>>();
+            if (!old) {
+                List<Map<String, Object>> s = t.rows("instance_content_sets"), l = t.rows("instance_links");
+                if (s != null) for (Map<String, Object> r : s) {
+                    sets.put("id " + cell(r, "id"), r);
+                    sets.putIfAbsent("of " + cell(r, "instance_id"), r);
+                }
+                if (l != null) for (Map<String, Object> r : l) links.put(cell(r, "instance_id"), r);
+            }
+            for (Map<String, Object> r : list) {
+                ModrinthRow m = new ModrinthRow();
+                Map<String, Object> set = old ? r : sets.get("id " + cell(r, "applied_content_set_id")), link = old ? r : links.get(cell(r, "id"));
+                if (set == null) set = sets.get("of " + cell(r, "id"));
+                m.name = cell(r, "name");
+                m.mc = cell(set, "game_version");
+                m.loader = cell(set, old ? "mod_loader" : "loader");
+                m.loaderVersion = cell(set, old ? "mod_loader_version" : "loader_version");
+                m.project = cell(link, old ? "linked_project_id" : "modrinth_project_id");
+                m.version = cell(link, old ? "linked_version_id" : "modrinth_version_id");
+                Object p = r.get("last_played");
+                m.played = p instanceof Number ? epoch(((Number) p).longValue()) : 0;
+                String path = cell(r, "path");
+                if (path != null) out.put(new File(path).getName(), m);
+            }
+        } catch (IOException | RuntimeException e) {
+            log.log(java.util.logging.Level.INFO, "Unreadable Modrinth App database " + db, e);
+        }
+        return out;
+    }
+
+    static void scanModrinth(File app, List<Found> out) {
+        if (!app.isDirectory()) return;
+        File[] custom = {null};
+        Map<String, ModrinthRow> rows = modrinthDb(app, custom);
+        for (File root : new File[]{app, custom[0]}) {
+            File[] kids = root == null ? null : new File(root, "profiles").listFiles(File::isDirectory);
+            if (kids != null) for (File k : kids) {
+                Found f = modrinth(k, rows.get(k.getName()));
+                if (f != null) out.add(f);
+            }
+        }
+    }
+
+    /** Рядок бази для теки профілю: база лежить поруч з profiles, а в перенесених даних у звичайному місці. */
+    private static ModrinthRow modrinthRow(File profile) {
+        File parent = profile.getAbsoluteFile().getParentFile(), root = parent == null ? null : parent.getParentFile();
+        if (root == null || !"profiles".equals(parent.getName())) return null;
+        File[] custom = {null};
+        ModrinthRow r = modrinthDb(root, custom).get(profile.getName());
+        if (r != null) return r;
+        for (File d : dataDirs()) for (String n : MODRINTH) {
+            custom[0] = null;
+            Map<String, ModrinthRow> rows = modrinthDb(new File(d, n), custom);
+            if (custom[0] != null && same(custom[0], root) && rows.containsKey(profile.getName())) return rows.get(profile.getName());
+        }
+        return null;
+    }
+
+    private static Found modrinth(File dir, ModrinthRow r) {
+        if (r != null && r.mc != null) {
+            Found f = new Found();
+            f.source = "Modrinth App";
+            f.gameDir = dir;
+            f.title = com.gummer.launcher.util.Json.noHtml(r.name == null ? dir.getName() : r.name);
+            f.mc = r.mc;
+            f.played = r.played;
+            loaderOf(f, r.loader, r.loaderVersion);
+            return finish(f);
+        }
+        if (new File(dir, "profile.json").isFile()) return modrinthOld(dir);
+        if (!new File(dir, "mods").isDirectory() && !new File(dir, "saves").isDirectory()) return null;
+        Found f = loose(dir); // базу не прочитати: версія гри і модлоадер з самих модів
+        if (f == null || f.problem != null) {
+            f = new Found();
+            f.gameDir = dir;
+            f.problem = "modrinthDb";
+        }
+        f.source = "Modrinth App";
+        f.title = dir.getName();
+        return f;
+    }
+
+    /** Модлоадер за назвою в будь-якому регістрі; версія порожня: лаунчер встановить рекомендовану. Невідомий: vanilla. */
+    private static void loaderOf(Found f, String kind, String v) {
+        String k = kind == null ? "" : kind.trim().toLowerCase(Locale.ROOT).replace("neoforged", "neoforge");
+        if (!Arrays.asList("fabric", "quilt", "forge", "neoforge").contains(k)) return;
+        f.loader = k;
+        if (v != null && !v.trim().isEmpty()) f.loaderVersion = v.trim();
+    }
+
+    /**
+     * GDLauncher: дані в {@code gdlauncher_carbon/data} або в теці з runtime_path_override (гравець переніс); старий GDLauncher
+     * тримав збірки прямо в {@code gdlauncher_next/instances}.
+     */
+    static void scanGdl(File app, List<Found> out) {
+        if (!app.isDirectory()) return;
+        File moved = dirIn(new File(app, "runtime_path_override"));
+        for (File root : new File[]{moved, new File(app, "data"), app}) if (root != null) scanEach(new File(root, "instances"), out);
+    }
+
+    private static Found gdl(File dir, JsonNode j) {
+        Found f = new Found();
+        f.source = "GDLauncher";
+        f.title = str(j, "name").isEmpty() ? dir.getName() : str(j, "name");
+        f.gameDir = new File(dir, "instance");
+        JsonNode v = j.path("game_configuration").path("version");
+        f.mc = v.path("release").asText(null); // своя версія записана рядком, а не об'єктом: лишиться без версії
+        for (JsonNode l : v.path("modloaders")) loaderOf(f, str(l, "type"), stripMc(str(l, "version"), f.mc));
+        return finish(f);
+    }
+
+    /** Старий GDLauncher: {@code config.json} у теці самої гри. */
+    private static Found gdlOld(File dir, JsonNode loader) {
+        Found f = new Found();
+        f.source = "GDLauncher";
+        f.title = dir.getName();
+        f.gameDir = dir;
+        f.mc = loader.path("mcVersion").asText(null);
+        loaderOf(f, str(loader, "loaderType"), stripMc(str(loader, "loaderVersion"), f.mc));
+        return finish(f);
+    }
+
+    /** «1.20.1-47.2.0» без версії гри на початку ({@link #finish} додасть її Forge назад). */
+    private static String stripMc(String v, String mc) {
+        return mc != null && v.startsWith(mc + "-") ? v.substring(mc.length() + 1) : v;
+    }
+
+    /** FTB App: {@code .ftba/instances} і тека, яку гравець обрав у налаштуваннях програми (instanceLocation). */
+    static void scanFtb(File app, List<Found> out) {
+        if (!app.isDirectory()) return;
+        scanEach(new File(app, "instances"), out);
+        for (String s : new String[]{"storage/settings.json", "bin/settings.json", "settings.json"}) {
+            String dir = str(json(new File(app, s)), "instanceLocation");
+            if (!dir.isEmpty()) scanEach(new File(dir).isAbsolute() ? new File(dir) : new File(app, dir), out);
+        }
+    }
+
+    private static final Pattern FTB_FABRIC = Pattern.compile("(fabric|quilt)-([0-9][0-9.]*)-([0-9][0-9A-Za-z.+_-]*)");
+
+    private static Found ftb(File dir, JsonNode j) {
+        Found f = new Found();
+        f.source = "FTB App";
+        f.title = str(j, "name").isEmpty() ? dir.getName() : str(j, "name");
+        f.gameDir = dir;
+        f.played = epoch(j.path("lastPlayed").asLong(0));
+        String id = str(j, "modLoader"), mc = str(j, "mcVersion"); // fabric-1.20.1-0.15.7, 1.20.1-forge-47.2.0, neoforge-21.1.77 або сама версія гри
+        Matcher m = FTB_FABRIC.matcher(id);
+        if (m.matches()) {
+            f.mc = m.group(2);
+            loader(f, m.group(1), m.group(3));
+        } else {
+            parseVersionId(f, id);
+            if (f.mc != null && f.loaderVersion != null) f.loaderVersion = stripMc(f.loaderVersion, f.mc);
+        }
+        if (!mc.isEmpty()) f.mc = mc;
+        if (f.loaderVersion == null && !id.isEmpty() && !looksLikeGame(id)) f.problem = "noVersion"; // модлоадер є, але який, незрозуміло
+        return finish(f);
+    }
+
+    /** Technic: {@code modpacks/<назва>} і теки, записані в installedPacks (гравець міг перенести модпак). */
+    static void scanTechnic(File app, List<Found> out) {
+        if (!app.isDirectory()) return;
+        File packs = new File(app, "modpacks");
+        scanEach(packs, out);
+        JsonNode j = json(new File(app, "installedPacks"));
+        for (JsonNode p : j.path("installedPacks")) {
+            String dir = str(p, "directory");
+            if (dir.isEmpty() || dir.startsWith("%MODPACKS%")) continue;
+            Found f = detectOne(new File(dir.startsWith("launcher\\") ? app.getPath() + "/" + dir.substring(9) : dir));
+            if (f != null) out.add(f);
+        }
+    }
+
+    private static Found technic(File dir) {
+        Found f = new Found();
+        f.source = "Technic";
+        f.title = dir.getName();
+        f.gameDir = dir;
+        JsonNode v = json(new File(dir, "bin/version.json"));
+        File jar = new File(dir, "bin/modpack.jar");
+        if (v.size() == 0 && jar.isFile()) {
+            try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(jar)) {
+                java.util.zip.ZipEntry e = z.getEntry("version.json");
+                if (e != null) try (java.io.InputStream in = z.getInputStream(e)) {
+                    v = MAPPER.readTree(in);
+                }
+            } catch (IOException e) {
+                log.info("Unreadable " + jar + ": " + e);
+            }
+        }
+        if (v.size() > 0) {
+            versionLibs(f, v);
+            f.mc = v.path("inheritsFrom").asText(f.libMc != null ? f.libMc : v.path("id").asText(null)); // id тут буває «1.7.10-Forge10.13.4.1614»
+        }
+        // Старі модпаки (до 1.6) мають Forge всередині modpack.jar, без опису: модлоадер і версія видно з самих модів.
+        // Ванільною збірку з модами не записуємо, такі моди б не працювали
+        File[] mods = new File(dir, "mods").listFiles();
+        if ("vanilla".equals(f.loader) && mods != null && mods.length > 0) {
+            Found l = loose(dir);
+            if (l == null || l.problem != null || f.mc != null && looksLikeGame(f.mc) && !f.mc.equals(l.mc)) {
+                f.problem = "noVersion";
+            } else {
+                f.mc = l.mc;
+                f.loader = l.loader;
+                f.loaderVersion = l.loaderVersion;
+            }
+        }
+        return finish(f);
+    }
+
+    /** X Minecraft Launcher: тека даних з файлу root або сама тека програми, і збірки, додані в неї з інших місць. */
+    static void scanXmcl(File app, List<Found> out) {
+        if (!app.isDirectory()) return;
+        File moved = dirIn(new File(app, "root")), root = moved == null ? app : moved;
+        scanEach(new File(root, "instances"), out);
+        for (File d : new File[]{app, root}) {
+            for (JsonNode p : json(new File(d, "instances.json")).path("instances")) {
+                String s = p.asText("").trim();
+                if (s.isEmpty()) continue;
+                Found f = detectOne(new File(s).isAbsolute() ? new File(s) : new File(new File(root, "instances"), s));
+                if (f != null) out.add(f);
+            }
+        }
+    }
+
+    private static Found xmcl(File dir, JsonNode j) {
+        Found f = new Found();
+        f.source = "X Minecraft Launcher";
+        f.title = str(j, "name").isEmpty() ? dir.getName() : str(j, "name");
+        f.gameDir = dir;
+        JsonNode r = j.path("runtime");
+        f.mc = r.path("minecraft").asText(null);
+        String[][] kinds = {{"forge", "forge"}, {"neoForged", "neoforge"}, {"fabricLoader", "fabric"}, {"quiltLoader", "quilt"}};
+        for (String[] k : kinds) if (!str(r, k[0]).isEmpty()) loaderOf(f, k[1], stripMc(str(r, k[0]), f.mc));
+        return finish(f);
+    }
+
+    /**
+     * TLauncher і Legacy Launcher: гравець міг обрати свою теку гри, вона в {@code minecraft.gamedir} файлу
+     * {@code .tlauncher/*.properties}. Звичайна .minecraft теж трапляється тут, повтори прибере {@link #dedupe}.
+     */
+    static void scanTlauncher(File app, List<Found> out) {
+        List<File> dirs = new ArrayList<File>();
+        dirs.add(app);
+        File[] kids = app.listFiles(File::isDirectory);
+        if (kids != null) dirs.addAll(Arrays.asList(kids));
+        Set<String> done = new HashSet<String>();
+        for (File d : dirs) {
+            File[] props = d.listFiles((x, n) -> n.toLowerCase(Locale.ROOT).endsWith(".properties"));
+            if (props == null) continue;
+            for (File p : props) {
+                java.util.Properties c = new java.util.Properties();
+                try (java.io.InputStream in = Files.newInputStream(p.toPath())) {
+                    c.load(in);
+                } catch (IOException | IllegalArgumentException e) {
+                    log.info("Unreadable " + p + ": " + e);
+                }
+                String dir = c.getProperty("minecraft.gamedir", "").trim();
+                if (dir.isEmpty() || !new File(dir).isAbsolute() || !done.add(dir)) continue;
+                List<Found> here = new ArrayList<Found>();
+                scanDotMinecraft(new File(dir), here);
+                boolean legacy = p.getPath().toLowerCase(Locale.ROOT).contains("legacy");
+                for (Found f : here) {
+                    if ("Minecraft Launcher".equals(f.source) && !new File(dir).getName().equals(".minecraft")) f.source = legacy ? "Legacy Launcher" : "TLauncher";
+                    out.add(f);
+                }
             }
         }
     }
@@ -250,12 +687,29 @@ public final class LauncherImport implements ProgressObservable {
             out.add(f);
             return out;
         }
+        // 28.12.2026: тека самого лаунчера, де збірки лежать не прямо в instances
+        if (new File(dir, "app.db").isFile()) scanModrinth(dir, out);
+        if (new File(dir, "runtime_path_override").isFile() || new File(dir, "data/instances").isDirectory()) scanGdl(dir, out);
+        if (new File(dir, "modpacks").isDirectory()) scanTechnic(dir, out);
+        if (new File(dir, "instances.json").isFile() || new File(dir, "root").isFile()) scanXmcl(dir, out);
+        if (dir.getName().equals(".ftba")) scanFtb(dir, out);
+        if (dir.getName().equals(".tlauncher")) scanTlauncher(dir, out);
+        if (!out.isEmpty()) return dedupe(out);
+        // 28.12.2026 (тікет #726): у теці Millida теж є versions і assets, тож її збірки шукаємо раніше за .minecraft
+        scanMillida(dir, out);
+        if (out.isEmpty() && new File(dir, "assets").isDirectory()) {
+            File[] kids = new File(dir, "profiles").listFiles();
+            if (kids != null) for (File k : kids) if (new File(k, "millida-settings.json").isFile()) out.add(millida(k));
+        }
+        if (!out.isEmpty()) return dedupe(out);
         if (new File(dir, "launcher_profiles.json").isFile() || new File(dir, "versions").isDirectory()
                 && new File(dir, "assets").isDirectory()) {
             scanDotMinecraft(dir, out);
             if (!out.isEmpty()) return dedupe(out);
         }
-        if (new File(dir, "instances").isDirectory()) scanPrism(dir, "Prism Launcher", out);
+        if (new File(dir, "instances").isDirectory()) scanPrism(dir, prismName(dir.getName()), out);
+        File portable = new File(dir, "UserData"); // Prism і форки, розпаковані з архіву: дані поруч з програмою
+        if (out.isEmpty() && portable.isDirectory()) scanPrism(portable, prismName(dir.getName()), out);
         if (out.isEmpty()) scanEach(dir, out);
         if (out.isEmpty()) scanEach(new File(dir, "instances"), out);
         if (out.isEmpty()) scanEach(new File(dir, "profiles"), out);
@@ -516,20 +970,25 @@ public final class LauncherImport implements ProgressObservable {
             return f;
         }
         if (new File(dir, "minecraftinstance.json").isFile()) return curseForge(dir);
-        if (new File(dir, "instance.json").isFile()) return atLauncher(dir);
-        if (new File(dir, "profile.json").isFile()) return modrinthOld(dir);
-        // Modrinth App 0.8+: профілі без profile.json, опис у базі SQLite самої програми
-        File p = dir.getParentFile();
-        if (p != null && "profiles".equals(p.getName()) && p.getParentFile() != null
-                && p.getParentFile().getName().toLowerCase(Locale.ROOT).contains("modrinth")
-                && (new File(dir, "mods").isDirectory() || new File(dir, "saves").isDirectory())) {
-            Found f = new Found();
-            f.source = "Modrinth App";
-            f.title = dir.getName();
-            f.gameDir = dir;
-            f.problem = "modrinthDb";
-            return f;
+        if (new File(dir, "instance.json").isFile()) {
+            // 28.12.2026: файл з такою назвою пишуть чотири лаунчери, розрізняємо за вмістом
+            JsonNode j = json(new File(dir, "instance.json"));
+            if (j.has("game_configuration")) return gdl(dir, j);
+            if (j.path("runtime").has("minecraft")) return xmcl(dir, j);
+            if (j.has("mcVersion") && j.has("uuid")) return ftb(dir, j);
+            return atLauncher(dir);
         }
+        if (new File(dir, "millida-settings.json").isFile()) return millida(dir);
+        if (new File(dir, "bin/modpack.jar").isFile() || new File(dir, "bin/version.json").isFile()) return technic(dir);
+        if (new File(dir, "config.json").isFile()) {
+            JsonNode l = json(new File(dir, "config.json")).path("loader");
+            if (l.has("mcVersion") && l.has("loaderType")) return gdlOld(dir, l);
+        }
+        // Modrinth App 0.8+: профілі без profile.json, опис у базі SQLite самої програми
+        ModrinthRow r = modrinthRow(dir);
+        File p = dir.getAbsoluteFile().getParentFile();
+        if (r != null || new File(dir, "profile.json").isFile() || p != null && "profiles".equals(p.getName()) && p.getParentFile() != null
+                && p.getParentFile().getName().toLowerCase(Locale.ROOT).contains("modrinth")) return modrinth(dir, r);
         return null;
     }
 
@@ -606,6 +1065,22 @@ public final class LauncherImport implements ProgressObservable {
                 if ("modrinth".equals(type)) return new String[]{"modrinth", project, id, number};
                 return null;
             }
+            // 28.12.2026: GDLauncher ({@code modpack} в instance.json), FTB App (packType 1 це CurseForge) і база Modrinth App
+            JsonNode gd = cfg == null || !"instance".equals(gameDir.getName()) ? MAPPER.createObjectNode() : json(new File(parent, "instance.json")).path("modpack");
+            if (gd.has("project_id")) {
+                String project = str(gd, "project_id");
+                if ("Modrinth".equals(str(gd, "platform")) && gd.has("version_id")) return new String[]{"modrinth", project, str(gd, "version_id"), null};
+                if ("Curseforge".equals(str(gd, "platform")) && gd.has("file_id")) {
+                    return new String[]{"curseforge", com.gummer.launcher.curseforge.CurseBrowse.ID_PREFIX + project, str(gd, "file_id"), null};
+                }
+                return null;
+            }
+            JsonNode ftb = json(new File(gameDir, "instance.json"));
+            if (ftb.path("packType").asInt() == 1 && ftb.has("mcVersion") && ftb.path("id").asLong() > 0 && ftb.path("versionId").asLong() > 0) {
+                return new String[]{"curseforge", com.gummer.launcher.curseforge.CurseBrowse.ID_PREFIX + ftb.path("id").asLong(), ftb.path("versionId").asText(), null};
+            }
+            ModrinthRow mr = modrinthRow(gameDir);
+            if (mr != null) return mr.project == null || mr.version == null ? null : new String[]{"modrinth", mr.project, mr.version, null};
             File pj = new File(gameDir, "profile.json");
             if (pj.isFile()) {
                 JsonNode ld = MAPPER.readTree(pj).path("metadata").path("linked_data");
@@ -913,24 +1388,7 @@ public final class LauncherImport implements ProgressObservable {
         if (!j.isFile() || depth > 3) return;
         try {
             JsonNode v = MAPPER.readTree(j);
-            for (JsonNode lib : v.path("libraries")) {
-                String n = lib.path("name").asText("");
-                String[] g = n.split(":");
-                if (g.length < 3) continue;
-                String ga = g[0] + ":" + g[1];
-                if (ga.equals("net.fabricmc:fabric-loader")) loader(f, "fabric", g[2]);
-                else if (ga.equals("org.quiltmc:quilt-loader")) loader(f, "quilt", g[2]);
-                else if (ga.equals("net.minecraftforge:forge") || ga.equals("net.minecraftforge:fmlloader")) {
-                    String fv = g[2]; // 1.20.1-47.2.0 (finish додасть версію гри назад)
-                    loader(f, "forge", fv.contains("-") ? fv.substring(fv.indexOf('-') + 1) : fv);
-                    if (fv.contains("-") && looksLikeGame(fv.substring(0, fv.indexOf('-')))) f.libMc = fv.substring(0, fv.indexOf('-'));
-                } else if (ga.equals("net.neoforged:neoforge")) {
-                    loader(f, "neoforge", g[2]);
-                    if (f.libMc == null) f.libMc = neoMc(g[2]);
-                } else if (ga.equals("net.fabricmc:intermediary") || ga.equals("org.quiltmc:hashed")) {
-                    if (looksLikeGame(g[2])) f.libMc = g[2];
-                }
-            }
+            versionLibs(f, v);
             String parent = v.path("inheritsFrom").asText(null);
             if (parent != null) {
                 if (f.mc == null) f.mc = parent;
@@ -940,6 +1398,28 @@ public final class LauncherImport implements ProgressObservable {
             }
         } catch (IOException e) {
             log.info("Unreadable " + j + ": " + e);
+        }
+    }
+
+    /** Модлоадер і версія гри з бібліотек опису версії. */
+    private static void versionLibs(Found f, JsonNode v) {
+        for (JsonNode lib : v.path("libraries")) {
+            String n = lib.path("name").asText("");
+            String[] g = n.split(":");
+            if (g.length < 3) continue;
+            String ga = g[0] + ":" + g[1];
+            if (ga.equals("net.fabricmc:fabric-loader")) loader(f, "fabric", g[2]);
+            else if (ga.equals("org.quiltmc:quilt-loader")) loader(f, "quilt", g[2]);
+            else if (ga.equals("net.minecraftforge:forge") || ga.equals("net.minecraftforge:fmlloader")) {
+                String fv = g[2]; // 1.20.1-47.2.0 (finish додасть версію гри назад)
+                loader(f, "forge", fv.contains("-") ? fv.substring(fv.indexOf('-') + 1) : fv);
+                if (fv.contains("-") && looksLikeGame(fv.substring(0, fv.indexOf('-')))) f.libMc = fv.substring(0, fv.indexOf('-'));
+            } else if (ga.equals("net.neoforged:neoforge")) {
+                loader(f, "neoforge", g[2]);
+                if (f.libMc == null) f.libMc = neoMc(g[2]);
+            } else if (ga.equals("net.fabricmc:intermediary") || ga.equals("org.quiltmc:hashed")) {
+                if (looksLikeGame(g[2])) f.libMc = g[2];
+            }
         }
     }
 
@@ -1203,10 +1683,25 @@ public final class LauncherImport implements ProgressObservable {
         return out;
     }
 
+    private static final Set<String> SHARED = new HashSet<String>(Arrays.asList("mods", "config", "saves", "resourcepacks", "shaderpacks"));
+
+    /**
+     * 28.12.2026: X Minecraft Launcher робить resourcepacks і shaderpacks збірки посиланням на спільну теку, а дехто так
+     * виносить на інший диск mods чи saves. Раніше така тека тихо пропускалась. Глибші посилання пропускаються і далі.
+     */
+    private static File real(File k) {
+        if (!SHARED.contains(k.getName()) || !k.isDirectory()) return k;
+        try {
+            return k.toPath().toRealPath().toFile();
+        } catch (IOException e) {
+            return k;
+        }
+    }
+
     /** Розмір того, що буде скопійовано. */
     public static long size(Found f, boolean worlds) {
         long s = 0;
-        for (File k : sources(f, worlds)) s += com.gummer.launcher.util.Uninstall.size(k);
+        for (File k : sources(f, worlds)) s += com.gummer.launcher.util.Uninstall.size(real(k));
         return s;
     }
 
@@ -1235,7 +1730,7 @@ public final class LauncherImport implements ProgressObservable {
         progress = -1;
         List<File> src = sources(f, worlds);
         long total = 0;
-        for (File k : src) total += com.gummer.launcher.util.Uninstall.size(k);
+        for (File k : src) total += com.gummer.launcher.util.Uninstall.size(real(k));
         com.gummer.launcher.install.DiskSpaceException.check(instancesDir, total);
 
         String slug = f.title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
@@ -1253,7 +1748,7 @@ public final class LauncherImport implements ProgressObservable {
             final long all = Math.max(1, total);
             final long[] done = {0};
             for (File k : src) {
-                final Path from = k.toPath();
+                final Path from = real(k).toPath();
                 // світ із saves спільної .minecraft (sources кладе їх по одному): у saves збірки
                 boolean world = f.dotMinecraft && k.getParentFile().equals(new File(f.gameDir, "saves"));
                 final Path to = new File(world ? new File(content, "saves") : content, k.getName()).toPath();
@@ -1267,10 +1762,13 @@ public final class LauncherImport implements ProgressObservable {
 
                     @Override
                     public FileVisitResult visitFile(Path file, BasicFileAttributes a) throws IOException {
-                        if (!com.gummer.launcher.util.CloudFiles.isFile(file, a)) return FileVisitResult.CONTINUE;
+                        // 28.12.2026: мод може бути посиланням на файл зі спільного сховища лаунчера: копіюється сам файл
+                        boolean link = a.isSymbolicLink() && Files.isRegularFile(file);
+                        if (!link && !com.gummer.launcher.util.CloudFiles.isFile(file, a)) return FileVisitResult.CONTINUE;
                         Path t = to.resolve(from.relativize(file).toString());
                         if (t.getParent() != null) Files.createDirectories(t.getParent());
-                        Files.copy(file, t, StandardCopyOption.REPLACE_EXISTING, LinkOption.NOFOLLOW_LINKS);
+                        if (link) Files.copy(file, t, StandardCopyOption.REPLACE_EXISTING);
+                        else Files.copy(file, t, StandardCopyOption.REPLACE_EXISTING, LinkOption.NOFOLLOW_LINKS);
                         done[0] += a.size();
                         progress = (double) done[0] / all;
                         status = f.title + ": " + from.getParent().relativize(file);

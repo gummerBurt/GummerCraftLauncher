@@ -58,6 +58,8 @@ public final class BuildHelperDialog {
      * запускають гру, хрестик скасовує запуск; встановлення після лагодження робить сам запуск.
      */
     private boolean launchMode;
+    /** 28.12.2026: що полагоджено, поки вікно відкрите (для статистики «Лагодити»). */
+    private final java.util.List<BuildDoctor.Finding> fixedAll = new java.util.ArrayList<BuildDoctor.Finding>();
     /** Режим запуску: гравець вибрав грати. */
     private boolean play;
     /** Пробний запуск: «Пропустити» чи закрите вікно. */
@@ -99,7 +101,7 @@ public final class BuildHelperDialog {
             @Override
             public void windowClosed(java.awt.event.WindowEvent e) {
                 trialSkip = true;
-                com.gummer.launcher.stats.HelperStats.helperClosed(launcher, instance, firstFound, acts, launchMode, play);
+                com.gummer.launcher.stats.HelperStats.helperClosed(launcher, instance, firstFound, fixedAll, acts, launchMode, play);
             }
         });
     }
@@ -340,7 +342,11 @@ public final class BuildHelperDialog {
                 String text = BuildDoctor.reportText(instance, lastFound, lastFixed);
                 acts.add("share");
                 d.dispose();
-                support.open(owner, com.gummer.launcher.support.SupportService.defaultTopic(instance), text, instance);
+                BuildDoctor.Report now = lastFixed != null && lastFixed.after != null ? lastFixed.after : lastFound;
+                boolean quiet = (now == null || now.problems() == 0) && (lastFixed == null || lastFixed.failed.isEmpty());
+                // проблем немає: зі звіту не видно, з чим гравець прийшов, місце для його слів перед звітом
+                support.open(owner, com.gummer.launcher.support.SupportService.defaultTopic(instance), quiet ? "\n\n" + text : text, instance);
+                if (quiet) SupportDialog.needOwnWords();
             });
             p.add(share, "h 34!");
         }
@@ -448,6 +454,7 @@ public final class BuildHelperDialog {
 
     private void showResult(final BuildDoctor.Result res) {
         lastFixed = res;
+        fixedAll.addAll(res.fixed);
         step(2);
         body.removeAll();
         buttons.removeAll();

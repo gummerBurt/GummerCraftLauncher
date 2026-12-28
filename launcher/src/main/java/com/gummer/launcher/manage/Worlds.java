@@ -302,7 +302,7 @@ public final class Worlds {
 
     /** Прибрати в кошик світ, чию копію вже звірено ({@link #same}). */
     static void dropOriginal(File world) {
-        boolean ok = !WorldImport.isOpen(world) && GamePrevious.trash(world) && !world.exists();
+        boolean ok = !WorldImport.isOpen(world) && GamePrevious.toTrash(world) && !world.exists();
         log.info(ok ? "Original world is in the recycle bin: " + world : "Original world stays: " + world);
     }
 

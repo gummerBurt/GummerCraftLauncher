@@ -34,6 +34,12 @@ public final class GameScreen {
         boolean UnregisterHotKey(Pointer hwnd, int id);
 
         boolean GetCursorInfo(CursorInfo info);
+
+        boolean IsHungAppWindow(WinDef.HWND w);
+    }
+
+    private interface Dwm extends StdCallLibrary {
+        int DwmFlush();
     }
 
     /** CURSORINFO. */
@@ -48,6 +54,8 @@ public final class GameScreen {
     private static final int HOTKEY_ID = 0x6743, WM_HOTKEY = 0x0312, MOD_NOREPEAT = 0x4000;
     private static final int GWL_STYLE = -16, WS_CAPTION = 0x00C00000;
     private static volatile Extra extra;
+    private static volatile Dwm dwm;
+    private static volatile boolean noDwm;
 
     private GameScreen() {
     }
@@ -133,11 +141,46 @@ public final class GameScreen {
         User32.INSTANCE.SetWindowPos(w, null, r.x, r.y, r.width, r.height, 0x0004 | 0x0010); // NOZORDER | NOACTIVATE
     }
 
+    /** Над усіма іншими вікнами «поверх усіх» (панель задач теж така), без зміни фокуса. */
+    public static void top(WinDef.HWND w) {
+        if (w == null) return;
+        User32.INSTANCE.SetWindowPos(w, new WinDef.HWND(Pointer.createConstant(-1)), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // NOSIZE | NOMOVE | NOACTIVATE
+    }
+
+    /** 28.12.2026: дочекатись, доки Windows справді покаже намальоване на екрані (до одного кадру монітора). */
+    public static void shown() {
+        if (noDwm) return;
+        try {
+            if (dwm == null) dwm = Native.load("dwmapi", Dwm.class);
+            dwm.DwmFlush();
+        } catch (LinkageError | RuntimeException e) {
+            noDwm = true;
+        }
+    }
+
     /** Вікно наперед, разом з фокусом. Згорнуте спершу розгортається. */
     public static void bring(WinDef.HWND w) {
         if (w == null) return;
         if (extra().IsIconic(w)) User32.INSTANCE.ShowWindow(w, WinUser.SW_RESTORE);
         User32.INSTANCE.SetForegroundWindow(w);
+    }
+
+    /**
+     * 28.12.2026: наперед без натиснутої комбінації (запитання під час гри). Windows не віддає фокус програмі, у якій гравець
+     * нічого не натискав, і лише блимає її кнопкою; потік, приєднаний до вікна на передньому плані, отримує його одразу.
+     */
+    public static void force(WinDef.HWND w) {
+        bring(w);
+        WinDef.HWND f = foreground();
+        if (w == null || f == null || f.equals(w) || extra().IsHungAppWindow(f)) return;
+        WinDef.DWORD mine = new WinDef.DWORD(com.sun.jna.platform.win32.Kernel32.INSTANCE.GetCurrentThreadId());
+        WinDef.DWORD theirs = new WinDef.DWORD(User32.INSTANCE.GetWindowThreadProcessId(f, null));
+        if (mine.intValue() == theirs.intValue() || !User32.INSTANCE.AttachThreadInput(mine, theirs, true)) return;
+        try {
+            User32.INSTANCE.SetForegroundWindow(w);
+        } finally {
+            User32.INSTANCE.AttachThreadInput(mine, theirs, false);
+        }
     }
 
     // ------------------------------------------------------------------ курсор і Esc

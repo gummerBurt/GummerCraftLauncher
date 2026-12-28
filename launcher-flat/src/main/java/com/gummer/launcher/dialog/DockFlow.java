@@ -174,6 +174,7 @@ final class DockFlow extends CommunityDock.Rows {
             holds.clear();
         }
         tail();
+        opened();
     }
 
     private boolean fresh;
@@ -279,6 +280,22 @@ final class DockFlow extends CommunityDock.Rows {
         tail();
         revalidate();
         repaint();
+        opened();
+    }
+
+    private Runnable after;
+
+    /** Один раз, щойно замість крапок стануть рядки (28.12.2026: прокрутка до останнього коментаря). */
+    void whenOpen(Runnable r) {
+        after = r;
+        opened();
+    }
+
+    private void opened() {
+        if (after == null || gated()) return;
+        Runnable r = after;
+        after = null;
+        r.run();
     }
 
     private void tick() {

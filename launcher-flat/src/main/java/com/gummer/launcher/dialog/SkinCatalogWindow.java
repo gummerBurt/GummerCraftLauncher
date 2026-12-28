@@ -56,6 +56,11 @@ final class SkinCatalogWindow {
         void wear(SkinCatalog.Item item, byte[] png, boolean slim);
 
         void edit(int[] px, boolean slim);
+
+        /** false: лише обрати, без «Домалювати». */
+        default boolean canEdit() {
+            return true;
+        }
     }
 
     private static final int COLS = 6, TW = 88, TH = 152, GAP = 8, SIDE = 236, GRID_W = COLS * (TW + GAP) - GAP + 16;
@@ -287,6 +292,10 @@ final class SkinCatalogWindow {
             Cell c = grid.now;
             if (c != null) SendThing.skin(d, c.px(), c.slim);
         });
+        if (use != null && !use.canEdit()) {
+            wear.setText(tr("mySkins.choose"));
+            edit.setVisible(false);
+        }
         if (choose != null) {
             wear.setText(tr("mySkins.choose"));
             edit.setVisible(false);

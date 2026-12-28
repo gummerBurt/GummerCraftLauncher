@@ -124,6 +124,12 @@ final class ShotPage extends JPanel {
         return SwingUtilities.getWindowAncestor(this);
     }
 
+    /** 28.12.2026: коли завантажиться, показати останній коментар. */
+    void end() {
+        toEnd = true;
+        load();
+    }
+
     void load() {
         if (busy) return;
         busy = true;

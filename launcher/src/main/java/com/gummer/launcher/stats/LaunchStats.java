@@ -163,6 +163,23 @@ public final class LaunchStats {
         }
     }
 
+    /** Лише слова, числа і назви наших класів: так, як їх складає {@code perf.UiStalls}. */
+    private static final Pattern UI_STALLS = Pattern.compile("e=ui&v=[0-9A-Za-z.-]{1,20}(?:&[mntx]=[0-9]{1,12}){4}(?:&s=[A-Za-z0-9_.~,]{1,500})?");
+
+    /**
+     * 28.12.2026: анонімна подія {@code e=ui}: скільки разів вікна минулого запуску підвисли довше за 100 мс і в яких
+     * методах лаунчера. Викликати з фонового потоку. Ніколи не кидає.
+     */
+    public static void uiStalls(final Launcher launcher, final String query) {
+        try {
+            if (query == null || !UI_STALLS.matcher(query).matches()) return;
+            URL url = eventUrl(launcher, query);
+            if (url != null) send(url);
+        } catch (Throwable t) {
+            log.log(Level.FINE, "Stall statistics are unavailable", t);
+        }
+    }
+
     /**
      * 16.11.2026: спільна адреса для анонімних подій ({@code launch}, {@code dl}): база з {@code launchStatsUrl},
      * параметри query і анонімний ID. null, якщо гравець вимкнув статистику, адреси немає або хост не наш.

@@ -118,6 +118,9 @@ final class PlayerCard {
             say.add(about, "h 36!, wmin 0");
             root.add(say);
             if (own) aboutOnClick(say);
+            toShop(head, this::headSlot);
+            toShop(cape, p -> Cosmetics.CAPE);
+            toShop(name, p -> p.x < name.getPreferredSize().width ? Cosmetics.NICK : null);
 
             JPanel facts = new JPanel(Mig.of("insets 0, gap 8 8, fillx, wrap 2", "[0:0:,grow,fill,sg f][0:0:,grow,fill,sg f]", ""));
             facts.setOpaque(false);
@@ -131,6 +134,44 @@ final class PlayerCard {
             // 20.12.2026 (гаммер: «кнопку "закрити" ... нашо вона треба? є ж хрестик»): лише хрестик вікна
             player(pl, pl.status, true, 0);
             about("");
+        }
+
+        /** На аватарці: шапка чи рамка, залежно від того, куди показує миша. */
+        private String headSlot(Point p) {
+            String hat = Cosmetics.of(nick, Cosmetics.HAT), frame = Cosmetics.of(nick, Cosmetics.FRAME);
+            if (hat == null || frame == null) return hat != null ? Cosmetics.HAT : Cosmetics.FRAME;
+            java.awt.geom.Rectangle2D.Double f = Trinkets.face(hat, frame, 0, 0, head.getIcon().getIconWidth());
+            return p.y < f.y + f.height * .2 && p.x > f.x - 6 && p.x < f.x + f.width + 6 ? Cosmetics.HAT : Cosmetics.FRAME;
+        }
+
+        /** 28.12.2026: клік по прикрасі гравця відкриває її в «Крамничці» на місці сторінки. */
+        private void toShop(final JLabel c, final java.util.function.Function<Point, String> slot) {
+            java.awt.event.MouseAdapter m = new java.awt.event.MouseAdapter() {
+                private String id(String s) {
+                    String id = s == null ? null : Cosmetics.of(nick, s);
+                    return id != null && Trinkets.known(id) ? id : null;
+                }
+
+                @Override
+                public void mouseMoved(java.awt.event.MouseEvent e) {
+                    String s = slot.apply(e.getPoint()), id = id(s);
+                    c.setCursor(id == null ? null : Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                    c.setToolTipText(id == null ? null : ProfilePage.shopTip(s, id));
+                }
+
+                @Override
+                public void mouseEntered(java.awt.event.MouseEvent e) {
+                    mouseMoved(e);
+                }
+
+                @Override
+                public void mouseReleased(java.awt.event.MouseEvent e) {
+                    String s = slot.apply(e.getPoint()), id = id(s);
+                    if (id != null && SwingUtilities.isLeftMouseButton(e) && c.contains(e.getPoint())) host.shop(s, id);
+                }
+            };
+            c.addMouseListener(m);
+            c.addMouseMotionListener(m);
         }
 
         private static JLabel value() {
@@ -388,7 +429,7 @@ final class PlayerCard {
                 bs.remove(awards);
                 bs.add(awards);
                 bs.add(button(FunIcon.Kind.STAR, tr("cos.title"), () -> Wardrobe.open(host.window())));
-                bs.add(button(FunIcon.Kind.SHOP, tr("shop.title"), () -> Shop.open(host.window())), "span, growx"); // 23.12.2026
+                bs.add(button(FunIcon.Kind.SHOP, tr("shop.title"), () -> host.shop(null, null)), "span, growx"); // 23.12.2026
                 bs.revalidate();
             });
             return bs;

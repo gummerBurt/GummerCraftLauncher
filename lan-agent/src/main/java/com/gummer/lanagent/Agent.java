@@ -52,6 +52,13 @@ public final class Agent {
     /** Потік, у якому гра заходить на сервер: в усіх версіях окремий {@code Thread} з цим рядком і методом {@code run}. */
     static final String CONNECT = "Couldn't connect to server";
 
+    /**
+     * 28.12.2026: Essential, від якого відкрита збірка з модом на NeoForge не пускала друга: мод шле свої дані кожному,
+     * хто зайшов, навіть якщо в друга мода немає або він старіший, гра відповідає винятком і викидає друга
+     * («Недійсні дані гравця»). Див. {@link Hook#essential}.
+     */
+    static final String ESSENTIAL = "gg/essential/sps/packets/SpsNet";
+
     /** Клас з'єднання гри: єдиний, що вмикає читання сокета через налаштування каналу Netty. */
     static final String READ = "setAutoRead";
 
@@ -110,6 +117,7 @@ public final class Agent {
                 if (className.startsWith("com/mojang/authlib/")) {
                     return (cfg.admit || cfg.join || cfg.standby || cfg.skins) ? authlib(b) : null;
                 }
+                if (className.equals(ESSENTIAL)) return cfg.autolan || cfg.standby || cfg.net ? essential(b) : null;
                 if (!(cfg.autolan || cfg.standby || cfg.wire || cfg.net || cfg.hold > 0) || skip(className)) return null;
                 if (cfg.hold > 0 && any(b, connect)) {
                     byte[] out = hold(b);
@@ -170,6 +178,21 @@ public final class Agent {
             }
             if (n == 0) return null;
             Hook.log("patched " + c.className() + ":" + what);
+            return c.toBytes();
+        }
+
+        /** Відправка даних Essential другові: {@code send(гравець, дані)}, нічого не повертає. */
+        private static byte[] essential(byte[] b) {
+            ClassEdit c = new ClassEdit(b);
+            int n = 0;
+            for (ClassEdit.Method m : new java.util.ArrayList<ClassEdit.Method>(c.methods)) {
+                if ((m.access & (ClassEdit.ACC_STATIC | ClassEdit.ACC_ABSTRACT | ClassEdit.ACC_NATIVE)) != 0) continue;
+                String desc = c.desc(m);
+                if (!c.name(m).equals("send") || !ClassEdit.returns(desc).equals("V") || !refsOnly(desc)) continue;
+                c.wrap(m, "gummerlan$send$" + n++, KEY, "essential", false);
+            }
+            if (n == 0) return null;
+            Hook.log("watching what Essential sends to friends");
             return c.toBytes();
         }
 

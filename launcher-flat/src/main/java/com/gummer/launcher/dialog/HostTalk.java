@@ -163,7 +163,8 @@ public final class HostTalk {
         if (body.length() > 140) body = body.substring(0, 140) + "...";
         final boolean playing = !visible();
         close();
-        card = Toasts.show(FunIcon.Kind.CHAT, tr("host.replyTitle"), playing ? "«" + body + "» " + tr("host.replyLater") : body, playing ? null : HostTalk::open);
+        // 28.12.2026: клік під час гри відкриє розмову, коли лаунчер повернеться (CommunityDock.follow)
+        card = Toasts.news(FunIcon.Kind.CHAT, tr("host.replyTitle"), playing ? "«" + body + "» " + tr("host.replyLater") : body, "host");
     }
 
     private static boolean visible() {

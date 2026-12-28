@@ -69,6 +69,12 @@ final class LobbyPage extends JPanel {
         return SwingUtilities.getWindowAncestor(this);
     }
 
+    /** 28.12.2026: коли завантажиться, показати кінець розмови. */
+    void end() {
+        toEnd = true;
+        load();
+    }
+
     void load() {
         if (busy) return;
         busy = true;

@@ -70,7 +70,6 @@ final class PartyView extends DockView {
     private String shown, lobbyShown, chatId = "";
     /** Відкрите лоббі (порожньо: список) і те, яке треба відкрити, щойно воно прийде зі станом. */
     private String open = "", wanted;
-    private static java.lang.ref.WeakReference<PartyView> last = new java.lang.ref.WeakReference<PartyView>(null);
     /** Лоббі, для якого гравець пішов обирати збірку в спільноту. */
     private static String gameFor;
     private final HeadButton make = new HeadButton(() -> act(Party::create, p -> enter(p.id)));
@@ -88,7 +87,6 @@ final class PartyView extends DockView {
     private String shareId = "";
 
     PartyView() {
-        last = new java.lang.ref.WeakReference<PartyView>(this);
         setBorder(sheet());
         make.set(FunIcon.Kind.PARTY, tr("community.party.create"));
         pages.setOpaque(false);
@@ -317,8 +315,7 @@ final class PartyView extends DockView {
 
     /** Відкрити лоббі {@code pid} (сповіщення, прийняте запрошення): щойно воно є в стані. */
     static void open(String pid) {
-        CommunityDock.openSection(CommunityDock.Section.PARTY);
-        PartyView v = last.get();
+        PartyView v = (PartyView) CommunityDock.openView(CommunityDock.Section.PARTY); // 28.12.2026: «останній» міг бути з оверлею минулої гри
         if (v != null && pid != null) v.enter(pid);
     }
 

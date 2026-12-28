@@ -39,8 +39,12 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  * зайнята лише тоді, коли на передньому плані гра, запущена лаунчером, або сам оверлей; в інших програмах вона вільна.</p>
  *
  * <p>Справжній повний екран: щойно фокус переходить до оверлею, Minecraft згортається (так само, як при Alt + Tab).
- * Тому перед цим знімається кадр гри, і притіняється він, а після закриття гра розгортається назад. У вікні та у вікні
- * без рамки гру видно наживо.</p>
+ * Тому перед цим знімається кадр гри ({@link Still}), і притіняється він, а після закриття гра розгортається назад. У вікні
+ * та у вікні без рамки гру видно наживо.</p>
+ *
+ * <p>28.12.2026 (гаммер: «коли вмикаєш оверлей в грі, на мілісекунду бачиш робочий стіл або відкриті під майнкрафтом папки»):
+ * фокус у гри забирається лише тоді, коли кадр гри вже справді на екрані. Раніше все це йшло одним заходом, і гра встигала
+ * згорнутись раніше, ніж тло намалювалось. Закриття навпаки: кадр стоїть, доки гра не розгорнеться.</p>
  *
  * <p>Гра, яка втратила фокус у світі, відкриває паузу. Якщо курсор до оверлею був захований (гравець був у світі, а не в
  * меню), після повернення пауза закривається клавішею Esc, і гравець одразу грає далі.</p>
@@ -52,6 +56,9 @@ public final class GameOverlay {
     public static final String ON = "overlay.on", KEY = "overlay.key";
     static final int MAX_W = 1180, MAX_H = 900;
     private static final float DIM = 0.66f;
+    private static final int IN_MS = 180, OUT_MS = 110;
+    /** Скільки щонайбільше чекати, доки гра розгорнеться, і скільки ще кадр стоїть після того (гра малює перший кадр). */
+    private static final int BACK_MS = 1500, SETTLE_MS = 160;
 
     private static boolean installed;
     private static Thread watch;
@@ -59,6 +66,11 @@ public final class GameOverlay {
     // потік Swing
     private static JFrame frame;
     private static Dim dim;
+    private static Still still;
+    /** Плавна поява чи зникнення; {@code last} доробити, якщо її перервали. */
+    private static Timer fade;
+    private static Runnable last;
+    private static float shade;
     private static CommunityDock dock;
     private static JLabel titleLabel, hintLabel;
     /** Вигляд і мова, з якими зібрано вікно: інші, то зібрати заново. */
@@ -99,6 +111,19 @@ public final class GameOverlay {
     static synchronized void install() {
         if (installed || !supported()) return;
         installed = true;
+        UiHooks.gameWindows = new UiHooks.GameWindows() {
+            @Override
+            public Window over() {
+                return overGame();
+            }
+
+            @Override
+            public void done() {
+                boolean only = forAsk;
+                forAsk = false;
+                if (only && !busyWithWindows()) close(true); // форма звернення лишається, доки її не закриє гравець
+            }
+        };
         RunningGame.addListener(GameOverlay::gamesChanged);
         gamesChanged();
     }
@@ -346,6 +371,47 @@ public final class GameOverlay {
         return showing ? dock : null;
     }
 
+    /** 28.12.2026: гравець зараз у грі (чи в оверлеї над нею): клік по сповіщенню веде в оверлей, а не у вікно за грою. */
+    static boolean inFront() {
+        return showing || enabled() && playing() != null;
+    }
+
+    /** Оверлей відкрито лише заради запитання лаунчера ({@link #overGame}): після відповіді гравець повертається в гру. */
+    private static boolean forAsk;
+
+    /** 28.12.2026: гравець у грі, а лаунчеру треба щось спитати: відкрити оверлей; null: гра не попереду або оверлей вимкнено. */
+    private static Window overGame() {
+        if (!showing) {
+            if (!enabled()) return null;
+            try {
+                WinDef.HWND f = GameScreen.foreground();
+                if (RunningGame.byPid(GameScreen.pidOf(f)) == null) return null;
+                open(f, false);
+            } catch (RuntimeException | LinkageError e) {
+                log.log(Level.WARNING, "Game overlay did not open for a question", e);
+            }
+            forAsk = showing;
+        }
+        return showing ? frame : null;
+    }
+
+    /** Над оверлеєм ще є вікно (форма звернення). */
+    private static boolean busyWithWindows() {
+        if (frame == null) return false;
+        for (Window w : frame.getOwnedWindows()) if (w.isShowing() && w instanceof Dialog) return true;
+        return false;
+    }
+
+    /** 28.12.2026: вікно лаунчера наперед усіх вікон. {@code toFront()} у Windows інколи лише блимає кнопкою на панелі задач. */
+    static void raise(Window w) {
+        if (!supported() || w == null || !w.isShowing()) return;
+        try {
+            GameScreen.bring(handle(w));
+        } catch (RuntimeException | LinkageError e) {
+            log.log(Level.FINE, "Could not bring the launcher window to the front", e);
+        }
+    }
+
     /** Кому належить нове вікно спільноти: поки йде гра і головне вікно сховане, оверлею. */
     static Window owner(Window w) {
         if (w != null && w.isShowing()) return w;
@@ -361,6 +427,7 @@ public final class GameOverlay {
         long t0 = System.nanoTime();
         LookTheme.Palette p = LookTheme.palette();
         dim = new Dim();
+        still = new Still();
         JFrame f = new JFrame("GummerCraft");
         f.setUndecorated(true);
         f.getRootPane().setWindowDecorationStyle(JRootPane.NONE);
@@ -395,6 +462,18 @@ public final class GameOverlay {
         f.setSize(MAX_W, MAX_H);
         f.addNotify();
         f.validate();
+        // усе, що вперше довге, теж наперед: інакше перше відкриття вдвічі повільніше за наступні
+        dim.addNotify();
+        still.addNotify();
+        shot(new Rectangle(0, 0, 1, 1));
+        GameScreen.shown();
+        dock.gameShown();
+        f.validate();
+        BufferedImage dry = new BufferedImage(MAX_W, MAX_H, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = dry.createGraphics();
+        f.getRootPane().paint(g); // значки і шрифти домашнього екрана гри
+        g.dispose();
+        dock.gameHide();
         log.info("Game overlay built in " + (System.nanoTime() - t0) / 1000000L + " ms");
     }
 
@@ -445,12 +524,16 @@ public final class GameOverlay {
 
     private static void drop() {
         if (frame == null) return;
+        settle();
         showing = false;
+        if (!RunningGame.any()) SupportDialog.leaveOverlay(frame); // недописане звернення не зникає разом з грою
         dock.gameHide();
         frame.dispose();
         dim.dispose();
+        still.dispose();
         frame = null;
         dim = null;
+        still = null;
         dock = null;
         builtFor = null;
     }
@@ -458,6 +541,7 @@ public final class GameOverlay {
     /** Потік Swing. {@code window} null: знайти вікно гри (клік по сповіщенню). */
     private static void open(WinDef.HWND window, boolean world) {
         if (showing || !RunningGame.any()) return;
+        settle(); // попереднє закриття ще зникає
         long t0 = System.nanoTime();
         try {
             RunningGame game = RunningGame.byPid(GameScreen.pidOf(window));
@@ -475,24 +559,32 @@ public final class GameOverlay {
             if (screen == null) screen = px;
             Screen s = Screen.of(screen);
             // повний екран: кадр гри зняти, поки вона ще видима
-            dim.still(full ? shot(s.logical(screen)) : null);
+            BufferedImage picture = full ? shot(s.logical(screen)) : null;
             gameWindow = window;
             current = game;
             inWorld = world;
             hadFocus = false;
+            forAsk = false;
             showing = true;
             titleLabel.setText(game.title.isEmpty() ? "GummerCraft" : game.title);
             hintLabel.setText(tr("overlay.keys", keyLabel()));
             Rectangle box = box(screen, s.scale);
+            if (picture != null) still.cover(picture, s.logical(screen), screen);
+            shade = 0f;
+            alpha(dim, 0f);
             dim.setBounds(s.logical(screen));
-            dim.appear(full);
+            dim.setVisible(true);
             GameScreen.place(handle(dim), screen);
+            alpha(frame, 0f);
             frame.setBounds(s.logical(box));
             dock.gameShown();
             frame.setVisible(true);
             GameScreen.place(handle(frame), box);
+            paintNow(frame.getRootPane());
+            // лише тепер: гра згорнеться вже за своїм кадром
             frame.toFront();
-            GameScreen.bring(handle(frame));
+            GameScreen.force(handle(frame));
+            fadeIn(picture != null);
             log.info("Game overlay opened in " + (System.nanoTime() - t0) / 1000000L + " ms, game window " + (px == null ? "not found" : px.width + "x" + px.height)
                     + (full ? " (whole screen)" : "") + (world ? ", in a world" : ""));
         } catch (RuntimeException | LinkageError e) {
@@ -517,18 +609,21 @@ public final class GameOverlay {
     private static void close(boolean back) {
         if (!showing) return;
         showing = false;
+        forAsk = false;
         final WinDef.HWND game = gameWindow;
         gameWindow = null;
         final boolean world = inWorld;
         try {
-            dock.gameHide();
+            if (fade != null) fade.stop(); // ще з'являвся: зникає з того, що вже видно
+            last = null;
             for (Window w : frame.getOwnedWindows()) {
                 if (w.isShowing() && w instanceof Dialog && ((Dialog) w).isModal()) w.dispose(); // запитання без відповіді: як «Скасувати»
             }
             // фокус грі, поки ми ще на передньому плані: інакше Windows віддасть його комусь іншому
-            if (back && GameScreen.exists(game)) GameScreen.bring(game);
-            frame.setVisible(false);
-            dim.away();
+            boolean there = back && GameScreen.exists(game);
+            if (there) GameScreen.bring(game);
+            if (there) fadeOut(game);
+            else hideAll();
         } catch (RuntimeException | LinkageError e) {
             log.log(Level.WARNING, "Game overlay did not close cleanly", e);
         }
@@ -563,6 +658,119 @@ public final class GameOverlay {
         }, "GummerCraft overlay resume");
         t.setDaemon(true);
         t.start();
+    }
+
+    // ------------------------------------------------------------------ поява і зникнення
+
+    /** Доробити перерване: інакше вікно лишилось би напівпрозорим. */
+    private static void settle() {
+        Runnable r = last;
+        last = null;
+        if (fade != null) fade.stop();
+        fade = null;
+        if (r != null) r.run();
+    }
+
+    private static void run(Timer t, Runnable end) {
+        last = end;
+        fade = t;
+        t.setInitialDelay(0);
+        t.start();
+    }
+
+    private static void fadeIn(final boolean covered) {
+        final WinDef.HWND game = gameWindow;
+        final long t0 = System.nanoTime();
+        final Timer t = new Timer(10, null);
+        t.addActionListener(e -> {
+            long ms = (System.nanoTime() - t0) / 1000000L;
+            float k = ease(ms / (float) IN_MS);
+            if (shade < DIM) {
+                shade = DIM * k;
+                alpha(dim, shade);
+                alpha(frame, k);
+                return;
+            }
+            if (!covered) {
+                settle();
+                return;
+            }
+            // гра, що згортається, показує панель задач: вона теж «поверх усіх» і могла стати над тлом
+            GameScreen.top(handle(still));
+            GameScreen.top(handle(dim));
+            GameScreen.top(handle(frame));
+            t.setDelay(100);
+            if (ms < 700) return;
+            // вікно без рамки не згортається: тоді показувати живу гру, а не застиглий кадр
+            // (фокус ще в грі: вона згорнеться від першого ж кліку, і кадр знадобиться)
+            if (!GameScreen.iconic(game) && !same(game, GameScreen.foreground())) still.away();
+            settle();
+        });
+        run(t, () -> {
+            shade = DIM;
+            alpha(dim, DIM);
+            alpha(frame, 1f);
+        });
+    }
+
+    /** Вікно і темрява зникають, а кадр гри стоїть, доки гра не розгорнеться і не намалює свій. */
+    private static void fadeOut(final WinDef.HWND game) {
+        final long t0 = System.nanoTime();
+        final long[] up = {0};
+        final float shown = frame.getOpacity();
+        final Timer t = new Timer(10, null);
+        t.addActionListener(e -> {
+            long ms = (System.nanoTime() - t0) / 1000000L;
+            float k = 1f - Math.min(1f, ms / (float) OUT_MS);
+            if (k > 0f) {
+                alpha(dim, shade * k);
+                alpha(frame, shown * k);
+                return;
+            }
+            if (frame.isVisible()) {
+                frame.setVisible(false);
+                dim.setVisible(false);
+            }
+            if (still.isVisible() && ms < BACK_MS) {
+                if (GameScreen.iconic(game) || GameScreen.bounds(game) == null) up[0] = 0;
+                else if (up[0] == 0) up[0] = ms;
+                if (up[0] == 0 || ms - up[0] < SETTLE_MS) return;
+            }
+            settle();
+        });
+        run(t, GameOverlay::hideAll);
+    }
+
+    private static void hideAll() {
+        dock.gameHide();
+        frame.setVisible(false);
+        dim.setVisible(false);
+        still.away();
+        shade = 0f;
+    }
+
+    static float ease(float x) {
+        float r = 1f - Math.max(0f, Math.min(1f, x));
+        return 1f - r * r;
+    }
+
+    private static void alpha(Window w, float a) {
+        try {
+            w.setOpacity(Math.max(0f, Math.min(1f, a)));
+        } catch (RuntimeException e) {
+            // відеокарта без прозорих вікон: з'явиться одразу
+        }
+    }
+
+    /** Намалювати зараз, а не колись у черзі, і дочекатись, доки це буде на екрані. */
+    private static void paintNow(JComponent c) {
+        c.validate();
+        c.paintImmediately(0, 0, c.getWidth(), c.getHeight());
+        Toolkit.getDefaultToolkit().sync();
+    }
+
+    private static boolean same(WinDef.HWND a, WinDef.HWND b) {
+        return a != null && b != null && GameScreen.pidOf(a) == GameScreen.pidOf(b);
     }
 
     private static WinDef.HWND handle(Window w) {
@@ -617,83 +825,62 @@ public final class GameOverlay {
         }
     }
 
-    // ------------------------------------------------------------------ темне вікно над грою
+    // ------------------------------------------------------------------ вікна над грою
 
-    /** Над грою у вікні: чорне напівпрозоре. Над повним екраном: притінений кадр гри, непрозорий. */
+    /** Темрява над грою чи над її кадром: чорне вікно, міняється лише його прозорість, тож перемальовувати нічого. */
     private static final class Dim extends JWindow {
-        private BufferedImage still;
-        private Timer fade;
-        private float now;
-
         Dim() {
-            setAlwaysOnTop(true);
-            setFocusableWindowState(false);
-            setBackground(Color.BLACK);
-            JComponent c = new JComponent() {
+            cover(this);
+        }
+    }
+
+    private static void cover(JWindow w) {
+        w.setAlwaysOnTop(true);
+        w.setFocusableWindowState(false);
+        w.setBackground(Color.BLACK);
+        w.getContentPane().setBackground(Color.BLACK);
+        w.getContentPane().addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                close(); // клац повз вікно: назад у гру
+            }
+        });
+    }
+
+    /** Кадр гри на весь екран, доки сама гра згорнута. */
+    private static final class Still extends JWindow {
+        private BufferedImage picture;
+
+        Still() {
+            setContentPane(new JPanel() {
                 @Override
                 protected void paintComponent(Graphics g) {
-                    g.setColor(Color.BLACK);
-                    g.fillRect(0, 0, getWidth(), getHeight());
-                    if (still == null) return;
-                    g.drawImage(still, 0, 0, getWidth(), getHeight(), null);
-                    g.setColor(new Color(0, 0, 0, Math.round(255 * DIM)));
-                    g.fillRect(0, 0, getWidth(), getHeight());
-                }
-            };
-            setContentPane(c);
-            c.addMouseListener(new MouseAdapter() {
-                @Override
-                public void mousePressed(MouseEvent e) {
-                    GameOverlay.close(); // клац повз вікно: назад у гру
+                    if (picture != null) g.drawImage(picture, 0, 0, getWidth(), getHeight(), null);
+                    else super.paintComponent(g);
                 }
             });
+            GameOverlay.cover(this);
         }
 
-        void still(BufferedImage img) {
-            still = img;
-        }
-
-        void appear(boolean whole) {
-            if (fade != null) fade.stop();
-            if (still != null) {
-                alpha(1f);
-                setVisible(true);
-                // вікно без рамки не згортається: тоді показувати живу гру, а не застиглий кадр
-                fade = new Timer(700, e -> {
-                    if (showing && whole && !GameScreen.iconic(gameWindow)) {
-                        still = null;
-                        repaint();
-                        alpha(DIM);
-                    }
-                });
-                fade.setRepeats(false);
-                fade.start();
-                return;
-            }
-            now = 0f;
-            alpha(0f);
+        /** Повертається, коли кадр уже видно: спершу прозоре вікно, потім малюнок, потім одразу все. */
+        void cover(BufferedImage img, Rectangle logical, Rectangle screen) {
+            picture = img;
+            alpha(this, 0f);
+            setBounds(logical);
             setVisible(true);
-            fade = new Timer(15, null);
-            fade.addActionListener(e -> {
-                now = Math.min(DIM, now + DIM / 8);
-                alpha(now);
-                if (now >= DIM) fade.stop();
-            });
-            fade.start();
+            GameScreen.place(handle(this), screen);
+            GameScreen.top(handle(this)); // гра на весь екран теж «поверх усіх»
+            paintNow(getRootPane());
+            GameScreen.shown();
+            // не рівно 1: з повною непрозорістю Java перемикає вид вікна, і намальоване на мить зникає
+            alpha(this, 0.998f);
+            GameScreen.shown();
+            GameScreen.shown();
         }
 
         void away() {
-            if (fade != null) fade.stop();
             setVisible(false);
-            still = null;
-        }
-
-        private void alpha(float a) {
-            try {
-                setOpacity(a);
-            } catch (RuntimeException e) {
-                // відеокарта без прозорих вікон: гра просто схована за темним тлом
-            }
+            picture = null;
         }
     }
 }

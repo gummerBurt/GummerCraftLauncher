@@ -230,6 +230,11 @@ public final class CommunityDock extends JPanel {
                     placeOverlay();
                     if (open && !strip.letGo) strip.placeLift(); // відкрита на старті: язичок висунутий, як після кліку
                 });
+                if (!this.game && later != null) { // 28.12.2026: клацнули по сповіщенню під час гри
+                    Timer back = new Timer(500, x -> arrived());
+                    back.setRepeats(false);
+                    back.start();
+                }
                 if (!warmed) {
                     warmed = true;
                     // 18.12.2026 (гаммер: «нехай ці мілісекунди затупу будуть ще на відкритті»): розігрів одразу після
@@ -1112,6 +1117,82 @@ public final class CommunityDock extends JPanel {
         Community.setChatOpen(false);
     }
 
+    /*
+     * 28.12.2026 (гаммер: «Коли приходить сповіщення з лаунчера, ти інтуітивно хочеш на нього клацнути щоб як в телеграмі
+     * опинитись там, про що це сповіщення ... Зараз клац по сповіщенню лише його прибирає»). Місце відкривалось і
+     * раніше, але вікно лаунчера лишалось згорнутим чи за іншими вікнами, а під час гри за самою грою: видно було лише, що
+     * картка зникла. Тепер спершу вибирається, де показати: гравець у грі: оверлей; інакше вікно лаунчера, розгорнуте і
+     * наперед усіх. Показати ніде (гра йде, оверлею немає): місце відкриється, коли лаунчер повернеться.
+     */
+    /** Клік по сповіщенню. false: показати зараз ніде, {@code act} чекає на вікно лаунчера. Потік Swing. */
+    static boolean follow(String act, Runnable go) {
+        String kind = NoteAct.kind(act);
+        CommunityDock d = current == null ? null : current.get();
+        boolean home = d != null && d.frame.isShowing();
+        boolean game = com.gummer.launcher.util.RunningGame.any();
+        String where;
+        if (game && "world".equals(kind)) where = "game"; // зайти до друга з гри не можна: про це скаже своя картка
+        else if (!"host".equals(kind) && (GameOverlay.inFront() || !home) && GameOverlay.forClick() != null) where = "overlay";
+        else if (home) {
+            where = "launcher";
+            raise(d.frame);
+        } else if (!kind.isEmpty()) {
+            log.info("Notification click: " + kind + ", waiting for the launcher window");
+            later = act;
+            return false;
+        } else where = "none";
+        log.info("Notification click: " + kind + ", " + where);
+        go.run();
+        return true;
+    }
+
+    /** Куди веде сповіщення, по якому клацнули, коли показати було ніде. */
+    private static String later;
+
+    /** Вікно лаунчера знову на екрані. */
+    private static void arrived() {
+        final String act = later;
+        if (act == null || mainWindow() == null || !mainWindow().isShowing()) return;
+        later = null;
+        NoteAct.open(act);
+        Toasts.seen(x -> act.equals(x.act));
+    }
+
+    /** Розгорнути вікно і поставити наперед інших. */
+    static void raise(Window w) {
+        if (w instanceof Frame && (((Frame) w).getExtendedState() & Frame.ICONIFIED) != 0) {
+            ((Frame) w).setExtendedState(((Frame) w).getExtendedState() & ~Frame.ICONIFIED);
+        }
+        w.toFront();
+        w.requestFocus();
+        GameOverlay.raise(w);
+    }
+
+    /** Вікно, у якому гравець бачить спільноту: оверлей, коли він відкритий, інакше лаунчер. */
+    static Window front() {
+        return GameOverlay.showing() && GameOverlay.window() != null ? GameOverlay.window() : mainWindow();
+    }
+
+    /** 28.12.2026: відкрити розділ і дати саме його вигляд: у лаунчера і в оверлею вони різні. */
+    static DockView openView(Section s) {
+        CommunityDock d = seen();
+        if (d == null) return null;
+        openSection(s);
+        return d.panel.view(s);
+    }
+
+    /** 28.12.2026: чат на цьому повідомленні (клік по згадці чи відповіді); старіше спершу довантажується. Потік Swing. */
+    static void openChat(final long id) {
+        openChat();
+        final CommunityDock d = seen();
+        if (d == null || id <= 0) return;
+        SwingUtilities.invokeLater(() -> {
+            d.refresh();
+            d.panel.validate();
+            d.panel.chat.jump(id, 0);
+        });
+    }
+
     /** 18.12.2026: розгорнути панель на вкладці «Чат» і прокрутити вниз (клік по сповіщенню про згадку). Потік Swing. */
     static void openChat() {
         CommunityDock d = seen();
@@ -1144,6 +1225,15 @@ public final class CommunityDock extends JPanel {
         if (d == null) return;
         d.panel.clear();
         d.setSection(Section.SUPPORT);
+    }
+
+    /** 28.12.2026: звернення написано просто в оверлеї: далі розмова у вкладці «Підтримка». */
+    static void supportWritten() {
+        CommunityDock d = GameOverlay.dock();
+        if (d == null) return;
+        d.panel.clear();
+        if (d.section == Section.SUPPORT) d.panel.view(Section.SUPPORT).opened();
+        else d.setSection(Section.SUPPORT);
     }
 
     /** 25.12.2026: «Мій сервер» з'явився чи зник, або число непрочитаних від підтримки ГК хоста інше. */
@@ -1245,6 +1335,14 @@ public final class CommunityDock extends JPanel {
         d.panel.hub.openItem(id, kind);
     }
 
+    /** 28.12.2026: публікація чи скріншот на останньому коментарі (клік по сповіщенню про нього). */
+    static void openSaid(String id, boolean shot) {
+        CommunityDock d = seen();
+        if (d == null || id == null || id.isEmpty()) return;
+        openSection(Section.HUB);
+        d.panel.hub.openSaid(id, shot);
+    }
+
     /** 22.12.2026: чужі інтерфейси у «Спільноті» (редактор інтерфейсу, меню «Пресети»). */
     public static void openLooks() {
         openHub(com.gummer.launcher.account.Hub.LOOK);
@@ -1292,14 +1390,19 @@ public final class CommunityDock extends JPanel {
     }
 
     /** 21.12.2026: тема форуму (сповіщення про відповідь, схожа тема з вікна тікета). Новини у своєму розділі. */
-    static void openTopic(final long tid) {
+    static void openTopic(long tid) {
+        openTopic(tid, false);
+    }
+
+    /** {@code end}: одразу на останній відповіді. */
+    static void openTopic(final long tid, final boolean end) {
         CommunityDock d = seen();
         if (d == null || tid <= 0) return;
         // дошку теми знає лише сервер: новини відкриваються в «Новинах», решта в «Обговоренні»
         background(() -> Forum.topic(tid, 0).topic.board, b -> {
             boolean isNews = Forum.NEWS.equals(b);
             openSection(isNews ? Section.NEWS : Section.FORUM);
-            (isNews ? d.panel.news : d.panel.forum).openTopic(tid);
+            (isNews ? d.panel.news : d.panel.forum).openTopic(tid, end);
         }, CommunityDock::toastError);
     }
 

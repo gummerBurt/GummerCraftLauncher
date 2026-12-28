@@ -64,6 +64,7 @@ public class FancyLauncher {
                 "start", "Starting the launcher..."), 0.18);
         // 18.11.2026: сторож затупів потоку інтерфейсу, лише в тестовому лаунчері (тека даних «...-test»)
         com.gummer.launcher.perf.EdtWatch.installIfTest(baseDirFromArgs(args));
+        com.gummer.launcher.perf.UiStalls.install(baseDirFromArgs(args)); // 28.12.2026: полегшений, у всіх
         // 18.11.2026: фони і логотипи збірок розпаковуються у фоні паралельно зі створенням вікна (раніше перше
         // звернення вигляду, а Бібліотека читала обкладинки сама в потоці інтерфейсу)
         com.gummer.launcher.look.FrameImages.warmUp();
@@ -223,6 +224,7 @@ public class FancyLauncher {
                             // активної програми (захист від крадіжки фокусу), а заставка до того вже закрилась. На мить робимо
                             // вікно «завжди поверх» (це Windows дозволяє), піднімаємо і знімаємо прапорець: далі звичайне вікно
                             bringToFront(first);
+                            com.gummer.launcher.perf.UiStalls.shown(launcher);
                             // 09.12.2026: тека даних без запису («Контрольований доступ до папок», OneDrive, антивірус): одразу
                             // вікно з причиною і перенесенням за згодою. Виклик з 04.12 (#214) стояв лише в Launcher.main, а
                             // лаунчер стартує тут, тож на старті він не спрацьовував ніколи

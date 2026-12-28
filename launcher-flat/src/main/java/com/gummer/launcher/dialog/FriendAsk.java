@@ -36,23 +36,31 @@ final class FriendAsk {
         if (open == null) {
             JCheckBox remember = new JCheckBox(tr("friend.ask.remember"));
             Object[] o = {tr("friend.ask.yes"), tr("friend.ask.no")};
-            int r = JOptionPane.showOptionDialog(owner, page(remember), tr("friend.ask.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, o, o[0]);
+            JCheckBox cheats = FriendNet.asksCheats(in) ? new JCheckBox(tr("friend.ask.cheats"), FriendNet.cheats(in)) : null;
+            int r = JOptionPane.showOptionDialog(owner, page(cheats, remember), tr("friend.ask.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, o, o[0]);
             if (r != 0 && r != 1) return false;
             open = r == 0;
+            if (cheats != null) FriendNet.cheats(in, cheats.isSelected());
             if (remember.isSelected()) FriendNet.answer(in, open);
         }
         if (open) host(owner, launcher, in);
         return true;
     }
 
-    static JComponent page(JCheckBox remember) {
+    /** {@code cheats} null: у цій версії чити вмикаються і в грі. */
+    static JComponent page(JCheckBox cheats, JCheckBox remember) {
         JPanel p = new JPanel(com.gummer.launcher.swing.Mig.of("insets 4, gap 14 8, wrap 2", "[][]", ""));
         p.setOpaque(false);
-        p.add(FunIcon.label(FunIcon.Kind.FRIENDS, 52), "spany 2, aligny top");
+        p.add(FunIcon.label(FunIcon.Kind.FRIENDS, 52), "spany " + (cheats == null ? 2 : 3) + ", aligny top");
         p.add(KidUi.dialogText(tr("friend.ask.text"), W));
+        if (cheats != null) {
+            cheats.setOpaque(false);
+            cheats.setToolTipText(tr("friend.cheatsTip"));
+            p.add(cheats, "gaptop 4");
+        }
         remember.setOpaque(false);
         remember.setToolTipText(tr("friend.ask.rememberTip"));
-        p.add(remember, "gaptop 4");
+        p.add(remember, cheats == null ? "gaptop 4" : "");
         return LookUi.freeze(p);
     }
 

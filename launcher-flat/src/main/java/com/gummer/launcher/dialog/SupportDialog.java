@@ -147,9 +147,13 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
      */
     public static void showPrefilled(Window owner, SupportService service, Supplier<Instance> selectedInstance, String topic, String text,
                                      Instance instance) {
+        final boolean overGame = GameOverlay.playing() != null; // гра попереду, а оверлея над нею немає
         if (open == null || !open.isDisplayable()) {
             open = new SupportDialog(owner, service, selectedInstance);
+        } else if (open.getOwner() != owner && open.idle() && (over(owner) || open.overlay())) {
+            open = open.move(owner);
         }
+        open.ownWords = null;
         open.usual();
         open.pendingInstance = instance;
         open.pendingTopic = topic;
@@ -191,7 +195,82 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
             Timer off = new Timer(3000, e -> d.setAlwaysOnTop(false));
             off.setRepeats(false);
             off.start();
+            if (overGame) GameOverlay.raise(d);
         }
+    }
+
+    // ------------------------------------------------------------------ 28.12.2026: звернення просто в оверлеї
+
+    private static boolean over(Window w) {
+        return w != null && w == GameOverlay.window();
+    }
+
+    /** Вікно відкрито над оверлеєм гри. */
+    private boolean overlay() {
+        return over(getOwner());
+    }
+
+    /** Зараз нічого не надсилається. */
+    private boolean idle() {
+        return sendButton.isEnabled() && replyButton.isEnabled();
+    }
+
+    /**
+     * Те саме вікно з усім написаним, але над іншим вікном: власника Swing змінити не дає, а без оверлея-власника
+     * звернення лишилось би за грою.
+     */
+    private SupportDialog move(Window owner) {
+        boolean writing = form.getParent() != null;
+        SupportDialog d = new SupportDialog(owner, service, selectedInstance);
+        d.pendingInstance = pendingInstance;
+        d.pendingTopic = pendingTopic;
+        d.pendingText = pendingText;
+        d.ownWords = ownWords;
+        d.similarFor = similarFor;
+        if (writing) {
+            d.showForm();
+            d.nickField.setText(nickField.getText());
+            d.topicBox.setSelectedItem(topicBox.getSelectedItem());
+            d.contactField.setText(contactField.getText());
+            d.textArea.setText(textArea.getText());
+            d.logsCheck.setSelected(logsCheck.isSelected());
+        } else {
+            d.showChat();
+        }
+        d.replyArea.setText(replyArea.getText());
+        d.formShots.set(formShots.files());
+        d.chatShots.set(chatShots.files());
+        dispose();
+        return d;
+    }
+
+    /** Гра закрилась, і оверлей зникає: недописане звернення чи відповідь переходить до вікна лаунчера. Потік Swing. */
+    static void leaveOverlay(Window overlay) {
+        SupportDialog d = open;
+        Window main = CommunityDock.mainWindow();
+        if (d == null || main == null || !d.isDisplayable() || d.getOwner() != overlay || !d.idle()) return;
+        boolean form = d.form.getParent() != null && !d.textArea.getText().trim().isEmpty();
+        if (!form && d.replyArea.getText().trim().isEmpty() && d.chatShots.files().isEmpty()) return;
+        open = d.move(main);
+        open.setVisible(true);
+    }
+
+    /**
+     * 28.12.2026 (тікети #725, #742: звіт Помічника «проблем немає» і жодного слова, що не так): без слів самого гравця
+     * таке звернення не надсилається. Кликати одразу після {@link #showPrefilled}.
+     */
+    static void needOwnWords() {
+        if (open == null || !open.isDisplayable() || open.pendingText == null) return;
+        open.ownWords = open.pendingText.trim();
+        if (open.form.getParent() != null) open.say(null, tr("support.errorText"));
+    }
+
+    /** Готовий текст звіту, до якого гравець має щось дописати; null: можна надсилати як є. */
+    private String ownWords;
+
+    /** Чи гравець дописав до готового звіту {@code report} хоч кілька слів. */
+    static boolean hasOwnWords(String text, String report) {
+        return report == null || text.replace(report, "").trim().length() >= 10;
     }
 
     /** 23.12.2026: звернення це замовлення з «Крамнички»: що зробити, коли його надіслано. */
@@ -454,6 +533,7 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
         say(null, null);
         toChatButton.setVisible(service.hasConversation());
         toChatButton.setText(tr("support.backToChatAll"));
+        if (ownWords != null) say(null, tr("support.errorText"));
         fit(form, true);
         SwingUtilities.invokeLater(textArea::requestFocusInWindow);
     }
@@ -493,6 +573,11 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
         final String text = textArea.getText();
         final String contact = contactField.getText().trim();
         String err = SupportService.validate(nick, topic, text);
+        if (err == null && !hasOwnWords(text, ownWords)) {
+            textArea.requestFocusInWindow();
+            textArea.setCaretPosition(0);
+            err = "support.errorText";
+        }
         if (err == null) err = service.rateLimitError();
         if (err != null) {
             say(tr(err), null);
@@ -587,6 +672,7 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
                     pendingText = null;
                     pendingTopic = null;
                     pendingInstance = null;
+                    ownWords = null;
                     Runnable sent = ordered;
                     usual();
                     if (sent != null) sent.run();
@@ -599,7 +685,12 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
                         shotsNote = tr("support.shotsFailed", tr("support.reply"));
                     }
                     // 25.12.2026: вікно закрили під час надсилання: чат відкривався в закритому і далі питав сервер
-                    if (isDisplayable()) showChat();
+                    if (isDisplayable() && overlay() && GameOverlay.showing() && shotsFailed[0] == null) {
+                        dispose(); // розмова далі у вкладці «Підтримка» самого оверлея
+                        CommunityDock.supportWritten();
+                    } else if (isDisplayable()) {
+                        showChat();
+                    }
                 } catch (InterruptedException | ExecutionException e) {
                     log.log(Level.WARNING, "Support: submit failed", e);
                     say(failText(e), null);
@@ -750,8 +841,11 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
             if (body.isEmpty() && !fresh.attachments.isEmpty()) body = tr("support.popupAttachment");
             if (body.length() > 140) body = body.substring(0, 140) + "...";
             log.info("Support: new reply " + fresh.id + ", chat in the background: corner card");
-            SupportUnread.card(Toasts.show(FunIcon.Kind.CHAT, tr("notify.supportTitle"), body, () -> {
-                if (!isDisplayable()) return;
+            SupportUnread.card(Toasts.news(FunIcon.Kind.CHAT, tr("notify.supportTitle"), body, "support", () -> {
+                if (!isDisplayable() || GameOverlay.showing()) { // вікно вже закрили або гравець у грі
+                    CommunityDock.openSupport();
+                    return;
+                }
                 // згорнутий лаунчер ховає і це вікно: спершу розгорнути його
                 if (getOwner() instanceof Frame && (((Frame) getOwner()).getExtendedState() & Frame.ICONIFIED) != 0) {
                     ((Frame) getOwner()).setExtendedState(((Frame) getOwner()).getExtendedState() & ~Frame.ICONIFIED);

@@ -113,6 +113,7 @@ public final class LanAgent {
         // кнопка «Пустити» (файл керування в теці гри), і пускає без ліцензії лише схвалених
         boolean standby = own && com.gummer.launcher.account.ServerAccount.saved() != null;
         if (standby) args.append(args.length() == 0 ? "" : ",").append("standby=1");
+        if ((h != null || standby) && FriendNet.cheats(instance)) args.append(args.length() == 0 ? "" : ",").append("cheats=1");
         if (standby || hold > 0) {
             File ctl = control(instance);
             if (ctl != null && ctl.isFile() && !ctl.delete()) log.info("Could not remove an old LAN control file: " + ctl);

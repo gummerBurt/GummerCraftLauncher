@@ -208,4 +208,59 @@ public final class ModPanel {
     public static Player player(String nick) throws IOException {
         return new Player(ask("player", "nick", nick));
     }
+
+    // ------------------------------------------------------------------ 28.12.2026: скін гравця (launcherModSkin.php)
+
+    /** Скін гравця на одному сервері: {@code srv} gc або dz. */
+    public static final class Skin {
+        /** Хеш текстури; порожньо: скіна немає, у грі стандартний. */
+        public final String srv, tex, by;
+        public final boolean slim;
+        /** Зараз на гравці те, що залишив модератор {@link #by}, і це можна скасувати. */
+        public final boolean back;
+
+        public Skin(String srv, String tex, boolean slim, boolean back, String by) {
+            this.srv = srv;
+            this.tex = tex;
+            this.slim = slim;
+            this.back = back;
+            this.by = by;
+        }
+    }
+
+    public static final class Skins {
+        public final String nick;
+        public final List<Skin> skins;
+
+        Skins(JsonNode r) {
+            nick = r.path("nick").asText("");
+            List<Skin> l = new ArrayList<Skin>();
+            for (JsonNode x : r.path("skins")) {
+                l.add(new Skin(x.path("srv").asText(""), x.path("tex").asText(""), x.path("slim").asBoolean(false), x.path("back").asBoolean(false), x.path("by").asText("")));
+            }
+            skins = Collections.unmodifiableList(l);
+        }
+    }
+
+    public static Skins skins(String nick) throws IOException {
+        return new Skins(Friends.ask("mod_skin", "op", "get", "nick", nick));
+    }
+
+    /** Прибрати скін. {@code ban}: цей скін більше ніхто не вдягне з лаунчера. */
+    public static Skins skinTake(String nick, String srv, boolean ban) throws IOException {
+        return new Skins(Friends.ask("mod_skin", "op", "take", "nick", nick, "srv", srv, "ban", ban ? "1" : "0"));
+    }
+
+    /** Інший скін: з каталогу ({@code id} не порожній) або файл PNG. */
+    public static Skins skinSet(String nick, String srv, String id, byte[] png, boolean slim, boolean ban) throws IOException {
+        String b = ban ? "1" : "0";
+        if (!id.isEmpty()) return new Skins(Friends.askLong("mod_skin", "op", "set", "nick", nick, "srv", srv, "ban", b, "mineskin", id));
+        return new Skins(Friends.askLong("mod_skin", "op", "set", "nick", nick, "srv", srv, "ban", b, "slim", slim ? "1" : "0",
+                "png", java.util.Base64.getEncoder().encodeToString(png)));
+    }
+
+    /** Повернути скін, який був до модератора, і зняти з нього заборону. */
+    public static Skins skinBack(String nick, String srv) throws IOException {
+        return new Skins(Friends.ask("mod_skin", "op", "back", "nick", nick, "srv", srv));
+    }
 }

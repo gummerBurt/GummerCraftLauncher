@@ -33,8 +33,16 @@ public class InstanceTasks {
         // разом зі збіркою (якщо ця Java не потрібна іншій збірці з вибраною відеокартою), див. Gpu
         ObservableFuture<Instance> future = new ObservableFuture<Instance>(
                 launcher.getExecutor().submit(() -> {
+                    // 28.12.2026 (гаммер: «підтримую»): світи спершу в кошик; не вдалось їх зберегти: збірка залишається
+                    java.io.File kept = com.gummer.launcher.manage.DeletedWorlds.save(instance);
                     com.gummer.launcher.util.Gpu.forget(launcher.getBaseDir(), instance);
-                    return resetter.call();
+                    try {
+                        return resetter.call();
+                    } finally {
+                        if (kept != null) javax.swing.SwingUtilities.invokeLater(() -> javax.swing.JOptionPane.showMessageDialog(window,
+                                tr("instance.delete.worldsKept", kept.getAbsolutePath()), SharedLocale.tr("instance.deletingTitle"),
+                                javax.swing.JOptionPane.INFORMATION_MESSAGE));
+                    }
                 }), resetter);
 
         // Show progress

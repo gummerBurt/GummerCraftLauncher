@@ -26,7 +26,6 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  */
 final class LobbyView extends DockView {
     private static final String OPEN = "open", PAST = "past", MINE = "mine";
-    private static java.lang.ref.WeakReference<LobbyView> last = new java.lang.ref.WeakReference<LobbyView>(null);
 
     private final DockTabs tabs = new DockTabs(true, id -> {
         shown = null;
@@ -54,7 +53,6 @@ final class LobbyView extends DockView {
     });
 
     LobbyView() {
-        last = new java.lang.ref.WeakReference<LobbyView>(this);
         setBorder(sheet());
         tabs.tab(OPEN, FunIcon.Kind.GLOBE, tr("community.lobby.tab.open")).tab(PAST, FunIcon.Kind.CLOCK, tr("community.lobby.tab.past")).tab(MINE, FunIcon.Kind.HOUSE, tr("community.lobby.tab.mine"));
         tabs.setBorder(new EmptyBorder(4, 8, 6, 8)); // 23.12.2026: картка під вкладкою стояла впритул
@@ -82,9 +80,15 @@ final class LobbyView extends DockView {
 
     /** Сторінка світу {@code id} (сповіщення, вікно «Відкрити світ»). */
     static void openPage(String id) {
-        CommunityDock.openSection(CommunityDock.Section.LOBBY);
-        LobbyView v = last.get();
-        if (v != null && id != null && !id.isEmpty()) v.page(id);
+        openPage(id, false);
+    }
+
+    /** {@code said}: одразу на останньому запитанні чи відповіді. */
+    static void openPage(String id, boolean said) {
+        LobbyView v = (LobbyView) CommunityDock.openView(CommunityDock.Section.LOBBY);
+        if (v == null || id == null || id.isEmpty()) return;
+        v.page(id);
+        if (said) v.page.end();
     }
 
     @Override

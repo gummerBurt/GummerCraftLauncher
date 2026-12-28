@@ -126,13 +126,17 @@ final class BellMenu {
                 row.add(hold);
             }
             r.add(row, "spanx 2, growx, w 0:0:");
-        } else if (x.click != null) { // без постійної дії: клік працює, доки лаунчер не закрили
+        }
+        // 28.12.2026: клік по самому сповіщенню веде туди ж, куди картка; без постійної дії працює, доки лаунчер не закрили
+        final Runnable open = x.click != null ? x.click : x.act.isEmpty() ? null : () -> NoteAct.open(x.act);
+        if (open != null) {
             r.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             java.awt.event.MouseAdapter go = new java.awt.event.MouseAdapter() {
                 @Override
                 public void mouseReleased(java.awt.event.MouseEvent e) {
+                    if (!SwingUtilities.isLeftMouseButton(e) || !e.getComponent().contains(e.getPoint())) return;
                     m.setVisible(false);
-                    x.click.run();
+                    CommunityDock.follow(x.act, open);
                 }
             };
             for (Component c : new Component[]{r, title, text}) {

@@ -36,7 +36,7 @@ final class NoteAct {
     private NoteAct() {
     }
 
-    private static String kind(String act) {
+    static String kind(String act) {
         int i = act == null ? -1 : act.indexOf(':');
         return i < 0 ? act == null ? "" : act : act.substring(0, i);
     }
@@ -49,13 +49,14 @@ final class NoteAct {
     /** Нове сповіщення про те саме замінює старе в історії (три листи від одного друга: один рядок). */
     static boolean single(String act) {
         String k = kind(act);
-        return "dm".equals(k) || "req".equals(k) || "party".equals(k) || "chat".equals(k) || "ask".equals(k) || "likes".equals(k) || "want".equals(k) || "lobby".equals(k);
+        return "dm".equals(k) || "req".equals(k) || "party".equals(k) || "chat".equals(k) || "ask".equals(k) || "likes".equals(k) || "want".equals(k) || "lobby".equals(k)
+                || "support".equals(k) || "host".equals(k) || act.startsWith("said:lobby:");
     }
 
     /** У тексті такого сповіщення слова гравця, а не лаунчера: лист, чат, коментар. */
     static boolean words(String act) {
         String k = kind(act);
-        return "dm".equals(k) || "chat".equals(k) || "lobby".equals(k) || "pub".equals(k) || "shot".equals(k) || k.startsWith("wall");
+        return "dm".equals(k) || "chat".equals(k) || "said".equals(k) || "support".equals(k) || "host".equals(k) || "lobby".equals(k) || "pub".equals(k) || "shot".equals(k) || k.startsWith("wall");
     }
 
     /** Розділ, де видно все, про що такі сповіщення; null: у них своя сторінка чи вікно. */
@@ -74,6 +75,8 @@ final class NoteAct {
                 return CommunityDock.Section.CHAT;
             case "news":
                 return CommunityDock.Section.NEWS;
+            case "support":
+                return CommunityDock.Section.SUPPORT;
             default:
                 return null;
         }
@@ -125,7 +128,8 @@ final class NoteAct {
             case "req":
             case "people":
             case "want":
-                CommunityDock.openSection(CommunityDock.Section.PEOPLE);
+                DockView people = CommunityDock.openView(CommunityDock.Section.PEOPLE);
+                if (people != null && people.canBack()) people.goBack(); // заявки на головній розділу, а відкрито було запрошення в гру
                 break;
             case "calls":
             case "world":
@@ -149,31 +153,48 @@ final class NoteAct {
             case "likes": // «likes:pub:номер» чи «likes:shot:номер»
                 open(r);
                 break;
+            case "said": // 28.12.2026: коментар: «said:pub:номер», «said:shot:номер», «said:lobby:номер», одразу на ньому
+                if ("lobby".equals(kind(r))) LobbyView.openPage(ref(r), true);
+                else CommunityDock.openSaid(ref(r), "shot".equals(kind(r)));
+                break;
             case "topic":
-                try {
-                    CommunityDock.openTopic(Long.parseLong(r));
-                } catch (NumberFormatException ignored) {
-                    // зіпсований запис історії
-                }
+                CommunityDock.openTopic(number(r), true);
                 break;
             case "wall":
-            case "player":
-                PlayerCard.open(CommunityDock.mainWindow(), r);
+                ProfileWindow.openWall(CommunityDock.front(), r);
                 break;
-            case "chat":
-                CommunityDock.openChat();
+            case "player":
+                PlayerCard.open(CommunityDock.front(), r);
+                break;
+            case "chat": // «chat:номер повідомлення»; без номера: записи до 1.48.6
+                CommunityDock.openChat(number(r));
+                break;
+            case "support":
+                CommunityDock.openSupport();
+                break;
+            case "host":
+                HostTalk.open();
                 break;
             case "cos":
-                Wardrobe.open(CommunityDock.mainWindow());
+                Wardrobe.open(CommunityDock.front());
                 break;
             case "awards":
-                AwardsWindow.open(CommunityDock.mainWindow(), null);
+                AwardsWindow.open(CommunityDock.front(), null);
                 break;
             case "news":
                 CommunityDock.openSection(CommunityDock.Section.NEWS);
                 break;
             default:
                 account();
+        }
+    }
+
+    /** 0: номера немає чи запис історії зіпсований. */
+    private static long number(String s) {
+        try {
+            return Long.parseLong(s);
+        } catch (NumberFormatException e) {
+            return 0;
         }
     }
 
@@ -197,7 +218,7 @@ final class NoteAct {
                     out.add(new Button(tr("friends.decline"), false, () -> answer(r, false)));
                     return out;
                 }
-                out.add(new Button(tr("notify.act.open"), false, () -> PlayerCard.open(CommunityDock.mainWindow(), r)));
+                out.add(new Button(tr("notify.act.open"), false, () -> PlayerCard.open(CommunityDock.front(), r)));
                 return out;
             case "party":
                 if (s != null) for (final Party.Call c : s.partyIn) if (String.valueOf(c.id).equals(r)) {

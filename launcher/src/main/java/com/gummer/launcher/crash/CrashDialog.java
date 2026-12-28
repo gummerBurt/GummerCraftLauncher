@@ -146,7 +146,13 @@ public final class CrashDialog {
     }
 
     private static String title(CrashAnalyzer.Diagnosis d, String detail) {
-        return tr("crash." + d.key + ".title", args(d, detail));
+        // 28.12.2026 (тікет #729): другого мода немає зовсім: «Моду бракує іншого мода», а не «Моди не підходять один одному»
+        return tr("crash." + (absent(d) ? "missingDep" : d.key) + ".title", args(d, detail));
+    }
+
+    /** Другого мода в збірці немає зовсім (про Baubles Expanded є окрема порада). */
+    private static boolean absent(CrashAnalyzer.Diagnosis d) {
+        return "modClassMissing".equals(d.key) && d.depAbsent && !CrashAnalyzer.BAUBLES_EXPANDED.equals(d.depId);
     }
 
     /**
@@ -454,7 +460,8 @@ public final class CrashDialog {
             "duplicateMod", "modConflict", "mixin", "missingDep", "depTooOld", "depTooNew", "modHidesLib", "loginClash", "modCrash", "modClassMissing", "depDisabled",
             "modBreaksMod", "modSuspect", "modStack", "modLoaderApi", "packageClash", "optionClash", "friendModClash", "friendModVersion",
             "modWrongGame", "appControl", "modConflictSet", "modConflictInside", "packetTwice", "modBadFile", "modFileLost", "modPinsLoader", "modInvalidFile", "libTwice",
-            "keysScreen", "worldMods", "worldStuck", "friendLacksMod", "badFileName", "badFileNameFix", "featureCycle", "featureCycleTwo"));
+            "keysScreen", "worldMods", "worldStuck", "friendLacksMod", "badFileName", "badFileNameFix", "featureCycle", "featureCycleTwo",
+            "worldSwitch", "codeMissing"));
     /** Причини, де стара порада радить перевстановити пак: для збірок зі своїми модами є інша (adviceOwn). */
     private static final java.util.Set<String> OWN_ADVICE = new java.util.HashSet<String>(java.util.Arrays.asList(
             "duplicateMod", "modConflict", "mixin"));
@@ -564,6 +571,7 @@ public final class CrashDialog {
                 : frozen && d.memoryFull ? "crash." + d.key + ".adviceFull"
                 // 23.12.2026 (тікет #594): бракує форка Baubles Expanded, а не «іншої версії» мода
                 : "modClassMissing".equals(d.key) && CrashAnalyzer.BAUBLES_EXPANDED.equals(d.depId) ? "crash.modClassMissing.adviceBaubles"
+                : absent(d) ? "crash.missingDep.advice"
                 // 23.12.2026 (тікет #600): вікно закривав мод Ixeris
                 : "exitCrash".equals(d.key) && d.detail != null ? "crash.exitCrash.adviceIxeris"
                 // 06.12.2026 (тікети #260, #262, #263): драйвер упав, коли шейдерпак збирав свої програми; #270 ресурс-пак сервера
@@ -577,6 +585,10 @@ public final class CrashDialog {
                 // 24.12.2026 (тікет #626): для цієї гри вже є версія мода
                 : "modWrongGame".equals(d.key) && ownMods && d.modUpdate != null ? "crash.modWrongGame.adviceUpdate"
                 : "worldStuck".equals(d.key) && d.modFile == null ? "crash.worldStuck.adviceNoMod"
+                // 28.12.2026 (тікети #136, #553): перехід між серверами, мода зі списку винних немає
+                : "worldSwitch".equals(d.key) && d.modName == null ? "crash.worldSwitch.adviceNoMod"
+                : "corrupt".equals(d.key) && d.modName != null ? "crash.corrupt.adviceMod"
+                : "optionClash".equals(d.key) && CrashAnalyzer.MIXIN_CONFIG.equals(d.depId) ? "crash.optionClash.adviceFile" // тікет #737
                 : "worldStuck".equals(d.key) && ownMods && d.modUpdate != null ? "crash.worldStuck.adviceUpdate"
                 : "modWrongGame".equals(d.key) && d.modFor == null ? "crash.modWrongGame.adviceNoTag"
                 // 13.12.2026 (тікет #394): мод, що приносить модуль, не знайдено (лише назви модулів)

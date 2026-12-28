@@ -96,6 +96,14 @@ public final class SupportUnread {
         return true;
     }
 
+    /** 28.12.2026: плашка у вікні лаунчера «нове повідомлення від адміністрації»: клік відкриває чат, хрестик лише прибирає. */
+    static void notice(Frame f) {
+        String text = com.skcraft.launcher.util.SharedLocale.tr("support.newReply");
+        if (!com.gummer.launcher.look.Toast.show(f, com.gummer.launcher.popup.Notification.Type.INFO, text, null, SupportUnread::openChat)) {
+            com.gummer.launcher.popup.ShowNotification.showNotification(f, SupportUnread.class, com.gummer.launcher.popup.Notification.Type.INFO, text);
+        }
+    }
+
     /** Картка про нову відповідь у кутку екрана, поки висить. */
     private static JWindow card;
 
@@ -238,13 +246,7 @@ public final class SupportUnread {
             log.info("Support: new reply " + newest.id + ", launcher in the background: corner card");
             String shortBody = body.replaceAll("\\s+", " ");
             if (shortBody.length() > 140) shortBody = shortBody.substring(0, 140) + "...";
-            card(Toasts.show(FunIcon.Kind.CHAT, com.skcraft.launcher.util.SharedLocale.tr("notify.supportTitle"), shortBody, () -> {
-                if (frame instanceof Frame && (((Frame) frame).getExtendedState() & Frame.ICONIFIED) != 0) {
-                    ((Frame) frame).setExtendedState(((Frame) frame).getExtendedState() & ~Frame.ICONIFIED);
-                }
-                frame.toFront();
-                SupportDialog.showFor(frame, service, selected);
-            }));
+            card(Toasts.news(FunIcon.Kind.CHAT, com.skcraft.launcher.util.SharedLocale.tr("notify.supportTitle"), shortBody, "support"));
             return;
         }
         log.info("Support: new reply " + newest.id + ": window with the reply");

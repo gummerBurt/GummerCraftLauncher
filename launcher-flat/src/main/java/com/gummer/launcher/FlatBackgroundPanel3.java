@@ -507,7 +507,8 @@ public class FlatBackgroundPanel3 extends JPanel {
                 g.setColor(com.gummer.launcher.ui3.Ui.BG);
                 g.fillRect(0, 0, W, H);
                 java.awt.geom.AffineTransform t = g.getTransform();
-                g.setTransform(new java.awt.geom.AffineTransform());
+                // цілий піксель так само, як наживо (paintScene): look.Ground складає тло з часткою пікселя вікна
+                g.setTransform(java.awt.geom.AffineTransform.getTranslateInstance(Math.round(t.getTranslateX()), Math.round(t.getTranslateY())));
                 g.drawImage(img, at.x, at.y, null);
                 g.setTransform(t);
                 paintShades(g, W, H, desk, strip);

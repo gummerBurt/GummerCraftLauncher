@@ -369,6 +369,7 @@ final class FriendWait {
         w.extra(cards == null ? null : cards.with(acct ? WorldWho.panel() : null));
         if (cards != null) w.onClose(cards::closed);
         w.buttons(call, close);
+        final FriendClash[] clash = {null}; // 28.12.2026: мод, який не впустив друга
         final Set<String> inside = new LinkedHashSet<String>(), ever = new java.util.HashSet<String>();
         // 27.12.2026: сервер друзів не відповідає, тож світу в лаунчері вони не побачать: сказати це, адреса працює і без нього
         final Runnable seen = () -> {
@@ -382,9 +383,24 @@ final class FriendWait {
             w.onClose(() -> Friends.removeListener(on));
         }
 
-        HostWatch watch = HostWatch.start(instance, (ev, value) -> SwingUtilities.invokeLater(() -> {
+        HostWatch watch = HostWatch.start(instance, (ev, value) -> {
+            final FriendClash found = ev == HostWatch.Event.MOD_CLASH ? FriendClash.of(instance, value) : null; // читає диск
+            SwingUtilities.invokeLater(() -> {
             if (!w.isOpen()) return;
             switch (ev) {
+                case MOD_CLASH:
+                    clash[0] = found;
+                    inside.remove(found.nick);
+                    friend.set(FAIL, tr("wait.host.clash", found.nick, found.name));
+                    w.note(tr(found.mod == null ? "friend.clash.keep" : "friend.clash.text", found.name));
+                    w.buttons(call, close, found.mod == null ? null : WaitWindow.button(tr("friend.clash.off", found.name), FunIcon.Kind.WRENCH, true, () -> {
+                        found.off();
+                        w.buttons(call, close);
+                        w.note(null);
+                    }));
+                    found.tell();
+                    w.attention();
+                    break;
                 case STARTED:
                     game.set(DONE, tr("wait.host.gameOn"));
                     world.set(WAIT, tr("wait.host.world"));
@@ -426,6 +442,7 @@ final class FriendWait {
                     break;
                 case CONNECTING:
                     if (!inside.contains(value)) friend.set(WAIT, tr("wait.host.connecting", value));
+                    clash[0] = null;
                     break;
                 case JOINED:
                     // один вхід дає в лозі 2-3 рядки («logged in», «joined the game», той самий у чаті): картка один раз
@@ -435,6 +452,7 @@ final class FriendWait {
                     Toasts.show(FunIcon.Kind.PARTY, tr("wait.host.joinedTitle", value), tr("wait.host.joinedText"), null);
                     break;
                 case LEFT:
+                    if (clash[0] != null && value.equalsIgnoreCase(clash[0].nick)) break; // причину вже сказано
                     if (inside.remove(value)) {
                         friend.set(inside.isEmpty() ? WAIT : DONE, inside.isEmpty() ? tr("wait.host.left", value) : tr("wait.host.joined", String.join(", ", inside)));
                     } else if (!ever.contains(value) && inside.isEmpty()) {
@@ -466,7 +484,8 @@ final class FriendWait {
                 default:
                     break;
             }
-        }));
+            });
+        });
         // 01.12.2026 (власник: хрестик у «Обери акаунт для гри» лишав це вікно чекати гру, «треба закривати і
         // "граємо з друзями"»): запуск обірвався до старту гри, тож і чекати нічого, вікно закривається само
         final String name = instance.getName();

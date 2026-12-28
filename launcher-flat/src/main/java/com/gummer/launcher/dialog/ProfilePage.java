@@ -46,6 +46,9 @@ final class ProfilePage extends JPanel {
 
         /** Інший гравець на місці цього. */
         void open(String nick);
+
+        /** «Крамничка» на місці сторінки, відкрита на прикрасі {@code id}; null: уся. */
+        void shop(String slot, String id);
     }
 
     /** Ширина розділів у вікні, найвужчий скрін і найвужчі дві колонки. */
@@ -149,6 +152,22 @@ final class ProfilePage extends JPanel {
     /** У гравця є фон сторінки (Cosmetics). */
     boolean hasBack() {
         return back() != null;
+    }
+
+    /** Підказка на прикрасі: що це і куди веде клік. */
+    static String shopTip(String slot, String id) {
+        return tr("cos.shopTip", tr("cos.slot." + (Scenes.has(id) ? Wardrobe.WIDE : slot)), tr("cos.item." + id));
+    }
+
+    /** 28.12.2026: у точці {@code q} сторінки видно фон, а не картку чи напис. Широкий фон видно лише обабіч сторінки. */
+    boolean onBack(Point q) {
+        if (!hasBack() || !Trinkets.known(back())) return false;
+        if (q.x < 0 || q.x >= getWidth()) return wide() || q.y < SKY;
+        if (wide() || q.y >= SKY) return false;
+        for (Component c = q.y < 0 ? this : SwingUtilities.getDeepestComponentAt(this, q.x, q.y); c != null && c != this; c = c.getParent()) {
+            if (c.getClass() != JPanel.class) return false; // картка малює себе сама, тож вона вже не простий JPanel
+        }
+        return true;
     }
 
     /** Фон широкий: вікно ширше за сторінку, а малюнок обабіч неї. */
@@ -369,6 +388,26 @@ final class ProfilePage extends JPanel {
         wall();
         right.revalidate();
         right.repaint();
+        if (toWall) showWall();
+    }
+
+    private boolean toWall;
+
+    /** 28.12.2026: сторінка одразу на стіні: щойно вона є на екрані. */
+    void toWall() {
+        toWall = true;
+        if (loadedOnce && info != null) load();
+    }
+
+    private void showWall() {
+        SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> {
+            JViewport v = (JViewport) SwingUtilities.getAncestorOfClass(JViewport.class, wallBox);
+            if (v == null) return;
+            v.validate();
+            int y = SwingUtilities.convertPoint(wallBox, 0, 0, v.getView()).y;
+            v.setViewPosition(new Point(0, Math.max(0, Math.min(y - 8, v.getView().getHeight() - v.getHeight()))));
+        }));
+        toWall = false;
     }
 
     private static JPanel section(String title) {

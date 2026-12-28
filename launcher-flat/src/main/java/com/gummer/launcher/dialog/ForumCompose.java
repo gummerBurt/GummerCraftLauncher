@@ -462,7 +462,8 @@ final class ForumCompose {
     static boolean addShot(List<File> list, File f, String maxKey) {
         if (f == null || list.contains(f)) return false;
         if (list.size() >= Forum.SHOTS) {
-            Toasts.show(FunIcon.Kind.CONFUSED, tr("community.forum.shotsMaxTitle"), tr(maxKey, Forum.SHOTS), null);
+            Toasts.show(FunIcon.Kind.CONFUSED, tr(maxKey.startsWith("support.") ? "support.shotsMaxTitle" : "community.forum.shotsMaxTitle"),
+                    tr(maxKey, Forum.SHOTS), null);
             return false;
         }
         if (f.length() > IMAGE_MAX) {
@@ -486,11 +487,12 @@ final class ForumCompose {
      * Решта (текст, вирізати, копіювати) іде звичайному обробнику поля.
      */
     static void acceptImages(javax.swing.text.JTextComponent area, java.util.function.Consumer<File> add) {
-        acceptImages(area, add, "community.forum.notPicture");
+        acceptImages(area, add, "community.forum.notPicture", false);
     }
 
-    /** {@code notKey}: пояснення, коли перетягнуто не картинку. */
-    static void acceptImages(final javax.swing.text.JTextComponent area, final java.util.function.Consumer<File> add, final String notKey) {
+    /** {@code notKey}: пояснення, коли перетягнуто не те; {@code logs}: приймати також .txt і .log (підтримка, тікет #732). */
+    static void acceptImages(final javax.swing.text.JTextComponent area, final java.util.function.Consumer<File> add, final String notKey,
+                             final boolean logs) {
         final TransferHandler base = area.getTransferHandler();
         area.setTransferHandler(new TransferHandler() {
             @Override
@@ -507,7 +509,7 @@ final class ForumCompose {
             public boolean importData(TransferSupport s) {
                 List<File> got;
                 try {
-                    got = pictures(s.getTransferable(), notKey);
+                    got = pictures(s.getTransferable(), notKey, logs);
                 } catch (Exception e) {
                     CommunityDock.toastError(e);
                     return false;
@@ -535,16 +537,17 @@ final class ForumCompose {
     }
 
     /** Картинки з буфера чи перетягування; null: картинок там немає (тоді це текст). */
-    private static List<File> pictures(java.awt.datatransfer.Transferable t, String notKey) throws Exception {
+    static List<File> pictures(java.awt.datatransfer.Transferable t, String notKey, boolean logs) throws Exception {
         if (t.isDataFlavorSupported(java.awt.datatransfer.DataFlavor.javaFileListFlavor)) {
             List<File> out = new ArrayList<File>();
             for (Object o : (List<?>) t.getTransferData(java.awt.datatransfer.DataFlavor.javaFileListFlavor)) {
                 if (!(o instanceof File) || !((File) o).isFile()) continue;
                 String n = ((File) o).getName().toLowerCase(java.util.Locale.ROOT);
                 for (String ext : PICTURES) if (n.endsWith("." + ext)) out.add((File) o);
+                if (logs && SupportShots.logName((File) o)) out.add((File) o);
             }
             if (out.isEmpty()) {
-                Toasts.show(FunIcon.Kind.CONFUSED, tr("community.forum.notPictureTitle"), tr(notKey), null);
+                Toasts.show(FunIcon.Kind.CONFUSED, tr(logs ? "support.notPictureTitle" : "community.forum.notPictureTitle"), tr(notKey), null);
             }
             return out;
         }

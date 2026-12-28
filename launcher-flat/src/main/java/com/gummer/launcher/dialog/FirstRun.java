@@ -39,7 +39,7 @@ public final class FirstRun {
     private static final String WAITS = "first.waits";
     static final String BUILDS = "builds", WORLDS = "worlds", NEW = "new";
 
-    private static boolean wanted, listReady, open;
+    private static boolean wanted, listReady, open, asks, offered;
 
     private FirstRun() {
     }
@@ -49,7 +49,7 @@ public final class FirstRun {
         boolean preview = XmasGift.preview("first");
         if (fresh) LauncherPrefs.set(WAITS, true);
         if (!preview && (hasBuilds || !LauncherPrefs.getBoolean(WAITS, false))) return;
-        wanted = true;
+        wanted = asks = true;
         go(launcher);
     }
 
@@ -57,6 +57,15 @@ public final class FirstRun {
     static void ready(Launcher launcher) {
         listReady = true;
         go(launcher);
+        if (offered || launcher == null) return;
+        offered = true;
+        BuildOffer.maybe(launcher);
+        ShortcutOffer.maybe(launcher); // 28.12.2026: звідси, бо картку ярлика кликав лише один вигляд з трьох
+    }
+
+    /** У цьому запуску було чи буде запитання першого запуску. */
+    static boolean asks() {
+        return asks || LauncherPrefs.getBoolean(WAITS, false);
     }
 
     /** Питання зараз на екрані: разові пропозиції зачекають. */

@@ -451,6 +451,14 @@ public final class Friends {
         return a.social(l, action, TIMEOUT_MS, kv);
     }
 
+    /** Те саме, коли сервер відповідає довго (MineSkin підписує скін до 80 с). */
+    static JsonNode askLong(String action, String... kv) throws IOException {
+        Login l = ServerAccount.saved();
+        if (l == null) throw new ServerAccount.AccountException("token_invalid", 0, null);
+        ServerAccount a = api != null ? api : new ServerAccount(null);
+        return a.social(l, action, 90000, kv);
+    }
+
     private static void poll() {
         Login l = ServerAccount.saved();
         if (l == null || api == null) {

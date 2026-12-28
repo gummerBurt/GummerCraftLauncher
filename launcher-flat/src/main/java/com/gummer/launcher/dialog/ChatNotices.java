@@ -51,7 +51,7 @@ public final class ChatNotices {
     private static void mention(Community.Message m, String text) {
         if (text.length() > 140) text = text.substring(0, 140) + "…";
         String title = m.replyId > 0 && !Community.mentions(m.text, nickOrEmpty()) ? tr("notify.replyTitle", m.nick) : tr("notify.mentionTitle", m.nick);
-        show(FunIcon.Kind.CHAT, title, text, "chat");
+        show(FunIcon.Kind.CHAT, title, text, "chat:" + m.id);
     }
 
     private static String nickOrEmpty() {
@@ -61,8 +61,12 @@ public final class ChatNotices {
 
     /** Картка в лаунчері або, коли його не видно чи йде гра, сповіщення Windows. Потік Swing. */
     static void show(FunIcon.Kind icon, String title, String text, final String act) {
-        if (NotifyPrefs.on(NotifyPrefs.WINDOWS) && away() && windows(title, text, () -> NoteAct.open(act))) {
-            Toasts.remember(icon, title, text, () -> NoteAct.open(act), act); // 21.12.2026: Windows ховає сповіщення за кілька секунд, у «дзвіночку» воно залишається
+        final Toasts.Note[] n = {null};
+        final Runnable open = () -> NoteAct.open(act);
+        if (NotifyPrefs.on(NotifyPrefs.WINDOWS) && away() && windows(title, text, () -> {
+            if (CommunityDock.follow(act, open)) Toasts.seen(x -> x == n[0]);
+        })) {
+            n[0] = Toasts.remember(icon, title, text, open, act); // 21.12.2026: Windows ховає сповіщення за кілька секунд, у «дзвіночку» воно залишається
             return;
         }
         Toasts.news(icon, title, text, act);
@@ -85,8 +89,7 @@ public final class ChatNotices {
                 tray.setImageAutoSize(true);
                 // клік по сповіщенню (і подвійний по значку): показати лаунчер і те, про що сповіщення
                 tray.addActionListener(e -> SwingUtilities.invokeLater(() -> {
-                    bringToFront();
-                    Runnable r = trayClick;
+                    Runnable r = trayClick; // лаунчер розгортає і ставить наперед CommunityDock.follow
                     if (r != null) r.run();
                 }));
                 SystemTray.getSystemTray().add(tray);
@@ -98,16 +101,6 @@ public final class ChatNotices {
         } catch (AWTException | RuntimeException e) {
             log.log(Level.INFO, "Windows notification failed, showing a card instead", e);
             return false;
-        }
-    }
-
-    private static void bringToFront() {
-        for (Frame f : Frame.getFrames()) {
-            if (!f.isVisible() || f.getWidth() <= 200) continue;
-            if ((f.getExtendedState() & Frame.ICONIFIED) != 0) f.setExtendedState(f.getExtendedState() & ~Frame.ICONIFIED);
-            f.toFront();
-            f.requestFocus();
-            return;
         }
     }
 

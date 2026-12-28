@@ -356,7 +356,140 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
     private static final long REPORT_POLL_MS = 2000L;
 
     /**
-     * 1.33 (13.11.2026): поки гра працює, раз на {@link #REPORT_POLL_MS} мс шукає в теці гри файл
+     * 28.12.2026 (гаммер: «воно дуже довго не зявляється»): чекати до {@link #REPORT_POLL_MS}, але прокинутись одразу, щойно
+     * гра записала звіт (подія від Windows, а не часті перевірки). {@code news} null: лише чекати. Гра закрилась: одразу
+     * далі, щоб не тримати її теку.
+     */
+    private static void awaitReport(Process process, java.nio.file.WatchService news) throws InterruptedException {
+        long until = System.nanoTime() + REPORT_POLL_MS * 1000000L, left;
+        while ((left = until - System.nanoTime()) > 0 && process.isAlive()) {
+            long step = Math.min(left, 250000000L);
+            if (news == null) {
+                Thread.sleep(step / 1000000L + 1);
+                continue;
+            }
+            java.nio.file.WatchKey k = news.poll(step, java.util.concurrent.TimeUnit.NANOSECONDS);
+            if (k == null) continue;
+            boolean report = false;
+            for (java.nio.file.WatchEvent<?> e : k.pollEvents()) {
+                report |= com.gummer.launcher.support.DisconnectReport.FILE_NAME.equals(String.valueOf(e.context()));
+            }
+            if (!k.reset()) news = null;
+            if (report) {
+                Thread.sleep(80); // мод дописує файл
+                return;
+            }
+        }
+    }
+
+    private static java.nio.file.WatchService watchFolder(java.io.File dir) {
+        java.nio.file.WatchService s = null;
+        try {
+            s = dir.toPath().getFileSystem().newWatchService();
+            dir.toPath().register(s, java.nio.file.StandardWatchEventKinds.ENTRY_CREATE, java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY);
+            return s;
+        } catch (java.io.IOException | RuntimeException e) {
+            log.log(Level.INFO, "No folder events for " + dir + ", checking every " + REPORT_POLL_MS + " ms: " + e);
+            close(s);
+            return null;
+        }
+    }
+
+    private static void close(java.nio.file.WatchService s) {
+        try {
+            if (s != null) s.close();
+        } catch (java.io.IOException ignored) {
+            // вже закрито
+        }
+    }
+
+    // ------------------------------------------------------------------ запитання під час гри
+
+    /**
+     * 28.12.2026 (гаммер: «без альттабу це не побачити»): вікно, над яким показати запитання. Гравець у грі: оверлей, що
+     * відкривається сам; інакше вікно лаунчера, як раніше.
+     */
+    private Window over() {
+        com.gummer.launcher.ui.UiHooks.GameWindows g = com.gummer.launcher.ui.UiHooks.gameWindows;
+        Window w = g == null ? null : g.over();
+        return w != null ? w : owner;
+    }
+
+    /** Запитання разом з усім, що після нього: далі гравець повертається в гру (якщо оверлей відкрився лише заради цього). */
+    private static void inGame(final Runnable r) {
+        SwingUtilities.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    r.run();
+                } finally {
+                    com.gummer.launcher.ui.UiHooks.GameWindows g = com.gummer.launcher.ui.UiHooks.gameWindows;
+                    if (g != null) g.done();
+                }
+            }
+        });
+    }
+
+    private static boolean gameInFront() {
+        try {
+            return com.gummer.launcher.util.GameScreen.supported() && com.gummer.launcher.util.RunningGame.byPid(
+                    com.gummer.launcher.util.GameScreen.pidOf(com.gummer.launcher.util.GameScreen.foreground())) != null;
+        } catch (RuntimeException | LinkageError e) {
+            return false;
+        }
+    }
+
+    /** Діалог для {@code pane} над {@link #over()}; оверлей вимкнено, а гра попереду: сам діалог стає поверх неї. */
+    private javax.swing.JDialog dialog(JOptionPane pane, String title) {
+        Window over = over();
+        final javax.swing.JDialog d = pane.createDialog(over, title);
+        if (over == owner && gameInFront()) {
+            d.setAlwaysOnTop(true);
+            d.addWindowListener(new java.awt.event.WindowAdapter() {
+                @Override
+                public void windowOpened(java.awt.event.WindowEvent e) {
+                    try {
+                        com.gummer.launcher.util.GameScreen.force(new com.sun.jna.platform.win32.WinDef.HWND(com.sun.jna.Native.getComponentPointer(d)));
+                    } catch (RuntimeException | LinkageError x) {
+                        log.log(Level.FINE, "Could not bring the question to the front", x);
+                    }
+                }
+            });
+        }
+        return d;
+    }
+
+    private void tell(Object text, String title, int type) {
+        javax.swing.JDialog d = dialog(new JOptionPane(text, type), title);
+        d.setVisible(true);
+        d.dispose();
+    }
+
+    /** Номер натиснутої кнопки або -1, як {@code JOptionPane.showOptionDialog}. */
+    private int ask(Object text, String title, Object[] options, Object first) {
+        JOptionPane pane = new JOptionPane(text, JOptionPane.INFORMATION_MESSAGE, JOptionPane.DEFAULT_OPTION, null, options, first);
+        javax.swing.JDialog d = dialog(pane, title);
+        pane.selectInitialValue();
+        d.setVisible(true);
+        d.dispose();
+        return java.util.Arrays.asList(options).indexOf(pane.getValue());
+    }
+
+    /** Введений текст або null, якщо вікно закрили. */
+    private String askText(Object text, String title, String now) {
+        JOptionPane pane = new JOptionPane(text, JOptionPane.INFORMATION_MESSAGE, JOptionPane.OK_CANCEL_OPTION);
+        pane.setWantsInput(true);
+        pane.setInitialSelectionValue(now);
+        javax.swing.JDialog d = dialog(pane, title);
+        pane.selectInitialValue();
+        d.setVisible(true);
+        d.dispose();
+        Object v = pane.getInputValue();
+        return v == JOptionPane.UNINITIALIZED_VALUE || v == null ? null : v.toString();
+    }
+
+    /**
+     * 1.33 (13.11.2026): поки гра працює, чекає в теці гри на файл
      * {@link com.gummer.launcher.support.DisconnectReport#FILE_NAME} (його пише кнопка «Надіслати звіт у техпідтримку» з GummerVibe
      * чи міні-мода Fabric) і відкриває форму підтримки. Потік фоновий і сам завершується разом з грою.
      */
@@ -369,15 +502,18 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
 
             @Override
             public void run() {
-                while (process.isAlive()) {
-                    checkDisconnectReport();
-                    if (!portHintShown) portHintShown = checkPortOnly(gameLog, startedAt);
-                    if (!stuckShown) stuckShown = checkWorldStuck(process, gameLog, startedAt);
-                    try {
-                        Thread.sleep(REPORT_POLL_MS);
-                    } catch (InterruptedException e) {
-                        return;
+                java.nio.file.WatchService news = watchFolder(instance.getContentDir());
+                try {
+                    while (process.isAlive()) {
+                        checkDisconnectReport();
+                        if (!portHintShown) portHintShown = checkPortOnly(gameLog, startedAt);
+                        if (!stuckShown) stuckShown = checkWorldStuck(process, gameLog, startedAt);
+                        awaitReport(process, news);
                     }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    close(news);
                 }
             }
         }, "Disconnect report watcher");
@@ -416,13 +552,13 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         if (d == null) return false;
         log.info("The world is stuck loading because of a mod error: " + d.modName + ", telling the player");
         final String text = d.modName != null ? tr("worldStuck.live.text", d.modName) : tr("worldStuck.live.textNoMod");
-        SwingUtilities.invokeLater(new Runnable() {
+        inGame(new Runnable() {
             @Override
             public void run() {
                 if (!process.isAlive()) return;
                 Object[] options = {tr("worldStuck.live.close"), tr("worldStuck.live.wait")};
                 JOptionPane pane = new JOptionPane(text, JOptionPane.WARNING_MESSAGE, JOptionPane.DEFAULT_OPTION, null, options, options[0]);
-                final javax.swing.JDialog dialog = pane.createDialog(owner, tr("worldStuck.live.title"));
+                final javax.swing.JDialog dialog = dialog(pane, tr("worldStuck.live.title"));
                 dialog.setAlwaysOnTop(true); // гра на передньому плані
                 javax.swing.Timer gone = new javax.swing.Timer(1000, e -> {
                     if (!process.isAlive()) dialog.dispose();
@@ -488,10 +624,10 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         lanSeen |= com.gummer.launcher.support.DisconnectReport.lanConnect(text);
         if (host != null) {
             log.info("Disconnected from a LAN world right after its host " + host + " left, showing the hint");
-            SwingUtilities.invokeLater(new Runnable() {
+            inGame(new Runnable() {
                 @Override
                 public void run() {
-                    JOptionPane.showMessageDialog(owner, tr("disconnect.lanHostLeft.text", host), tr("disconnect.lanHostLeft.title"),
+                    tell(tr("disconnect.lanHostLeft.text", host), tr("disconnect.lanHostLeft.title"),
                             JOptionPane.INFORMATION_MESSAGE);
                 }
             });
@@ -507,7 +643,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
             if (kick != null || silent != null) {
                 nickCaseShown = true;
                 log.info("The server refuses the nickname because of its letter case: " + (kick != null ? kick : silent));
-                SwingUtilities.invokeLater(new Runnable() {
+                inGame(new Runnable() {
                     @Override
                     public void run() {
                         if (kick != null) showWrongCaseNick(kick, kick.wrongCaseNick());
@@ -526,7 +662,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                 if (offlineNick == null || com.gummer.launcher.account.GameNick.gameSafe(offlineNick)
                         || !chunk.substring(0, nl + 1).contains(com.gummer.launcher.account.GameNick.REJECTED)) return false;
                 log.info("The game rejected the nickname (invalid characters), offering to add an account with another one");
-                SwingUtilities.invokeLater(new Runnable() {
+                inGame(new Runnable() {
                     @Override
                     public void run() {
                         showBadNick("disconnect.badNick.textLocal");
@@ -535,7 +671,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                 return true;
             }
             log.info("The game tried to connect to an address with a comma " + comma + ", showing the address hint");
-            SwingUtilities.invokeLater(new Runnable() {
+            inGame(new Runnable() {
                 @Override
                 public void run() {
                     showCommaHint(comma);
@@ -544,7 +680,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
             return true;
         }
         log.info("The game tried to connect to a bare port " + port + ", showing the address hint");
-        SwingUtilities.invokeLater(new Runnable() {
+        inGame(new Runnable() {
             @Override
             public void run() {
                 showPortOnlyHint(port);
@@ -557,11 +693,10 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         final com.gummer.launcher.ui.UiHooks.InstanceAction friend = com.gummer.launcher.ui.UiHooks.friendPlay;
         if (friend != null && instance != null) {
             Object[] options = {tr("disconnect.portOnly.friend"), tr("disconnect.portOnly.ok")};
-            int choice = JOptionPane.showOptionDialog(owner, tr("disconnect.portOnly.text", port), tr("disconnect.portOnly.title"),
-                    JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, options, options[1]);
-            if (choice == 0) friend.run(owner, instance);
+            int choice = ask(tr("disconnect.portOnly.text", port), tr("disconnect.portOnly.title"), options, options[1]);
+            if (choice == 0) friend.run(over(), instance);
         } else {
-            JOptionPane.showMessageDialog(owner, tr("disconnect.portOnly.text", port), tr("disconnect.portOnly.title"),
+            tell(tr("disconnect.portOnly.text", port), tr("disconnect.portOnly.title"),
                     JOptionPane.INFORMATION_MESSAGE);
         }
     }
@@ -575,8 +710,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         final String fixed = com.gummer.launcher.support.DisconnectReport.commaFixed(a);
         if (fixed == null) return;
         Object[] options = {tr("disconnect.comma.copy", fixed), tr("disconnect.comma.ok")};
-        int choice = JOptionPane.showOptionDialog(owner, tr("disconnect.comma.text", a, fixed), tr("disconnect.comma.title"),
-                JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, options, options[0]);
+        int choice = ask(tr("disconnect.comma.text", a, fixed), tr("disconnect.comma.title"), options, options[0]);
         if (choice == 0) {
             try {
                 java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
@@ -612,16 +746,15 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         if (support != null) options.add(supportLabel);
         options.add(tr("disconnect.nickCase.ok"));
         Object[] opts = options.toArray();
-        int choice = JOptionPane.showOptionDialog(owner, text, tr("disconnect.nickCase.title"), JOptionPane.DEFAULT_OPTION,
-                JOptionPane.INFORMATION_MESSAGE, null, opts, opts[0]);
+        int choice = ask(text, tr("disconnect.nickCase.title"), opts, opts[0]);
         if (choice < 0 || choice >= opts.length) return;
         Object picked = opts[choice];
         if (local != null && picked == renameLabel) {
             renameLocal(local, right);
-            JOptionPane.showMessageDialog(owner, tr("disconnect.nickCase.renamed", right), tr("disconnect.nickCase.title"),
+            tell(tr("disconnect.nickCase.renamed", right), tr("disconnect.nickCase.title"),
                     JOptionPane.INFORMATION_MESSAGE);
         } else if (support != null && picked == supportLabel) {
-            support.open(null, report.topic(), report.text());
+            support.open(over(), report.topic(), report.text());
         }
     }
 
@@ -635,12 +768,11 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         String hint = com.gummer.launcher.account.GameNick.suggest(offlineNick);
         String name = hint != null ? hint : "";
         while (true) {
-            Object answer = JOptionPane.showInputDialog(owner, tr(text, offlineNick), title,
-                    JOptionPane.INFORMATION_MESSAGE, null, null, name);
+            String answer = askText(tr(text, offlineNick), title, name);
             if (answer == null) return;
-            name = answer.toString().trim();
+            name = answer.trim();
             if (com.gummer.launcher.account.GameNick.validNew(name)) break;
-            JOptionPane.showMessageDialog(owner, tr("loginOffline.badNick"), title, JOptionPane.ERROR_MESSAGE);
+            tell(tr("loginOffline.badNick"), title, JOptionPane.ERROR_MESSAGE);
         }
         com.skcraft.launcher.auth.AccountList accounts = launcher.getAccounts();
         com.skcraft.launcher.auth.SavedSession added = new com.skcraft.launcher.auth.OfflineSession(name).toSavedSession();
@@ -648,7 +780,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
         accounts.moveToTop(added);
         com.skcraft.launcher.persistence.Persistence.commitAndForget(accounts);
         log.info("Local account " + name + " added next to " + offlineNick);
-        JOptionPane.showMessageDialog(owner, tr("disconnect.badNick.added", name), title, JOptionPane.INFORMATION_MESSAGE);
+        tell(tr("disconnect.badNick.added", name), title, JOptionPane.INFORMATION_MESSAGE);
     }
 
     /** Локальний акаунт з новим ніком на тому ж місці списку; якщо акаунт з таким ніком уже є, лише піднімаємо його вгору. */
@@ -670,7 +802,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
     private boolean newPassword(String nick) {
         com.gummer.launcher.ui.UiHooks.NewPassword h = com.gummer.launcher.ui.UiHooks.newPassword;
         try {
-            return h != null && h.open(owner, nick);
+            return h != null && h.open(over(), nick);
         } catch (RuntimeException e) {
             log.log(java.util.logging.Level.WARNING, "New password window failed", e);
             return false;
@@ -689,7 +821,7 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                 com.gummer.launcher.support.DisconnectReport.take(instance.getContentDir());
         if (report == null) return;
         log.info("Disconnect report from the game: " + report);
-        SwingUtilities.invokeLater(new Runnable() {
+        inGame(new Runnable() {
             @Override
             public void run() {
                 com.gummer.launcher.ui.UiHooks.Support support = com.gummer.launcher.ui.UiHooks.support;
@@ -711,35 +843,32 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                     // 24.12.2026 (тікет #631): спершу «зачекай», звернення лише на кнопку
                     String text = tr("disconnect.stillIn.text"), title = tr("disconnect.stillIn.title");
                     if (support == null) {
-                        JOptionPane.showMessageDialog(owner, text, title, JOptionPane.INFORMATION_MESSAGE);
+                        tell(text, title, JOptionPane.INFORMATION_MESSAGE);
                     } else {
                         Object[] options = {tr("disconnect.authTimeout.support"), tr("disconnect.foreign.ok")};
-                        int choice = JOptionPane.showOptionDialog(owner, text, title,
-                                JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, options, options[1]);
-                        if (choice == 0) support.open(null, report.topic(), report.text());
+                        int choice = ask(text, title, options, options[1]);
+                        if (choice == 0) support.open(over(), report.topic(), report.text());
                     }
                 } else if (report.isPacketTooBig()) {
                     // 09.12.2026 (тікет #314): пакет понад 2 МБ, порада Packet Fixer обом; звернення до нас лише на кнопку
                     String text = tr("disconnect.packetBig.text", report.server.isEmpty() ? "?" : report.server);
                     if (support == null) {
-                        JOptionPane.showMessageDialog(owner, text, tr("disconnect.packetBig.title"), JOptionPane.INFORMATION_MESSAGE);
+                        tell(text, tr("disconnect.packetBig.title"), JOptionPane.INFORMATION_MESSAGE);
                     } else {
                         Object[] options = {tr("disconnect.authTimeout.support"), tr("disconnect.foreign.ok")};
-                        int choice = JOptionPane.showOptionDialog(owner, text, tr("disconnect.packetBig.title"),
-                                JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, options, options[1]);
-                        if (choice == 0) support.open(null, report.topic(), report.text());
+                        int choice = ask(text, tr("disconnect.packetBig.title"), options, options[1]);
+                        if (choice == 0) support.open(over(), report.topic(), report.text());
                     }
                 } else if (report.isCorruptStream()) {
                     // 09.12.2026 (тікет #127): пакети від сервера дійшли зіпсованими: пояснення і порада змінити шлях до
                     // сервера (WARP), звернення до нас лише на окрему кнопку
                     String text = tr("disconnect.corrupt.text", report.server.isEmpty() ? "?" : report.server);
                     if (support == null) {
-                        JOptionPane.showMessageDialog(owner, text, tr("disconnect.corrupt.title"), JOptionPane.INFORMATION_MESSAGE);
+                        tell(text, tr("disconnect.corrupt.title"), JOptionPane.INFORMATION_MESSAGE);
                     } else {
                         Object[] options = {tr("disconnect.authTimeout.support"), tr("disconnect.foreign.ok")};
-                        int choice = JOptionPane.showOptionDialog(owner, text, tr("disconnect.corrupt.title"),
-                                JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, options, options[1]);
-                        if (choice == 0) support.open(null, report.topic(), report.text());
+                        int choice = ask(text, tr("disconnect.corrupt.title"), options, options[1]);
+                        if (choice == 0) support.open(over(), report.topic(), report.text());
                     }
                 } else if (!report.isOurServer()) {
                     // 28.11.2026 (тікети #148, #151): відмова чужого ліцензійного сервера, підтримка GummerCraft тут не допоможе.
@@ -748,28 +877,26 @@ public class LaunchProcessHandler implements Function<Process, ProcessConsoleFra
                     String text = report.isInvalidSession() ? tr("disconnect.foreignSession.text", report.server)
                             : tr("disconnect.foreign.text", report.server);
                     if (support == null) {
-                        JOptionPane.showMessageDialog(owner, text, tr("disconnect.foreignSession.title"), JOptionPane.INFORMATION_MESSAGE);
+                        tell(text, tr("disconnect.foreignSession.title"), JOptionPane.INFORMATION_MESSAGE);
                     } else {
                         Object[] options = {tr("disconnect.foreign.support"), tr("disconnect.foreign.ok")};
-                        int choice = JOptionPane.showOptionDialog(owner, text, tr("disconnect.foreignSession.title"),
-                                JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, options, options[1]);
-                        if (choice == 0) support.open(null, report.topic(), report.text());
+                        int choice = ask(text, tr("disconnect.foreignSession.title"), options, options[1]);
+                        if (choice == 0) support.open(over(), report.topic(), report.text());
                     }
                 } else if (support != null && report.isAuthTimeout()) {
                     // 1.41.6 (тікети #146, #148, #149): спершу пояснення про /login, звернення лише якщо гравець хоче
                     Object[] options = {tr("disconnect.authTimeout.forgot"), tr("disconnect.authTimeout.support"),
                             tr("disconnect.authTimeout.ok")};
                     String about = report.isWrongPassword() ? "disconnect.wrongPassword." : "disconnect.authTimeout.";
-                    int choice = JOptionPane.showOptionDialog(owner, tr(about + "text"),
-                            tr(about + "title"), JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE,
-                            null, options, options[2]);
-                    if (choice == 0 && !newPassword(report.nick)) support.open(null, report.topic(), report.passwordText(null));
-                    else if (choice == 1) support.open(null, report.topic(), report.text());
+                    int choice = ask(tr(about + "text"),
+                            tr(about + "title"), options, options[2]);
+                    if (choice == 0 && !newPassword(report.nick)) support.open(over(), report.topic(), report.passwordText(null));
+                    else if (choice == 1) support.open(over(), report.topic(), report.text());
                 } else if (report.isPassword() && newPassword(report.nick)) {
                     // 30.11.2026: «Забув пароль?» у грі, а в лаунчері ввійдено в цей акаунт: новий пароль одразу, без звернення
                     log.info("Password request from the game: new password window");
                 } else if (support != null) {
-                    support.open(null, report.topic(), report.text());
+                    support.open(over(), report.topic(), report.text());
                 } else {
                     log.warning("Support is not available, disconnect report dropped");
                 }

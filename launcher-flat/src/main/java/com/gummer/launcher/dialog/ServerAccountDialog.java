@@ -70,8 +70,17 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     private final Runnable onChange;
     private final CardLayout cards = new CardLayout();
     private final JPanel root = new JPanel(cards);
-    /** Увійшов: дві сторінки, «cabinet» (особистий кабінет) і «skins» (два скіни). */
-    private final CardLayout inner = new CardLayout();
+    /**
+     * Увійшов: дві сторінки, «cabinet» (особистий кабінет) і «skins» (два скіни). Бажаний розмір лише за сторінкою, яку
+     * видно: інакше кабінет ріс би через вищі скіни.
+     */
+    private final CardLayout inner = new CardLayout() {
+        @Override
+        public Dimension preferredLayoutSize(Container p) {
+            for (Component c : p.getComponents()) if (c.isVisible()) return c.getPreferredSize();
+            return super.preferredLayoutSize(p);
+        }
+    };
     private final JPanel accountCard = new JPanel(inner);
     /** Панелі скінів поточного входу: перед закриттям питаємо про вибраний, але не завантажений скін. */
     private final List<SkinPanel> skinPanels = new ArrayList<SkinPanel>();
@@ -186,10 +195,8 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             // 29.11.2026: вікно вже збудоване наперед (prebuild) чи сховане після закриття: лише свіже у фоні
             AccountCache.refresh();
             com.gummer.launcher.account.Friends.refreshNow();
-            if (!open.isVisible()) {
-                LookUi.center(open, owner); // по центру головного вікна (воно могло переїхати)
-            }
         }
+        boolean hidden = !open.isVisible();
         open.sync();
         if (forSkin && ServerAccount.saved() == null) {
             open.loginStatus.setForeground(UIManager.getColor("Label.foreground"));
@@ -198,6 +205,10 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         // 1.33 (власник 13.11): «Змінити скін» одразу на скіни, «Аккаунт на ГаммерКрафті» на особистий кабінет
         open.showPage(forSkin ? "skins" : "cabinet");
         open.openSkins = forSkin;
+        if (hidden) {
+            open.fitSkins(); // розмір до показу, а не на очах
+            LookUi.center(open, owner); // по центру головного вікна (воно могло переїхати)
+        }
         open.setVisible(true);
         open.toFront();
     }
@@ -635,7 +646,8 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         // 22.12.2026 (гаммер: «"Аккаунт ГК" та все що ти щойно додав якось "не уживаються" між собою»): вкладки «Друзі»,
         // «Заявки в друзі», «Запрошення в гру» і «Повідомлення» повторювали розділи «Спільноти». Друзі тепер лише там,
         // а тут кнопки до них; вікно лише про сам акаунт.
-        JPanel shell = new JPanel(Mig.of("insets 16 20 14 20, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", "[][][grow,fill][]"));
+        // 28.12.2026: рядків три (заголовок, вміст, «Закрити»): росте лише вміст, інакше у високому вікні під картками діра
+        JPanel shell = new JPanel(Mig.of("insets 16 20 14 20, wrap 1, fillx, gap 0 10", "[0:0:,grow,fill]", "[][grow,fill][]"));
         shell.setOpaque(false);
         JLabel head = new JLabel(new AccountUi.Avatar(login.nick, 52, null, false));
         headLabel = head;
@@ -674,7 +686,9 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             shop.setVisible(true);
             acts.revalidate();
             // 23.12.2026 (гаммер: «обрубало низ»): кнопки з'являлись, коли розмір вікна вже пораховано
-            if (!onSkins && headLabel == head) fitContent();
+            if (headLabel != head) return;
+            if (onSkins) cabinetSize = null; // розмір без цих кнопок замалий: порахується при поверненні
+            else fitContent();
         });
         inside.add(buildCabinet(login, new JLabel()), "grow, pushy, gaptop 2");
         // 27.12.2026 (гаммер: «Під час зміни аккаунту потрібні "три крапочки", бо вікно аккаунта прям тупить дуже сильно»):
@@ -699,6 +713,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         accountCard.revalidate();
         accountCard.repaint();
         showPage(skinsFirst ? "skins" : "cabinet");
+        if (skinsFirst) cabinetSize = null; // то був розмір форми входу
         cards.show(root, "in");
         fitContent();
         changed();
@@ -1159,6 +1174,13 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         private byte[] chosenBytes;
         /** Обрано файл з ПК, а не скін з каталогу чи малювалки. */
         private boolean fromFile;
+        /**
+         * 28.12.2026 (чат лаунчера: «тонкі руки на скін не ставляться хоча я вибираю їх»): які руки в скіна, що зараз на
+         * сервері; null: ще не знаємо. Перемикач на вже завантаженому скіні міняв лише фігурку у вікні, а «Вдягнути»
+         * лишалась сірою. Ще й показував він завжди класичні руки, хоч які вони насправді.
+         */
+        private Boolean worn;
+        private boolean armsPicked;
 
         SkinPanel(Target target, Login login) {
             super(Mig.of("insets 12 14 14 14, wrap 1, fillx, gap 0 6", "[0:0:,grow,fill]", ""));
@@ -1217,8 +1239,8 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             save.setVisible(false);
             save.addActionListener(e -> saveToPc());
             upload.setEnabled(false);
-            classic.addActionListener(e -> redraw());
-            slim.addActionListener(e -> redraw());
+            classic.addActionListener(e -> armsPicked());
+            slim.addActionListener(e -> armsPicked());
             choose.addActionListener(e -> choosePng());
             upload.addActionListener(e -> doUpload());
             loadCurrent();
@@ -1227,6 +1249,51 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         private void loadCurrent() {
             state.setText(tr("serverAccount.skinLoading"));
             fromCache();
+            loadArms();
+        }
+
+        /** Які руки в скіна на сервері: це знає лише підпис скіна, у самій картинці цього немає. */
+        private void loadArms() {
+            background(() -> {
+                for (com.gummer.launcher.account.SkinCatalog.Past p : api.skinHistory(target, login)) if (p.now) return p.slim;
+                return null;
+            }, now -> {
+                worn = now;
+                if (now == null || chosen != null) return;
+                if (armsPicked) {
+                    armsReady();
+                    return;
+                }
+                arms(now);
+                redraw();
+            }, ex -> { // без мережі перемикач показує, що видно з картинки
+            });
+        }
+
+        private void arms(boolean thin) {
+            (thin ? slim : classic).setSelected(true);
+        }
+
+        private void armsPicked() {
+            armsPicked = true;
+            redraw();
+            armsReady();
+        }
+
+        /** Скін уже на сервері, а руки обрано інші: їх теж можна надіслати. */
+        private boolean armsChanged() {
+            return chosen == null && current != null && armsPicked && (worn == null || worn != slim.isSelected());
+        }
+
+        private void armsReady() {
+            if (chosen != null || current == null || !choose.isEnabled()) return; // обрано новий скін, або саме йде завантаження
+            boolean on = armsChanged();
+            upload.setEnabled(on);
+            state.setText(on ? tr("serverAccount.armsPicked") : wornText());
+        }
+
+        private String wornText() {
+            return current == null ? tr("serverAccount.skinNone") : tr(target == Target.STALDAYZ ? "serverAccount.skinCurrent.staldayz" : "serverAccount.skinCurrent.gummercraft");
         }
 
         /**
@@ -1251,7 +1318,8 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             current = cur;
             fallback = fb;
             if (chosen == null) {
-                state.setText(s.has && current != null ? tr(target == Target.STALDAYZ ? "serverAccount.skinCurrent.staldayz" : "serverAccount.skinCurrent.gummercraft") : tr("serverAccount.skinNone"));
+                if (current != null && worn == null && !armsPicked) arms(SkinRender.looksSlim(current));
+                state.setText(armsChanged() ? tr("serverAccount.armsPicked") : wornText());
                 redraw();
             }
         }
@@ -1363,18 +1431,22 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             send(() -> {
                 byte[] png = api.undoSkin(target, login);
                 return png == null ? new byte[0] : png;
-            }, null, chosenBytes != null);
+            }, () -> {
+                if (current != null) arms(SkinRender.looksSlim(current)); // доки сервер не скаже точно
+            }, chosenBytes != null);
         }
 
         boolean hasPending() {
-            return chosenBytes != null && upload.isEnabled();
+            return (chosenBytes != null || armsChanged()) && upload.isEnabled();
         }
 
         void discard() {
             chosen = null;
             chosenBytes = null;
             upload.setEnabled(false);
-            state.setText(current != null ? tr(target == Target.STALDAYZ ? "serverAccount.skinCurrent.staldayz" : "serverAccount.skinCurrent.gummercraft") : tr("serverAccount.skinNone"));
+            armsPicked = false;
+            if (current != null) arms(worn != null ? worn : SkinRender.looksSlim(current));
+            state.setText(wornText());
             redraw();
         }
 
@@ -1383,10 +1455,12 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         }
 
         private void doUpload(Runnable after) {
-            if (chosenBytes == null) return;
-            final byte[] data = chosenBytes;
-            final boolean isSlim = slim.isSelected(), keep = fromFile;
+            if (chosenBytes == null && !armsChanged()) return;
+            final byte[] picked = chosenBytes;
+            final int[] same = picked == null ? SkinModel.pixels(current) : null; // той самий скін, інші лише руки
+            final boolean isSlim = slim.isSelected(), keep = picked != null && fromFile;
             send(() -> {
+                byte[] data = picked != null ? picked : SkinPaint.png(same);
                 api.uploadSkin(target, login, data, isSlim);
                 // 27.12.2026 (гаммер: «завантажений гравцем скін має автоматично з'явитись у вкладці "Мої скіни"»)
                 int[] px = keep ? SkinCatalogWindow.pixels(data) : null;
@@ -1414,9 +1488,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
                 buttons(true);
                 int[] px = SkinCatalogWindow.pixels(data);
                 if (px != null) {
-                    current = SkinModel.image(px);
-                    slim.setSelected(SkinRender.looksSlim(current));
-                    classic.setSelected(!slim.isSelected());
+                    current = SkinModel.image(px); // руки лишаються ті, що надіслано: з картинки їх не видно
                     AccountCache.skinUploaded(target, data);
                 } else {
                     AccountCache.refresh(); // скін змінено, а картинка не дійшла: кеш прочитає її з нашого сервера
@@ -1424,9 +1496,12 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
                 if (after != null) after.run();
                 chosen = null;
                 chosenBytes = null;
+                armsPicked = false;
+                worn = slim.isSelected();
                 state.setText(tr("serverAccount.uploaded"));
                 redraw();
                 changed();
+                loadArms();
             }, ex -> {
                 buttons(true);
                 if (ex instanceof AccountException && ((AccountException) ex).isTokenInvalid()) {
@@ -1492,15 +1567,20 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             fillCapes();
         }
         if (!skins && capes != null) capes.forget();
-        if (skins && !onSkins && isShowing()) cabinetSize = getSize();
+        // 28.12.2026 (гаммер: «Якщо перше відкрити скіни, а потім аккаунт, аккаунт залишається розміром зі скіни, але
+        // обрізаним»): «Скіни» відкривають і в ще схованому вікні, розмір кабінету тоді не запам'ятовувався
+        if (skins && !onSkins) cabinetSize = getSize();
         inner.show(accountCard, page);
         boolean was = onSkins;
         onSkins = skins;
         if (skins) {
             refreshNickTip(skinsLogin);
             SwingUtilities.invokeLater(this::fitSkins);
-        } else if (was && cabinetSize != null && isShowing()) {
-            setSize(cabinetSize);
+        } else if (was) {
+            if (cabinetSize != null) setSize(cabinetSize);
+            else if (built != null) fitContent();
+            keepOnScreen();
+            validate(); // перший кадр уже за новою розкладкою
         }
     }
 
@@ -1515,6 +1595,12 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             h = Math.min(h, LookUi.workHeight(this) - 8);
             if (h != getHeight()) setSize(getWidth(), h);
         }
+        keepOnScreen();
+    }
+
+    /** Вікно виросло і низ вийшов за екран: знову по центру. */
+    private void keepOnScreen() {
+        if (getGraphicsConfiguration() == null) return;
         Rectangle s = getGraphicsConfiguration().getBounds();
         if (getY() + getHeight() > s.y + LookUi.workHeight(this)) LookUi.center(this, getOwner());
     }

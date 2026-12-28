@@ -77,8 +77,26 @@ public final class Cosmetics {
         }
     }
 
+    /** 28.12.2026: набір з назвою («Магія поза сервером»): певні прикраси разом дешевше, ніж окремо. */
+    public static final class Kit {
+        public final String id;
+        /** За все разом, грн. */
+        public final int price;
+        public final List<String> items;
+
+        Kit(JsonNode n) {
+            id = n.path("id").asText("");
+            price = Math.max(0, n.path("price").asInt(0));
+            List<String> l = new ArrayList<String>();
+            for (JsonNode x : n.path("items")) l.add(x.asText(""));
+            items = Collections.unmodifiableList(l);
+        }
+    }
+
     /** Мій гардероб. */
     public static final class Mine {
+        /** Набори з назвою; старий сервер: порожньо. */
+        public final List<Kit> kits;
         /** Магазин відкрито для всіх (інакше бачать лише тестери). */
         public final boolean open;
         /** З якого часу я меценат (с), 0: ні. */
@@ -118,11 +136,22 @@ public final class Cosmetics {
             patron = n.path("patron").asLong(0);
             List<Item> l = new ArrayList<Item>();
             for (JsonNode x : n.path("items")) l.add(new Item(x));
+            l.sort((a, b) -> Boolean.compare(fresh(b.id), fresh(a.id))); // решта в порядку сервера
             items = Collections.unmodifiableList(l);
+            List<Kit> k = new ArrayList<Kit>();
+            for (JsonNode x : n.path("sets")) k.add(new Kit(x));
+            kits = Collections.unmodifiableList(k);
             Map<String, String> m = new LinkedHashMap<String, String>();
             for (String s : SLOTS) if (n.path("on").hasNonNull(s)) m.put(s, n.path("on").path(s).asText(""));
             on = Collections.unmodifiableMap(m);
         }
+    }
+
+    /** 28.12.2026 (гаммер: «нові додані прикраси став у списку прикрас першими»): додане останнім. Нові прикраси: замінити перелік. */
+    private static final java.util.Set<String> FRESH = new java.util.HashSet<String>(java.util.Arrays.asList("fr_magic", "ht_sage", "wd_castle", "cp_owl"));
+
+    public static boolean fresh(String id) {
+        return FRESH.contains(id);
     }
 
     /** 22.12.2026: що видано гравцю (відповідь творцю). */

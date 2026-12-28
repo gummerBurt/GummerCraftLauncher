@@ -64,9 +64,9 @@ final class CapeShelf extends JPanel {
         mine = m;
         row.removeAll();
         if (m != null) {
-            for (int turn = 0; turn < 3; turn++) { // вдягнений, решта своїх, недоступні
+            for (int turn = 0; turn < 4; turn++) { // новий, вдягнений, решта своїх, недоступні
                 for (Cosmetics.Item i : m.items) {
-                    if (Wardrobe.in(Cosmetics.CAPE, i) && (i.own ? i.id.equals(on()) ? 0 : 1 : 2) == turn) row.add(new Tile(i));
+                    if (Wardrobe.in(Cosmetics.CAPE, i) && (Cosmetics.fresh(i.id) ? 0 : i.own ? i.id.equals(on()) ? 1 : 2 : 3) == turn) row.add(new Tile(i));
                 }
             }
             if (row.getComponentCount() > 0) row.add(new Tile(null), 0);

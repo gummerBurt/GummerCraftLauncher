@@ -302,6 +302,12 @@ public final class FriendPlayDialog {
             p.add(tipRow(FunIcon.Kind.SHIELD, SharedLocale.tr("friend.kid.s.netSecret")));
         }
 
+        if (com.gummer.launcher.lan.FriendNet.asksCheats(instance)) { // 28.12.2026: у грі їх уже не ввімкнути
+            final JCheckBox cheats = new JCheckBox((String) null, com.gummer.launcher.lan.FriendNet.cheats(instance));
+            cheats.addItemListener(e -> com.gummer.launcher.lan.FriendNet.cheats(instance, cheats.isSelected()));
+            p.add(toggleRow(FunIcon.Kind.WRENCH, SharedLocale.tr("friend.cheats"), SharedLocale.tr("friend.cheatsSub"), SharedLocale.tr("friend.cheatsTip"), cheats), "gaptop 4");
+        }
+
         final JPanel[] self = new JPanel[1];
         JPanel row = new JPanel(Mig.of("insets 0, gap 8", "[][]push[]", ""));
         row.setOpaque(false);

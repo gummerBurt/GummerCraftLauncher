@@ -840,8 +840,7 @@ public class LauncherFrameFlat2 extends JFrame {
         SupportUnread.watch(this, supportService, this::getSelectedInstance, n -> {
             supportButton.setToolTipText(SharedLocale.tr(n > 0 ? "support.newReplyTooltip" : "tooltip.support"));
             ((Btn) supportButton).setBadge(n);
-        }, () -> showNotification(LauncherFrameFlat2.rootFrame, LauncherFrameFlat2.class, Notification.Type.INFO,
-                SharedLocale.tr("support.newReply")));
+        }, () -> SupportUnread.notice(LauncherFrameFlat2.rootFrame));
     }
 
     /** Пак у вибраному рядку (для групи: вибрана версія), або null. */
@@ -2061,7 +2060,7 @@ public class LauncherFrameFlat2 extends JFrame {
             if (isShowing() && accountChip != null) ServerAccountDialog.offerMicrosoft(this, launcher, supportService, this::getSelectedInstance, () -> accountChip.refresh(), s);
         };
         com.gummer.launcher.ui.UiHooks.buildQuiz = (owner, instance) -> NewBuildQuiz.ask(owner, launcher, instance); // 28.11.2026
-        com.gummer.launcher.ui.UiHooks.newPassword = (owner, nick) -> NewPasswordDialog.openFromGame(this, launcher, nick); // 30.11.2026
+        com.gummer.launcher.ui.UiHooks.newPassword = (owner, nick) -> NewPasswordDialog.openFromGame(owner != null ? owner : this, launcher, nick); // 30.11.2026
         com.gummer.launcher.ui.UiHooks.friendPlay = (owner, instance) -> FriendPlayDialog.open(owner, launcher, instance,
                 () -> openManage(instance, InstanceManageDialog.IMPEX), null);
         com.gummer.launcher.ui.UiHooks.openWorlds = (owner, instance) -> openManage(instance, InstanceManageDialog.WORLDS);
@@ -2509,7 +2508,7 @@ public class LauncherFrameFlat2 extends JFrame {
 
     private void confirmDelete(Instance instance) {
         if (!SwingHelper.confirmDialog(this,
-                trFor(instance, "instance.confirmDelete", instance.getTitle()), SharedLocale.tr("confirmTitle"))) {
+                trFor(instance, "instance.confirmDelete", instance.getTitle()) + com.gummer.launcher.manage.DeletedWorlds.line(instance), SharedLocale.tr("confirmTitle"))) {
             return;
         }
 
@@ -2520,6 +2519,11 @@ public class LauncherFrameFlat2 extends JFrame {
             @Override
             public void run() {
                 loadInstances();
+                try {
+                    future.get();
+                } catch (Exception e) {
+                    return; // 28.12.2026: не видалено, вікно з причиною вже показано
+                }
                 showNotification(
                     LauncherFrameFlat2.rootFrame,
                     LauncherFrameFlat2.class,

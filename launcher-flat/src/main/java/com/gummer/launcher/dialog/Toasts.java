@@ -137,7 +137,7 @@ public final class Toasts {
 
     /** Відкрито місце, куди ведуть сповіщення {@code act} (лайки до публікації ведуть туди ж, куди коментарі). */
     static void visited(String act) {
-        seen(x -> act.equalsIgnoreCase(x.act) || ("likes:" + act).equalsIgnoreCase(x.act));
+        seen(x -> act.equalsIgnoreCase(x.act) || ("likes:" + act).equalsIgnoreCase(x.act) || ("said:" + act).equalsIgnoreCase(x.act));
     }
 
     private static final String NOTE = "gc.note";
@@ -191,7 +191,7 @@ public final class Toasts {
         // те саме місце ще раз (три повідомлення від одного друга): один рядок з останнім текстом
         if (act != null && NoteAct.single(act)) {
             // 23.12.2026: в одного лоббі різні новини (хоче зайти, питає): запитання не має стирати прохання, збігатись має і заголовок
-            boolean sameTitle = act.startsWith("lobby:");
+            boolean sameTitle = act.startsWith("lobby:") || act.startsWith("said:lobby:");
             for (int i = history.size() - 1; i >= 0; i--) if (act.equals(history.get(i).act) && (!sameTitle || title.equals(history.get(i).title))) history.remove(i);
         }
         Note n = new Note(icon, title, text, System.currentTimeMillis(), click, act);
@@ -436,12 +436,20 @@ public final class Toasts {
         w.setType(Window.Type.POPUP); // без кнопки на панелі задач
         w.setAlwaysOnTop(true);
         w.setFocusableWindowState(false);
+        final boolean[] onCross = {false};
         JPanel card = new JPanel(Mig.of("insets 12 14 12 14, gap 12 4, wrap 2", "[][" + TEXT_W + "!]", "")) {
             @Override
             protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 com.gummer.launcher.look.Edge.pill(g2, 0, 0, getWidth(), getHeight(), 18, p.surface, p.accent, 1.6); // 23.12.2026: 1 піксель на кутах блід, і рамка здавалась обірваною
+                // 28.12.2026: клік по картці тепер веде до місця, тож прибрати її без переходу можна хрестиком
+                Rectangle x = cross(this);
+                g2.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.setColor(onCross[0] ? p.text : p.text3);
+                int cx = x.x + x.width / 2, cy = x.y + x.height / 2;
+                g2.drawLine(cx - 4, cy - 4, cx + 4, cy + 4);
+                g2.drawLine(cx - 4, cy + 4, cx + 4, cy - 4);
                 g2.dispose();
             }
         };
@@ -470,17 +478,58 @@ public final class Toasts {
         }
         w.getRootPane().putClientProperty(AREAS, new JTextArea[]{headArea, bodyArea});
         w.getRootPane().putClientProperty(ROW, row);
+        final String act = nextAct;
+        final boolean own = mine;
         MouseAdapter click = new MouseAdapter() {
+            /** Де натиснули: 0 ніде, 1 на картці, 2 на хрестику. */
+            private int down;
+
+            private int at(MouseEvent e) {
+                Point q = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), card);
+                return cross(card).contains(q) ? 2 : card.contains(q) ? 1 : 0;
+            }
+
+            private void hover(boolean on) {
+                if (onCross[0] == on) return;
+                onCross[0] = on;
+                card.repaint(cross(card));
+            }
+
             @Override
-            public void mouseClicked(MouseEvent e) {
-                if (buttons != null) return; // з кнопками клік по картці нічого не робить
-                settled(w);
-                if (onClick != null) onClick.run();
+            public void mouseMoved(MouseEvent e) {
+                hover(at(e) == 2);
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                hover(false);
+            }
+
+            @Override
+            public void mousePressed(MouseEvent e) {
+                down = SwingUtilities.isLeftMouseButton(e) ? at(e) : 0;
+            }
+
+            // 28.12.2026: відпускання, а не mouseClicked: той губиться, якщо миша між натисканням і відпусканням зрушила
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                int was = down;
+                down = 0;
+                if (was == 0 || !SwingUtilities.isLeftMouseButton(e) || at(e) != was) return;
+                if (was == 2) settled(w);
+                else if (onClick != null) {
+                    close(w);
+                    if (own) onClick.run();
+                    // показати ніде (йде гра, а оверлею немає): на дзвіночку лишається новим
+                    else if (!CommunityDock.follow(act, onClick)) return;
+                    seen(w);
+                } else if (buttons == null) settled(w); // вести нікуди; картка з питанням чекає на кнопку
             }
         };
-        Cursor cur = Cursor.getPredefinedCursor(buttons == null ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR);
+        Cursor cur = Cursor.getPredefinedCursor(onClick != null ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR);
         for (JComponent c : new JComponent[]{card, headArea, bodyArea}) {
             c.addMouseListener(click); // текст ловить мишу сам, тож слухач і на ньому
+            c.addMouseMotionListener(click);
             c.setCursor(cur);
         }
         w.setContentPane(Emoji.host(card)); // 21.12.2026: кольорові емодзі в тексті сповіщення
@@ -559,6 +608,11 @@ public final class Toasts {
                 y -= GAP;
             }
         }
+    }
+
+    /** Хрестик у правому верхньому куті картки: заголовок туди не дістає (його запас справа 16). */
+    static Rectangle cross(JComponent card) {
+        return new Rectangle(card.getWidth() - 30, 5, 25, 25);
     }
 
     static final int TEXT_W = WIDTH - 90;

@@ -24,7 +24,7 @@ import java.util.List;
  * <p>Тепер це шар усередині вікна (POPUP_LAYER), рухається разом з ним, ширина не більша за вікно, текст
  * переноситься. Місце: якщо вікно вказало верхню панель ({@link #BELOW}), під нею праворуч; інакше по центру
  * області праворуч від бічної панелі ({@link #LEFT}), згори. Зникає за 6 с (довгі за 9), під мишкою чекає,
- * клік закриває. Кілька підряд стають стовпчиком.</p>
+ * клік закриває, а зі своєю дією (28.12.2026) робить її, тоді лише закриває хрестик. Кілька підряд стають стовпчиком.</p>
  */
 public final class Toast extends JComponent {
 
@@ -47,6 +47,7 @@ public final class Toast extends JComponent {
     private int slide = 8;
     private boolean hover;
     private boolean closing;
+    private Runnable onClick;
     private Timer life;
     private final ComponentAdapter relayout = new ComponentAdapter() {
         @Override
@@ -57,19 +58,29 @@ public final class Toast extends JComponent {
 
     /** @return false, якщо вікна не видно (тоді показує старе сповіщення) */
     public static boolean show(Frame frame, Notification.Type type, String message, String title) {
+        return show(frame, type, message, title, null);
+    }
+
+    /** {@code onClick}: що робить клік по самому сповіщенню (null: лише прибирає його). */
+    public static boolean show(Frame frame, Notification.Type type, String message, String title, Runnable onClick) {
         if (!(frame instanceof RootPaneContainer) || !frame.isShowing()) return false;
         if (!SwingUtilities.isEventDispatchThread()) {
-            SwingUtilities.invokeLater(() -> show(frame, type, message, title));
+            SwingUtilities.invokeLater(() -> show(frame, type, message, title, onClick));
             return true;
         }
-        showIn(((RootPaneContainer) frame).getRootPane(), type, message, title);
+        showIn(((RootPaneContainer) frame).getRootPane(), type, message, title, onClick);
         return true;
     }
 
     /** Те саме в будь-якому вікні (діалозі). Лише з потоку Swing. */
     public static void showIn(JRootPane root, Notification.Type type, String message, String title) {
+        showIn(root, type, message, title, null);
+    }
+
+    private static void showIn(JRootPane root, Notification.Type type, String message, String title, Runnable onClick) {
         Toast t = new Toast(root, type == null ? Notification.Type.INFO : type, message,
                 title == null || "none".equals(title) ? null : title);
+        t.onClick = onClick;
         root.getLayeredPane().add(t, JLayeredPane.POPUP_LAYER);
         layoutAll(root);
         t.start();
@@ -116,9 +127,13 @@ public final class Toast extends JComponent {
                 hover = false;
             }
 
+            // відпускання, а не mouseClicked: той губиться, якщо миша між натисканням і відпусканням зрушила
             @Override
-            public void mouseClicked(MouseEvent e) {
+            public void mouseReleased(MouseEvent e) {
+                Point q = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), Toast.this);
+                if (closing || !contains(q)) return;
                 close();
+                if (onClick != null && SwingUtilities.isLeftMouseButton(e) && q.x < getWidth() - 40) onClick.run();
             }
         };
         addMouseListener(m);
