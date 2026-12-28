@@ -180,6 +180,15 @@ public final class FriendNet {
      */
     static List<String> flags(File baseDir, Instance instance, boolean internet) {
         ARMED.put(instance.getName(), false);
+        if (internet) {
+            try {
+                FriendPlay.replaceDirect(instance, null); // 28.12.2026 (тікет #724)
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (RuntimeException e) {
+                log.log(Level.WARNING, "e4all was not replaced", e);
+            }
+        }
         List<String> f = tunnel(baseDir, instance, internet);
         if (f.isEmpty() && netModFree(instance)) NEAR_ONLY.add(instance.getName());
         else NEAR_ONLY.remove(instance.getName());

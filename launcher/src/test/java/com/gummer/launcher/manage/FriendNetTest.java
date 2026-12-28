@@ -129,6 +129,28 @@ public class FriendNetTest {
         assertFalse(FriendPlay.readyForInternet(i));
     }
 
+    /** 28.12.2026 (тікет #724): e4all 3 адреси не дає (і видає себе за e4mc), тож адресу дає лаунчер. 2.6 працює як раніше. */
+    @Test
+    public void directE4allDoesNotCount() throws Exception {
+        for (String v : new String[]{"2.6.1-gc1", "3.0.0-beta+modern", "3.1.0"}) {
+            Instance i = build("fabric", "1.21.1"); // своєї збірки e4all для Fabric 1.21.1 немає: файл залишається
+            File jar = new File(i.getDir(), "minecraft/mods/e4all-fabric-" + v + ".jar");
+            jar.getParentFile().mkdirs();
+            try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(jar))) {
+                z.putNextEntry(new java.util.zip.ZipEntry("fabric.mod.json"));
+                z.write(("{\"schemaVersion\":1,\"id\":\"e4all\",\"version\":\"" + v + "\",\"name\":\"e4all\",\"provides\":[\"e4mc_minecraft\",\"e4mc\"]}").getBytes(StandardCharsets.UTF_8));
+            }
+            boolean direct = v.startsWith("3");
+            assertEquals(v, direct, FriendPlay.noAddress(jar));
+            assertEquals(v, direct, FriendPlay.netModIn(i) == null);
+            i.setJavaRuntime("21");
+            FriendPlay.Result r = FriendPlay.setup(i, true, false);
+            assertEquals(v, direct, r.own());
+            assertTrue(v, r.internet());
+            assertTrue(v, jar.isFile());
+        }
+    }
+
     /** Мод для гри через інтернет, який гравець уже має, відкриває світ сам: другої адреси лаунчер не робить. */
     @Test
     public void ownModStays() throws Exception {

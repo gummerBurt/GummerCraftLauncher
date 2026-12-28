@@ -81,8 +81,9 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.48.4
+## What's new in 1.48.4 and 1.48.5
 
+- **"Play with a friend" sees your world again on Minecraft 26.4 and 26.4.1.** If voice chat was turned on in "Play with a friend", your friend could not join and the lobby kept showing "Waiting for the world". The cause was a new version of the e4all mod that works differently. The launcher will replace it in your build the next time you open your world to friends.
 - **"Play with a friend" now works out the connection for you - LAN or internet.** You used to choose whether your friend was nearby (on the same LAN) or far away, and after a wrong choice your friend could not join the "server". Now the world opens for both cases at once: a friend on your network joins directly, and a friend outside it joins over the internet.
 - **Less waiting when you join a friend.** As soon as your friend lets you into their world or starts the build they invited you to, your game starts loading too. It joins your friend's world the moment it is available, so your friend no longer waits while your mods load. If the world never opens, the game closes after 15 minutes so it does not keep your computer busy.
 - **Your friend's build is not downloaded twice.** If you already have the same modpack or the same mods installed, the launcher starts your build and does not download another copy. And if your friend's build is a little different, only the mods you do not have yet are downloaded.

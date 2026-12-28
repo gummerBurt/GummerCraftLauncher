@@ -174,8 +174,9 @@ public final class FriendPlay {
         dir.mkdirs();
         dropKnownBad(instance, game, loaders, r);
         dropHider(instance, r);
+        replaceDirect(instance, r);
         Set<String> have = installedIds(instance);
-        String already = firstPresent(have, NET_IDS);
+        String already = firstPresent(ids(instance, false), NET_IDS);
         if (already != null) {
             r.mod = already;
             r.slug = slugOfId(already);
@@ -192,6 +193,15 @@ public final class FriendPlay {
                 r.alreadyHad = true;
             }
             String quicOwner = quic != null && !"fabric".equalsIgnoreCase(loaders[0]) && !"quilt".equalsIgnoreCase(loaders[0]) ? quic[0] : null;
+            // 25.12.2026: своя збірка e4all, для версій, де немає e4mc (Forge 1.21+ і Minecraft 26.4+). З 28.12.2026 (тікет #724)
+            // перша: e4all повернувся на Modrinth версією 3.0.0, яка адреси не дає ({@link #noAddress})
+            OwnMods.Own own = r.mod == null && quicOwner == null && !disabledHere(dir, "e4all") ? OwnMods.find("e4all", game, loaders) : null;
+            if (own != null && OwnMods.install(own, dir)) {
+                r.mod = r.slug = own.slug;
+                r.installedFiles.add(own.file);
+            }
+            // мод не скачався чи його тут вимкнули: грати через інтернет однаково можна, без мода не буде лише голосу
+            if (r.mod == null && FriendNet.fits(game)) return setupOwn(instance, offlineFriend, voice, game, loaders, dir, r);
             for (String slug : r.mod != null ? new String[0] : netMods(game, loaders)) {
                 if (quicOwner != null && (slug.startsWith("e4all") || slug.startsWith("e4mc"))) {
                     r.notes.add(titleOf(slug) + ": " + SharedLocale.tr("friend.quicClash", quicOwner));
@@ -211,14 +221,6 @@ public final class FriendPlay {
                 }
                 if (E4MC_RETRO.equals(slug)) r.retry = ModSources.find(slug, ModrinthBrowse.Kind.MOD, game, loaders) != null;
             }
-            // 25.12.2026: e4all з Modrinth прибрано, а e4mc немає для Forge 1.21+ і Minecraft 26.4+: своя збірка e4all
-            OwnMods.Own own = r.mod == null && quicOwner == null && !disabledHere(dir, "e4all") ? OwnMods.find("e4all", game, loaders) : null;
-            if (own != null && OwnMods.install(own, dir)) {
-                r.mod = r.slug = own.slug;
-                r.installedFiles.add(own.file);
-            }
-            // 27.12.2026: мод не скачався чи його тут вимкнули: грати через інтернет однаково можна, без мода не буде лише голосу
-            if (r.mod == null && FriendNet.fits(game)) return setupOwn(instance, offlineFriend, voice, game, loaders, dir, r);
             // 27.12.2026: через інтернет ця версія гри не вміє, але друг з цієї самої мережі зайде
             if (r.mod == null) {
                 r.mode = Mode.LAN;
@@ -325,8 +327,43 @@ public final class FriendPlay {
 
     /** Id мода збірки, який відкриває світ в інтернет (сам чи в складі Luna), або null. */
     public static String netModIn(Instance instance) {
-        String id = firstPresent(installedIds(instance), NET_IDS);
+        String id = firstPresent(ids(instance, false), NET_IDS);
         return id != null ? id : FriendNet.carriesE4mc(instance) != null ? "e4mc" : null;
+    }
+
+    /**
+     * 28.12.2026 (тікет #724): e4all з версії 3.0.0 з'єднує гравців лише напряму, і мод потрібен обом. Адреси, за якою
+     * лаунчер впізнає відкритий світ і заводить у нього друга, він більше не дає, тож лобі чекало світ вічно.
+     */
+    static boolean noAddress(File jar) {
+        ModInfo i = ModInfo.of(jar);
+        return i.id != null && i.id.toLowerCase(Locale.ROOT).startsWith("e4all") && i.version != null
+                && KnownBadVersions.compare(i.version, "3.0.0") >= 0;
+    }
+
+    /**
+     * Замінити такий e4all своєю збіркою, яка дає адресу і голос. Своєї немає чи не завантажилась: файл залишається, а
+     * адресу дає тунель лаунчера ({@link #netModIn} цього мода не рахує). Мережа, не з потоку інтерфейсу.
+     */
+    public static void replaceDirect(Instance instance, Result r) throws InterruptedException {
+        List<InstanceMods.Mod> direct = new ArrayList<InstanceMods.Mod>();
+        for (InstanceMods.Mod m : InstanceMods.list(instance)) {
+            if (!m.locked && !m.file.getName().endsWith(InstanceMods.DISABLED) && noAddress(m.file)) direct.add(m);
+        }
+        if (direct.isEmpty()) return;
+        OwnMods.Own own = OwnMods.find("e4all", ModrinthBrowse.gameVersionOf(instance), ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, instance));
+        File dir = InstanceMods.modsDir(instance);
+        if (own == null || !OwnMods.install(own, dir)) return;
+        for (InstanceMods.Mod m : direct) {
+            ModInfo info = ModInfo.of(m.file);
+            if (!m.file.delete()) { // два e4all поруч: гра не запуститься
+                new File(dir, own.file).delete();
+                log.info("Friend play: could not replace " + m.file.getName());
+                return;
+            }
+            log.info("Friend play: replaced " + m.file.getName() + " with " + own.file + ", version " + info.version + " gives no address");
+            if (r != null) r.notes.add(SharedLocale.tr("friend.badVersionReplaced", info.name != null ? info.name : info.id, info.version));
+        }
     }
 
     /** Поставити мод із залежностями; не вийшло повністю: прибрати поставлене і null (22.12.2026 ще й мод для схематик). */
@@ -756,7 +793,7 @@ public final class FriendPlay {
         for (File f : off) {
             // не через «обрізати від першої цифри»: у «e4all» цифра в самій назві
             String name = f.getName().toLowerCase(Locale.ROOT);
-            if ((name.startsWith(id + "_") || name.startsWith(id + "-") || name.startsWith(id + ".")) && !wrongVersion(f, dir)) return true;
+            if ((name.startsWith(id + "_") || name.startsWith(id + "-") || name.startsWith(id + ".")) && !wrongVersion(f, dir) && !noAddress(f)) return true;
         }
         return false;
     }
@@ -819,9 +856,14 @@ public final class FriendPlay {
 
     /** Id увімкнених модів збірки разом з вкладеними. */
     public static Set<String> installedIds(Instance instance) {
+        return ids(instance, true);
+    }
+
+    /** {@code direct}: рахувати і мод, який адреси не дає ({@link #noAddress}). */
+    private static Set<String> ids(Instance instance, boolean direct) {
         Set<String> have = new HashSet<String>();
         for (InstanceMods.Mod m : InstanceMods.list(instance)) {
-            if (m.file.getName().endsWith(InstanceMods.DISABLED)) continue;
+            if (m.file.getName().endsWith(InstanceMods.DISABLED) || !direct && noAddress(m.file)) continue;
             have.addAll(ModInfo.of(m.file).provides);
             have.add(m.file.getName().toLowerCase(Locale.ROOT).replaceAll("[-_ ]?\\d.*$", ""));
         }

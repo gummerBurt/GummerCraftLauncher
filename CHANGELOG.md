@@ -4,6 +4,10 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.48.5
+
+- **«Гра з другом» знову бачить твій світ на Minecraft 26.4 та 26.4.1.** Якщо у «Грі з другом» був увімкнений голосовий чат, друг не міг зайти, і в лоббі залишався напис «Чекаємо на світ». Причиною була нова версія мода e4all, яка працює інакше. Лаунчер замінить її у твоїй збірці, щойно ти знову відкриєш світ для друзів.
+
 ## 1.48.4
 
 - **«Гра з другом» тепер сама визначає тип підключення - по LAN, чи по інтернету.** Раніше потрібно було обрати, чи друг знаходиться поруч (в одній мережі LAN), чи далеко, і після невірного вибору друг не міг зайти на «сервер». Тепер світ відкривається одразу для обох випадків: друг з твоєї мережі зайде напряму, а друг поза нею - через інтернет.
@@ -1016,6 +1020,10 @@
 ---
 
 ## English changelog
+
+**1.48.5:**
+
+- **"Play with a friend" sees your world again on Minecraft 26.4 and 26.4.1.** If voice chat was turned on in "Play with a friend", your friend could not join and the lobby kept showing "Waiting for the world". The cause was a new version of the e4all mod that works differently. The launcher will replace it in your build the next time you open your world to friends.
 
 **1.48.4:**
 
