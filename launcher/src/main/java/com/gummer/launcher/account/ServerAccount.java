@@ -110,6 +110,8 @@ public final class ServerAccount {
 
         /** Текст для гравця з мовного файлу ({@code serverAccount.error.<код>}). */
         public String text() {
+            // 29.12.2026: вхід завжди каже, скільки чекати; без часу це межа іншого запиту, і пароль тут ні до чого
+            if ("rate_limited".equals(code) && retryAfter > 0) return SharedLocale.tr("serverAccount.error.rate_limited_for", Math.max(1, (retryAfter + 59) / 60));
             String key = "serverAccount.error." + code;
             String s = SharedLocale.tr(key);
             if (s == null || s.startsWith("${")) s = SharedLocale.tr("serverAccount.error.unknown", code);
@@ -415,6 +417,24 @@ public final class ServerAccount {
         Login l = loginFrom(post(Target.STALDAYZ, "ms_link", form("proof", proof, "password", password), TIMEOUT_MS));
         remember(l);
         return l;
+    }
+
+    /**
+     * 29.12.2026: прив'язати ліцензію до акаунта, в який щойно увійшли паролем. Теперішній вхід не міняється: поки сервер
+     * питає Mojang, гравець міг перейти на інший акаунт.
+     *
+     * @param challenge код, який лаунчер уже підтвердив у Mojang
+     * @return чи ліцензія тепер прив'язана (або вже була)
+     */
+    boolean linkLicence(String challenge, String licenceNick, String password) throws IOException {
+        try {
+            loginFrom(post(Target.STALDAYZ, "ms_login", form("challenge", challenge, "name", licenceNick), TIMEOUT_MS));
+            return true; // уже одне ціле
+        } catch (AccountException e) {
+            if (!"ms_link_needed".equals(e.code) || e.proof == null) return false;
+            loginFrom(post(Target.STALDAYZ, "ms_link", form("proof", e.proof, "password", password), TIMEOUT_MS));
+            return true;
+        }
     }
 
     /** Новий акаунт ГК з ніком ліцензії (такого ніка ще немає). */

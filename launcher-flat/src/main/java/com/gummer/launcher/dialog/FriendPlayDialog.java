@@ -42,7 +42,23 @@ public final class FriendPlayDialog {
      * @param switchTo вибрати іншу збірку в головному вікні (після копії на Fabric), або null
      */
     public static void open(Window owner, Launcher launcher, Instance instance, Runnable share, Consumer<String> switchTo) {
-        final JDialog d = new com.gummer.launcher.look.SizedDialog(owner, SharedLocale.tr("friend.title"), Dialog.ModalityType.DOCUMENT_MODAL);
+        open(owner, launcher, instance, share, switchTo, false);
+    }
+
+    /**
+     * 29.12.2026: кроки для вже налаштованої збірки читають, поки пишуть другу в чат, тому лаунчер поруч працює. Доки мод
+     * встановлюється, або після вікна гра запуститься далі ({@code launchFollows}), вікно блокує, як і раніше.
+     *
+     * @param setup одразу питання, навіть якщо збірку вже налаштовано
+     */
+    private static void open(final Window owner, final Launcher launcher, final Instance instance, final Runnable share,
+                             final Consumer<String> switchTo, boolean setup) {
+        final FriendPlay.Result had = FriendPlay.availability(instance) == FriendPlay.Availability.LOCKED || !FriendPlay.playable(instance)
+                ? null : FriendPlay.existing(instance);
+        final boolean beside = had != null && !setup && owner instanceof JFrame && !com.gummer.launcher.lan.LanAgent.launchFollows;
+        final JDialog d = new com.gummer.launcher.look.SizedDialog(owner, SharedLocale.tr("friend.title"),
+                beside ? Dialog.ModalityType.MODELESS : Dialog.ModalityType.DOCUMENT_MODAL);
+        if (beside) DockUi.single(d, SharedLocale.tr("friend.title"));
         final LookTheme.Palette pal = LookTheme.palette();
         final CardLayout cards = new CardLayout();
         final JPanel root = new JPanel(cards);
@@ -55,9 +71,13 @@ public final class FriendPlayDialog {
         } else {
             // 26.11.2026 (власник: «якшо вже моди поставлені, нашо показувати те ж діалогове вікно?»): мод уже стоїть,
             // одразу кроки в грі; «Налаштувати заново» повертає питання (інший спосіб, друг без ліцензії, голос)
-            FriendPlay.Result had = FriendPlay.existing(instance);
-            if (had != null) {
+            if (had != null && !setup) {
                 Runnable again = () -> {
+                    if (beside) {
+                        d.dispose();
+                        open(owner, launcher, instance, share, switchTo, true);
+                        return;
+                    }
                     root.removeAll();
                     root.add(askPage(d, pal, cards, root, launcher, instance, share), "ask");
                     cards.show(root, "ask");
@@ -394,17 +414,7 @@ public final class FriendPlayDialog {
             new SwingWorker<Instance, Void>() {
                 @Override
                 protected Instance doInBackground() throws Exception {
-                    String name = copier.call();
-                    File dir = new File(launcher.getInstancesDir(), name);
-                    Instance made = com.skcraft.launcher.persistence.Persistence.load(new File(dir, "instance.json"), Instance.class);
-                    made.setDir(dir);
-                    made.setName(name);
-                    // 28.11.2026: без адреси маніфесту гри (її ставить лише перечитування списку) Updater падав з
-                    // «Необхідне оновлення»; та сама, що в збірки, з якої копія
-                    made.setManifestURL(base.getManifestURL() != null ? base.getManifestURL() : instance.getManifestURL());
-                    int n = copyFromVanilla(instance, made.getContentDir());
-                    log.info("Friend play: vanilla " + instance.getName() + " -> copy " + name + " on " + base.getName() + ", worlds " + n);
-                    return made;
+                    return withLoader(launcher, instance, base, copier);
                 }
 
                 @Override
@@ -424,6 +434,7 @@ public final class FriendPlayDialog {
                     d.dispose();
                     // гру ставимо одразу (бібліотеки та Java вже є від ванілі), далі помічник у новій збірці
                     InstanceManageDialog.installOnly(owner, launcher, made, () -> {
+                        if (Fetch.quiet()) return; // гравець уже в іншому місці: збірка готова, сповіщення є
                         if (switchTo != null) switchTo.accept(made.getName());
                         open(owner, launcher, made, null, switchTo);
                     });
@@ -433,6 +444,21 @@ public final class FriendPlayDialog {
         String text = base == null ? SharedLocale.tr("friend.vanillaNoLoader", mc == null ? "" : mc)
                 : SharedLocale.tr("friend.vanillaLoader", mc == null ? "" : mc, loaderTitle);
         return page(pal, SharedLocale.tr("friend.title"), text, row);
+    }
+
+    /** Нова збірка на {@code base} з усім своїм з ванільної: світи, налаштування, ресурспаки. Не потік Swing. */
+    static Instance withLoader(Launcher launcher, Instance vanilla, Instance base, InstanceCopies.Copier copier) throws Exception {
+        String name = copier.call();
+        File dir = new File(launcher.getInstancesDir(), name);
+        Instance made = com.skcraft.launcher.persistence.Persistence.load(new File(dir, "instance.json"), Instance.class);
+        made.setDir(dir);
+        made.setName(name);
+        // 28.11.2026: без адреси маніфесту гри (її ставить лише перечитування списку) Updater падав з
+        // «Необхідне оновлення»; та сама, що в збірки, з якої копія
+        made.setManifestURL(base.getManifestURL() != null ? base.getManifestURL() : vanilla.getManifestURL());
+        int n = copyFromVanilla(vanilla, made.getContentDir());
+        log.info("Vanilla " + vanilla.getName() + " -> copy " + name + " on " + base.getName() + ", worlds " + n);
+        return made;
     }
 
     /** Розділ лаунчера з завантажувачем для версії гри mc: Fabric, інакше NeoForge, інакше Forge, або null. */
@@ -519,7 +545,7 @@ public final class FriendPlayDialog {
         return n;
     }
 
-    private static void copyTree(final java.nio.file.Path from, final java.nio.file.Path to) throws IOException {
+    static void copyTree(final java.nio.file.Path from, final java.nio.file.Path to) throws IOException {
         Files.walkFileTree(from, new java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
             @Override
             public java.nio.file.FileVisitResult preVisitDirectory(java.nio.file.Path dir, java.nio.file.attribute.BasicFileAttributes a) throws IOException {

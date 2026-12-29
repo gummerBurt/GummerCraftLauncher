@@ -89,7 +89,12 @@ public final class WorldImportDialog {
 
     /** 27.12.2026: світ, який надіслав друг: уже скачаний файл, одразу «В яку збірку?». Повертається, коли вікно закрито. */
     static void showFile(Window owner, Launcher launcher, File zip, Consumer<String> created) {
-        WorldImportDialog w = new WorldImportDialog(owner, launcher, null, created, null, false);
+        showFile(owner, launcher, zip, null, created, null);
+    }
+
+    /** 29.12.2026: світ, перетягнутий у вікно; {@code fixed}: одразу в цю збірку. */
+    static void showFile(Window owner, Launcher launcher, File zip, Instance fixed, Consumer<String> created, Runnable done) {
+        WorldImportDialog w = new WorldImportDialog(owner, launcher, fixed, created, done, false);
         w.zip = zip;
         w.open();
     }

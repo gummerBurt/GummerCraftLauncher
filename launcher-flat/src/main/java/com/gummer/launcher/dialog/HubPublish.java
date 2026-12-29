@@ -544,7 +544,8 @@ final class HubPublish {
             this.old = old;
             this.done = done;
             String name = tr(old != null ? "community.hub.edit" : schem ? "community.schem.head" : look ? "community.pub.headLook" : "community.pub.headBuild");
-            d = DockUi.dialog(owner, name, true);
+            // 29.12.2026: нова публікація пишеться довго, лаунчер поруч працює; опис своєї збірки правиться швидко
+            d = old == null ? DockUi.beside(owner, name) : DockUi.dialog(owner, name, true);
             LookTheme.Palette p = LookTheme.palette();
             // 22.12.2026: інтерфейс вибирають з мініатюр, тож вікно у дві колонки (ліворуч вони, праворуч решта форми): в одну
             // воно не вмістилось би за висотою вже на Full HD з масштабом 125%
@@ -821,8 +822,13 @@ final class HubPublish {
         }
 
         void show() {
+            d.addWindowListener(new java.awt.event.WindowAdapter() {
+                @Override
+                public void windowClosed(java.awt.event.WindowEvent e) {
+                    keep(); // форму закрито: чернетка
+                }
+            });
             DockUi.show(d, content, owner);
-            keep(); // вікно модальне: сюди доходимо, коли форму закрито
         }
 
         /*

@@ -546,24 +546,26 @@ final class FriendInvite {
         final File clean = pack;
         MrpackPacks importer = new MrpackPacks();
         if (check.pub != null) importer.fromHub(check.pub);
-        ListenableFuture<String> task = launcher.getExecutor().submit(() -> importer.importFile(launcher, clean));
-        ObservableFuture<String> future = new ObservableFuture<String>(task, importer);
-        ProgressDialog.showProgress(owner, future, check.title(), tr("mrpack.progressText", i.pack));
-        future.addListener(() -> {
+        final Fetch.Mark mark = Fetch.mark();
+        final ObservableFuture<String> future = Fetch.start(owner, launcher, i.pack, null, false, () -> importer.importFile(launcher, clean), importer,
+                check.title(), tr("mrpack.progressText", i.pack));
+        future.addListener(() -> Fetch.then(mark, () -> {
             cleanup(check.dir);
             String name;
             try {
-                name = task.get();
+                name = future.get();
             } catch (Exception e) {
+                if (Fetch.quiet()) {
+                    Fetch.errors(owner, future, i.pack);
+                    return;
+                }
                 installError(owner, i.pack, e);
                 return;
             }
             if (name == null) return;
             if (share) {
                 // 18.12.2026: збірка з чату чи особистих: без очікування світу друга, просто вибрати її
-                launcher.getConfig().setLastInstance(name);
-                Consumer<String> show = com.gummer.launcher.ui.UiHooks.showInstance;
-                if (show != null) show.accept(name);
+                Fetch.show(launcher, name);
                 Toasts.done(FunIcon.Kind.BOX, tr("share.installedTitle"), tr("share.installed", i.pack, i.nick));
                 FriendJoin.rememberInvite(i.id, name); // 20.12.2026: «Встановлено» на картці і без другої копії з неї ж
                 if (check.done != null) whenListed(launcher, name, check.done);
@@ -575,15 +577,17 @@ final class FriendInvite {
             String[] b = BuildId.parse(i.packId);
             Instance added = find(launcher.getInstances(), name);
             if (b != null && added != null && BuildId.of(added.getDir()) == null) BuildId.setQuietly(added.getDir(), b[0]);
-            launcher.getConfig().setLastInstance(name);
-            Consumer<String> show = com.gummer.launcher.ui.UiHooks.showInstance;
-            if (show != null) show.accept(name);
+            Fetch.show(launcher, name);
             Friends.refreshNow();
+            if (Fetch.quiet()) {
+                whenListed(launcher, name, Fetch::ready);
+                return;
+            }
             String extra = r.removed.isEmpty() ? "" : tr("friends.packRemoved", r.removed.size());
             // 30.11.2026 (власник: «вікно з індикаторами ... щоб гравець побачив, коли його друг відкриє світ»): замість
             // тексту «Готово! ... натисни «Приєднатись до друга»» вікно саме чекає світ друга і заходить
             FriendWait.afterInstall(owner, launcher, i, name, extra, check.link);
-        }, SwingExecutor.INSTANCE);
+        }), SwingExecutor.INSTANCE);
     }
 
     /** 26.12.2026: збірка сервера ГК хоста: та сама перевірка файлу, що і в збірки від друга, і та сама згода на невідомі моди. */
@@ -604,25 +608,27 @@ final class FriendInvite {
             }
             final MrpackPacks importer = new MrpackPacks();
             importer.fromHost(h);
-            final ListenableFuture<String> task = launcher.getExecutor().submit(() -> importer.importFile(launcher, r.clean));
-            ObservableFuture<String> future = new ObservableFuture<String>(task, importer);
-            ProgressDialog.showProgress(owner, future, title, text);
-            future.addListener(() -> {
+            final Fetch.Mark mark = Fetch.mark();
+            final ObservableFuture<String> future = Fetch.start(owner, launcher, h.name, null, false, () -> importer.importFile(launcher, r.clean), importer,
+                    title, text);
+            future.addListener(() -> Fetch.then(mark, () -> {
                 cleanup(look.dir);
                 String name;
                 try {
-                    name = task.get();
+                    name = future.get();
                 } catch (Exception e) {
+                    if (Fetch.quiet()) {
+                        Fetch.errors(owner, future, h.name);
+                        return;
+                    }
                     installError(owner, h.name, e);
                     return;
                 }
                 if (name == null) return;
                 FriendJoin.rememberInvite(h.key(), name);
-                launcher.getConfig().setLastInstance(name);
-                Consumer<String> show = com.gummer.launcher.ui.UiHooks.showInstance;
-                if (show != null) show.accept(name);
-                whenListed(launcher, name, done);
-            }, SwingExecutor.INSTANCE);
+                Fetch.show(launcher, name);
+                whenListed(launcher, name, Fetch.quiet() ? Fetch::ready : done);
+            }), SwingExecutor.INSTANCE);
         });
     }
 
@@ -688,7 +694,7 @@ final class FriendInvite {
 
     private static String doubtful(FriendPackCheck.Report r) {
         StringBuilder names = new StringBuilder();
-        for (FriendPackCheck.Unknown u : r.unknown) if (u.pretends != null) names.append("⛔ ").append(tr("friends.packFakeLine", u.name, u.pretends)).append('\n');
+        for (FriendPackCheck.Unknown u : r.unknown) if (u.pretends != null) names.append("✗ ").append(tr("friends.packFakeLine", u.name, u.pretends)).append('\n');
         for (FriendPackCheck.Unknown u : r.unknown) if (u.pretends == null) names.append("• ").append(u.name).append('\n');
         for (String x : r.suspicious) names.append("⚠ ").append(x).append('\n');
         return names.toString().trim();

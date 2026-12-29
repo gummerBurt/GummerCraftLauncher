@@ -260,7 +260,7 @@ final class ForumCompose {
 
     /** Рядок прикріпленого з хрестиком: клік прибирає. */
     static void attached(JPanel list, String what, Runnable remove) {
-        JButton b = CommunityDock.flat(new JButton("✕  " + what));
+        JButton b = CommunityDock.flat(new JButton("×  " + what));
         b.putClientProperty("html.disable", Boolean.TRUE);
         b.setHorizontalAlignment(SwingConstants.LEFT);
         b.setMargin(new Insets(2, 0, 2, 4));
@@ -290,7 +290,8 @@ final class ForumCompose {
 
     /** Правка свого допису ({@code title} не null: це перший допис, і назву теми теж можна змінити). */
     static void edit(Window owner, final long pid, String text, String title, final Runnable done) {
-        final JDialog d = DockUi.dialog(owner, tr("community.forum.edit"), true);
+        if (DockUi.raise(tr("community.forum.edit"))) return; // недописане не губиться
+        final JDialog d = DockUi.beside(owner, tr("community.forum.edit"));
         JPanel c = DockUi.column(W);
         c.add(DockUi.head(FunIcon.Kind.PENCIL, tr("community.forum.edit"), null, W));
         final JTextField titleField = AccountUi.field(Emoji.field(title == null ? "" : title), tr("community.forum.titleHint"));
@@ -379,7 +380,12 @@ final class ForumCompose {
     }
 
     /** Меню кнопки скріншота у відповіді: останні з гри мініатюрами і файл з диска. */
-    static void shotMenu(final AbstractButton b, final Window owner, final boolean above, final java.util.function.Consumer<File> pick) {
+    static void shotMenu(AbstractButton b, Window owner, boolean above, java.util.function.Consumer<File> pick) {
+        shotMenu(b, owner, above, pick, null);
+    }
+
+    /** {@code more}: що ще додати в меню під скріншотами, або null. */
+    static void shotMenu(final AbstractButton b, final Window owner, final boolean above, final java.util.function.Consumer<File> pick, java.util.function.Consumer<JPopupMenu> more) {
         final Object key = Emoji.ask(b); // повторний клік закриває, а не перемальовує
         if (key == null) return;
         final JPopupMenu menu = DockUi.menu();
@@ -394,6 +400,7 @@ final class ForumCompose {
             File f = chooseImage(owner);
             if (f != null) pick.accept(f);
         });
+        if (more != null) more.accept(menu);
         // показати, коли вже відомо, чи є скріншоти: тоді висота справжня, і меню стає над кнопкою, а не на поле
         open[0] = () -> {
             if (Emoji.ready(b, key) && b.isShowing()) DockUi.showInside(menu, b, 0, above ? -menu.getPreferredSize().height - 6 : b.getHeight());

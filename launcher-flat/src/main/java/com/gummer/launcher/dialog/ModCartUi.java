@@ -416,21 +416,22 @@ final class ModCartUi {
                 if (r.state == ModCart.State.OK) hits.add(r.hit);
                 else if (r.state == ModCart.State.HERE) here.add(r.hit.id);
             }
-            if (hits.isEmpty()) return;
+            if (hits.isEmpty() || Fetch.refuse(target.instance)) return;
             java.awt.Window owner = getOwner();
             dispose();
             cart.remove(here);
             final Target t = target;
             final ModCart.Installer work = new ModCart.Installer(launcher, hits, t.game, t.loaders, InstanceMods.modsDir(t.instance));
-            com.google.common.util.concurrent.ListenableFuture<ModCart.Installer> task = launcher.getExecutor().submit(work);
-            ObservableFuture<ModCart.Installer> future = new ObservableFuture<ModCart.Installer>(task, work);
-            com.skcraft.launcher.dialog.ProgressDialog.showProgress(owner, future, tr("cart.title"), tr("cart.checking"));
-            future.addListener(() -> {
+            ManageFollow.closeFor(t.instance);
+            final Fetch.Mark mark = Fetch.mark();
+            ObservableFuture<ModCart.Installer> future = Fetch.start(owner, launcher, tr("cart.queue", t.instance.getTitle(), hits.size()), t.instance, false,
+                    work, work, tr("cart.title"), tr("cart.checking"));
+            future.addListener(() -> Fetch.then(mark, () -> {
                 cart.remove(new ArrayList<String>(work.done));
                 for (int i = 0; i < work.done.size(); i++) com.gummer.launcher.stats.LaunchStats.added(launcher, "mod");
                 done.accept(work);
-                report(owner, work, t);
-            }, com.skcraft.launcher.util.SwingExecutor.INSTANCE);
+                report(Fetch.alive(owner), work, t);
+            }), com.skcraft.launcher.util.SwingExecutor.INSTANCE);
         }
     }
 

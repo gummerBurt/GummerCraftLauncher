@@ -1713,7 +1713,7 @@ public class InstanceTableModel extends AbstractTableModel {
         // 30.11.2026 (власник: «це не буде заважати повідомленням про апдейти?»): у вузькому списку line() скорочує
         // найдовшу частину, тож поруч з «(доступне оновлення)» награний час міг обрізати саме стан. Коли є стан
         // (оновлення, не встановлено до кінця), час не показуємо: він важливіший лише за версію.
-        String[] played = installedOnly && state == null ? playedPart(instance.getPlaySeconds()) : null;
+        String[] played = installedOnly && state == null ? playedPart(com.gummer.launcher.util.PlayTime.shown(instance)) : null;
         if (where != null && state != null) return line(state, played);
         return line(part(GREY, where), state, played);
     }

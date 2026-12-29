@@ -105,6 +105,7 @@ public class Installer implements ProgressObservable {
             try {
                 for (InstallTask runnable : queue) {
                     checkInterrupted();
+                    com.gummer.launcher.install.Downloads.step();
                     running = runnable;
                     runnable.execute(launcher);
                     finished++;

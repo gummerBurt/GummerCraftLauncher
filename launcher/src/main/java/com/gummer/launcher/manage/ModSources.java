@@ -70,7 +70,7 @@ public final class ModSources {
     private static com.fasterxml.jackson.databind.node.ObjectNode disk;
     private static File diskFile;
     /** Пошук кількох модів одночасно ({@link #findAll}): Modrinth і CurseForge витримують кілька запитів паралельно. */
-    private static final java.util.concurrent.ExecutorService POOL = com.gummer.launcher.util.IdlePool.of(6, r -> {
+    static final java.util.concurrent.ExecutorService POOL = com.gummer.launcher.util.IdlePool.of(6, r -> {
         Thread t = new Thread(r, "GummerCraft mod sources");
         t.setDaemon(true);
         return t;

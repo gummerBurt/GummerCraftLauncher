@@ -8,7 +8,6 @@ import com.gummer.launcher.util.Fonts;
 import com.gummer.launcher.account.Community;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
-import com.gummer.launcher.modrinth.MrpackExport;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
 import lombok.extern.java.Log;
@@ -213,44 +212,18 @@ final class BuildShare {
     }
 
     /**
-     * Кнопка «Поділитись» біля поля вводу: своя збірка файлом (модпаки GummerCraft не можна, як і в «Поділитися збіркою»
+     * «Поділитись» у меню скріпки біля поля вводу: своя збірка файлом (модпаки GummerCraft не можна, як і в «Поділитися збіркою»
      * налаштувань), з 27.12.2026 ще мод, ресурспак, шейдер, мапа, скін, схематика і, в особистих, світ. {@code send} отримує
      * позначку чи посилання; {@code friend}: з ким розмова, null: загальний чат або паті.
      */
-    static JButton button(final Consumer<String> send, final java.util.function.Supplier<String> friend) {
-        final JButton b = new JButton(new FunIcon(FunIcon.Kind.BOX, 20));
-        b.setToolTipText(tr("share.button"));
-        b.setContentAreaFilled(false);
-        b.setBorderPainted(false);
-        b.setFocusPainted(false);
-        b.setOpaque(false);
-        b.setMargin(new Insets(0, 2, 0, 2));
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        Emoji.toggleable(b);
-        b.addActionListener(e -> {
-            if (Emoji.skipToggle(b)) return; // повторний клік закриває список
-            if (!CommunityDock.needLogin()) return;
-            final Launcher l = launcher;
-            if (l == null) return;
-            JPopupMenu menu = DockUi.menu();
-            Emoji.watch(b, menu);
-            JLabel head = DockUi.plain(tr("share.pick"), 12.5f, true, LookTheme.palette().text3);
-            head.setBorder(new EmptyBorder(6, 14, 6, 14));
-            menu.add(head);
-            JMenu packs = DockUi.submenu(menu, FunIcon.Kind.BOX, tr("send.kind.build"));
-            int n = 0;
-            for (int i = 0; i < l.getInstances().size(); i++) {
-                final Instance in = l.getInstances().get(i);
-                if (!MrpackExport.canExport(in)) continue;
-                DockUi.item(packs, FunIcon.Kind.BOX, in.getTitle(), () -> FriendInvite.share(SwingUtilities.getWindowAncestor(b), l, in, send));
-                if (++n >= 25) break;
-            }
-            if (n == 0) {
-                DockUi.item(packs, FunIcon.Kind.CONFUSED, tr("share.none"), null);
-            }
-            SendThing.items(menu, b, send, friend == null ? null : friend.get());
-            menu.show(b, 0, -menu.getPreferredSize().height);
-        });
-        return b;
+    static void items(JPopupMenu menu, final JComponent b, final Consumer<String> send, String friend) {
+        final Launcher l = launcher;
+        if (l == null) return;
+        JLabel head = DockUi.plain(tr("share.pick"), 12.5f, true, LookTheme.palette().text3);
+        head.setBorder(new EmptyBorder(6, 14, 6, 14));
+        menu.add(head);
+        // 29.12.2026 (гаммер: «не випадаючий список (уяви якщо в когось їх буде сотня)»): вікно з пошуком, як для мода
+        DockUi.item(menu, FunIcon.Kind.BOX, tr("send.kind.build"), () -> SendThing.build(SwingUtilities.getWindowAncestor(b), l, send));
+        SendThing.items(menu, b, send, friend);
     }
 }

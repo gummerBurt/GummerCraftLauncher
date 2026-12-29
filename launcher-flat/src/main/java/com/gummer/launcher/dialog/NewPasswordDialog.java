@@ -71,21 +71,12 @@ final class NewPasswordDialog {
 
         final JPasswordField pass = AccountUi.field(new JPasswordField(18), null);
         final JPasswordField pass2 = AccountUi.field(new JPasswordField(18), null);
-        final char echo = pass.getEchoChar();
         JPanel form = new JPanel(Mig.of("insets 0, wrap 1, fillx, gap 0 6", "[grow,fill]", ""));
         form.setOpaque(false);
         form.add(AccountUi.label(tr("serverAccount.password")));
         form.add(pass, "h 38!");
         form.add(AccountUi.label(tr("serverAccount.password2")), "gaptop 4");
         form.add(pass2, "h 38!");
-        final JCheckBox show = new JCheckBox(tr("serverAccount.newPasswordShow"));
-        show.setOpaque(false);
-        show.addActionListener(e -> {
-            char c = show.isSelected() ? (char) 0 : echo;
-            pass.setEchoChar(c);
-            pass2.setEchoChar(c);
-        });
-        form.add(show, "growx 0");
         root.add(form, "wmin 0");
         root.add(KidUi.tipRow(FunIcon.Kind.CHECK, tr("serverAccount.newPasswordRules")));
 

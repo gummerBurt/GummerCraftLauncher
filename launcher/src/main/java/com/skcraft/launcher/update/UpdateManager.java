@@ -102,10 +102,13 @@ public class UpdateManager {
                     propertySupport.firePropertyChange("pendingUpdate", true, false);
                     UpdateManager.this.pendingUpdate = null;
                     // перезапуск через бутстрапер (він стартує щойно завантажений jar); не вийшло - просимо перезапустити вручну
-                    if (!SelfRestart.relaunchBootstrap()) {
-                        SwingHelper.showMessageDialog(window, SharedLocale.tr("launcher.selfUpdateComplete"),
-                                SharedLocale.tr("launcher.selfUpdateCompleteTitle"), null, javax.swing.JOptionPane.INFORMATION_MESSAGE);
-                    }
+                    // 29.12.2026: спершу докачати те, що в черзі завантажень: перезапуск обірвав би встановлення
+                    com.gummer.launcher.install.Downloads.whenIdle(() -> SwingExecutor.INSTANCE.execute(() -> {
+                        if (!SelfRestart.relaunchBootstrap()) {
+                            SwingHelper.showMessageDialog(window, SharedLocale.tr("launcher.selfUpdateComplete"),
+                                    SharedLocale.tr("launcher.selfUpdateCompleteTitle"), null, javax.swing.JOptionPane.INFORMATION_MESSAGE);
+                        }
+                    }));
                 }
 
                 @Override

@@ -589,7 +589,7 @@ final class ProfilePage extends JPanel {
             row.add(DockUi.plain(r.ver.isEmpty() || title.endsWith(r.ver) ? title : title + " " + r.ver, 13.5f, true, LookTheme.palette().text), "wrap, wmin 0");
             String v = r.mc.isEmpty() && r.loader.isEmpty() ? "" : HubView.version(r.loader, r.mc);
             String when = FriendsPanel.ago(Math.max(0, info.now - r.at));
-            String played = com.gummer.launcher.util.PlayTime.label(local != null ? Math.max(local.getPlaySeconds(), r.sec) : r.sec); // сервер знає і час до перевстановлення збірки
+            String played = com.gummer.launcher.util.PlayTime.label(own && local != null ? Math.max(com.gummer.launcher.util.PlayTime.shown(local), r.sec) : r.sec); // сервер знає і час до перевстановлення збірки
             row.add(DockUi.plain((played.isEmpty() ? "" : played + " · ") + (v.isEmpty() ? when : v + " · " + when), 12f, false, LookTheme.palette().text3), "wmin 0");
             // 27.12.2026 (гаммер: «Закриється профіль і відкриється збірка»)
             if (com.gummer.launcher.manage.PackSource.known(r.src)) {

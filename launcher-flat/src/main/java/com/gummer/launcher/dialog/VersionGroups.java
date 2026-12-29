@@ -145,7 +145,7 @@ final class VersionGroups {
 
     /** Текст рядка-заголовка (HTML). */
     static String html(Header h) {
-        String arrow = h.open ? "▾" : "▸";
+        String arrow = h.open ? "▼" : "▶";
         if (h.release != null) {
             // підгрупа снапшотів: відступ, рік і реліз
             String years = VanillaVersions.snapshotYears(h.release);

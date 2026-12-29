@@ -66,6 +66,11 @@ public final class Hub {
         }
     }
 
+    /** Схематика з файлу на ПК у тому ж вигляді, що й публікація. */
+    public static Item schem(String title, com.gummer.launcher.schem.Schem s, long size) {
+        return Item.file(title, s, size);
+    }
+
     public static final class Item {
         public final String id, kind, title, about, mc, loader, sha, state;
         /** Скільки модів (0: невідомо). */
@@ -97,6 +102,16 @@ public final class Hub {
         /** 21.12.2026: теги, які написав сам автор (у збірок і в інтерфейсів). */
         public final List<String> utags;
         public final By by;
+
+        /** 29.12.2026: схематика з файлу на ПК, а не з сервера: для «Додати в збірку». */
+        private static Item file(String title, com.gummer.launcher.schem.Schem s, long size) {
+            com.fasterxml.jackson.databind.node.ObjectNode n = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+            n.put("id", "file-" + Integer.toHexString((title + size).hashCode())).put("kind", SCHEM).put("title", title).put("mc", s.gameVersion()).put("size", size);
+            n.putObject("by").put("nick", "");
+            n.putObject("meta").put("fmt", s.format).put("w", s.w).put("h", s.h).put("l", s.l).put("blocks", s.blocks)
+                    .put("ns", String.join(",", s.mods)).put("cmd", s.commands ? "1" : "");
+            return new Item(n);
+        }
 
         Item(JsonNode n) {
             id = n.path("id").asText("");

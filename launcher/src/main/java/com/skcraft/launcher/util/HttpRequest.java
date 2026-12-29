@@ -400,6 +400,7 @@ public class HttpRequest implements Closeable, ProgressObservable {
                 checkInterrupted();
                 bos.write(buf, 0, n);
                 readBytes += n;
+                com.gummer.launcher.install.Downloads.read(n);
             }
             fullyRead = true;
             return new BufferedResponse(bos.toByteArray());
@@ -465,6 +466,7 @@ public class HttpRequest implements Closeable, ProgressObservable {
                 out.write(data, 0, len);
                 readBytes += len;
                 checkInterrupted();
+                com.gummer.launcher.install.Downloads.read(len);
             }
 
             if (contentLength >= 0 && contentLength != readBytes) {

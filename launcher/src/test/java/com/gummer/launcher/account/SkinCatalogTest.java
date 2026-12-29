@@ -49,4 +49,21 @@ public class SkinCatalogTest {
         assertTrue(SkinCatalog.history(new ObjectMapper().readTree("{\"history\":[]}")).isEmpty());
         assertNull(SkinCatalog.history(new ObjectMapper().readTree("{\"ok\":true}")));
     }
+
+    /** 29.12.2026: межа запитів каталогу це не пароль, а з часом очікування (вхід) текст про пароль лишається. */
+    @Test
+    public void catalogLimitDoesNotBlameThePassword() {
+        com.skcraft.launcher.util.SharedLocale.loadBundle("com.gummer.launcher.lang.Launcher", java.util.Locale.forLanguageTag("uk-UA"));
+        java.util.ResourceBundle b = java.util.ResourceBundle.getBundle("com.skcraft.launcher.lang.Launcher", new java.util.Locale("uk"));
+        assertFalse(b.getString("serverAccount.error.rate_limited").toLowerCase().contains("парол"));
+        assertTrue(b.getString("serverAccount.error.rate_limited_for").contains("{0}"));
+        String now = new ServerAccount.AccountException("rate_limited", 0, null).text(), login = new ServerAccount.AccountException("rate_limited", 300, null).text();
+        assertFalse(now.equals(login));
+        assertTrue(login, login.contains("5"));
+    }
+
+    @Test
+    public void unseenPageIsNotKept() {
+        assertFalse(SkinCatalog.kept("", "girls", "", false));
+    }
 }

@@ -384,7 +384,7 @@ final class DockUi {
         for (final String k : Community.REACTIONS) {
             Community.Reaction have = m.reactions.get(k);
             final boolean mine = have != null && have.mine();
-            JButton b = new JButton(Emoji.icon(CommunityDock.rxEmoji(k), 22)) {
+            JButton b = new JButton(Emoji.icon(CommunityDock.rxEmoji(k), 17)) {
                 @Override
                 protected void paintComponent(Graphics g0) {
                     Graphics2D g = smooth(g0);
@@ -400,7 +400,7 @@ final class DockUi {
             b.setBorderPainted(false);
             b.setFocusable(false);
             b.setOpaque(false);
-            b.setPreferredSize(new Dimension(46, 36));
+            b.setPreferredSize(new Dimension(34, 26));
             b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             b.setToolTipText(tr(mine ? "community.rx.remove" : "community.rx.add"));
             b.addActionListener(e -> {
@@ -547,7 +547,7 @@ final class DockUi {
         JLabel l = new JLabel() {
             @Override
             public FontMetrics getFontMetrics(Font f) {
-                return com.gummer.launcher.look.ScreenMetrics.of(f, super.getFontMetrics(f), getGraphicsConfiguration());
+                return Emoji.Wide.of(com.gummer.launcher.look.ScreenMetrics.of(f, super.getFontMetrics(f), getGraphicsConfiguration()), getText());
             }
         };
         l.putClientProperty("html.disable", Boolean.TRUE); // нік і текст гравця: ніколи не розмітка
@@ -667,17 +667,68 @@ final class DockUi {
             if (MenuSelectionManager.defaultManager().getSelectedPath().length > 0) MenuSelectionManager.defaultManager().clearSelectedPath();
             else d.dispose();
         }, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
-        if (!modal) {
-            JDialog was = OPEN.put(title, d);
-            if (was != null && was != owner) was.dispose(); // те саме вікно з іншим вмістом стає на місце попереднього
-            d.addWindowListener(new java.awt.event.WindowAdapter() {
-                @Override
-                public void windowClosed(java.awt.event.WindowEvent e) {
-                    OPEN.values().remove(d);
-                }
-            });
-        }
+        if (!modal) single(d, title);
         return d;
+    }
+
+    /** Немодальне вікно лише одне за назвою: те саме вікно з іншим вмістом стає на місце попереднього. */
+    static void single(final JDialog d, String title) {
+        JDialog was = OPEN.put(title, d);
+        if (was != null && was != d.getOwner()) was.dispose();
+        d.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosed(java.awt.event.WindowEvent e) {
+                OPEN.values().remove(d);
+            }
+        });
+    }
+
+    /**
+     * 29.12.2026 (гравець у TikTok: відкрите друге вікно зупиняло весь лаунчер): вікно, поруч з яким лаунчер працює далі
+     * (чат, «Головна», гра). Відкрите з іншого вікна (скіни з вікна акаунта) не пускає кліки лише до того вікна, бо
+     * результат повертається саме туди.
+     */
+    static JDialog beside(Window owner, String title) {
+        final JDialog d = dialog(owner, title, false);
+        if (d.getOwner() instanceof JDialog) cover((JDialog) d.getOwner(), d);
+        return d;
+    }
+
+    private static void cover(final JDialog under, final JDialog d) {
+        final JLayeredPane lp = under.getLayeredPane();
+        final JComponent c = new JComponent() {
+        };
+        java.awt.event.MouseAdapter m = new java.awt.event.MouseAdapter() {
+            @Override
+            public void mousePressed(java.awt.event.MouseEvent e) {
+                d.toFront();
+            }
+        };
+        c.addMouseListener(m);
+        c.addMouseMotionListener(m);
+        c.addMouseWheelListener(m);
+        final java.awt.event.ComponentAdapter fit = new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                c.setBounds(0, 0, lp.getWidth(), lp.getHeight());
+            }
+        };
+        d.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowOpened(java.awt.event.WindowEvent e) {
+                if (!d.isDisplayable()) return;
+                c.setBounds(0, 0, lp.getWidth(), lp.getHeight());
+                lp.add(c, Integer.valueOf(JLayeredPane.DRAG_LAYER + 50));
+                lp.addComponentListener(fit);
+            }
+
+            @Override
+            public void windowClosed(java.awt.event.WindowEvent e) {
+                lp.removeComponentListener(fit);
+                lp.remove(c);
+                lp.repaint();
+            }
+        });
     }
 
     /** Відкриті немодальні вікна за назвою. */

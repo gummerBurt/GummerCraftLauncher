@@ -173,6 +173,16 @@ public final class Party {
             text = n.path("text").asText("");
             mine = n.path("mine").asBoolean(false);
         }
+
+        /** 29.12.2026: моє повідомлення, яке ще в дорозі на сервер ({@code id} від'ємний). */
+        public Line(long id, long at, String nick, String text) {
+            this.id = id;
+            this.at = at;
+            this.nick = nick;
+            this.text = text;
+            img = "";
+            mine = true;
+        }
     }
 
     // ------------------------------------------------------------------ дії (усі з оновленням стану друзів одразу після)
@@ -224,8 +234,8 @@ public final class Party {
     }
 
     /** 21.12.2026: з картинкою ({@code img}: номер з Forum.attach), текст тоді може бути порожнім. */
-    public void say(String text, String img) throws IOException {
-        Friends.act("party_say", "pid", id, "text", text, "img", img == null ? "" : img);
+    public long say(String text, String img) throws IOException {
+        return Friends.act("party_say", "pid", id, "text", text, "img", img == null ? "" : img).path("id").asLong(0);
     }
 
     /** Нові рядки чату паті після {@code after}. */

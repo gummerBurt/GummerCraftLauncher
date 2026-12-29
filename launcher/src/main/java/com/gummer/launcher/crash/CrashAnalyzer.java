@@ -357,9 +357,9 @@ public final class CrashAnalyzer {
             if (data != null) return data;
             if (exitCode == WINE_STUB) return new Diagnosis("horizonWine", Action.NONE, null, report != null && report.isFile() ? report : null);
             if (horizonMemory(console)) return new Diagnosis("horizonMemory", Action.NONE, null, report != null && report.isFile() ? report : null);
-            if (horizonGlHang(console) || horizonGlCrash(console, report) || horizonGlDriver(console, exitCode)) return new Diagnosis("horizonGl", Action.NONE, null, report != null && report.isFile() ? report : null);
+            if (horizonGlHang(console) || horizonGlCrash(console, report) || horizonGlDriver(console, exitCode) || horizonGlPanic(console)) return new Diagnosis("horizonGl", Action.NONE, null, report != null && report.isFile() ? report : null);
             boolean vram = console != null && console.contains("Horizon: video memory is full"); // 20.12.2026 (тікет #556, 4 ГБ)
-            if (horizonDeviceLost(console)) return new Diagnosis(vram ? "horizonVram" : "horizonLost", vram ? Action.NONE : Action.DRIVERS, null, report != null && report.isFile() ? report : null);
+            if (horizonDeviceLost(console) || horizonGpuStuck(console)) return new Diagnosis(vram ? "horizonVram" : "horizonLost", vram ? Action.NONE : Action.DRIVERS, null, report != null && report.isFile() ? report : null);
             if (horizonNoAnswer(console)) return new Diagnosis("horizonDriver", Action.DRIVERS, null, report != null && report.isFile() ? report : null);
             if (horizonDenied(console, report)) {
                 return new Diagnosis("horizonDenied", Boolean.TRUE.equals(com.gummer.launcher.util.WindowsSecurityInfo.cfaEnabled())
@@ -440,6 +440,9 @@ public final class CrashAnalyzer {
         // 11.12.2026 (тікет #328): мод звернувся до гри, якої в цій версії немає (AppleSkin для 1.21.3 у грі 1.21.1)
         Diagnosis wrongGame = gameMemberMissing(instance, crashText, source);
         if (wrongGame != null) return withRecent(instance, wrongGame);
+        // 30.12.2026 (тікет #769): у моді зламаний файл даних, і гра падає на створенні світу
+        Diagnosis badData = modBadData(instance, t, crashText, source);
+        if (badData != null) return withRecent(instance, badData);
         // 15.12.2026 (тікет #418): мод для новішої гри у збірці 1.12.2
         Diagnosis newMixin = mixinJavaLevel(instance, t, source);
         if (newMixin != null) return withRecent(instance, newMixin);
@@ -518,6 +521,23 @@ public final class CrashAnalyzer {
                 if (v.find()) s.gameVersion = v.group(1);
             }
             return s;
+        }
+        // 29.12.2026 (тікет #757, Mobile Intel 4 Series, Minecraft 26.4.1): відеокарта 2008 року має OpenGL 2.1, а порада була
+        // оновити драйвер, якого не існує
+        if (d != null && "driver".equals(d.key) && !d.oldIntel && hsErr == null && (t.contains(NO_OPENGL) || noGlContext(t))
+                && com.gummer.launcher.util.Gpu.adaptersReady() && intelChipset(com.gummer.launcher.util.Gpu.adapters())) {
+            String game = null;
+            try {
+                game = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
+            } catch (RuntimeException ignored) {
+                // без версії гри з збірки: порада для 1.17 і новіших
+            }
+            if (!preGl32(game)) {
+                Diagnosis s = new Diagnosis("driver", Action.NONE, null, d.source);
+                s.noGl32 = true;
+                s.gameVersion = game;
+                return s;
+            }
         }
         // 23.12.2026 (тікет #618): у 26.x рядка WGL немає, той самий випадок видно лише за «No context is current» у GlDevice
         if (d != null && "driver".equals(d.key) && !d.oldIntel && hsErr == null && (t.contains(NO_OPENGL) || noGlContext(t))) {
@@ -735,6 +755,24 @@ public final class CrashAnalyzer {
     private static final Pattern ERROR_AFTER = Pattern.compile("(?m)/(?:ERROR|FATAL)\\]|Exception in thread |^Caused by: |^\\s+at [a-zA-Z]");
 
     /**
+     * 29.12.2026 (тікет #760): скільки рядків написала гра в шматку лога. Однакові рядки сторонніх потоків рахуються за
+     * один: мікрофон Simple Voice Chat після «Stopping!» пише «Connection timeout» десятки разів, рядків ставало більше
+     * за межу, і звичайний вихід з гри лаунчер називав проблемою драйвера. Рядки самої гри рахуються всі.
+     */
+    static int messages(String log) {
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        int own = 0;
+        for (String l : log.split("\n", -1)) {
+            if (l.contains("[Render thread/") || l.contains("[Server thread/") || l.contains("[main/")) own++;
+            else seen.add(LINE_TIME.matcher(l).replaceFirst("").trim());
+        }
+        return own + seen.size();
+    }
+
+    /** «[18:49:10] » чи «[29Dec2026 18:49:10.123] » на початку рядка. */
+    private static final Pattern LINE_TIME = Pattern.compile("^\\[[^\\]\r\n]*[0-9]{2}:[0-9]{2}:[0-9]{2}[^\\]\r\n]*\\] ?");
+
+    /**
      * 04.12.2026 (тікети #204, #205): гра зависла під час закриття. (1) Звіт Minecraft 26.x «Watchdog (Client shutdown
      * from post-main)»: Java не закрилась за ~15 с після виходу, її тримали потоки модів. (2) Код {@link #KILLED_HUNG}, а
      * в кінці лога світ збережено і після того немає помилок. Інакше null.
@@ -752,7 +790,7 @@ public final class CrashAnalyzer {
             if (last < 0) continue;
             String after = log.substring(last);
             // лише хвіст: збереження далеко від кінця значить, що гра після нього ще працювала (вихід у меню і нова гра)
-            if (after.split("\n", -1).length > 40) continue;
+            if (messages(after) > 40) continue;
             if (!ERROR_AFTER.matcher(after).find()) return new Diagnosis("exitHang", Action.NONE, null, source);
         }
         return null;
@@ -775,7 +813,7 @@ public final class CrashAnalyzer {
             String after = log.substring(last);
             int fatal = after.indexOf("# A fatal error has been detected");
             if (fatal >= 0) after = after.substring(0, fatal);
-            if (after.split("\n", -1).length > 60) continue;
+            if (messages(after) > 60) continue;
             return new Diagnosis("exitCrash", Action.NONE, hsErr.contains("Ixeris Event Polling Thread") ? "Ixeris" : null, source);
         }
         return null;
@@ -806,7 +844,7 @@ public final class CrashAnalyzer {
         while (m.find()) last = m.end();
         if (last < 0) return false;
         String after = log.substring(last);
-        return after.split("\n", -1).length <= 40 && !ERROR_AFTER.matcher(after).find();
+        return messages(after) <= 40 && !ERROR_AFTER.matcher(after).find();
     }
 
     /** Код, з яким Windows закриває програми, коли комп'ютер вимикається чи гравець виходить з Windows (0x40010004). */
@@ -1732,7 +1770,7 @@ public final class CrashAnalyzer {
      * імен з посилання; «minecraft» і простір імен самого файлу пропускаються.
      */
     private static final Pattern REGISTRY_ELEMENT = Pattern.compile("Failed to get element ([a-z0-9_.\\-]+):([a-z0-9_./\\-]+)");
-    private static final Pattern REGISTRY_PACK = Pattern.compile("Failed to parse ([a-z0-9_.\\-]+):\\S+ from pack ([^\\r\\n\\[]+?)\\s*\\[");
+    private static final Pattern REGISTRY_PACK = Pattern.compile("Failed to parse ([a-z0-9_.\\-]+):\\S+ from pack ([^\\r\\n\\[]+?)\\s*(?:\\[|$)", Pattern.MULTILINE);
 
     static Diagnosis worldDataMissing(String t, File source) {
         if (!t.contains("Failed to load registries due to above errors") && !t.contains("Registry loading errors")) return null;
@@ -1749,6 +1787,29 @@ public final class CrashAnalyzer {
             Diagnosis d = new Diagnosis("worldDataMissing", Action.REINSTALL, ns, source, null, ns);
             d.depName = packName;
             return d;
+        }
+        return null;
+    }
+
+    /**
+     * 30.12.2026 (тікет #769, Extra Enchantments 2.1.3 для 1.21.1): «Failed to parse enchants:enchantment/poison_aspect.json
+     * from pack mr_extra_enchantments», у файлі бракує двокрапки (MalformedJsonException), і гра падає на створенні будь-якого
+     * світу. У стеку звіту мода немає (файл читає сама гра), тож мод беремо з назви пакета: у Fabric це id мода, у Forge і
+     * NeoForge «mod:id» чи «mod/id». Лише коли на цьому впала гра: для наявного світу вона показує своє вікно і живе далі.
+     */
+    static Diagnosis modBadData(Instance instance, String t, String crashText, File source) {
+        if (t == null || crashText == null || !crashHead(crashText).contains("Failed to load registries due to above errors")) return null;
+        if (worldDataMissing(t, source) != null) return null;
+        Matcher pack = REGISTRY_PACK.matcher(t.substring(Math.max(0, t.lastIndexOf("Registry loading errors"))));
+        while (pack.find()) {
+            String id = pack.group(2).trim().toLowerCase(java.util.Locale.ROOT).replaceFirst("^mod[:/]", "");
+            for (com.gummer.launcher.manage.InstanceMods.Mod mod : com.gummer.launcher.manage.InstanceMods.list(instance)) {
+                if (!mod.enabled) continue;
+                com.gummer.launcher.manage.ModInfo info = com.gummer.launcher.manage.ModInfo.of(mod.file);
+                if (!info.provides.contains(id)) continue;
+                String name = info.name != null ? info.name : mod.file.getName();
+                return new Diagnosis("modBadData", mod.locked ? Action.NONE : Action.DISABLE_MOD, name, source, mod.locked ? null : mod.file, name);
+            }
         }
         return null;
     }
@@ -2529,7 +2590,8 @@ public final class CrashAnalyzer {
     public static void lookForUpdate(Instance instance, Diagnosis d) {
         if (instance == null || d == null || d.modFile == null) return;
         // 24.12.2026 (тікет #626): і мод не для цієї версії гри: якщо для неї вже є версія мода, головна дія «Оновити»
-        if (!("modBreaksMod".equals(d.key) && d.action == Action.FIX_OTHER_MOD) && !"modWrongGame".equals(d.key) && !"worldStuck".equals(d.key)) return;
+        if (!("modBreaksMod".equals(d.key) && d.action == Action.FIX_OTHER_MOD) && !"modWrongGame".equals(d.key) && !"worldStuck".equals(d.key)
+                && !"modBadData".equals(d.key)) return;
         try {
             String game = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance);
             String[] loaders = com.gummer.launcher.manage.ModrinthBrowse.loadersOf(com.gummer.launcher.manage.ModrinthBrowse.Kind.MOD, instance);
@@ -3026,6 +3088,23 @@ public final class CrashAnalyzer {
                 && console.contains("(Gl, ");
     }
 
+    private static final Pattern HORIZON_GPU_PANIC = Pattern.compile("panicked at \\S*(?:horizon-client-render|wgpu)");
+
+    /**
+     * 29.12.2026 (тікет #766, Intel HD Graphics 4000): на OpenGL кадр не домалювався за 30 с, і Horizon закрився з кодом
+     * 101. Тексти таких збоїв Horizon міняє щотижня (#433, #475, #616, #661), тому дивимось не на текст: паніка саме в
+     * малюванні (horizon-client-render чи wgpu) і відеокарта, для якої залишився лише OpenGL.
+     */
+    static boolean horizonGlPanic(String console) {
+        return console != null && console.contains("Horizon renderer: trying OpenGL") && console.contains("(Gl, ")
+                && HORIZON_GPU_PANIC.matcher(console).find();
+    }
+
+    /** 29.12.2026 (тікет #766): те саме зависання відеокарти посеред гри, але на Vulkan чи DirectX 12. */
+    static boolean horizonGpuStuck(String console) {
+        return console != null && console.contains("graphics driver stopped answering: the GPU did not finish its work");
+    }
+
     /**
      * 24.12.2026 (тікет #640, GeForce MX330, драйвер 472.19): Horizon 30 с чекав на драйвер і закрився з кодом 101.
      * З 22.11.2026 наступний запуск Horizon пробує інший графічний API (Vulkan, далі DirectX 12, далі OpenGL).
@@ -3206,16 +3285,22 @@ public final class CrashAnalyzer {
      * 15.12.2026 (тікет #442, Immersive Railroading на Forge 1.12.2): «ClassNotFoundException:
      * org.spongepowered.asm.launch.MixinTweaker». UniversalModCore бере Mixin з MixinBooter, а той у збірці вимкнено чи
      * його немає. Вимкнений: кнопка «Увімкнути», інакше «Докачати» (missingDep). Було «Причину визначити не вдалося».
+     * <p>
+     * 29.12.2026 (тікет #753, Entity Culling 1.6.3): coremod сам є частиною MixinBooter («NoClassDefFoundError:
+     * zone/rong/mixinbooter/IEarlyMixinLoader»), і в лозі немає назви jar: винного видно з його класу.
      */
     static Diagnosis mixinTweakerMissing(Instance instance, String t, File source) {
-        if (t == null || !t.contains("ClassNotFoundException: org.spongepowered.asm.launch.MixinTweaker")) return null;
+        if (t == null) return null;
+        boolean core = t.contains("NoClassDefFoundError: zone/rong/mixinbooter/") || t.contains("ClassNotFoundException: zone.rong.mixinbooter.");
+        if (!core && !t.contains("ClassNotFoundException: org.spongepowered.asm.launch.MixinTweaker")) return null;
         Matcher m = MIXIN_TWEAKER_FROM.matcher(t);
         File user = null, off = null;
         String name = m.find() ? m.group(1) : null;
         for (com.gummer.launcher.manage.InstanceMods.Mod mod : com.gummer.launcher.manage.InstanceMods.list(instance)) {
             if (mod.enabled) {
-                if (name != null && mod.file.getName().equals(name)) {
-                    com.gummer.launcher.manage.ModInfo mi = com.gummer.launcher.manage.ModInfo.of(mod.file);
+                com.gummer.launcher.manage.ModInfo mi = com.gummer.launcher.manage.ModInfo.of(mod.file);
+                if (core && mi.provides.contains("mixinbooter")) return null; // уже стоїть: причина інша
+                if (core ? user == null && mi.mixinBooter : name != null && mod.file.getName().equals(name)) {
                     if (mi.name != null) name = mi.name;
                     if (!mod.locked) user = mod.file;
                 }
@@ -4059,6 +4144,17 @@ public final class CrashAnalyzer {
         for (String a : adapters) if (!BARE_INTEL.matcher(a.trim()).matches()) return false;
         return !adapters.isEmpty();
     }
+
+    /**
+     * 29.12.2026 (тікет #757): вбудована графіка чипсетів Intel до 2010 року («Mobile Intel(R) 4 Series Express», «G41 Express»,
+     * GMA): OpenGL 2.1 і нижче, нових драйверів немає. Іншої відеокарти в ПК немає.
+     */
+    static boolean intelChipset(java.util.List<String> adapters) {
+        for (String a : adapters) if (!INTEL_CHIPSET.matcher(a).find()) return false;
+        return !adapters.isEmpty();
+    }
+
+    private static final Pattern INTEL_CHIPSET = Pattern.compile("Intel(?:\\(R\\))? .*(?:\\bExpress\\b|\\bGMA\\b|Media Accelerator)", Pattern.CASE_INSENSITIVE);
 
     /** Відеокарта ПК (список Windows) чи текст логів називає Intel HD Graphics 2000 чи 3000. */
     static boolean sandyBridge(String t) {

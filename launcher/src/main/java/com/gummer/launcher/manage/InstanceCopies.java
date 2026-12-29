@@ -303,6 +303,7 @@ public final class InstanceCopies {
             if (!canCopy(source)) throw new IOException("This build cannot be copied: " + source.getName());
             final String[] base = source.isBuiltIn() ? null : packBaseOf(source);
             File target = newDir(launcher.getInstancesDir());
+            com.gummer.launcher.install.Downloads.making(target.getName());
             try {
                 File from = new File(source.getDir(), "minecraft");
                 File to = new File(target, "minecraft");
@@ -348,6 +349,7 @@ public final class InstanceCopies {
                 copy.setCustomTitle(title);
                 copy.setPlaySeconds(kind != null && !separate ? source.getPlaySeconds() : 0); // 29.11.2026: час гри копія рахує з нуля
                 if (kind == null || separate) copy.setPlayId(null);
+                com.gummer.launcher.util.PlayTime.moved(kind != null && !separate ? source : null, copy);
                 if (kind != null) {
                     // та сама збірка гравця: своя іконка (чи іконка модпака), фон і відеокарта
                     copy.setMoved(!separate && (!source.isCopy() || source.isMoved()));

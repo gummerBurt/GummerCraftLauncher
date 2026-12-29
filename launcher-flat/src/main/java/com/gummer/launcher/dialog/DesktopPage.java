@@ -574,7 +574,7 @@ public final class DesktopPage extends JPanel {
         boolean num = !v.isEmpty() && Character.isDigit(v.charAt(0));
         it.sub = i.isVanilla() && !num ? loader : num ? loader + " " + v : loader;
         // 29.11.2026: скільки награно на збірці
-        String played = com.gummer.launcher.util.PlayTime.duration(i.getPlaySeconds());
+        String played = com.gummer.launcher.util.PlayTime.duration(com.gummer.launcher.util.PlayTime.shown(i));
         if (!played.isEmpty()) it.sub += " · " + played;
         it.sortTitle = it.title;
         it.added = addedAt(i);

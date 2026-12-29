@@ -240,7 +240,8 @@ final class CloudDialog {
         }
         final MrpackPacks importer = new MrpackPacks();
         final List<String> lost = new ArrayList<String>();
-        final ListenableFuture<String> task = launcher.getExecutor().submit(() -> {
+        final Fetch.Mark mark = Fetch.mark();
+        final ObservableFuture<String> future = Fetch.start(d, launcher, b.title, null, false, () -> {
             if ("own".equals(b.kind)) {
                 importer.setStatus(tr("mrpack.status.connecting"), -1);
                 launcher.getTemporaryDir().mkdirs();
@@ -268,16 +269,12 @@ final class CloudDialog {
                 if (o == null || Thread.currentThread().isInterrupted()) throw e;
                 return pack(b, o, importer);
             }
-        });
-        ObservableFuture<String> future = new ObservableFuture<String>(task, importer);
-        ProgressDialog.showProgress(d, future, tr("mrpack.progressTitle"), tr("mrpack.progressText", b.title));
-        future.addListener(() -> {
+        }, importer, tr("mrpack.progressTitle"), tr("mrpack.progressText", b.title));
+        future.addListener(() -> Fetch.then(mark, () -> {
             try {
-                String name = task.get();
+                String name = future.get();
                 if (name == null) return;
-                launcher.getConfig().setLastInstance(name);
-                Consumer<String> show = UiHooks.showInstance;
-                if (show != null) show.accept(name);
+                Fetch.show(launcher, name);
                 Toasts.done(FunIcon.Kind.BOX, tr("share.installedTitle"), lost.isEmpty() ? tr("cloud.done", b.title) : tr("cloud.doneLost", b.title, String.join(", ", lost)));
                 Timer t = new Timer(1500, e -> {
                     if (d.isShowing()) reload();
@@ -288,7 +285,7 @@ final class CloudDialog {
                 Throwable t = e.getCause() != null ? e.getCause() : e;
                 if (!(t instanceof InterruptedException) && !(e instanceof java.util.concurrent.CancellationException)) CommunityDock.toastError(t);
             }
-        }, SwingExecutor.INSTANCE);
+        }), SwingExecutor.INSTANCE);
     }
 
     /** Картка для «Акаунта ГК»; null: немає входу. */

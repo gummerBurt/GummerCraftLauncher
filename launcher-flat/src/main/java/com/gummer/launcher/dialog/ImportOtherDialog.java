@@ -717,21 +717,22 @@ public final class ImportOtherDialog {
 
     private static void importTrusted(Window owner, Launcher launcher, File file, Consumer<String> onImported) {
         final com.gummer.launcher.modrinth.MrpackPacks importer = new com.gummer.launcher.modrinth.MrpackPacks();
-        com.google.common.util.concurrent.ListenableFuture<String> task = launcher.getExecutor().submit(
-                () -> importer.importFile(launcher, file));
-        ObservableFuture<String> future = new ObservableFuture<String>(task, importer);
-        ProgressDialog.showProgress(owner, future, SharedLocale.tr("mrpack.progressTitle"), SharedLocale.tr("mrpack.progressText", file.getName()));
-        SwingHelper.addErrorDialogCallback(owner, future);
-        future.addListener(() -> {
+        final Fetch.Mark mark = Fetch.mark();
+        final ObservableFuture<String> future = Fetch.start(owner, launcher, file.getName(), null, true, () -> importer.importFile(launcher, file),
+                importer, SharedLocale.tr("mrpack.progressTitle"), SharedLocale.tr("mrpack.progressText", file.getName()));
+        future.addListener(() -> Fetch.then(mark, () -> {
+            String name;
             try {
-                String name = task.get();
-                if (name != null) launcher.getConfig().setLastInstance(name);
-                NewBuildQuiz.moved(launcher, name, 0, false);
-                onImported.accept(name);
-            } catch (Exception ignored) {
-                onImported.accept(null); // помилку вже показав addErrorDialogCallback
+                name = future.get();
+            } catch (Exception e) {
+                Fetch.errors(owner, future, file.getName());
+                onImported.accept(null);
+                return;
             }
-        }, SwingExecutor.INSTANCE);
+            if (name != null && !Fetch.quiet()) launcher.getConfig().setLastInstance(name);
+            NewBuildQuiz.moved(launcher, name, 0, false);
+            onImported.accept(name);
+        }), SwingExecutor.INSTANCE);
     }
 
     private static void run(Window owner, Launcher launcher, List<LauncherImport.Found> chosen, boolean worlds,

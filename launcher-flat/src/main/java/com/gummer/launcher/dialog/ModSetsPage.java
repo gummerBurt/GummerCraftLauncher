@@ -98,8 +98,9 @@ final class ModSetsPage extends JPanel {
         // одразу з відкриттям вікна (паралельно, знайдене пам'ятається на диску), а готові показуються без «Перевіряю...»
         ModSets.prefetch(instance);
         // з кешем на диску план це десятки мілісекунд: трохи почекати, щоб плитки відкрились уже з написами, а не
-        // з «Перевіряю...» (не довше за 400 мс на всі разом, далі як було)
-        long until = System.currentTimeMillis() + 400;
+        // з «Перевіряю...». 29.12.2026: не довше за 60 мс на всі разом (було 400): без мережі чи на повільній клік по збірці
+        // тримав увесь лаунчер
+        long until = System.currentTimeMillis() + 60;
         for (SetCard c : cards) c.showIfReady(until);
         grid.add(tiles, "wmin 0");
         if (friend != null) {

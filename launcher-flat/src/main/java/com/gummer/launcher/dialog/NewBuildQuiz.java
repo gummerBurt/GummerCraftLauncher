@@ -445,6 +445,8 @@ final class NewBuildQuiz {
      */
     static final class Chosen implements UiHooks.AfterInstall {
         final Set<String> sets;
+        /** 29.12.2026: гравець ще чекає на цю збірку чи вже пішов в інше місце */
+        final Fetch.Mark mark = Fetch.mark();
         boolean play = true;
         /** збірка прийшла з опитувальника ванілі: після встановлення вибрати її в списку */
         boolean select;
@@ -467,6 +469,13 @@ final class NewBuildQuiz {
 
         @Override
         public void run(Window owner, Instance instance, Runnable then) {
+            Fetch.then(mark, () -> {
+                if (Fetch.quiet()) silently(instance, this, then);
+                else ask(owner, instance, then);
+            });
+        }
+
+        private void ask(Window owner, Instance instance, Runnable then) {
             if (from != null) {
                 if (play) { // встановлюється перед самим запуском: гравець уже натиснув «Грати»
                     then.run();
@@ -485,6 +494,62 @@ final class NewBuildQuiz {
                 show(instance.getName());
             } : then, this);
         }
+    }
+
+    /** Гравець зайнятий іншим: вибрані набори ставляться в тій самій черзі, без вікна. */
+    private static void silently(Instance instance, Chosen by, Runnable then) {
+        final Set<String> sets = new LinkedHashSet<String>(by.sets);
+        sets.remove(FRIEND);
+        final Runnable end = () -> {
+            then.run();
+            if (by.drop != null) dropEmptyCopy(by.drop, instance.getDir().getParentFile());
+        };
+        if (sets.isEmpty() || BuildShare.launcher == null) {
+            end.run();
+            return;
+        }
+        com.gummer.launcher.install.Downloads.nextStep(instance.getName());
+        com.google.common.util.concurrent.ListenableFuture<Boolean> f = com.gummer.launcher.install.Downloads.start(BuildShare.launcher,
+                instance.getTitle(), instance, false, false, () -> {
+                    installSets(instance, sets, s -> {
+                    });
+                    return true;
+                }, new com.skcraft.concurrency.DefaultProgress(-1, tr("quiz.working")));
+        f.addListener(() -> Fetch.then(by.mark, end), com.skcraft.launcher.util.SwingExecutor.INSTANCE);
+    }
+
+    /** Поставити набори; рядок результату: {іконка ok|none|fail, текст}. */
+    private static List<String[]> installSets(Instance instance, Set<String> chosen, java.util.function.Consumer<String> say) {
+        List<String[]> out = new ArrayList<String[]>();
+        for (String id : chosen) {
+            if (FRIEND.equals(id)) continue;
+            String title = FPS.equals(id) ? tr("sets.kid.fps.title") : tr("sets." + id + ".title");
+            say.accept(title);
+            try {
+                List<String> got = new ArrayList<String>();
+                if (FPS.equals(id)) {
+                    FpsPresets.Result fr = FpsPresets.installMods(instance, say::accept);
+                    if (!fr.installed.isEmpty()) got.add(fr.shown());
+                } else {
+                    ModSets.Plan plan = ModSets.plan(instance, id);
+                    Set<String> groups = new LinkedHashSet<String>();
+                    for (ModSets.Group g : plan.groups) if (g.state == ModSets.State.READY) groups.add(g.id);
+                    if (!groups.isEmpty() || plan.pack != null) {
+                        ModSets.Result r = ModSets.install(instance, plan, groups, plan.pack != null, say::accept);
+                        if (!r.installed.isEmpty()) got.add(r.shown());
+                    }
+                }
+                out.add(got.isEmpty() ? new String[]{"none", tr("quiz.nothing", title)}
+                        : new String[]{"ok", tr("quiz.ok", title, String.join(", ", got))});
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                break;
+            } catch (Exception ex) {
+                log.log(Level.WARNING, "Build quiz: set " + id + " failed for " + instance.getName(), ex);
+                out.add(new String[]{"fail", tr("quiz.failed", title)});
+            }
+        }
+        return out;
     }
 
     /** Після встановлення гри: поставити вибране, показати результат, «Граємо!» (чи «Готово» без гри). */
@@ -586,37 +651,7 @@ final class NewBuildQuiz {
         new SwingWorker<List<String[]>, String>() {
             @Override
             protected List<String[]> doInBackground() {
-                // рядок результату: {іконка ok|none|fail, текст}
-                List<String[]> out = new ArrayList<String[]>();
-                for (String id : chosen) {
-                    if (FRIEND.equals(id)) continue;
-                    String title = FPS.equals(id) ? tr("sets.kid.fps.title") : tr("sets." + id + ".title");
-                    publish(title);
-                    try {
-                        List<String> got = new ArrayList<String>();
-                        if (FPS.equals(id)) {
-                            FpsPresets.Result fr = FpsPresets.installMods(instance, this::publish);
-                            if (!fr.installed.isEmpty()) got.add(fr.shown());
-                        } else {
-                            ModSets.Plan plan = ModSets.plan(instance, id);
-                            Set<String> groups = new LinkedHashSet<String>();
-                            for (ModSets.Group g : plan.groups) if (g.state == ModSets.State.READY) groups.add(g.id);
-                            if (!groups.isEmpty() || plan.pack != null) {
-                                ModSets.Result r = ModSets.install(instance, plan, groups, plan.pack != null, this::publish);
-                                if (!r.installed.isEmpty()) got.add(r.shown());
-                            }
-                        }
-                        out.add(got.isEmpty() ? new String[]{"none", tr("quiz.nothing", title)}
-                                : new String[]{"ok", tr("quiz.ok", title, String.join(", ", got))});
-                    } catch (InterruptedException ex) {
-                        Thread.currentThread().interrupt();
-                        break;
-                    } catch (Exception ex) {
-                        log.log(Level.WARNING, "Build quiz: set " + id + " failed for " + instance.getName(), ex);
-                        out.add(new String[]{"fail", tr("quiz.failed", title)});
-                    }
-                }
-                return out;
+                return installSets(instance, chosen, s -> publish(s));
             }
 
             @Override

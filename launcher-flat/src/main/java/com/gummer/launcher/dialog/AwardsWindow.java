@@ -34,8 +34,10 @@ final class AwardsWindow {
     private final String nick;
     private final Runnable changed;
     private final JPanel body = new ProfileWindow.Body();
-    /** Обрані значки за порядком натискання. */
-    private final List<String> picked = new ArrayList<String>();
+    /** 29.12.2026: слоти 1 і 2, null: порожній. {@code active}: куди стане наступний значок. */
+    private String[] slots = new String[ProfileBadges.PICKS];
+    private int active;
+    private final JPanel top = new JPanel(Mig.of("insets 0, gap 8 0, fillx", "[0:0:,grow,fill,sg s][0:0:,grow,fill,sg s]", "[56!]"));
     private List<String> mine = new ArrayList<String>();
     private boolean busy;
 
@@ -52,8 +54,11 @@ final class AwardsWindow {
         this.nick = nick;
         this.changed = changed;
         d = DockUi.dialog(owner, tr("community.awards.title"), false);
-        JPanel root = new JPanel(Mig.of("insets 18 20 16 20, wrap 1, gap 0 12", "[" + W + "!,fill]", "[][grow,fill]"));
+        JPanel root = new JPanel(Mig.of("insets 18 20 16 20, wrap 1, gap 0 12", "[" + W + "!,fill]", "[][][grow,fill]"));
         root.add(DockUi.head(FunIcon.Kind.TROPHY, tr("community.awards.title"), tr("community.awards.note"), W));
+        top.setOpaque(false);
+        for (int i = 0; i < slots.length; i++) top.add(new Slot(i), "h 56!");
+        root.add(top);
         body.setLayout(Mig.of("insets 0 0 4 0, wrap 2, gap 8 8, fillx", "[0:0:,grow,fill,sg a][0:0:,grow,fill,sg a]", ""));
         body.add(new DockUi.Dots(tr("community.loading")), "span 2, h 96!");
         JScrollPane sp = new JScrollPane(body, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
@@ -86,8 +91,7 @@ final class AwardsWindow {
 
     private void fill(List<Awards.Award> all, List<String> badges) {
         mine = ProfileBadges.known(badges);
-        picked.clear();
-        picked.addAll(ProfileBadges.picked(badges));
+        take(badges);
         body.removeAll();
         List<Awards.Award> not = new ArrayList<Awards.Award>();
         List<String> known = new ArrayList<String>();
@@ -105,32 +109,138 @@ final class AwardsWindow {
         body.repaint();
     }
 
+    private int slotOf(String id) {
+        return java.util.Arrays.asList(slots).indexOf(id);
+    }
+
+    private void take(List<String> badges) {
+        slots = ProfileBadges.slots(badges);
+        int free = slotOf(null);
+        if (free >= 0 && slots[active] != null) active = free;
+        top.repaint();
+    }
+
+    /** Натиснули значок: зі слота він знімається, інший стає в порожній слот, а коли обидва зайняті, на місце обраного. */
     private void toggle(String id) {
         if (busy) return;
-        final List<String> was = new ArrayList<String>(picked);
-        if (!picked.remove(id)) {
-            while (picked.size() >= ProfileBadges.PICKS) picked.remove(0);
-            picked.add(id);
+        int at = slotOf(id);
+        String[] now = slots.clone();
+        if (at >= 0) {
+            now[at] = null;
+            active = at;
+        } else {
+            int free = slots[active] == null ? active : slotOf(null);
+            if (free >= 0) active = free;
+            now[active] = id;
         }
+        save(now);
+    }
+
+    private void save(String[] now) {
+        if (busy) return;
+        final String[] was = slots;
+        slots = now;
         busy = true;
         body.repaint();
-        final List<String> now = new ArrayList<String>(picked);
+        top.repaint();
+        final List<String> send = new ArrayList<String>();
+        for (String s : now) send.add(s == null ? ProfileBadges.EMPTY : s);
         CommunityDock.background(() -> {
-            Community.pickBadges(now);
+            Community.pickBadges(send);
             return Community.card(nick);
         }, c -> {
             busy = false;
-            picked.clear();
-            picked.addAll(ProfileBadges.picked(c.player.badges));
+            take(c.player.badges);
             body.repaint();
             if (changed != null) changed.run();
         }, ex -> {
             busy = false;
-            picked.clear();
-            picked.addAll(was);
+            slots = was;
             body.repaint();
+            top.repaint();
             CommunityDock.toastError(ex);
         });
+    }
+
+    /** Слот угорі: номер, значок і хрестик, щоб його зняти. Натиснутий слот отримає наступний значок. */
+    private final class Slot extends JComponent {
+        private static final int CROSS = 38;
+        private final int n;
+        private boolean hover, cross;
+
+        Slot(int n) {
+            this.n = n;
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            MouseAdapter m = new MouseAdapter() {
+                @Override
+                public void mouseMoved(MouseEvent e) {
+                    hover = true;
+                    cross = slots[Slot.this.n] != null && e.getX() >= getWidth() - CROSS;
+                    setToolTipText(cross ? tr("community.awards.take") : null);
+                    repaint();
+                }
+
+                @Override
+                public void mouseExited(MouseEvent e) {
+                    hover = cross = false;
+                    repaint();
+                }
+
+                @Override
+                public void mouseReleased(MouseEvent e) {
+                    if (!SwingUtilities.isLeftMouseButton(e) || !contains(e.getPoint())) return;
+                    active = Slot.this.n;
+                    if (cross && slots[active] != null) {
+                        String[] now = slots.clone();
+                        now[active] = null;
+                        save(now);
+                    }
+                    top.repaint();
+                }
+            };
+            addMouseListener(m);
+            addMouseMotionListener(m);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g0) {
+            Graphics2D g = DockUi.smooth(g0);
+            LookTheme.Palette p = LookTheme.palette();
+            int h = getHeight(), w = getWidth();
+            String id = slots[n];
+            g.setColor(hover ? p.surface2 : p.surface);
+            g.fillRoundRect(0, 0, w, h, 16, 16);
+            if (id != null && ProfileBadges.icon(id) != null) {
+                new FunIcon(ProfileBadges.icon(id), 32).paintIcon(this, g, 12, (h - 32) / 2);
+            } else {
+                g.setColor(p.line);
+                g.fillRoundRect(12, (h - 32) / 2, 32, 32, 12, 12);
+                g.setColor(p.text3);
+                g.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g.drawLine(22, h / 2, 34, h / 2);
+                g.drawLine(28, h / 2 - 6, 28, h / 2 + 6);
+            }
+            Font f = UIManager.getFont("Label.font");
+            g.setFont(f.deriveFont(11.5f));
+            g.setColor(p.text3);
+            g.drawString(tr("community.awards.slot", n + 1), 56, h / 2 - 5);
+            g.setFont(com.gummer.launcher.util.Fonts.derive(f, Font.BOLD, 14f));
+            g.setColor(id == null ? p.text2 : p.text);
+            g.drawString(id == null ? tr("community.awards.empty") : tr("community.badge." + id), 56, h / 2 + 13);
+            if (id != null) {
+                int cx = w - CROSS / 2 - 2, cy = h / 2;
+                g.setColor(cross ? p.text : p.text3);
+                g.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g.drawLine(cx - 5, cy - 5, cx + 5, cy + 5);
+                g.drawLine(cx - 5, cy + 5, cx + 5, cy - 5);
+            }
+            g.dispose();
+        }
+
+        @Override
+        protected void paintBorder(Graphics g0) {
+            if (n == active) com.gummer.launcher.look.Edge.pill((Graphics2D) g0, 0, 0, getWidth(), getHeight(), 16, null, LookTheme.palette().accentText);
+        }
     }
 
     /** Картка значка: здобутий яскравий і вмикається натисканням, решта бліді зі смужкою поступу. */
@@ -194,7 +304,7 @@ final class AwardsWindow {
         protected void paintComponent(Graphics g0) {
             Graphics2D g = DockUi.smooth(g0);
             LookTheme.Palette p = LookTheme.palette();
-            boolean on = own && picked.contains(id);
+            boolean on = own && slotOf(id) >= 0;
             g.setColor(hover ? p.surface2 : p.surface);
             g.fillRoundRect(0, 0, getWidth(), getHeight(), 16, 16);
             if (on) {
@@ -206,7 +316,7 @@ final class AwardsWindow {
 
         @Override
         protected void paintBorder(Graphics g0) {
-            if (own && picked.contains(id)) com.gummer.launcher.look.Edge.pill((Graphics2D) g0, 0, 0, getWidth(), getHeight(), 16, null, LookTheme.palette().accentText);
+            if (own && slotOf(id) >= 0) com.gummer.launcher.look.Edge.pill((Graphics2D) g0, 0, 0, getWidth(), getHeight(), 16, null, LookTheme.palette().accentText);
         }
     }
 

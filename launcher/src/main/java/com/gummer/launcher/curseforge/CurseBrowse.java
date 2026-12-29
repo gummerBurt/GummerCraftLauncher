@@ -208,6 +208,36 @@ public final class CurseBrowse {
         }
     }
 
+    /**
+     * 29.12.2026: для яких версій гри і модлоадерів файл {@code hit} ({@link #matchFile}). Перелік файлів мода проксі дає лише
+     * під версію гри, тож спершу її: найновіші файли мода названі з версією, у старого вона буває в назві. false: не знайдено.
+     */
+    public static boolean describe(Launcher launcher, int[] hit, String fileName, java.util.Set<String> games, java.util.Set<String> loaders)
+            throws IOException, InterruptedException {
+        java.util.Set<String> ask = new java.util.LinkedHashSet<String>(), named = new java.util.LinkedHashSet<String>();
+        for (JsonNode x : projectFiles(launcher, ID_PREFIX + hit[1], null, null).path("latest")) {
+            String g = x.path("game").asText("");
+            if (g.isEmpty()) continue;
+            if (x.path("file").asInt() == hit[0]) ask.add(g);
+            else if (fileName.contains(g)) named.add(g);
+        }
+        ask.addAll(named);
+        for (JsonNode x : projectFiles(launcher, ID_PREFIX + hit[1], null, null).path("latest")) { // у назві версії немає: останні версії мода
+            if (!x.path("game").asText("").isEmpty()) ask.add(x.path("game").asText());
+        }
+        int tries = 0;
+        for (String g : ask) {
+            if (tries++ == 3) break;
+            for (JsonNode f : projectFiles(launcher, ID_PREFIX + hit[1], g, null).path("files")) {
+                if (f.path("id").asInt() != hit[0]) continue;
+                for (JsonNode x : f.path("games")) games.add(x.asText());
+                for (JsonNode x : f.path("loaders")) loaders.add(x.asText());
+                return !games.isEmpty();
+            }
+        }
+        return false;
+    }
+
     /** 13.12.2026: файл мода CurseForge для підбору версії (зміна модлоадера, пошук мода за id). */
     public static final class Pick {
         public final int id;

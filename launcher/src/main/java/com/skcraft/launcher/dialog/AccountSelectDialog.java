@@ -31,6 +31,7 @@ import java.util.concurrent.Callable;
 
 public class AccountSelectDialog extends JDialog {
 	private final JList<SavedSession> accountList;
+	private final com.skcraft.launcher.auth.MergedAccounts rows;
 	private final JButton loginButton = new JButton(SharedLocale.tr("accounts.play"));
 	private final JButton addMicrosoftButton = new JButton();
 	private final JButton addOfflineButton = new JButton();
@@ -56,7 +57,10 @@ public class AccountSelectDialog extends JDialog {
 
 		this.launcher = launcher;
 		this.instance = instance;
-		this.accountList = new JList<>(launcher.getAccounts());
+		// 29.12.2026: ліцензія і локальний акаунт з тим самим ніком одним рядком
+		this.rows = new com.skcraft.launcher.auth.MergedAccounts(launcher.getAccounts(), ms -> instance != null
+				&& com.gummer.launcher.util.OfflineUuid.playedOnlyOffline(instance.getContentDir(), ms.getUsername(), ms.getUuid()));
+		this.accountList = new JList<>(rows);
 
 		com.gummer.launcher.account.FriendHeads.addListener(faces);
 		setTitle(SharedLocale.tr("accounts.title"));
@@ -212,7 +216,7 @@ public class AccountSelectDialog extends JDialog {
 		SavedSession v = accountList.getModel().getElementAt(i);
 		SavedSession was = accountList.getSelectedValue();
 		if (!SwingHelper.confirmDialog(this, SharedLocale.tr("accounts.forgetAsk", v.getUsername()), SharedLocale.tr("accounts.confirmForgetTitle"))) return;
-		launcher.getAccounts().remove(v);
+		rows.forget(v);
 		int n = accountList.getModel().getSize();
 		if (n > 0 && (was == v || accountList.getSelectedIndex() < 0)) accountList.setSelectedIndex(0);
 		pane.setVisible(n > 0);
@@ -263,10 +267,10 @@ public class AccountSelectDialog extends JDialog {
 		pick.setFont(Fonts.derive(pick.getFont(), Font.BOLD, 13f));
 		pick.addActionListener(e -> {
 			AccountList all = launcher.getAccounts();
-			int at = localAt(all, nick);
+			int at = rowOf(nick);
 			if (at < 0) {
 				all.add(new OfflineSession(nick).toSavedSession());
-				at = localAt(all, nick);
+				at = rowOf(nick);
 				fitList();
 			}
 			if (at >= 0) {
@@ -285,18 +289,22 @@ public class AccountSelectDialog extends JDialog {
 		return p;
 	}
 
-	/** Місце локального акаунта з цим ніком у списку або -1. */
-	private static int localAt(AccountList all, String nick) {
-		for (int i = 0; i < all.getSize(); i++) {
-			SavedSession v = all.getElementAt(i);
-			if (v.getType() == UserType.LEGACY && nick.equalsIgnoreCase(v.getUsername())) return i;
+	/** Місце акаунта з цим ніком у списку або -1: локальний, а якщо він в одному рядку з ліцензією, то ліцензія. */
+	private int rowOf(String nick) {
+		int found = -1;
+		for (int i = 0; i < rows.getSize(); i++) {
+			SavedSession v = rows.getElementAt(i);
+			if (!nick.equalsIgnoreCase(v.getUsername())) continue;
+			if (v.getType() == UserType.LEGACY) return i;
+			found = i;
 		}
-		return -1;
+		return found;
 	}
 
 	@Override
 	public void dispose() {
 		com.gummer.launcher.account.FriendHeads.removeListener(faces);
+		rows.release();
 		accountList.setModel(new DefaultListModel<>());
 		super.dispose();
 	}
@@ -484,6 +492,8 @@ public class AccountSelectDialog extends JDialog {
 		boolean hotBin;
 		private SavedSession v;
 		private boolean on, over;
+		/** Поруч є ліцензія з цим самим ніком: цей рядок лише для світів, де грали без неї. */
+		private boolean twin;
 
 		static boolean bin(JList<?> l, int x) {
 			return x >= l.getWidth() - BIN;
@@ -492,6 +502,11 @@ public class AccountSelectDialog extends JDialog {
 		@Override
 		public Component getListCellRendererComponent(JList<? extends SavedSession> list, SavedSession value, int index, boolean selected, boolean focus) {
 			v = value;
+			twin = false;
+			for (int i = 0; value.getType() == UserType.LEGACY && i < list.getModel().getSize(); i++) {
+				SavedSession o = list.getModel().getElementAt(i);
+				twin |= o.getType() == UserType.MICROSOFT && o.getUsername() != null && o.getUsername().equalsIgnoreCase(value.getUsername());
+			}
 			on = selected;
 			over = index == hot;
 			setFont(list.getFont());
@@ -536,7 +551,8 @@ public class AccountSelectDialog extends JDialog {
 			g.drawString(fit(g, String.valueOf(v.getUsername()), right - x), x, h / 2 - 2);
 			g.setFont(Fonts.derive(getFont(), Font.PLAIN, 12f));
 			g.setColor(ui("Label.disabledForeground", 0xA6ADB7));
-			String kind = ms ? "accounts.kind.ms" : mine.equalsIgnoreCase(v.getUsername()) ? "accounts.kind.gc" : "accounts.kind.local";
+			String kind = ms ? mine.equalsIgnoreCase(v.getUsername()) ? "accounts.kind.msGc" : "accounts.kind.ms"
+					: twin ? "accounts.kind.worlds" : mine.equalsIgnoreCase(v.getUsername()) ? "accounts.kind.gc" : "accounts.kind.local";
 			g.drawString(fit(g, SharedLocale.tr(kind), right - x), x, h / 2 + 15);
 			if (ms) MS.paintIcon(this, g, w - 14 - MS.getIconWidth() - (over ? BIN - 8 : 0), (h - MS.getIconHeight()) / 2);
 			if (over) bin(g, w - BIN / 2 - 4, h / 2);

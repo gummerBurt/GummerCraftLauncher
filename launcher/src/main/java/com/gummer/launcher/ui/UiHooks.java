@@ -175,6 +175,25 @@ public final class UiHooks {
     /** 25.12.2026: вікно скінів, як кнопка «Скіни» головного вікна. */
     public static volatile Runnable openSkins;
 
+    /** 29.12.2026: «Керування збіркою» на потрібній вкладці (номери з InstanceManageDialog). */
+    public interface ManagePage {
+        void open(com.skcraft.launcher.Instance instance, int page);
+    }
+
+    public static volatile ManagePage managePage;
+
+    /** 29.12.2026: імпорт збірки з файлу, який перетягнули у вікно (вже перевіреного). */
+    public static volatile java.util.function.Consumer<java.io.File> importPack;
+
+    /** 29.12.2026: налаштування лаунчера на потрібному розділі. */
+    public static volatile java.util.function.IntConsumer openSettings;
+
+    /** 29.12.2026: сторінка «Завантаження» у головному вікні. */
+    public static volatile Runnable openDownloads;
+
+    /** 29.12.2026: збірку встановлено, але гравець саме грає в іншу: сказати, що вона готова. */
+    public static volatile java.util.function.Consumer<com.skcraft.launcher.Instance> downloaded;
+
     /** 25.12.2026: імпорт збірок з інших лаунчерів. */
     public static volatile Runnable importBuilds;
 

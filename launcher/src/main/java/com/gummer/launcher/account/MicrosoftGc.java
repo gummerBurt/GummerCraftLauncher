@@ -88,6 +88,37 @@ public final class MicrosoftGc {
         return api.msLogin(challenge, s.getName());
     }
 
+    private static final String LINKED = "serverAccount.msLinked.";
+
+    /**
+     * 29.12.2026 (гаммер: «ліцензійні аккаунти та аккаунти майкрософт мали бути одним цілим»): увійшли чи зареєструвались
+     * паролем, а в лаунчері є ліцензія з тим самим ніком. Пароль щойно введено, тож прив'язуємо одразу і вдруге його не
+     * питаємо. У фоні і мовчки: не вийшло, то вхід через Microsoft, як і раніше, сам запропонує прив'язати. Браузер не
+     * відкриваємо: прострочена сесія Microsoft чекає на наступний раз.
+     */
+    public static void linkQuietly(final Launcher launcher, final ServerAccount api, final String nick, final String password) {
+        final SavedSession ms = com.skcraft.launcher.auth.MergedAccounts.licence(launcher.getAccounts(), nick);
+        if (ms == null || ms.getRefreshToken() == null || com.gummer.launcher.prefs.LauncherPrefs.getBoolean(LINKED + ms.getUuid(), false)) return;
+        Thread t = new Thread(() -> {
+            try {
+                Session s = launcher.getMicrosoftLogin().restore(ms);
+                launcher.getAccounts().update(s.toSavedSession());
+                Persistence.commitAndForget(launcher.getAccounts());
+                if (!nick.equalsIgnoreCase(s.getName())) return; // нік ліцензії змінили
+                String challenge = api.msChallenge();
+                if (!challenge.matches("[0-9a-f]{40}")) return;
+                join(s.getAccessToken(), s.getUuid(), challenge);
+                if (!api.linkLicence(challenge, s.getName(), password)) return;
+                com.gummer.launcher.prefs.LauncherPrefs.set(LINKED + ms.getUuid(), true);
+                log.info("Minecraft licence linked to the GummerCraft account " + nick);
+            } catch (Exception e) {
+                log.info("Minecraft licence not linked: " + (e instanceof ServerAccount.AccountException ? ((ServerAccount.AccountException) e).code : e.toString()));
+            }
+        }, "link-licence");
+        t.setDaemon(true);
+        t.start();
+    }
+
     /**
      * Mojang: «гравець заходить на сервер з кодом {@code serverId}» (як клієнт гри перед входом на ліцензійний сервер).
      * Токен іде лише сюди (HTTPS, Mojang), у лог не пишеться. 204: прийнято.

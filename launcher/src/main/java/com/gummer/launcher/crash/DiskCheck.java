@@ -260,7 +260,7 @@ public final class DiskCheck {
         long now = System.currentTimeMillis();
         Item temp = new Item(tr("disk.itemTemp"));
         File[] tmp = launcher.getTemporaryDir().listFiles();
-        if (tmp != null) {
+        if (tmp != null && !com.gummer.launcher.install.Downloads.any()) { // 29.12.2026: призупинене завантаження тримає там свої файли
             for (File f : tmp) {
                 if (newestChange(f) > now - 10 * 60 * 1000L) continue; // зараз використовується
                 temp.files.add(f);

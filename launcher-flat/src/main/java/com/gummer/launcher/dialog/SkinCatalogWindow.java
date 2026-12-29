@@ -189,7 +189,7 @@ final class SkinCatalogWindow {
         final boolean own = past != null || base != null;
         String name = tr(base != null ? "mySkins.title" : past != null ? "skinHistory.title" : "skinCatalog.title");
         grid.getAccessibleContext().setAccessibleName(name);
-        d = DockUi.dialog(owner, name, true);
+        d = choose != null ? DockUi.dialog(owner, name, true) : DockUi.beside(owner, name);
         JPanel root = new JPanel(Mig.of("insets 18 20 16 20, wrap 2, gap 16 10, hidemode 3", "[" + GRID_W + "!,fill][" + SIDE + "!,fill]", "[][][][grow,fill]"));
         root.add(DockUi.head(base != null ? FunIcon.Kind.SKIN : past != null ? FunIcon.Kind.CLOCK : FunIcon.Kind.PALETTE, name,
                 choose != null ? tr("mySkins.chooseSub") : tr(base != null ? "mySkins.sub" : past != null ? "skinHistory.sub" : "skinCatalog.sub", title), GRID_W + SIDE + 16), "span 2");
@@ -361,7 +361,7 @@ final class SkinCatalogWindow {
                 cat = c;
                 word = "";
                 query.setText("");
-                reload();
+                reload(true);
             });
             g.add(b);
             WrapRow.add(cats, b);
@@ -387,7 +387,13 @@ final class SkinCatalogWindow {
     // ------------------------------------------------------------------ сторінки
 
     private void reload() {
+        reload(false);
+    }
+
+    /** {@code clicks}: категорії клацають одну за одною; сервер питаємо лише про ту, на якій зупинились. */
+    private void reload(boolean clicks) {
         seq++;
+        empty = 0;
         next = "";
         seen.clear();
         looks.clear();
@@ -397,8 +403,20 @@ final class SkinCatalogWindow {
         show("wait");
         if (base != null) loadOwn(0);
         else if (past != null) loadPast();
-        else load("");
+        else if (!clicks || SkinCatalog.kept("", cat, "", showHidden.isSelected())) load("");
+        else {
+            final int my = seq;
+            Timer t = new Timer(250, e -> {
+                if (my == seq && !closed) load("");
+            });
+            t.setRepeats(false);
+            t.start();
+        }
     }
+
+    /** Скільки сторінок поспіль не дали нічого нового. */
+    private int empty;
+    private static final int EMPTY_MAX = 8;
 
     // ------------------------------------------------------------------ «Мої скіни»
 
@@ -541,6 +559,8 @@ final class SkinCatalogWindow {
                 show("grid");
                 if (grid.now == null) pick(grid.cells.get(0));
             }
+            empty = fresh.isEmpty() ? empty + 1 : 0;
+            if (empty >= EMPTY_MAX) next = ""; // далі лише повтори: не перебирати всю галерею
             if (fresh.isEmpty() && !next.isEmpty()) load(next); // самі заготовки чи вже бачене
             else if (grid.cells.isEmpty()) fail(tr("skinCatalog.empty"), false);
             else SwingUtilities.invokeLater(this::more);

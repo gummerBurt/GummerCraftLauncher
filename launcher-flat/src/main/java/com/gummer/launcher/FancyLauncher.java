@@ -167,6 +167,8 @@ public class FancyLauncher {
                                 com.gummer.launcher.stats.LaunchStats.fontFallback( launcher, "mismatch" );
                             }
                         }
+                        // 29.12.2026: Linux і Mac: той самий кегль, що на Windows, інакше текст більший за місце під нього
+                        com.gummer.launcher.look.FontCheck.pinSize( SystemInfo.isWindows );
                         com.gummer.launcher.look.FontCheck.logChoice( fontChoice );
                     } catch( Exception ex ) {
                         System.err.println( "Failed to initialize UI LaF" );
@@ -219,7 +221,7 @@ public class FancyLauncher {
                             first.setVisible(true);
                             SwingUtilities.invokeLater(() -> log.info("Main window shown at " + ((RootPaneContainer) first).getRootPane().getWidth() + "x"
                                     + ((RootPaneContainer) first).getRootPane().getHeight() + ", " + (System.currentTimeMillis()
-                                    - java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime()) + " ms after JVM start"));
+                                    - com.gummer.launcher.util.Jvm.startedAt()) + " ms after JVM start"));
                             // 09.12.2026 (гаммер: «якщо відкрите вікно, скажімо телеграм, і запустити лаунчер, він лишається під
                             // телеграмом»): Windows не дає вікну, що з'явилось через кілька секунд після запуску, стати поверх
                             // активної програми (захист від крадіжки фокусу), а заставка до того вже закрилась. На мить робимо

@@ -35,7 +35,7 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  * спільноти, а від трьох літер ще гравці та збірки спільноти. Стрілки, Enter, Esc; клік поза вікном закриває.
  */
 final class QuickFind {
-    private static final int W = 520, ROW = 46, ROWS = 8;
+    private static final int W = 610, ROW = 46, ROWS = 8;
 
     private static final class Item {
         final Icon icon;
@@ -69,8 +69,11 @@ final class QuickFind {
 
     static void toggle(Window owner) {
         if (open != null) open.close();
-        else new QuickFind(owner).show();
+        else if (System.currentTimeMillis() - closed > 250) new QuickFind(owner).show(); // клік по полю пошуку вже закрив вікно
     }
+
+    /** Коли вікно закрилось від втрати фокуса. */
+    private static long closed;
 
     private QuickFind(Window owner) {
         this.owner = owner;
@@ -137,6 +140,7 @@ final class QuickFind {
         d.addWindowFocusListener(new WindowAdapter() {
             @Override
             public void windowLostFocus(WindowEvent e) {
+                closed = System.currentTimeMillis();
                 close();
             }
         });
@@ -311,10 +315,13 @@ final class QuickFind {
             out.add(new Item(new FunIcon(FunIcon.Kind.GLOBE, 26), tr("hostGuest.menu"), tr("hostGuest.title"), () -> HostGuest.look(owner(), link)));
         }
         if (!game) { // 25.12.2026: «мапи», «шейдери», «скін»: те саме, що плитки «Головної»
-            List<QuickAccess.Item> go = QuickAccess.add();
-            go.add(0, QuickAccess.build());
-            go.addAll(QuickAccess.more(builds.subList(0, Math.min(4, builds.size()))));
+            // 29.12.2026: ще розділи налаштувань, вкладки «Керування збіркою», завантаження: лише коли їх шукають
+            List<QuickAccess.Item> go = q.isEmpty() ? Places.usual(builds) : Places.all(builds);
             for (QuickAccess.Item x : go) if (x.match(q)) out.add(new Item(new FunIcon(x.icon, 26), x.title, x.sub, x.run));
+        }
+        final String me = com.gummer.launcher.account.ServerAccount.savedNick(); // 29.12.2026: своя сторінка
+        if (!me.isEmpty() && has(tr("community.profile.title"), q)) {
+            out.add(new Item(new FunIcon(FunIcon.Kind.STAR, 26), tr("community.profile.title"), me, () -> PlayerCard.open(owner(), me)));
         }
         for (final CommunityDock.Section x : CommunityDock.Section.values()) {
             if (x == CommunityDock.Section.SHOP) continue; // нижче, разом з «Прикрасами»
@@ -376,9 +383,11 @@ final class QuickFind {
             i.icon.paintIcon(this, g, 10, (h - i.icon.getIconHeight()) / 2);
             Font f = UIManager.getFont("Label.font");
             g.setFont(f.deriveFont(12f));
-            int sw = g.getFontMetrics().stringWidth(i.sub), base = h / 2 + 5;
+            int free = w - 80 - getFontMetrics(Fonts.derive(f, Font.BOLD, 13.5f)).stringWidth(i.title);
+            String sub = HubView.cut(i.sub, g.getFontMetrics(), Math.max(w / 2 - 30, free)); // 29.12.2026: назва збірки буває довга
+            int sw = g.getFontMetrics().stringWidth(sub), base = h / 2 + 5;
             g.setColor(p.text3);
-            g.drawString(i.sub, w - 18 - sw, base);
+            g.drawString(sub, w - 18 - sw, base);
             g.setFont(Fonts.derive(f, Font.BOLD, 13.5f));
             g.setColor(p.text);
             g.drawString(HubView.cut(i.title, g.getFontMetrics(), w - 18 - sw - 12 - 50), 50, base);

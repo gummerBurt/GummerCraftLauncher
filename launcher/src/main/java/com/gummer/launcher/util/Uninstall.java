@@ -10,7 +10,6 @@ import lombok.extern.java.Log;
 
 import java.io.File;
 import java.io.IOException;
-import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -307,12 +306,8 @@ public final class Uninstall {
     }
 
     static long pid() {
-        try {
-            String n = ManagementFactory.getRuntimeMXBean().getName(); // «pid@host» на HotSpot, Java 8 без ProcessHandle
-            return Long.parseLong(n.substring(0, n.indexOf('@')));
-        } catch (RuntimeException e) {
-            return -1;
-        }
+        long p = Jvm.pid();
+        return p > 0 ? p : -1;
     }
 
     /** Розмір файлу чи теки (посилання не розгортаються, захист від циклів). */

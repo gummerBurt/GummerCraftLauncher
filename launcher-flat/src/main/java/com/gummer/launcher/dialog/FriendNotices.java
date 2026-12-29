@@ -84,9 +84,40 @@ public final class FriendNotices {
     /** Один раз з {@code FancyLauncher}, після {@link Friends#start}. */
     public static void extras(com.skcraft.launcher.Launcher launcher) {
         com.gummer.launcher.account.Cloud.start(launcher, CloudDialog::offer);
+        com.gummer.launcher.account.PlayStats.start(launcher);
+        com.gummer.launcher.account.PlayStats.addListener(() -> SwingUtilities.invokeLater(() -> playTime(launcher)));
         com.gummer.launcher.account.Awards.start(launcher);
         FriendAsk.install(launcher);
         SwingUtilities.invokeLater(SectionTour::once);
+    }
+
+    /** Написи «Зіграно», з якими списки намальовано востаннє. */
+    private static String playShown = "";
+
+    /*
+     * 29.12.2026 (гаммер: «перевір чи нові функції не мають улюблених наших багів типу постійно промальовувати все вікно»):
+     * сервер відповів, і всі відкриті вікна малювались цілком, хоч час той самий. Тепер лише коли якийсь напис справді
+     * інший, і лише списки збірок, де він видний.
+     */
+    private static void playTime(Launcher l) {
+        StringBuilder k = new StringBuilder();
+        com.skcraft.launcher.InstanceList all = l.getInstances();
+        for (int i = 0; i < all.size(); i++) {
+            Instance in = all.get(i);
+            k.append(in.getName()).append('=').append(com.gummer.launcher.util.PlayTime.label(com.gummer.launcher.util.PlayTime.shown(in))).append(';');
+        }
+        if (k.toString().equals(playShown)) return;
+        playShown = k.toString();
+        for (java.awt.Window w : java.awt.Window.getWindows()) if (w.isShowing()) playTime(w);
+    }
+
+    private static void playTime(java.awt.Container c) {
+        for (java.awt.Component x : c.getComponents()) {
+            if (!x.isVisible()) continue;
+            if (x instanceof com.skcraft.launcher.swing.InstanceTable || x instanceof com.gummer.launcher.ui3.PackShelf) x.repaint();
+            else if (x instanceof DesktopPage) ((DesktopPage) x).refresh(); // підпис плитки складено наперед
+            else if (x instanceof java.awt.Container) playTime((java.awt.Container) x);
+        }
     }
 
     public static synchronized void start(Launcher l) {

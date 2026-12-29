@@ -103,7 +103,54 @@ public final class SkinCatalog {
 
     /** Сторінка каталогу. {@code cat} і {@code query} порожні: найновіші. */
     public static Page list(String query, String cat, String after, boolean hidden) throws IOException {
-        return parse(Friends.ask("skins_list", "q", query, "cat", cat, "after", after, "hidden", hidden ? "1" : "0"));
+        String k = key(query, cat, after, hidden);
+        synchronized (PAGES) {
+            Kept was = PAGES.get(k);
+            if (was != null && was.fresh()) return was.page;
+        }
+        Page p = parse(Friends.ask("skins_list", "q", query, "cat", cat, "after", after, "hidden", hidden ? "1" : "0"));
+        synchronized (PAGES) {
+            PAGES.put(k, new Kept(p, (query + cat + after).isEmpty() ? NEWEST_MS : PAGE_MS));
+        }
+        return p;
+    }
+
+    /**
+     * 29.12.2026 (Vemchik: каталог відповів «Забагато невдалих спроб»): кожен клік по категорії просив сторінку знову, і за
+     * хвилину їх набиралось 60, межа сервера. Побачені сторінки тримаються тут.
+     */
+    private static final long PAGE_MS = 10 * 60000L, NEWEST_MS = 60000L;
+    private static final Map<String, Kept> PAGES = new LinkedHashMap<String, Kept>(64, .75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Kept> e) {
+            return size() > 300;
+        }
+    };
+
+    private static final class Kept {
+        final Page page;
+        private final long until;
+
+        Kept(Page page, long ms) {
+            this.page = page;
+            this.until = System.nanoTime() / 1000000 + ms;
+        }
+
+        boolean fresh() {
+            return System.nanoTime() / 1000000 < until;
+        }
+    }
+
+    private static String key(String query, String cat, String after, boolean hidden) {
+        return query + '|' + cat + '|' + after + '|' + hidden;
+    }
+
+    /** Ця сторінка вже є: показати можна одразу, без запиту. */
+    public static boolean kept(String query, String cat, String after, boolean hidden) {
+        synchronized (PAGES) {
+            Kept k = PAGES.get(key(query, cat, after, hidden));
+            return k != null && k.fresh();
+        }
     }
 
     static Page parse(JsonNode n) {
@@ -120,6 +167,9 @@ public final class SkinCatalog {
     /** Модератор: сховати скін від усіх чи повернути в каталог. */
     public static void hide(Item i, boolean hide) throws IOException {
         Friends.ask("skins_hide", "id", i.id, "tex", i.tex, "op", hide ? "hide" : "show");
+        synchronized (PAGES) {
+            PAGES.clear();
+        }
     }
 
     /** PNG текстури з серверів Mojang або null. У потоці виклику. */

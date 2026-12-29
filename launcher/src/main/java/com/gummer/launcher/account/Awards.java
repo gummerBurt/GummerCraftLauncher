@@ -5,41 +5,29 @@
 package com.gummer.launcher.account;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.gummer.launcher.manage.Worlds;
 import com.gummer.launcher.prefs.LauncherPrefs;
 import com.skcraft.launcher.Instance;
 import com.skcraft.launcher.Launcher;
-import com.skcraft.launcher.auth.SavedSession;
 
-import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
  * 23.12.2026 (гаммер: «Усі 15 значків топ + "Гравець ГК"»): значки за досягнення. Рахує і видає їх сервер
- * ({@code launcherAwards.php}), а чотири з них він знає лише від цього ПК ({@link #scan}): переможені дракон і візери зі
- * статистики світів, зіграні години збірок. Їдуть лише чотири числа, без назв світів і збірок.
+ * ({@code launcherAwards.php}), а чотири з них він знає лише від цього ПК ({@link #scan}): переможені дракон і візери
+ * ({@link Kills}), зіграні години збірок ({@link PlayStats}). Їдуть лише чотири числа, без назв світів і збірок.
  */
 public final class Awards {
 
     private static final Logger log = Logger.getLogger(Awards.class.getName());
-    private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String SENT = "awards.sent";
-    /** Більший файл не статистика гравця. */
-    private static final long MAX_FILE = 8L * 1024 * 1024;
 
     private Awards() {
     }
@@ -86,7 +74,7 @@ public final class Awards {
     }
 
     static void played() {
-        background(3_000L); // гра щойно закрилась, хай допише світ
+        background(3_000L); // спершу час і недавні збірки
     }
 
     private static void background(final long wait) {
@@ -111,74 +99,73 @@ public final class Awards {
     private static synchronized void send(Launcher l) throws IOException {
         ServerAccount.Login me = ServerAccount.saved();
         if (me == null) return;
-        int[] n = scan(l, me.nick);
+        int[] wait = Kills.waiting(me.nick), n = scan(l, me.nick, wait);
         if (n[0] + n[1] + n[2] + n[3] == 0) return;
         String sig = me.nick.toLowerCase(Locale.ROOT) + "|" + n[0] + "|" + n[1] + "|" + n[2] + "|" + n[3];
-        if (sig.equals(LauncherPrefs.getString(SENT, ""))) return;
+        if (wait[0] + wait[1] == 0 && sig.equals(LauncherPrefs.getString(SENT, ""))) return;
         Friends.ask("award_pc", "dragon", String.valueOf(n[0]), "wither", String.valueOf(n[1]), "veteran", String.valueOf(n[2]), "traveler", String.valueOf(n[3]));
         LauncherPrefs.set(SENT, sig);
+        if (wait[0] + wait[1] > 0) Kills.accepted(me.nick, wait);
     }
 
-    /** {дракони, візери, найбільше годин в одній збірці, збірок, де зіграно від години}. */
-    static int[] scan(Launcher l, String nick) {
-        Set<String> ids = ids(l, nick);
+    /** {дракони, візери, найбільше годин в одній збірці, збірок, де зіграно від години}: усе лише цього Акаунта ГК. */
+    private static int[] scan(Launcher l, String nick, int[] wait) throws IOException {
         int[] n = new int[4];
-        for (int x = 0; x < l.getInstances().size(); x++) {
-            Instance i = l.getInstances().get(x);
-            if (i == null) continue;
-            long h = Math.max(0, i.getPlaySeconds()) / 3600;
-            n[2] = (int) Math.max(n[2], Math.min(99_999, h));
-            if (h >= 1) n[3]++;
-            if (!i.isInstalled()) continue;
-            for (File world : Worlds.list(i)) {
-                int[] k = world(world, ids);
-                n[0] += k[0];
-                n[1] += k[1];
-            }
+        // 29.12.2026 (гаммер: «Значки та досягнення теж мають бути підв'язані до аккаунта»): години цього акаунта, а не ПК
+        for (PlayStats.Build b : PlayStats.builds(l)) {
+            n[2] = (int) Math.max(n[2], Math.min(99_999, b.sec / 3600));
+            if (b.sec >= 3600) n[3]++;
         }
+        int[] old = Kills.old(new ArrayList<Instance>(l.getInstances().getInstances()), nick);
+        n[0] = old[0];
+        n[1] = old[1];
+        if (wait[0] + wait[1] == 0) return n;
+        // сервер зберігає найбільше число: нові перемоги додаються до того, що він уже знає (і з іншого ПК)
+        for (Award a : parse(Friends.ask("award_list").path("awards"))) {
+            if (a.id.equals("dragon")) n[0] = Math.max(n[0], a.n);
+            if (a.id.equals("wither")) n[1] = Math.max(n[1], a.n);
+        }
+        n[0] += wait[0];
+        n[1] += wait[1];
         return n;
     }
 
-    /** UUID, під якими гравець грає в одиночних світах: його акаунти в лаунчері та офлайн-UUID ніків. */
-    private static Set<String> ids(Launcher l, String nick) {
-        Set<String> out = new HashSet<String>();
-        out.add(offline(nick));
-        for (int i = 0; i < l.getAccounts().getSize(); i++) {
-            SavedSession s = l.getAccounts().getElementAt(i);
-            if (s.getUsername() != null) out.add(offline(s.getUsername()));
-            if (s.getUuid() != null) out.add(plain(s.getUuid()));
+    // ------------------------------------------------------------------ сеанс гри: чиї це перемоги
+
+    /** Гру запущено. Викликати не з потоку вікна: читає світи. */
+    public static void gameStarted(Instance i) {
+        try {
+            Kills.begin(i, Kills.ids(known()));
+        } catch (RuntimeException e) {
+            log.log(Level.INFO, "Could not count the kills before the game", e);
         }
-        return out;
     }
 
-    private static String offline(String nick) {
-        return plain(UUID.nameUUIDFromBytes(("OfflinePlayer:" + nick).getBytes(StandardCharsets.UTF_8)).toString());
+    /** Гру закрито; {@code nick}: Акаунт ГК, який був у лаунчері на її старті. */
+    public static void gameEnded(Instance i, String nick) {
+        try {
+            Kills.end(i, nick, Kills.ids(known()));
+        } catch (RuntimeException e) {
+            log.log(Level.INFO, "Could not count the kills of the game", e);
+        }
     }
 
-    private static String plain(String uuid) {
-        return uuid.replace("-", "").toLowerCase(Locale.ROOT);
-    }
-
-    /**
-     * Скільки разів гравець переміг дракона і візера в цьому світі. У світі, де грали з друзями, лежать файли всіх, тож
-     * беруться лише свої; файл один: грав лише господар.
-     */
-    static int[] world(File world, Collection<String> ids) {
-        int[] n = new int[2];
-        File[] fs = new File(world, "stats").listFiles((d, name) -> name.endsWith(".json"));
-        if (fs == null) return n;
-        for (File f : fs) {
-            String who = plain(f.getName().substring(0, f.getName().length() - 5));
-            if (fs.length > 1 && !ids.contains(who) || f.length() > MAX_FILE) continue;
+    /** Список збірок прочитано: перший раз після оновлення записати перемоги, які вже є у світах. */
+    static void loaded(final Launcher l, final List<Instance> in) {
+        Thread t = new Thread(() -> {
             try {
-                int[] k = kills(MAPPER.readTree(f));
-                n[0] += k[0];
-                n[1] += k[1];
-            } catch (IOException | RuntimeException e) {
-                // недописаний чи чужий файл
+                PlayStats.claim(l, in);
+            } catch (RuntimeException e) {
+                log.log(Level.INFO, "Could not count the old kills", e);
             }
-        }
-        return n;
+        }, "community-awards-old");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+    }
+
+    private static Launcher known() {
+        return launcher != null ? launcher : com.gummer.launcher.curseforge.CurseBrowse.shared();
     }
 
     /**

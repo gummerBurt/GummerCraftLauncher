@@ -21,10 +21,15 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  * 20.12.2026 (гаммер: «кілька рядків у чаті»): поле вводу, що росте від одного до п'яти рядків. Enter надсилає,
  * Shift+Enter починає новий рядок; смайлик і решта кнопок праворуч у самому полі. Спільне для чату, чату паті і
  * коментарів.
+ * <p>
+ * 29.12.2026 (гаммер: «Усі техніки та технології копіюй з телеграму ... поле вводу дивне»): розкладка як у Telegram
+ * Desktop. Ліворуч одна скріпка (скріншот, збірка, мод...), праворуч один смайлик (емодзі та наліпки двома вкладками):
+ * чотири кольорові кнопки забирали в тексту половину вузької панелі. Рамка у фокусі більше не спалахує, рядків до восьми,
+ * а довший текст ховається за краєм м'яко.
  */
 final class ChatInput extends JPanel {
 
-    private static final int ROWS = 5, MIN_H = 38;
+    private static final int ROWS = 8, MIN_H = 38, FADE = 8;
     /** Поля згори і знизу разом. */
     private static final int SPARE = 18;
 
@@ -33,17 +38,29 @@ final class ChatInput extends JPanel {
     final java.util.List<java.io.File> pics = new java.util.ArrayList<java.io.File>();
     final JLabel picLine = new JLabel(" ");
     private int maxPics;
-    private JPanel row;
+    /** Скріпка ліворуч; без неї тексту потрібне поле, з нею воно вже є. */
+    private JButton clip;
+    private int top;
     private final JScrollPane scroll;
     private int lastH;
 
-    ChatInput(final String placeholder, int limit, final Runnable send, JComponent... tools) {
+    ChatInput(String placeholder, int limit, Runnable send) {
+        this(placeholder, limit, send, null);
+    }
+
+    /** {@code sticker}: надіслати наліпку (отримує її позначку), null: тут наліпок немає. */
+    ChatInput(final String placeholder, int limit, final Runnable send, java.util.function.Consumer<String> sticker) {
         super(new BorderLayout(2, 0));
         setOpaque(false);
         area = new JTextArea() {
             @Override
+            public void updateUI() {
+                setUI(new EmojiText.AreaUI());
+            }
+
+            @Override
             protected void paintComponent(Graphics g0) {
-                Emoji.typed(this, g0, g -> super.paintComponent(g));
+                super.paintComponent(g0);
                 if (getDocument().getLength() > 0) return;
                 Graphics2D g = DockUi.smooth(g0);
                 g.setColor(LookTheme.palette().text3);
@@ -54,6 +71,7 @@ final class ChatInput extends JPanel {
             }
         };
         area.getAccessibleContext().setAccessibleName(placeholder);
+        TagHints.install(area, this); // 29.12.2026: «#» підказує місця лаунчера
         com.gummer.launcher.look.SearchFocus.box(this, area); // 27.12.2026: клац по рамці чи поряд з нею теж у поле
         area.setLineWrap(true);
         area.setWrapStyleWord(true);
@@ -67,27 +85,34 @@ final class ChatInput extends JPanel {
         ChatScroll.bind(area, KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), send);
         area.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.SHIFT_DOWN_MASK), DefaultEditorKit.insertBreakAction);
 
-        scroll = new JScrollPane(area, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll = new JScrollPane(area, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER) {
+            @Override
+            public void paint(Graphics g) {
+                super.paint(g);
+                fade(g);
+            }
+
+            @Override
+            protected boolean isPaintingOrigin() {
+                return true; // курсор блимає сам по собі, і без цього стирав би м'який край
+            }
+        };
         scroll.setOpaque(false);
         scroll.getViewport().setOpaque(false);
+        JScrollBar bar = scroll.getVerticalScrollBar();
+        ChatScroll.wideBar(bar);
+        bar.setUnitIncrement(16);
+        bar.setCursor(Cursor.getDefaultCursor());
         // 22.12.2026 (гаммер: «в полі вводу текст не відцентрований»): посередині поля стоять самі літери, а не рядок шрифту,
         // у якого згори запас під надрядкові знаки більший, ніж знизу
         Font f = area.getFont();
         double cap = f.createGlyphVector(new java.awt.font.FontRenderContext(null, true, true), "Н").getVisualBounds().getHeight();
-        int top = Math.max(2, Math.min(SPARE - 2, (int) Math.round((MIN_H + cap) / 2 - area.getFontMetrics(f).getAscent())));
+        top = Math.max(2, Math.min(SPARE - 2, (int) Math.round((MIN_H + cap) / 2 - area.getFontMetrics(f).getAscent())));
         scroll.setBorder(new EmptyBorder(top, 14, SPARE - top, 0));
         scroll.setCursor(Cursor.getPredefinedCursor(Cursor.TEXT_CURSOR));
         add(scroll, BorderLayout.CENTER);
 
-        row = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
-        row.setOpaque(false);
-        row.add(Emoji.picker(area));
-        for (JComponent t : tools) row.add(t);
-        JPanel low = new JPanel(new BorderLayout());
-        low.setOpaque(false);
-        low.setBorder(new EmptyBorder(0, 0, Math.max(0, (MIN_H - row.getPreferredSize().height) / 2), 6));
-        low.add(row, BorderLayout.SOUTH);
-        add(low, BorderLayout.EAST);
+        add(low(Emoji.picker(area, sticker), 0, 4), BorderLayout.EAST);
 
         area.getDocument().addDocumentListener(new DocumentListener() {
             @Override
@@ -110,17 +135,6 @@ final class ChatInput extends JPanel {
                 grow();
             }
         });
-        area.addFocusListener(new FocusListener() {
-            @Override
-            public void focusGained(FocusEvent e) {
-                repaint();
-            }
-
-            @Override
-            public void focusLost(FocusEvent e) {
-                repaint();
-            }
-        });
     }
 
     /*
@@ -129,20 +143,108 @@ final class ChatInput extends JPanel {
      * 25.12.2026 (гаммер: «Гравці дуже просять дозволити кидати скріни в загальний чат»): у загальному чаті теж, по одній.
      */
     ChatInput images() {
-        return images(ChatPics.MAX);
+        return images(ChatPics.MAX, null, null);
     }
 
-    /** {@code max} 1: нова картинка замінює попередню. */
-    ChatInput images(int max) {
+    /** Поле росте вгору, кнопка лишається внизу. */
+    private static JComponent low(JButton b, int left, int right) {
+        JPanel p = new JPanel(new BorderLayout());
+        p.setOpaque(false);
+        p.setBorder(new EmptyBorder(0, left, Math.max(0, (MIN_H - b.getPreferredSize().height) / 2), right));
+        p.add(b, BorderLayout.SOUTH);
+        return p;
+    }
+
+    /** Текст, що не вміщається, тане біля краю, а не обривається посеред літери. */
+    private void fade(Graphics g0) {
+        Rectangle v = scroll.getViewport().getBounds();
+        int at = scroll.getVerticalScrollBar().getValue(), max = area.getHeight() - v.height;
+        if (max <= 0) return;
+        Graphics2D g = (Graphics2D) g0.create();
+        Color bg = background(), none = new Color(bg.getRed(), bg.getGreen(), bg.getBlue(), 0);
+        if (at > 0) {
+            g.setPaint(new GradientPaint(0, v.y, bg, 0, v.y + FADE, none));
+            g.fillRect(v.x, v.y, v.width, FADE);
+        }
+        if (at < max) {
+            int y = v.y + v.height;
+            g.setPaint(new GradientPaint(0, y - FADE, none, 0, y, bg));
+            g.fillRect(v.x, y - FADE, v.width, FADE);
+        }
+        g.dispose();
+    }
+
+    private static Color background() {
+        Color bg = UIManager.getColor("TextField.background");
+        return new Color((bg != null ? bg : LookTheme.palette().surface2).getRGB());
+    }
+
+    /** Скріпка чи смайлик лініями: кольорові картинки в полі перебивали сам текст. */
+    static final class Glyph implements Icon {
+        private final boolean clip;
+
+        Glyph(boolean clip) {
+            this.clip = clip;
+        }
+
+        @Override
+        public void paintIcon(Component c, Graphics g0, int x, int y) {
+            Graphics2D g = DockUi.smooth(g0);
+            g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+            LookTheme.Palette p = LookTheme.palette();
+            g.setColor(c instanceof AbstractButton && ((AbstractButton) c).getModel().isRollover() ? p.text : p.text2);
+            g.setStroke(new BasicStroke(1.7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.translate(x, y);
+            if (clip) {
+                java.awt.geom.Path2D s = new java.awt.geom.Path2D.Double();
+                s.moveTo(17.2, 9.4);
+                s.lineTo(10.1, 16.5);
+                s.curveTo(8, 18.6, 5, 18.4, 3.3, 16.7);
+                s.curveTo(1.6, 15, 1.4, 12, 3.5, 9.9);
+                s.lineTo(10.6, 2.8);
+                s.curveTo(12, 1.4, 14, 1.5, 15.2, 2.7);
+                s.curveTo(16.4, 3.9, 16.5, 5.9, 15.1, 7.3);
+                s.lineTo(8.2, 14.2);
+                s.curveTo(7.5, 14.9, 6.5, 14.9, 5.9, 14.3);
+                s.curveTo(5.2, 13.6, 5.2, 12.6, 5.9, 11.9);
+                s.lineTo(11.9, 5.9);
+                g.draw(s);
+            } else {
+                g.draw(new java.awt.geom.Ellipse2D.Double(1.5, 1.5, 17, 17)); // edge-ok: лінія іконки, далеко від краю
+                g.fill(new java.awt.geom.Ellipse2D.Double(5.9, 6.3, 2.4, 2.8));
+                g.fill(new java.awt.geom.Ellipse2D.Double(11.7, 6.3, 2.4, 2.8));
+                g.draw(new java.awt.geom.Arc2D.Double(5.6, 6.6, 8.8, 7.6, 200, 140, java.awt.geom.Arc2D.OPEN));
+            }
+            g.dispose();
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 20;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 20;
+        }
+    }
+
+    /**
+     * {@code max} 1: нова картинка замінює попередню. {@code share}: у скріпці ще «Поділитись» збіркою, модом чи скіном
+     * (отримує позначку), null: лише картинки; {@code friend}: з ким діалог.
+     */
+    ChatInput images(int max, final java.util.function.Consumer<String> share, final java.util.function.Supplier<String> friend) {
         maxPics = max;
-        final JButton cam = CommunityDock.flat(new JButton(new FunIcon(FunIcon.Kind.CAMERA, 18)));
-        cam.setToolTipText(tr("community.forum.attachShotTip"));
-        cam.setFocusable(false);
-        cam.setMargin(new Insets(0, 2, 0, 2)); // як у наліпок поряд: інакше у вузькій панелі не видно підказки поля
-        cam.addActionListener(e -> {
-            if (CommunityDock.needLogin()) ForumCompose.shotMenu(cam, SwingUtilities.getWindowAncestor(this), true, this::addPic);
+        clip = CommunityDock.flat(new JButton(new Glyph(true)));
+        clip.setToolTipText(tr("chat.attach"));
+        clip.setFocusable(false);
+        clip.setMargin(new Insets(6, 7, 6, 7));
+        clip.addActionListener(e -> {
+            if (CommunityDock.needLogin()) ForumCompose.shotMenu(clip, SwingUtilities.getWindowAncestor(this), true, this::addPic,
+                    share == null ? null : m -> BuildShare.items(m, clip, share, friend == null ? null : friend.get()));
         });
-        row.add(cam, 1);
+        add(low(clip, 4, 0), BorderLayout.WEST);
+        scroll.setBorder(new EmptyBorder(top, 0, SPARE - top, 0));
         ForumCompose.acceptImages(area, this::addPic);
         picLine.setFont(picLine.getFont().deriveFont(11.5f));
         picLine.setForeground(LookTheme.palette().text2);
@@ -212,9 +314,7 @@ final class ChatInput extends JPanel {
     protected void paintComponent(Graphics g0) {
         Graphics2D g = DockUi.smooth(g0);
         LookTheme.Palette p = LookTheme.palette();
-        Color bg = UIManager.getColor("TextField.background");
-        com.gummer.launcher.look.Edge.pill(g, 0, 0, getWidth(), getHeight(), MIN_H, bg != null ? bg : p.surface2,
-                area.isFocusOwner() ? p.accentText : p.line);
+        com.gummer.launcher.look.Edge.pill(g, 0, 0, getWidth(), getHeight(), MIN_H, background(), p.line);
         g.dispose();
     }
 }

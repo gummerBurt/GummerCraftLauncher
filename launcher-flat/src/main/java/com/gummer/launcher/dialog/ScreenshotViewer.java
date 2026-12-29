@@ -119,8 +119,9 @@ final class ScreenshotViewer {
         this.thumbs = sids == null ? thumbs : i -> ShotPage.Pics.get(sids.get(i), true, view);
         this.own = own;
         // з коментарями не модальне: звідси відкриваються вхід в акаунт, скарга і сторінка гравця
-        this.d = new com.gummer.launcher.look.SizedDialog(owner, tr(sids == null ? "manage.shots.title" : "community.hub.shots"),
-                sids == null ? Dialog.ModalityType.DOCUMENT_MODAL : Dialog.ModalityType.MODELESS);
+        // 29.12.2026: і без коментарів теж не модальне, лаунчер поруч працює; картинка відкрита одна
+        this.d = new com.gummer.launcher.look.SizedDialog(owner, tr(sids == null ? "manage.shots.title" : "community.hub.shots"), Dialog.ModalityType.MODELESS);
+        if (sids == null) DockUi.single(d, tr("manage.shots.title"));
         GraphicsConfiguration gc = owner != null ? owner.getGraphicsConfiguration()
                 : GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
         Rectangle screen = gc.getBounds();

@@ -172,6 +172,33 @@ public final class FontCheck {
         return null;
     }
 
+    /** Кегль, під який зроблено всі розміри лаунчера в пікселях. Windows дає його сама. */
+    public static final float DESIGN_SIZE = 12f;
+    /** Кегль стільниці, замінений на {@link #DESIGN_SIZE}; 0: не міняли. */
+    private static float desktopSize;
+
+    /**
+     * 29.12.2026 (гаммер: «Ти на лінуксі весь час лікуєш симптоми»): на Linux FlatLaf бере кегль зі стільниці (у Vemchik 16),
+     * а ширина колонок, висота рядків і плиток задані в пікселях під 12. Кнопки, поля і написи без свого розміру росли, а
+     * місце під них ні: звідси всі «поїхало» і «обрізало» (#186, #499, вікно входу). Збільшити місце всюди не вийде (сотні
+     * сталих розмірів, а половина написів має свій кегль і не росте), тож кегль скрізь той самий. Масштаб екрана це не чіпає:
+     * його робить сама Java. Викликати після setLookAndFeel, до першого вікна. Інший кегль: {@code -Dgummer.font.size=14}.
+     */
+    public static void pinSize(boolean windows) {
+        float want = DESIGN_SIZE;
+        try {
+            String s = System.getProperty("gummer.font.size");
+            if (s != null) want = Math.max(9f, Math.min(24f, Float.parseFloat(s.trim())));
+            else if (windows) return;
+        } catch (NumberFormatException e) {
+            if (windows) return;
+        }
+        Font f = uiFont();
+        if (f == null || Math.abs(f.getSize2D() - want) < .01f) return;
+        desktopSize = f.getSize2D();
+        UIManager.put("defaultFont", new javax.swing.plaf.FontUIResource(f.deriveFont(want)));
+    }
+
     /** Один рядок у лог: шрифт інтерфейсу і масштаби, щоб з логу гравця було видно, що вибрано. */
     public static void logChoice(String choice) {
         try {
@@ -187,7 +214,8 @@ public final class FontCheck {
                     choice, ui != null ? ui.getFontName(Locale.ROOT) : "?", ui != null ? ui.getSize2D() : 0f,
                     ui != null ? width(ui) : 0, ui != null ? capHeight(ui) : 0,
                     System.getProperty("java.version"), scale, GraphicsEnvironment.isHeadless() ? 0 : Toolkit.getDefaultToolkit().getScreenResolution(),
-                    msg instanceof Font ? ((Font) msg).getFamily(Locale.ROOT) + " " + ((Font) msg).getSize() : "-", render));
+                    msg instanceof Font ? ((Font) msg).getFamily(Locale.ROOT) + " " + ((Font) msg).getSize()
+                            : desktopSize > 0 ? String.format(Locale.ROOT, "%.1f", desktopSize) : "-", render));
         } catch (RuntimeException e) {
             log.info("UI font: " + choice);
         }

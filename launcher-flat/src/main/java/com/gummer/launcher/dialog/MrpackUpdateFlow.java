@@ -253,13 +253,14 @@ public final class MrpackUpdateFlow {
 
     private static void apply(final Window owner, final Launcher launcher, final MrpackUpdate up, final Instance instance, final MrpackUpdate.Plan plan,
                               final String title, final Consumer<Instance> done, final String doneText) {
-        final com.google.common.util.concurrent.ListenableFuture<String> task =
-                launcher.getExecutor().submit(() -> up.apply(plan));
-        ObservableFuture<String> future = new ObservableFuture<String>(task, up);
-        ProgressDialog.showProgress(owner, future, tr("mrpack.update.title"), tr("mrpack.update.applying", title));
-        future.addListener(() -> {
+        if (Fetch.refuse(instance)) return;
+        ManageFollow.closeFor(instance);
+        final Fetch.Mark mark = Fetch.mark();
+        final ObservableFuture<String> future = Fetch.start(owner, launcher, title, instance, true, () -> up.apply(plan), up,
+                tr("mrpack.update.title"), tr("mrpack.update.applying", title));
+        future.addListener(() -> Fetch.then(mark, () -> {
             try {
-                task.get();
+                future.get();
                 instance.setUpdatePending(true); // новий завантажувач чи його версія ставиться наступним кроком
                 com.gummer.launcher.manage.UpdateBadges.recheck(instance, null);
                 showNotification(LauncherFrameFlat.rootFrame, LauncherFrameFlat.class, Notification.Type.SUCCESS, doneText);
@@ -271,11 +272,15 @@ public final class MrpackUpdateFlow {
                 log.log(Level.WARNING, "Modpack update failed: " + instance.getName(), t);
                 String m = String.valueOf(t.getMessage());
                 // 09.12.2026: збірка CurseForge, гравець не скачав заборонені автором файли: нічого не змінено
-                SwingHelper.showErrorDialog(owner, m.startsWith(MrpackUpdate.CF_MISSING)
+                if (Fetch.quiet()) {
+                    Fetch.errors(owner, future, title);
+                    return;
+                }
+                SwingHelper.showErrorDialog(Fetch.alive(owner), m.startsWith(MrpackUpdate.CF_MISSING)
                         ? tr("mrpack.update.cfMissing", m.substring(MrpackUpdate.CF_MISSING.length()))
                         : tr("mrpack.update.failedApplied", m), tr("mrpack.update.title"));
             }
-        }, SwingExecutor.INSTANCE);
+        }), SwingExecutor.INSTANCE);
     }
 
     /** Вікно «що зміниться»: підсумок, конфлікти з галочками. true - оновлювати. */

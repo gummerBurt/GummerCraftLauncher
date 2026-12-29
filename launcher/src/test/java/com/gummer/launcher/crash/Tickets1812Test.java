@@ -67,6 +67,15 @@ public class Tickets1812Test {
         assertTrue(CrashAnalyzer.diedAfterQuit(i, start, "", -1073740791));
         assertTrue(CrashAnalyzer.diedAfterQuit(i, start, "", -1073741819));
         assertFalse(CrashAnalyzer.diedAfterQuit(i, start, "", 1));
+        // тікет #760: після виходу голосовий чат пише одне й те саме десятки разів
+        StringBuilder flood = new StringBuilder(quit);
+        for (int k = 0; k < 90; k++) flood.append("[17:00:").append(10 + k % 50).append("] [MicrophoneThread/INFO]: [voicechat] Connection timeout\n");
+        write(i, log, flood.toString());
+        assertTrue(CrashAnalyzer.diedAfterQuit(i, start, "", -1073740791));
+        StringBuilder alive = new StringBuilder(quit);
+        for (int k = 0; k < 90; k++) alive.append("[17:01:10] [Render thread/INFO]: step ").append(k).append("\n");
+        write(i, log, alive.toString());
+        assertFalse(CrashAnalyzer.diedAfterQuit(i, start, "", -1073740791));
         write(i, log, (quit + "Exception in thread \"main\" java.lang.Error\n"));
         assertFalse(CrashAnalyzer.diedAfterQuit(i, start, "", -1073740791));
         write(i, log, cull);

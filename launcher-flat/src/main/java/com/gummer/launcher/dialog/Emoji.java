@@ -73,13 +73,13 @@ public final class Emoji {
     }
 
     /** Емодзі, що починається на місці {@code i}, або null. */
-    private static String named(String s, int i) {
+    static String named(String s, int i) {
         int cp = s.codePointAt(i);
         return !letter(cp) ? BY_CP.get(cp) : i + 4 <= s.length() ? FLAGS.get(s.substring(i, i + 4)) : null;
     }
 
     /** Скільки char займає відоме емодзі на місці {@code i} (разом із «кольоровим» селектором). */
-    private static int span(String s, int i) {
+    static int span(String s, int i) {
         int cp = s.codePointAt(i), n = letter(cp) ? 4 : Character.charCount(cp);
         return i + n < s.length() && s.charAt(i + n) == 0xFE0F ? n + 1 : n;
     }
@@ -203,8 +203,18 @@ public final class Emoji {
         p.setFont(font);
         p.setForeground(fg);
         p.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
-        p.setText(text);
-        decorate(p.getStyledDocument(), Math.max(16, Math.round(font.getSize2D() * 1.35f)));
+        // 29.12.2026 (гаммер: «доданий емодзі наче зменшує текст»): від одного емодзі Java переводила весь текст на розкладку
+        // для складного письма: літери обрисами, без ClearType, тонші за сусідні бульбашки. Ця позначка документа ставиться
+        // при вставлянні, а рядки читають її, коли будуються, тож текст кладеться ще до показу, і позначка знімається
+        StyledDocument doc = new DefaultStyledDocument();
+        try {
+            doc.insertString(0, text, null);
+        } catch (BadLocationException e) {
+            throw new IllegalStateException(e);
+        }
+        decorate(doc, Math.max(16, Math.round(font.getSize2D() * 1.35f)));
+        if (!java.text.Bidi.requiresBidi(text.toCharArray(), 0, text.length())) doc.putProperty("i18n", Boolean.FALSE);
+        p.setDocument(doc);
         return p;
     }
 
@@ -383,16 +393,24 @@ public final class Emoji {
     }
 
     /** Кнопка-смайлик біля поля вводу: вікно з усіма емодзі, клік вставляє символ у поле. */
-    public static JButton picker(final JTextComponent target) {
-        final JButton b = new JButton(icon("slight_smile", 20));
-        b.setToolTipText(tr("emoji.pick"));
+    public static JButton picker(JTextComponent target) {
+        return picker(target, null);
+    }
+
+    /** Чи востаннє були відкриті наліпки: наступного разу відкриються вони ж, як у Telegram. */
+    private static boolean onStickers;
+
+    /** 29.12.2026: {@code sticker}: разом з наліпками на другій вкладці (отримує позначку обраної), null: лише емодзі. */
+    static JButton picker(final JTextComponent target, final java.util.function.Consumer<String> sticker) {
+        final JButton b = new JButton(new ChatInput.Glyph(false));
+        b.setToolTipText(tr(sticker == null ? "emoji.pick" : "emoji.andStickers"));
         b.setContentAreaFilled(false);
         b.setBorderPainted(false);
         b.setFocusPainted(false);
         b.setOpaque(false);
         // 21.12.2026 (гаммер: «зроби зону вибору емодзі більшою ("допомога попадання")»): кнопка ловить клік на 36 px,
         // а клітинки у вікні стоять впритул і більші, тож між смайлами немає місця, де клік пропадає
-        b.setMargin(new Insets(6, 8, 6, 8));
+        b.setMargin(new Insets(6, 7, 6, 7));
         b.setFocusable(false); // 23.12.2026: поле лишається з фокусом, одразу після емодзі можна писати далі
         b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         toggleable(b);
@@ -400,37 +418,117 @@ public final class Emoji {
             if (skipToggle(b)) return; // повторний клік: вікно щойно закрилось цим же кліком
             final JPopupMenu pop = new JPopupMenu();
             watch(b, pop);
-            JPanel grid = new JPanel(new GridLayout(0, 8, 0, 0));
-            grid.setBorder(new EmptyBorder(6, 6, 6, 6));
-            grid.setBackground(LookTheme.palette().surface);
-            for (final String[] em : ALL) {
-                JButton one = new JButton(icon(em[0], 24));
-                one.setContentAreaFilled(false);
-                one.setBorderPainted(false);
-                one.setFocusPainted(false);
-                one.setMargin(new Insets(6, 6, 6, 6));
-                one.setFocusable(false);
-                one.setRolloverEnabled(true);
-                one.getModel().addChangeListener(x -> {
-                    boolean hot = one.getModel().isRollover();
-                    if (hot == one.isContentAreaFilled()) return;
-                    one.setContentAreaFilled(hot); // підсвітка клітинки під мишею: видно, куди влучить клік
-                    one.repaint();
-                });
-                one.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-                one.addActionListener(x -> {
-                    if (target.isEditable() && target.isEnabled()) {
-                        target.requestFocusInWindow();
-                        target.replaceSelection(em[1]);
-                    }
-                    pop.setVisible(false);
-                });
-                grid.add(one);
-            }
-            pop.add(grid);
+            JComponent grid = cells(target);
+            pop.add(sticker == null ? grid : both(grid, Stickers.grid(tag -> {
+                pop.setVisible(false);
+                if (CommunityDock.needLogin()) sticker.accept(tag);
+            })));
             pop.show(b, b.getWidth() - pop.getPreferredSize().width, -pop.getPreferredSize().height);
         });
         return b;
+    }
+
+    /**
+     * 29.12.2026 (замір: перше відкриття вікна смайликів тримало лаунчер 32 мс, далі 14): класи вікна і картинки потрібного
+     * розміру готові наперед, поки гравець нічого не робить. {@code k}: масштаб екрана.
+     */
+    static void warm(final double k) {
+        both(cells(new JTextField()), Stickers.grid(tag -> {
+        }));
+        Thread t = new Thread(() -> {
+            int px = (int) Math.round(24 * Math.max(1, k));
+            for (String[] em : ALL) if (IMG.get(em[0]) != null) scaled(em[0], IMG.get(em[0]), px);
+        }, "emoji-warm");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+    }
+
+    /** Сітка емодзі: клік вставляє символ у поле. */
+    private static JComponent cells(final JTextComponent target) {
+        JPanel grid = new JPanel(new GridLayout(0, 8, 0, 0));
+        grid.setBorder(new EmptyBorder(6, 6, 6, 6));
+        grid.setBackground(LookTheme.palette().surface);
+        for (final String[] em : ALL) {
+            JButton one = new JButton(icon(em[0], 24));
+            one.setContentAreaFilled(false);
+            one.setBorderPainted(false);
+            one.setFocusPainted(false);
+            one.setMargin(new Insets(6, 6, 6, 6));
+            one.setFocusable(false);
+            one.setRolloverEnabled(true);
+            one.getModel().addChangeListener(x -> {
+                boolean hot = one.getModel().isRollover();
+                if (hot == one.isContentAreaFilled()) return;
+                one.setContentAreaFilled(hot); // підсвітка клітинки під мишею: видно, куди влучить клік
+                one.repaint();
+            });
+            one.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            one.addActionListener(x -> {
+                if (target.isEditable() && target.isEnabled()) {
+                    target.requestFocusInWindow();
+                    target.replaceSelection(em[1]);
+                }
+                // 29.12.2026 (гаммер: «клац по смайлику не закривав вікно смайликів, шоб можна було наспамити багато
+                // смайликів»): вікно лишається, закриває його клац поза ним або ще раз по смайлику в полі
+            });
+            grid.add(one);
+        }
+        return grid;
+    }
+
+    /** Дві вкладки згори, вікно одного розміру: перемикання нічого не зсуває. */
+    private static JComponent both(JComponent emoji, JComponent stickers) {
+        final CardLayout cards = new CardLayout();
+        final JPanel body = new JPanel(cards);
+        body.setOpaque(false);
+        for (JComponent c : new JComponent[]{emoji, stickers}) {
+            JPanel top = new JPanel(new BorderLayout());
+            top.setOpaque(false);
+            top.add(c, BorderLayout.NORTH);
+            body.add(top, c == emoji ? "e" : "s");
+        }
+        JPanel tabs = new JPanel(new GridLayout(1, 2, 0, 0));
+        tabs.setOpaque(false);
+        final JButton[] tab = new JButton[2];
+        final Runnable show = () -> {
+            cards.show(body, onStickers ? "s" : "e");
+            for (int i = 0; i < 2; i++) {
+                boolean on = (i == 1) == onStickers;
+                tab[i].setForeground(on ? LookTheme.palette().accentText : LookTheme.palette().text2);
+                tab[i].putClientProperty("on", on);
+                tab[i].repaint();
+            }
+        };
+        for (int i = 0; i < 2; i++) {
+            final boolean st = i == 1;
+            tab[i] = new JButton(tr(st ? "community.sticker.pick" : "emoji.pick")) {
+                @Override
+                protected void paintComponent(Graphics g) {
+                    super.paintComponent(g);
+                    g.setColor(Boolean.TRUE.equals(getClientProperty("on")) ? LookTheme.palette().accentText : LookTheme.palette().line);
+                    int h = Boolean.TRUE.equals(getClientProperty("on")) ? 2 : 1;
+                    g.fillRect(0, getHeight() - h, getWidth(), h);
+                }
+            };
+            tab[i].setContentAreaFilled(false);
+            tab[i].setBorderPainted(false);
+            tab[i].setFocusPainted(false);
+            tab[i].setFocusable(false);
+            tab[i].setMargin(new Insets(7, 6, 8, 6));
+            tab[i].setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            tab[i].addActionListener(e -> {
+                onStickers = st;
+                show.run();
+            });
+            tabs.add(tab[i]);
+        }
+        show.run();
+        JPanel all = new JPanel(new BorderLayout());
+        all.setBackground(LookTheme.palette().surface);
+        all.add(tabs, BorderLayout.NORTH);
+        all.add(body, BorderLayout.CENTER);
+        return all;
     }
 
     /*
@@ -636,6 +734,11 @@ public final class Emoji {
     static JTextField field(String text) {
         return new JTextField(text) {
             @Override
+            public void updateUI() {
+                setUI(new EmojiText.FieldUI());
+            }
+
+            @Override
             protected void paintComponent(Graphics g0) {
                 typed(this, g0, g -> super.paintComponent(g));
             }
@@ -646,8 +749,8 @@ public final class Emoji {
     static JTextArea area(String text, int rows, int cols) {
         return new JTextArea(text, rows, cols) {
             @Override
-            protected void paintComponent(Graphics g0) {
-                typed(this, g0, g -> super.paintComponent(g));
+            public void updateUI() {
+                setUI(new EmojiText.AreaUI()); // 29.12.2026: малює емодзі сам і не міняє решту літер
             }
         };
     }
@@ -725,6 +828,94 @@ public final class Emoji {
         }
     }
 
+    /** Розмір картинки на місці символу, який шрифт системи міряє як {@code adv}. */
+    private static int picture(Font f, double adv) {
+        return (int) Math.min(Math.round(f.getSize2D() * 1.4f), Math.max(Math.round(f.getSize2D() * 1.15f), Math.round(adv)));
+    }
+
+    /**
+     * 29.12.2026 (Vemchik, Linux: прапор у «Про себе» стояв на останній літері міста): шрифт системи без такого прапора дає
+     * йому лише кілька пікселів, а картинка ширша і ставала по центру цього місця, тобто на сусідні літери. Тепер вона має
+     * стільки місця, скільки займає, і в малюванні ({@link Paint}), і в розмітці напису. Де символ ширший, усе як було.
+     */
+    static final class Wide extends FontMetrics {
+        private final FontMetrics base;
+
+        private Wide(FontMetrics base) {
+            super(base.getFont());
+            this.base = base;
+        }
+
+        static FontMetrics of(FontMetrics base, String text) {
+            return has(text) ? new Wide(base) : base;
+        }
+
+        @Override
+        public int stringWidth(String s) {
+            double more = 0;
+            for (int i = 0; i < s.length(); ) {
+                boolean emoji = named(s, i) != null;
+                int n = emoji ? span(s, i) : Character.charCount(s.codePointAt(i));
+                if (emoji) {
+                    double adv = font.getStringBounds(s.substring(i, i + n), base.getFontRenderContext()).getWidth();
+                    more += Math.max(0, picture(font, adv) - adv);
+                }
+                i += n;
+            }
+            return base.stringWidth(s) + (int) Math.ceil(more);
+        }
+
+        @Override
+        public int charsWidth(char[] c, int off, int len) {
+            return len <= 0 ? 0 : stringWidth(new String(c, off, len));
+        }
+
+        @Override
+        public int charWidth(char c) {
+            return base.charWidth(c);
+        }
+
+        @Override
+        public int charWidth(int c) {
+            return base.charWidth(c);
+        }
+
+        @Override
+        public java.awt.font.FontRenderContext getFontRenderContext() {
+            return base.getFontRenderContext();
+        }
+
+        @Override
+        public int getAscent() {
+            return base.getAscent();
+        }
+
+        @Override
+        public int getDescent() {
+            return base.getDescent();
+        }
+
+        @Override
+        public int getLeading() {
+            return base.getLeading();
+        }
+
+        @Override
+        public int getHeight() {
+            return base.getHeight();
+        }
+
+        @Override
+        public int getMaxAscent() {
+            return base.getMaxAscent();
+        }
+
+        @Override
+        public int getMaxDescent() {
+            return base.getMaxDescent();
+        }
+    }
+
     /** Текст з відомими емодзі малюється з картинками на місці символів. */
     static final class Paint extends com.formdev.flatlaf.util.Graphics2DProxy {
         private final Graphics2D raw;
@@ -777,7 +968,6 @@ public final class Emoji {
             Font f = getFont();
             FontMetrics fm = getFontMetrics();
             java.awt.font.FontRenderContext frc = getFontRenderContext();
-            int want = Math.round(f.getSize2D() * 1.15f), most = Math.round(f.getSize2D() * 1.4f);
             StringBuilder word = new StringBuilder();
             for (int i = 0; i <= s.length(); ) {
                 int cp = i < s.length() ? s.codePointAt(i) : -1;
@@ -795,9 +985,10 @@ public final class Emoji {
                 }
                 if (cp < 0) break;
                 int n = span(s, i);
-                // ширина символу така, як її поміряла розмітка; картинка по центру цього місця
+                // ширина символу така, як її поміряла розмітка ({@link Wide}); картинка по центру цього місця
                 double adv = f.getStringBounds(s.substring(i, i + n), frc).getWidth();
-                int px = (int) Math.min(most, Math.max(want, Math.round(adv)));
+                int px = picture(f, adv);
+                adv = Math.max(adv, px);
                 int ix = (int) Math.round(x + (adv - px) / 2), iy = Math.round(y - fm.getAscent() + (fm.getAscent() + fm.getDescent() - px) / 2f);
                 icon(name, px).paintIcon(null, this, ix, iy);
                 x += (float) adv;

@@ -18,7 +18,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.lang.management.ManagementFactory;
 import java.util.Properties;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -252,18 +251,9 @@ public final class DiscordPresence {
         ObjectNode cmd = JSON.createObjectNode();
         cmd.put("cmd", "SET_ACTIVITY");
         ObjectNode args = cmd.putObject("args");
-        args.put("pid", pid());
+        args.put("pid", com.gummer.launcher.util.Jvm.pid());
         if (activity != null) args.set("activity", activity);
         cmd.put("nonce", "gc");
         return cmd.toString();
-    }
-
-    private static long pid() {
-        String name = ManagementFactory.getRuntimeMXBean().getName(); // «1234@host», працює і на Java 8
-        try {
-            return Long.parseLong(name.substring(0, name.indexOf('@')));
-        } catch (RuntimeException e) {
-            return 0;
-        }
     }
 }

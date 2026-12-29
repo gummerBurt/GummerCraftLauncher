@@ -33,7 +33,8 @@ import java.util.logging.Level;
  * {@code -Dgummer.skins=1} вмикає, {@code =0} вимикає незалежно від CDN, {@code -Dgummer.skins.url=} інша адреса.</p>
  * <ul>
  * <li>StalDayZ: не вмикається, там скіни показує SkinsRestorer.</li>
- * <li>Збірка з модом на скіни (CustomSkinLoader та інші, {@link #SKIN_MODS}): не вмикається, мод має пріоритет.</li>
+ * <li>Збірка з модом на скіни (CustomSkinLoader та інші, {@link #SKIN_MODS}): не вмикається, мод має пріоритет. Мод
+ *     TLauncher не рахується: про нього лаунчер питає перед грою ({@link TlSkins}).</li>
  * <li>Скін StalDayZ замість GummerCraft (якщо скіна GummerCraft немає, {@code from: dayz}): так, крім збірок
  *     GummerCraft, де SkinsRestorer його іншим не покаже.</li>
  * <li>Без інтернету: скін з останнього вдалого запиту ({@code <база>/launcher/skins/<нік>.txt}).</li>
@@ -165,6 +166,14 @@ public final class GameSkins {
         }
     }
 
+    /** Чи є в гравця скін GummerCraft чи StalDayZ, який лаунчер показав би в грі (запит до сервера, не в потоці вікна). */
+    public static boolean hasOwn(File baseDir, Session session, Properties launcherProperties) {
+        String nick = session == null ? null : session.getName();
+        if (nick == null || !nick.matches("[A-Za-z0-9_]{1,32}") || launcherProperties == null || !enabled(baseDir)) return false;
+        String[] own = mine(baseDir, nick, launcherProperties);
+        return own != null && own[0] != null;
+    }
+
     private static String clear(File file, String why) {
         if (file != null && file.isFile() && !file.delete()) log.info("Skins: could not remove " + file);
         if (why != null) log.info("Skins: off for this launch: " + why);
@@ -177,7 +186,7 @@ public final class GameSkins {
         if (mods == null) return null;
         for (File f : mods) {
             String n = f.getName().toLowerCase(Locale.ROOT);
-            if (!n.endsWith(".jar")) continue;
+            if (!n.endsWith(".jar") || TlSkins.is(n)) continue; // 29.12.2026: мод TLauncher працює разом з агентом, див. TlSkins
             for (String m : skinMods) if (n.contains(m)) return f.getName();
         }
         return null;

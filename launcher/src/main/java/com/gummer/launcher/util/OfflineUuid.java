@@ -67,4 +67,24 @@ public final class OfflineUuid {
                 + "; worlds with standard player file: " + hasStd + ", with old: " + hasOld + ")");
         return pick;
     }
+
+    /**
+     * 29.12.2026: у світах цієї збірки гравець {@code name} грав лише без ліцензії {@code licence}. З ліцензією інший UUID, тож
+     * квести FTB, привати та дані модів стали б порожніми.
+     */
+    public static boolean playedOnlyOffline(File contentDir, String name, String licence) {
+        File[] worlds = contentDir == null || name == null ? null : new File(contentDir, "saves").listFiles(File::isDirectory);
+        if (worlds == null) return false;
+        String with = licence == null ? "" : licence.length() != 32 ? licence : licence.substring(0, 8) + "-" + licence.substring(8, 12)
+                + "-" + licence.substring(12, 16) + "-" + licence.substring(16, 20) + "-" + licence.substring(20);
+        boolean offline = false;
+        for (File w : worlds) {
+            for (String dir : new String[]{"playerdata", "players/data"}) {
+                File pd = new File(w, dir);
+                if (!with.isEmpty() && new File(pd, with + ".dat").isFile()) return false;
+                offline |= new File(pd, standard(name) + ".dat").isFile() || new File(pd, legacy(name) + ".dat").isFile();
+            }
+        }
+        return offline;
+    }
 }

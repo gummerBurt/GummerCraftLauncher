@@ -112,6 +112,27 @@ public class Tickets1712Test {
         assertTrue(CrashDialog.titleOf(d), CrashDialog.titleOf(d).contains(" -5)") && !CrashDialog.titleOf(d).contains("  "));
     }
 
+    /** #766: на OpenGL відеокарта не домалювала кадр за 30 с, рядки з game-console.log гравця. */
+    @Test
+    public void ticket766() throws Exception {
+        String start = "Horizon renderer: asking Vulkan for a graphics device\n";
+        String gl = "Horizon renderer: trying OpenGL (Vulkan surface: Failed to create surface for any enabled backend: {}; DirectX 12: only a software adapter (Microsoft Basic Render Driver))\n"
+                + "Horizon renderer: Intel(R) HD Graphics 4000 (Gl, IntegratedGpu)\n";
+        String panic = "thread 'horizon-worker-fatal' (5260) panicked at crates\\horizon-client-render\\src\\crash.rs:1013:24:\n"
+                + "the graphics driver stopped answering: the GPU did not finish its work in 30s. Update your GPU driver and start again\n";
+        Instance i = instance();
+        i.setName("horizon");
+        assertEquals("horizonGl", CrashAnalyzer.analyze(i, System.currentTimeMillis() - 1000, start + gl + panic, 101).key);
+        // те саме на Vulkan: відеокарта не стара, радимо драйвер
+        CrashAnalyzer.Diagnosis d = CrashAnalyzer.analyze(i, System.currentTimeMillis() - 1000,
+                start + "Horizon renderer: AMD Radeon RX 6400 (Vulkan, DiscreteGpu)\n" + panic, 101);
+        assertEquals("horizonLost", d.key);
+        assertEquals(CrashAnalyzer.Action.DRIVERS, d.action);
+        // паніка не в малюванні: OpenGL тут ні до чого
+        assertEquals("horizon", CrashAnalyzer.analyze(i, System.currentTimeMillis() - 1000,
+                start + gl + "thread 'main' panicked at crates\\horizon-world\\src\\chunk.rs:1:1:\nindex out of bounds\n", 101).key);
+    }
+
     /** #472: «os error 448» дає кнопку «Відкрити лаунчер заново». */
     @Test
     public void ticket472() throws Exception {

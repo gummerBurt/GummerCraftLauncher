@@ -237,15 +237,7 @@ public final class FpsPresets {
     public static Advice advise() {
         Advice a = advice;
         if (a != null) return a;
-        long ram = 0;
-        try {
-            java.lang.management.OperatingSystemMXBean os = java.lang.management.ManagementFactory.getOperatingSystemMXBean();
-            if (os instanceof com.sun.management.OperatingSystemMXBean) {
-                ram = Math.round(((com.sun.management.OperatingSystemMXBean) os).getTotalPhysicalMemorySize() / (1024.0 * 1024 * 1024));
-            }
-        } catch (Throwable ignored) {
-            // невідомо
-        }
+        long ram = Math.round(com.gummer.launcher.util.Jvm.totalMemory() / (1024.0 * 1024 * 1024)); // 0: невідомо
         List<String> gpus = new ArrayList<String>();
         if (System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win")) {
             String cls = "SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}";

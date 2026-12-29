@@ -81,7 +81,8 @@ public final class ServerMakeDialog {
         this.launcher = launcher;
         this.instance = in;
         this.only = server;
-        d = new com.gummer.launcher.look.SizedDialog(owner, tr("title"), Dialog.ModalityType.DOCUMENT_MODAL);
+        d = new com.gummer.launcher.look.SizedDialog(owner, tr("title"), Dialog.ModalityType.MODELESS); // 29.12.2026: сервер збирається довго, лаунчер поруч працює
+        DockUi.single(d, tr("title"));
         d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         d.addWindowListener(new java.awt.event.WindowAdapter() {
             @Override

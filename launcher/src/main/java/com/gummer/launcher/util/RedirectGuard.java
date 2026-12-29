@@ -96,7 +96,7 @@ public final class RedirectGuard {
      * ({@code endedAt}), і тепер захисту точно немає.
      */
     public static boolean goneSince(long endedAt) {
-        return goneSince(endedAt, java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime(), state());
+        return goneSince(endedAt, Jvm.startedAt(), state());
     }
 
     static boolean goneSince(long endedAt, long started, Boolean on) {

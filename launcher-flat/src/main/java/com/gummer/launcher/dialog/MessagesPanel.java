@@ -38,7 +38,7 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  * вони через лаунчер могли домовитись якшо шо)»): вкладка «Повідомлення» у вікні «Акаунт ГК».
  *
  * <p>Ліворуч друзі з кружечком онлайну і червоним лічильником непрочитаних, праворуч розмова «бульбашками»: свої
- * праворуч зелені, друга ліворуч. Лише текст до 500 символів, посилання не клікабельні (звичайний текст), кнопка
+ * праворуч зелені, друга ліворуч. Лише текст до 4096 символів, посилання не клікабельні (звичайний текст), кнопка
  * «Поскаржитись» зберігає переписку на сервері для адміністрації. Писати можна лише підтвердженим друзям (сервер
  * перевіряє сам). Відкрита розмова опитується раз на 4 с, лише поки вкладка на екрані; непрочитані на «таблетці»
  * приходять зі звичайним станом друзів раз на 45 с.</p>
@@ -47,7 +47,8 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  */
 final class MessagesPanel extends JPanel {
 
-    private static final int MAX_LEN = 500;
+    /** 29.12.2026 (гаммер: «ліміт на одне пвд збільши»): було 500; як у Telegram, на сервері {@code LS_MSG_LEN}. */
+    private static final int MAX_LEN = 4096;
     private static final int POLL_MS = 4000;
     /** 19.12.2026: з живим Push розмова все одно перечитується раз на хвилину, про всяк випадок. */
     private static final long PUSH_SAFETY_MS = 60_000L;
@@ -88,7 +89,7 @@ final class MessagesPanel extends JPanel {
      * 20.12.2026 (гаммер: «повідомлення писалось не в один довгий рядок, а як в телеграмі»): те саме поле, що в загальному
      * чаті, росте до п'яти рядків; Enter надсилає, Shift+Enter новий рядок. Емодзі і «Поділитись збіркою» в самому полі.
      */
-    private final ChatInput box = new ChatInput(tr("friends.msg.hint"), MAX_LEN, this::doSend, Stickers.button(this::sendText), BuildShare.button(this::sendText, () -> this.current)).images();
+    private final ChatInput box = new ChatInput(tr("friends.msg.hint"), MAX_LEN, this::doSend, this::sendText).images(ChatPics.MAX, this::sendText, () -> this.current);
     private final JTextArea input = box.area;
     private final JButton send = new DockUi.Round(new FunIcon(FunIcon.Kind.SEND, 18), 38, LookTheme.palette().accent, tr("friends.msg.send"), null, this::doSend); // як у чаті та «Обговоренні»
     private final JLabel counter = new JLabel(" ");
@@ -314,6 +315,10 @@ final class MessagesPanel extends JPanel {
         AccountCache.addListener(cacheListener);
         com.gummer.launcher.account.Push.addMeListener(pushListener);
         com.gummer.launcher.account.Plus.addTypingListener(typingListener);
+        if (current != null) { // розмова була відкрита: поки панелі не було, черга могла змінитись
+            tail();
+            relayout(true);
+        }
         poll.start();
     }
 
@@ -326,6 +331,7 @@ final class MessagesPanel extends JPanel {
         typingTick.stop();
         poll.stop();
         keepDraft();
+        quiet();
         super.removeNotify();
     }
 
@@ -357,6 +363,7 @@ final class MessagesPanel extends JPanel {
         keepDraft();
         current = null;
         session++;
+        quiet();
         rebuildFriends();
         return true;
     }
@@ -386,6 +393,7 @@ final class MessagesPanel extends JPanel {
         shown.clear();
         lastId = lastAt = 0;
         append(all);
+        tail();
         relayout(low);
         if (!low) v.setValue(Math.max(0, v.getMaximum() - fromEnd));
     }
@@ -444,6 +452,7 @@ final class MessagesPanel extends JPanel {
             if (cached.isEmpty()) thread.add(nothingYet(nick), "growx, wmin 0");
             append(lastOf(cached));
         }
+        tail();
         relayout(true);
         gate.settle();
         load(cached == null);
@@ -466,12 +475,103 @@ final class MessagesPanel extends JPanel {
         boolean low = smart.atBottom();
         if (!low) for (JsonNode m : cached) if (m.path("id").asLong() > lastId && !m.path("mine").asBoolean()) below++;
         append(cached);
+        tail();
         relayout(low);
+    }
+
+    // ------------------------------------------------------------------ в дорозі
+
+    /*
+     * 29.12.2026 (гаммер: «Після ентер нехай пвд одразу покажеться в чаті, а всі обробки серверні йдуть на фоні»): як у
+     * Telegram. Мої ще не доставлені стоять у кінці розмови з годинником ({@link Outbox}), а коли сервер віддає справжнє,
+     * воно стає на те саме місце.
+     */
+    private Outbox out;
+    private final Runnable outChanged = this::outMoved;
+
+    private void outMoved() {
+        if (out == null) return;
+        for (Outbox.Item i : out.items()) if (i.sent) { // дійшло: справжнє забрати з сервера
+            pushed();
+            break;
+        }
+        boolean low = smart.atBottom();
+        tail();
+        relayout(low);
+        oops();
+    }
+
+    /** Бульбашки в дорозі і рядок дня над ними. */
+    private final List<Component> going = new ArrayList<Component>();
+
+    private Outbox out() {
+        if (current == null || !mine()) return null;
+        final String nick = current;
+        Outbox o = Outbox.of("dm." + nick, i -> Friends.ask("msg_send", "nick", nick, "text", i.text, "img", i.aid).path("id").asLong(0));
+        if (o != out) {
+            quiet();
+            out = o;
+            o.listen(outChanged);
+        }
+        return o;
+    }
+
+    /** Розмову закрито: її черга працює далі, але нічого тут не малює. */
+    private void quiet() {
+        if (out != null) out.unlisten(outChanged);
+        out = null;
+    }
+
+    /** Поставити повідомлення в дорозі в кінець розмови; розкладку робить той, хто кличе. */
+    private void tail() {
+        for (Component c : going) thread.remove(c);
+        going.clear();
+        Outbox o = out();
+        if (o == null) return;
+        for (Outbox.Item i : o.items()) {
+            ticks.remove(i.id);
+            bubbles.remove(i.id);
+        }
+        List<Outbox.Real> own = new ArrayList<Outbox.Real>();
+        for (int k = shown.size() - 1; k >= 0 && shown.get(k).path("id").asLong() > o.since(); k--) {
+            JsonNode m = shown.get(k);
+            if (m.path("mine").asBoolean()) own.add(0, new Outbox.Real(m.path("id").asLong(), m.path("text").asText(""), m.path("img").asText("")));
+        }
+        o.settle(own, lastId);
+        if (o.items().isEmpty()) return;
+        if (shown.isEmpty()) thread.removeAll(); // запрошення написати першим
+        long prev = lastAt;
+        for (final Outbox.Item i : o.items()) {
+            if (prev == 0 || !ChatScroll.sameDay(prev, i.at)) grow(ChatScroll.line(ChatScroll.dayName(i.at), false), "growx");
+            prev = i.at;
+            JPanel b = bubble(i.text, i.text, true, i.at, i.pic != null, i.id);
+            if (i.pic != null) b.add(ChatPics.local(i.pic, i.picW, i.picH), "cell 0 0, growx 0, alignx right");
+            Tick t = ticks.get(i.id);
+            t.going = i;
+            if (i.failed != null) b.setToolTipText(i.failed);
+            else if (!i.sent) Outbox.later(b);
+            o.hook(i, b);
+            grow(b, "alignx right");
+        }
+    }
+
+    private void grow(Component c, String how) {
+        going.add(c);
+        thread.add(c, how);
+    }
+
+    /** Чому не надіслалось, словами під розмовою; немає таких: рядок порожній. */
+    private void oops() {
+        String bad = null;
+        if (out != null) for (Outbox.Item i : out.items()) if (i.failed != null) bad = i.failed;
+        error.setText(bad == null ? " " : tr("friends.msg.sendFailed", bad));
     }
 
     /** Дописати повідомлення, новіші за показані; true, якщо було вхідне. */
     private boolean append(List<JsonNode> list) {
         boolean incoming = false;
+        for (Component c : going) thread.remove(c); // вони завжди останні: tail() поверне їх на місце
+        going.clear();
         builtBubble = bubbleW();
         always = PrivateSay.always(current);
         if (always) translate(list.subList(Math.max(0, list.size() - LAST), list.size())); // ці одразу внизу, на очах
@@ -742,9 +842,10 @@ final class MessagesPanel extends JPanel {
         return sp < 0 ? t : t.substring(0, sp);
     }
 
-    /** ✓ надіслано, ✓✓ прочитано. */
+    /** ✓ надіслано, ✓✓ прочитано; годинник: ще в дорозі; червоний знак оклику: не надіслалось. */
     private static final class Tick implements Icon {
         boolean seen;
+        Outbox.Item going;
 
         Tick(boolean seen) {
             this.seen = seen;
@@ -752,6 +853,13 @@ final class MessagesPanel extends JPanel {
 
         @Override
         public void paintIcon(Component c, Graphics g0, int x, int y) {
+            if (going != null && !going.sent) {
+                Graphics2D g = DockUi.smooth(g0);
+                if (going.failed != null) Outbox.paintFailed(g, x + 1, y - 1, 12);
+                else if (going.clock()) Outbox.paintClock(g, x + 2, y + 0.5, 9, c.getForeground());
+                g.dispose();
+                return;
+            }
             Graphics2D g = DockUi.smooth(g0);
             g.setColor(c instanceof JLabel ? c.getForeground() : LookTheme.palette().accentText);
             g.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
@@ -802,7 +910,7 @@ final class MessagesPanel extends JPanel {
     private void readTo(long id) {
         if (id == readTo) return;
         readTo = id;
-        for (java.util.Map.Entry<Long, Tick> e : ticks.entrySet()) e.getValue().seen = e.getKey() <= readTo;
+        for (java.util.Map.Entry<Long, Tick> e : ticks.entrySet()) e.getValue().seen = e.getKey() > 0 && e.getKey() <= readTo;
         thread.repaint();
     }
 
@@ -993,6 +1101,7 @@ final class MessagesPanel extends JPanel {
                 clearThread();
                 thread.add(nothingYet(nick), "growx, wmin 0");
                 AccountCache.putThread(nick, loadedAll());
+                tail();
                 relayout(false);
                 gate.settle();
                 return;
@@ -1004,9 +1113,13 @@ final class MessagesPanel extends JPanel {
             boolean hadUnread = false;
             for (JsonNode m : got) hadUnread |= !m.path("mine").asBoolean();
             append(lastId == 0 ? lastOf(got) : got);
+            tail();
             if (!low && !own) below += got.size();
             AccountCache.putThread(nick, loadedAll());
-            if (got.isEmpty()) return;
+            if (got.isEmpty()) {
+                relayout(low);
+                return;
+            }
             relayout(low || own); // читає старе: нове не збиває з місця, лише число на кнопці вниз
             gate.settle();
             // сервер позначив прочитаним: лічильник на «таблетці» оновлюється одразу
@@ -1184,7 +1297,7 @@ final class MessagesPanel extends JPanel {
         // дробовий шрифт (10,5) малюється на піксель ширше, ніж міряється: запас праворуч, інакше остання цифра обрізана
         time.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, UIScale.scale(3)));
         if (mine) {
-            Tick t = new Tick(id <= readTo);
+            Tick t = new Tick(id > 0 && id <= readTo);
             ticks.put(id, t);
             time.setIcon(t);
             time.setHorizontalTextPosition(SwingConstants.LEFT);
@@ -1308,68 +1421,45 @@ final class MessagesPanel extends JPanel {
     }
 
     private void doSend() {
-        if (!box.pics.isEmpty()) {
-            sendPics(input.getText().trim());
-            return;
-        }
-        sendText(input.getText().trim());
+        say(input.getText().trim(), new ArrayList<java.io.File>(box.pics), true);
     }
 
-    /** 21.12.2026: картинки з поля (кожна окремим повідомленням), текст іде разом з першою. */
-    private void sendPics(final String text) {
-        final String nick = current;
-        if (nick == null) return;
-        final List<java.io.File> files = new ArrayList<java.io.File>(box.pics);
-        send.setEnabled(false);
-        error.setText(" ");
-        final int my = session;
-        background(() -> {
-            List<String> aids = ChatPics.upload(files);
-            for (int i = 0; i < aids.size(); i++) Friends.ask("msg_send", "nick", nick, "text", i == 0 ? text : "", "img", aids.get(i));
-            return aids.size();
-        }, n -> {
-            send.setEnabled(true);
-            if (my != session) return;
-            box.clearPics();
-            if (text.equals(input.getText().trim())) input.setText("");
-            keepDraft();
-            input.requestFocusInWindow();
-            if (!loading) load(false);
-        }, ex -> {
-            send.setEnabled(true);
-            error.setText(tr("friends.msg.sendFailed", FriendsPanel.errorText(ex)));
-        });
-    }
-
-    /** Текст з поля або позначка збірки ({@link BuildShare}): поле очищається лише коли надіслано саме його. */
+    /** Позначка збірки ({@link BuildShare}) чи наліпка: поле залишається як було. */
     private void sendText(final String text) {
+        say(text, new ArrayList<java.io.File>(), false);
+    }
+
+    /**
+     * Поле вільне одразу, повідомлення вже в розмові, а сервер відповідає у фоні ({@link Outbox}). 21.12.2026: кожна
+     * картинка окремим повідомленням, текст іде разом з першою.
+     */
+    private void say(String text, List<java.io.File> pics, boolean fromInput) {
+        final Outbox o = text.isEmpty() && pics.isEmpty() ? null : out();
+        if (o == null) return;
         final String nick = current;
-        if (text.isEmpty() || nick == null) return;
-        send.setEnabled(false);
-        error.setText(" ");
-        final int my = session;
-        background(() -> Friends.ask("msg_send", "nick", nick, "text", text), resp -> {
-            send.setEnabled(true);
-            if (text.equals(ChatPics.draft("dm." + nick).trim())) ChatPics.draft("dm." + nick, ""); // вже надіслано
-            // розмова одразу піднімається вгору списку, не чекаючи наступного оновлення друзів
-            State st = Friends.state();
-            if (st != null) for (Friend f : all(st)) if (f.nick.equalsIgnoreCase(nick)) {
-                f.last = Math.max(f.last, resp.path("at").asLong(System.currentTimeMillis() / 1000L));
-                f.lastText = text; // 23.12.2026: час у списку був уже новий, а текст ще попереднього повідомлення
-                f.lastPic = false;
-                f.lastMine = true;
-                f.lastSeen = false;
-            }
-            rebuildFriends();
-            if (my != session) return;
-            if (text.equals(input.getText().trim())) input.setText("");
-            keepDraft(); // 23.12.2026: дописав стару чернетку і надіслав, а її початок повертався після перезапуску
-            input.requestFocusInWindow();
-            if (!loading) load(false);
-        }, ex -> {
-            send.setEnabled(true);
-            error.setText(tr("friends.msg.sendFailed", FriendsPanel.errorText(ex)));
-        });
+        if (pics.isEmpty()) o.add(text, lastId, null);
+        for (int i = 0; i < pics.size(); i++) o.add(i == 0 ? text : "", lastId, pics.get(i));
+        // розмова одразу піднімається вгору списку, не чекаючи наступного оновлення друзів
+        State st = Friends.state();
+        if (st != null) for (Friend f : all(st)) if (f.nick.equalsIgnoreCase(nick)) {
+            f.last = Math.max(f.last, com.gummer.launcher.account.Community.clock());
+            f.lastText = pics.size() > 1 ? "" : text; // 23.12.2026: час у списку був уже новий, а текст ще попереднього повідомлення
+            f.lastPic = !pics.isEmpty();
+            f.lastMine = true;
+            f.lastSeen = false;
+        }
+        if (fromInput) {
+            input.setText("");
+            EmojiText.forget(input);
+            ChatPics.draft("dm." + nick, "");
+            box.clearPics();
+        }
+        below = 0;
+        tail();
+        relayout(true);
+        oops();
+        rebuildFriends();
+        input.requestFocusInWindow();
     }
 
     private void doReport() {

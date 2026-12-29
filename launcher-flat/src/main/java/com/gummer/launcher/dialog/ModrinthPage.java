@@ -1514,6 +1514,7 @@ public final class ModrinthPage extends JPanel {
         }
 
         private void installInto(final com.skcraft.launcher.Instance target, final String game, final String[] loaders, final String versionId) {
+            if (Fetch.refuse(target)) return; // 29.12.2026: збірка саме встановлюється
             final String modTitle = LookUi.plainText(hit.title);
             toast(Notification.Type.INFO, tr("mpage.mod.installing", modTitle, target.getTitle()));
             ModrinthBrowse.POOL.submit(() -> {
@@ -1615,24 +1616,23 @@ public final class ModrinthPage extends JPanel {
             final String[] loaders = "quilt".equals(loader) ? new String[]{"quilt", "fabric"} : new String[]{loader};
             final com.gummer.launcher.manage.InstanceCopies.Copier copier = new com.gummer.launcher.manage.InstanceCopies.Copier(
                     launcher, (com.skcraft.launcher.Instance) chosen[0], title, java.util.EnumSet.noneOf(com.gummer.launcher.manage.InstanceCopies.Part.class));
-            final com.google.common.util.concurrent.ListenableFuture<String> task = launcher.getExecutor().submit(() -> {
+            final Fetch.Mark mark = Fetch.mark();
+            final String shown = title != null ? title : LookUi.plainText(hit.title);
+            final com.skcraft.concurrency.ObservableFuture<String> future = Fetch.start(owner, launcher, shown, null, true, () -> {
                 String made = copier.call();
                 java.io.File mods = new java.io.File(new java.io.File(new java.io.File(launcher.getInstancesDir(), made), "minecraft"), "mods");
                 installMod(game, loaders, mods, null, null, null, null);
                 return made;
-            });
-            com.skcraft.concurrency.ObservableFuture<String> future = new com.skcraft.concurrency.ObservableFuture<String>(task, copier);
-            com.skcraft.launcher.dialog.ProgressDialog.showProgress(owner, future, tr("mpage.mod.newBuild"), tr("manage.copy.preparing"));
-            SwingHelper.addErrorDialogCallback(owner, future);
-            future.addListener(() -> {
+            }, copier, tr("mpage.mod.newBuild"), tr("manage.copy.preparing"));
+            future.addListener(() -> Fetch.then(mark, () -> {
                 try {
-                    String made = task.get();
-                    toast(Notification.Type.SUCCESS, tr("mpage.mod.newBuildDone", title != null ? title : LookUi.plainText(hit.title)));
+                    String made = future.get();
+                    if (!Fetch.quiet()) toast(Notification.Type.SUCCESS, tr("mpage.mod.newBuildDone", shown));
                     if (installed != null) installed.accept(made); // вікно вибирає збірку і ставить гру
-                } catch (Exception ignored) {
-                    // помилку показав addErrorDialogCallback
+                } catch (Exception e) {
+                    Fetch.errors(owner, future, shown);
                 }
-            }, com.skcraft.launcher.util.SwingExecutor.INSTANCE);
+            }), com.skcraft.launcher.util.SwingExecutor.INSTANCE);
         }
 
         /** Розділ лаунчера (fabric-1.21.1, forge-1.20.1...) для завантажувача і гри, або null. */
@@ -1672,16 +1672,15 @@ public final class ModrinthPage extends JPanel {
             button.setEnabled(false);
             com.gummer.launcher.look.Loading.keepWidth(button, tr("manage.browse.installing"));
             final com.gummer.launcher.modrinth.MrpackPacks importer = new com.gummer.launcher.modrinth.MrpackPacks();
-            final com.google.common.util.concurrent.ListenableFuture<String> task = launcher.getExecutor().submit(
+            final Fetch.Mark mark = Fetch.mark();
+            final com.skcraft.concurrency.ObservableFuture<String> future = Fetch.start(owner, launcher, LookUi.plainText(hit.title), null, true,
                     () -> curse ? com.gummer.launcher.curseforge.CurseBrowse.install(launcher, hit, v, importer)
-                            : ModrinthBrowse.installModpackVersion(launcher, hit, v, importer));
-            com.skcraft.concurrency.ObservableFuture<String> future = new com.skcraft.concurrency.ObservableFuture<String>(task, importer);
-            com.skcraft.launcher.dialog.ProgressDialog.showProgress(owner, future,
-                    tr("manage.browse.modpackProgressTitle"), tr("manage.browse.modpackProgress", LookUi.plainText(hit.title)));
-            future.addListener(() -> {
+                            : ModrinthBrowse.installModpackVersion(launcher, hit, v, importer),
+                    importer, tr("manage.browse.modpackProgressTitle"), tr("manage.browse.modpackProgress", LookUi.plainText(hit.title)));
+            future.addListener(() -> Fetch.then(mark, () -> {
                 busy = false;
                 try {
-                    String name = task.get();
+                    String name = future.get();
                     com.gummer.launcher.look.Loading.keepWidth(button, tr("manage.browse.installed"));
                     hit.installed = true;
                     com.gummer.launcher.stats.LaunchStats.added(launcher, "modpack");
@@ -1696,7 +1695,7 @@ public final class ModrinthPage extends JPanel {
                     toast(Notification.Type.WARNING, tr("manage.browse.installFailed", LookUi.plainText(hit.title)));
                     log.log(Level.WARNING, "Modpack install failed: " + hit.slug + " " + v.number, t);
                 }
-            }, com.skcraft.launcher.util.SwingExecutor.INSTANCE);
+            }), com.skcraft.launcher.util.SwingExecutor.INSTANCE);
         }
 
         private void revalidateAll() {

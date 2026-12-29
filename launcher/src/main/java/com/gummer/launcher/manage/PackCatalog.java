@@ -92,7 +92,7 @@ public final class PackCatalog {
         return out;
     }
 
-    private static ModrinthBrowse.Hit iris() {
+    static ModrinthBrowse.Hit iris() {
         ModrinthBrowse.Hit h = new ModrinthBrowse.Hit();
         h.id = IRIS;
         h.slug = "iris";

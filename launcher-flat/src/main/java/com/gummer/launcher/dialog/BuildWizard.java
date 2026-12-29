@@ -228,7 +228,7 @@ final class BuildWizard {
      * Версії, які радимо плитками: перша та, під яку на Modrinth найбільше модів цього модлоадера (25.12.2026: Fabric 1.21.1
      * 21 тис., Forge 1.20.1 27 тис., NeoForge 1.21.1 24 тис., Quilt 1.20.1 5 тис.), далі теж з великим вибором.
      */
-    private static String[] popular(String loader) {
+    static String[] popular(String loader) {
         switch (loader) {
             case "forge":
                 return new String[]{"1.20.1", "1.19.2", "1.18.2", "1.16.5", "1.12.2"};
@@ -395,11 +395,15 @@ final class BuildWizard {
 
     /** «Моя збірка», а якщо така вже є, «Моя збірка 2». */
     private String freeTitle() {
+        return freeTitle(launcher, tr("wizard.name.default"));
+    }
+
+    static String freeTitle(Launcher launcher, String base) {
         Set<String> busy = new LinkedHashSet<String>();
         synchronized (launcher.getInstances()) {
             for (Instance i : launcher.getInstances().getInstances()) if (i.getTitle() != null) busy.add(i.getTitle());
         }
-        String base = tr("wizard.name.default"), t = base;
+        String t = base;
         for (int n = 2; busy.contains(t); n++) t = base + " " + n;
         return t;
     }

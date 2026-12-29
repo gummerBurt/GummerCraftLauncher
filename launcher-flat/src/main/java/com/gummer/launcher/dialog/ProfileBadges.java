@@ -98,10 +98,32 @@ final class ProfileBadges {
      * ({@code c:pick:mod+tester} від сервера), а чого бракує до двох, за порядком.
      */
     static List<String> picked(List<String> badges) {
-        List<String> all = known(badges), out = new java.util.ArrayList<String>();
+        List<String> out = new java.util.ArrayList<String>();
+        for (String b : slots(badges)) if (b != null) out.add(b);
+        return out;
+    }
+
+    /** Порожній слот у виборі гравця: «mod+-», «-+-». Без жодного такого слота бракує до двох за порядком, як раніше. */
+    static final String EMPTY = "-";
+
+    /**
+     * 29.12.2026 (гаммер: «робимо два слота під значок (1 і 2) і даємо в кожен слот запхати по значку або по жодному»):
+     * що стоїть у слотах, null: порожньо.
+     */
+    static String[] slots(List<String> badges) {
+        List<String> all = known(badges);
+        String[] out = new String[PICKS];
         String pick = Cosmetics.of(badges, "pick");
-        if (pick != null) for (String b : pick.split("[+]")) if (all.contains(b) && !out.contains(b) && out.size() < PICKS) out.add(b);
-        for (String b : all) if (!out.contains(b) && out.size() < PICKS) out.add(b);
+        String[] want = pick == null ? new String[0] : pick.split("[+]");
+        boolean exact = java.util.Arrays.asList(want).contains(EMPTY);
+        int n = 0;
+        for (String b : want) {
+            if (n == PICKS) break;
+            boolean ok = all.contains(b) && !java.util.Arrays.asList(out).contains(b);
+            if (ok) out[n++] = b;
+            else if (exact) n++;
+        }
+        for (String b : all) if (!exact && n < PICKS && !java.util.Arrays.asList(out).contains(b)) out[n++] = b;
         return out;
     }
 
@@ -115,8 +137,15 @@ final class ProfileBadges {
         List<String> first = picked(badges);
         JComponent p = chips(badges, first);
         final int more = known(badges).size() - first.size();
-        if (p == null || more <= 0) return p;
-        final JLabel l = DockUi.plain("+" + more, 12f, true, LookTheme.palette().accentText);
+        if (more <= 0 || p == null && all == null) return p;
+        // 29.12.2026: обидва слоти порожні: іншим значків не видно зовсім, а на своїй сторінці звідси їх повертають
+        final JLabel l = DockUi.plain(p == null ? tr("community.awards.title") : "+" + more, 12f, true, LookTheme.palette().accentText);
+        if (p == null) {
+            p = new JPanel(new NameFlow());
+            p.setOpaque(false);
+        } else {
+            p.add(Box.createHorizontalStrut(12));
+        }
         l.setToolTipText(tr("community.badge.more"));
         l.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         l.addMouseListener(new java.awt.event.MouseAdapter() {
@@ -136,7 +165,6 @@ final class ProfileBadges {
                 m.show(l, 0, l.getHeight() + 4);
             }
         });
-        p.add(Box.createHorizontalStrut(12));
         p.add(l);
         return p;
     }
@@ -268,7 +296,8 @@ final class ProfileBadges {
     /** «Мій профіль»: після збереження {@code saved} (у потоці вікна). */
     static void edit(final Window owner, final Community.Card c, final Runnable saved) {
         final int w = 380;
-        final JDialog d = DockUi.dialog(owner, tr("community.profile.title"), true);
+        if (DockUi.raise(tr("community.profile.title"))) return;
+        final JDialog d = DockUi.beside(owner, tr("community.profile.title"));
         JPanel root = DockUi.column(w);
         root.add(DockUi.head(FunIcon.Kind.PENCIL, tr("community.profile.title"), tr("community.profile.note"), w));
 

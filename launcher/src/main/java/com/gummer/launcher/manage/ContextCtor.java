@@ -85,6 +85,35 @@ final class ContextCtor {
         return false;
     }
 
+    /** Інтерфейси, які реалізує клас («a/b/C»). */
+    static java.util.List<String> interfaces(byte[] cls) throws IOException {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(cls));
+        if (in.readInt() != 0xCAFEBABE) return out;
+        in.readInt();
+        int n = in.readUnsignedShort();
+        String[] utf = new String[n];
+        int[] name = new int[n];
+        for (int i = 1; i < n; i++) {
+            int tag = in.readUnsignedByte();
+            if (tag == 1) utf[i] = in.readUTF();
+            else if (tag == 5 || tag == 6) {
+                in.readLong();
+                i++; // long і double займають два місця
+            } else if (tag == 7) name[i] = in.readUnsignedShort();
+            else if (tag == 8 || tag == 16 || tag == 19 || tag == 20) in.readUnsignedShort();
+            else if (tag == 15) {
+                in.readUnsignedByte();
+                in.readUnsignedShort();
+            } else in.readInt();
+        }
+        in.readUnsignedShort();
+        in.readUnsignedShort();
+        in.readUnsignedShort();
+        for (int i = in.readUnsignedShort(); i > 0; i--) out.add(String.valueOf(utf[name[in.readUnsignedShort()]]));
+        return out;
+    }
+
     /** Розбір класу: серед конструкторів є з контекстом і немає без аргументів. */
     static boolean onlyContext(byte[] cls) throws IOException {
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(cls));

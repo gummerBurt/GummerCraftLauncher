@@ -824,6 +824,8 @@ public final class BuildDoctor {
             String console = "";
             File c = new File(instance.getDir(), com.skcraft.launcher.launch.LaunchProcessHandler.CONSOLE_FILE);
             if (c.isFile() && c.lastModified() >= started) console = new String(Files.readAllBytes(c.toPath()), StandardCharsets.UTF_8);
+            // тікет #760: позначка від звичайного виходу, записана до 1.48.9
+            if (CrashAnalyzer.diedAfterQuit(instance, started, console, exit)) return null;
             CrashAnalyzer.Diagnosis d = CrashAnalyzer.analyze(instance, started, console, exit);
             if (d != null && "horizonMount".equals(d.key) && com.gummer.launcher.util.RedirectGuard.goneSince(ended)) {
                 log.info("Helper: the last crash of " + instance.getName() + " was under the installer's guard, which is gone now");

@@ -241,6 +241,11 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         return d;
     }
 
+    /** 29.12.2026: вікно вже відкрите: перейти на розділ. */
+    void go(int page) {
+        select(tabOf(page));
+    }
+
     /** Збірка цього вікна. */
     Instance instance() {
         return instance;
@@ -688,10 +693,8 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             row.setOpaque(false);
             row.add(install, "h 34!");
             installCard.add(row, "gaptop 6");
-            install.addActionListener(e -> installOnly(this, launcher, instance, () -> {
-                changed = true;
-                installCard.setVisible(false);
-                if (current == MODS) fillMods();
+            // 29.12.2026: у фоні, а це вікно закривається: збірка до кінця встановлення зайнята
+            install.addActionListener(e -> installOnly(getOwner() != null ? getOwner() : this, launcher, instance, () -> {
                 if (host != null) host.instanceChanged();
             }));
             p.add(installCard, "hidemode 3");
@@ -1899,7 +1902,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
      * done викликається на потоці інтерфейсу після успіху.
      */
     public static void installOnly(final Window owner, final Launcher launcher, final Instance instance, final Runnable done) {
-        if (instance == null) return;
+        if (instance == null || Fetch.refuse(instance)) return;
         final boolean wasInstalled = instance.isInstalled();
         // 28.11.2026: перше встановлення без гри теж з опитувальником «Що додамо в гру?» (раніше лише перед «Грати»)
         com.gummer.launcher.ui.UiHooks.AfterInstall after = null;
@@ -1918,24 +1921,28 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         toldAlready = null;
         com.skcraft.launcher.update.Updater updater = new com.skcraft.launcher.update.Updater(launcher, instance);
         updater.setOnline(true);
-        ObservableFuture<Instance> future = new ObservableFuture<Instance>(launcher.getExecutor().submit(updater), updater);
-        ProgressDialog.showProgress(owner, future, SharedLocale.tr("launcher.updatingTitle"),
-                SharedLocale.tr("launcher.updatingStatus", instance.getTitle()));
-        SwingHelper.addErrorDialogCallback(owner, future);
-        future.addListener(() -> {
+        ManageFollow.closeFor(instance); // вікно тримало б старі дані збірки
+        final Fetch.Mark mark = Fetch.mark();
+        final ObservableFuture<Instance> future = Fetch.start(owner, launcher, instance.getTitle(), instance, false, updater, updater,
+                SharedLocale.tr("launcher.updatingTitle"), SharedLocale.tr("launcher.updatingStatus", instance.getTitle()));
+        com.gummer.launcher.install.Downloads.Job job = com.gummer.launcher.install.Downloads.of(instance);
+        if (job != null) job.onRetry(() -> installOnly(Fetch.alive(owner), launcher, instance, done));
+        future.addListener(() -> Fetch.then(mark, () -> {
             try {
                 future.get();
-                Runnable finish = () -> {
-                    if (!said) showNotification(LauncherFrameFlat.rootFrame, LauncherFrameFlat.class, Notification.Type.SUCCESS,
-                            SharedLocale.tr(wasInstalled ? "manage.install.updated" : "manage.install.done", instance.getTitle()));
-                    if (done != null) done.run();
-                };
-                if (afterInstall != null) afterInstall.run(owner, instance, finish);
-                else finish.run();
-            } catch (Exception ignored) {
-                // помилку показав addErrorDialogCallback
+            } catch (Exception e) {
+                Fetch.errors(owner, future, instance.getTitle());
+                return;
             }
-        }, SwingExecutor.INSTANCE);
+            Runnable finish = () -> {
+                if (Fetch.quiet()) Fetch.ready(instance);
+                else if (!said) showNotification(LauncherFrameFlat.rootFrame, LauncherFrameFlat.class, Notification.Type.SUCCESS,
+                        SharedLocale.tr(wasInstalled ? "manage.install.updated" : "manage.install.done", instance.getTitle()));
+                if (done != null) done.run();
+            };
+            if (afterInstall != null) afterInstall.run(Fetch.alive(owner), instance, finish);
+            else finish.run();
+        }), SwingExecutor.INSTANCE);
     }
 
     /** 17.11.2026: «Дублювати» в меню збірки: встановлена збірка, яку можна копіювати (не StalDayZ). */
@@ -1952,7 +1959,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
      */
     public static void quickCopy(final Window owner, final Launcher launcher, final Instance instance,
                                  final java.util.function.Consumer<String> created) {
-        if (!canQuickCopy(instance)) return;
+        if (!canQuickCopy(instance) || Fetch.refuse(instance)) return;
         String base = com.skcraft.launcher.swing.InstanceTableModel.isNamed(instance) ? instance.getTitle()
                 : InstanceCopies.kindTitleOf(instance);
         final String title = SharedLocale.tr("manage.copy.defaultTitle", base);
@@ -2016,7 +2023,17 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         if (instance.isVanillaLike()) {
             JPanel c = card();
             c.add(LookUi.title(tr("manage.mods.title"), 15f));
-            c.add(LookUi.body(tr("manage.mods.vanilla"), true), "wmin 0");
+            // 29.12.2026 (гаммер: «2 топ»): замість глухого кута збірка з модлоадером і тими самими світами
+            final Instance base = FriendPlayDialog.loaderFor(launcher, com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(instance));
+            if (base == null) {
+                c.add(LookUi.body(tr("manage.mods.vanilla"), true), "wmin 0");
+            } else {
+                String loader = InstanceCopies.kindTitleOf(base);
+                c.add(LookUi.body(tr("manage.mods.vanillaMove", loader), true), "wmin 0");
+                JButton go = LookUi.primary(new JButton(tr("friend.vanillaMake", loader)));
+                go.addActionListener(e -> withMods(base));
+                c.add(go, "gaptop 8, h 38!, growx 0");
+            }
             p.add(c);
             return tabbed(MODS, p, null, null, null);
         }
@@ -2760,7 +2777,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                     parts.add(com.gummer.launcher.manage.ModrinthBrowse.POOL.submit(() -> {
                         String log = com.gummer.launcher.manage.ModUpdates.changelog(u, game, loaders);
                         if (log.length() > 3000) log = log.substring(0, 3000) + "\n...";
-                        return "▸ " + name + "   " + u.currentNumber + " → " + u.versionNumber + "\n\n" + log;
+                        return "▶ " + name + "   " + u.currentNumber + " → " + u.versionNumber + "\n\n" + log;
                     }));
                 }
                 StringBuilder sb = new StringBuilder();
@@ -3851,6 +3868,40 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         optiFineWatch.start();
     }
 
+    /**
+     * 29.12.2026: з ванільної нова збірка на {@code base} зі світами, налаштуваннями і ресурспаками, далі гра і сторінка
+     * «Знайти моди» в ній. Ванільна не змінюється.
+     */
+    private void withMods(Instance base) {
+        final Window owner = getOwner();
+        final Host h = host;
+        final Launcher l = launcher;
+        final Instance vanilla = instance;
+        final String title = tr("manage.mods.vanillaTitle", vanilla.getTitle());
+        final InstanceCopies.Copier copier = new InstanceCopies.Copier(l, base, title, EnumSet.noneOf(InstanceCopies.Part.class));
+        dispose();
+        final Fetch.Mark mark = Fetch.mark();
+        final ObservableFuture<Instance> future = Fetch.start(owner, l, title, null, true, () -> FriendPlayDialog.withLoader(l, vanilla, base, copier),
+                copier, tr("friend.vanillaMaking"), title);
+        future.addListener(() -> Fetch.then(mark, () -> {
+            final Instance made;
+            try {
+                made = future.get();
+            } catch (Exception e) {
+                Fetch.errors(owner, future, title);
+                return;
+            }
+            Fetch.show(l, made.getName());
+            Instance listed = Fetch.named(made.getName());
+            final Instance fresh = listed != null ? listed : made;
+            installOnly(owner, l, fresh, () -> {
+                if (Fetch.quiet()) return;
+                if (h != null) h.copyCreated(fresh.getName());
+                open(Fetch.alive(owner), l, fresh, FIND_MODS, h);
+            });
+        }), SwingExecutor.INSTANCE);
+    }
+
     /** 26.11.2026: світи і налаштування гри в збірку Fabric тієї ж версії (як у «Грі з другом»), далі її «Шейдери». */
     private void moveToFabric(final Instance fabric, final JComponent button) {
         if (fabric == null) return;
@@ -4545,14 +4596,13 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             install.setEnabled(false);
             com.gummer.launcher.look.Loading.keepWidth(install, tr("manage.browse.installing"));
             final com.gummer.launcher.modrinth.MrpackPacks importer = new com.gummer.launcher.modrinth.MrpackPacks();
-            final com.google.common.util.concurrent.ListenableFuture<String> task = launcher.getExecutor().submit(
-                    () -> com.gummer.launcher.manage.ModSources.installPack(launcher, h, game, loaders, importer));
-            com.skcraft.concurrency.ObservableFuture<String> future = new com.skcraft.concurrency.ObservableFuture<String>(task, importer);
-            com.skcraft.launcher.dialog.ProgressDialog.showProgress(InstanceManageDialog.this, future,
+            final Fetch.Mark mark = Fetch.mark();
+            final com.skcraft.concurrency.ObservableFuture<String> future = Fetch.start(InstanceManageDialog.this, launcher, h.title, null, true,
+                    () -> com.gummer.launcher.manage.ModSources.installPack(launcher, h, game, loaders, importer), importer,
                     tr("manage.browse.modpackProgressTitle"), tr("manage.browse.modpackProgress", h.title));
-            future.addListener(() -> {
+            future.addListener(() -> Fetch.then(mark, () -> {
                 try {
-                    String name = task.get();
+                    String name = future.get();
                     com.gummer.launcher.look.Loading.keepWidth(install, tr("manage.browse.installed"));
                     com.gummer.launcher.stats.LaunchStats.added(launcher, "modpack");
                     host.copyCreated(name);
@@ -4568,7 +4618,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                     if (!noVersion) java.util.logging.Logger.getLogger(InstanceManageDialog.class.getName())
                             .log(java.util.logging.Level.WARNING, "Modpack install failed: " + h.slug, t);
                 }
-            }, com.skcraft.launcher.util.SwingExecutor.INSTANCE);
+            }), com.skcraft.launcher.util.SwingExecutor.INSTANCE);
         }
 
         boolean looksInstalled(com.gummer.launcher.manage.ModrinthBrowse.Hit h) {
@@ -5646,28 +5696,39 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         show(page);
     }
 
-    /** Перетягнуті файли: у теку відкритого розділу (Моди, Ресурспаки, Шейдери). */
+    /**
+     * Перетягнуті файли. 29.12.2026: з будь-якої сторінки, кожен файл у свою теку за вмістом ({@link DropFile}); раніше
+     * ресурспак, кинутий на «Моди», лягав у моди. Чого лаунчер не впізнав, іде в теку відкритого розділу, як і було.
+     */
     private final class DropFiles extends TransferHandler {
         @Override
         public boolean canImport(TransferSupport s) {
-            return s.isDataFlavorSupported(DataFlavor.javaFileListFlavor)
-                    && (current == MODS && !instance.isVanillaLike() && !closedPack() || current == RESOURCEPACKS && !packsLocked() || current == SHADERS || current == SCHEMS);
+            return s.isDataFlavorSupported(DataFlavor.javaFileListFlavor);
         }
 
         @Override
-        @SuppressWarnings("unchecked")
         public boolean importData(TransferSupport s) {
-            if (!canImport(s)) return false;
-            try {
-                List<File> files = (List<File>) s.getTransferable().getTransferData(DataFlavor.javaFileListFlavor);
-                File content = instance.getContentDir();
-                File dir = current == SCHEMS ? com.gummer.launcher.schem.SchemInstall.dir(instance, null) : current == MODS ? InstanceMods.modsDir(instance)
-                        : new File(content, current == RESOURCEPACKS ? "resourcepacks" : "shaderpacks");
-                importFiles(files, dir, current);
-                return true;
-            } catch (Exception e) {
-                return false;
+            List<File> files = canImport(s) ? DropFile.files(s.getTransferable()) : java.util.Collections.<File>emptyList();
+            if (files.isEmpty()) return false;
+            DropFile.into(InstanceManageDialog.this, launcher, instance, files, this::add, InstanceManageDialog.this::fillWorlds);
+            return true;
+        }
+
+        private boolean takes(int page) {
+            return page == MODS && !instance.isVanillaLike() && !closedPack() || page == RESOURCEPACKS && !packsLocked() || page == SHADERS || page == SCHEMS;
+        }
+
+        private void add(com.gummer.launcher.manage.FileKind kind, List<File> files) {
+            boolean known = kind != com.gummer.launcher.manage.FileKind.UNKNOWN;
+            int page = kind == com.gummer.launcher.manage.FileKind.SCHEM ? SCHEMS : known ? DropFile.page(kind) : current;
+            if (!takes(page)) {
+                if (known) toast(tr(page == MODS && instance.isVanillaLike() ? "drop.fit.vanilla" : "drop.fit.locked", instance.getTitle()));
+                else DropFile.lost(files);
+                return;
             }
+            File dir = page == SCHEMS ? com.gummer.launcher.schem.SchemInstall.dir(instance, null) : page == MODS ? InstanceMods.modsDir(instance)
+                    : new File(instance.getContentDir(), page == RESOURCEPACKS ? "resourcepacks" : "shaderpacks");
+            importFiles(files, dir, page);
         }
     }
 
@@ -5846,19 +5907,18 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
 
     private void importPack(final File file) {
         final com.gummer.launcher.modrinth.MrpackPacks importer = new com.gummer.launcher.modrinth.MrpackPacks();
-        final com.google.common.util.concurrent.ListenableFuture<String> task = launcher.getExecutor().submit(() -> importer.importFile(launcher, file));
-        com.skcraft.concurrency.ObservableFuture<String> future = new com.skcraft.concurrency.ObservableFuture<String>(task, importer);
-        com.skcraft.launcher.dialog.ProgressDialog.showProgress(this, future, tr("mrpack.progressTitle"), tr("mrpack.progressText", file.getName()));
-        SwingHelper.addErrorDialogCallback(this, future);
-        future.addListener(() -> {
+        final Fetch.Mark mark = Fetch.mark();
+        final com.skcraft.concurrency.ObservableFuture<String> future = Fetch.start(this, launcher, file.getName(), null, true,
+                () -> importer.importFile(launcher, file), importer, tr("mrpack.progressTitle"), tr("mrpack.progressText", file.getName()));
+        future.addListener(() -> Fetch.then(mark, () -> {
             try {
-                String name = task.get();
+                String name = future.get();
                 if (host != null) host.copyCreated(name);
                 toast(tr("manage.share.imported"));
-            } catch (Exception ignored) {
-                // помилку показав addErrorDialogCallback
+            } catch (Exception e) {
+                Fetch.errors(this, future, file.getName());
             }
-        }, com.skcraft.launcher.util.SwingExecutor.INSTANCE);
+        }), com.skcraft.launcher.util.SwingExecutor.INSTANCE);
     }
 
     static void notifySuccess(String text) {

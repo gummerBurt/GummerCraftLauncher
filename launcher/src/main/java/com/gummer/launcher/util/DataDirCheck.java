@@ -226,7 +226,7 @@ public final class DataDirCheck {
     }
 
     /** Чи пишеться в теку (або в найближчу наявну батьківську, якщо її ще немає). Нічого не лишає на диску. */
-    static boolean probeWrite(File dir) {
+    public static boolean probeWrite(File dir) {
         if (dir == null) return false;
         File d = dir.getAbsoluteFile();
         while (d != null && !d.isDirectory()) d = d.getParentFile();

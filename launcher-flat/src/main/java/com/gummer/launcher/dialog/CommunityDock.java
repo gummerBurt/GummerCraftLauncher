@@ -443,6 +443,7 @@ public final class CommunityDock extends JPanel {
             if (moving) return; // панель їде: не заважати
             if (l.isEmpty() || !frame.isDisplayable()) {
                 t.stop();
+                if (frame.isDisplayable()) Emoji.warm(frame.getGraphicsConfiguration().getDefaultTransform().getScaleX()); // 29.12.2026
                 return;
             }
             Section s = l.remove(0);
@@ -1035,6 +1036,14 @@ public final class CommunityDock extends JPanel {
         return com.gummer.launcher.look.Within.point(page, page.getWidth() - STRIP_W - (int) Math.round(d.pw() * (d.open ? 1 : d.anim)), 0, c).x;
     }
 
+    /** Лівий край відкритої панелі там, де вона стоятиме після руху; MAX_VALUE: закрита чи закривається. Потік Swing. */
+    static int restLeft(Component c) {
+        CommunityDock d = main();
+        if (d == null || d.game || !d.open || d.frame == null || SwingUtilities.getWindowAncestor(c) != d.frame) return Integer.MAX_VALUE;
+        Container page = d.frame.getContentPane();
+        return com.gummer.launcher.look.Within.point(page, page.getWidth() - STRIP_W - d.pw(), 0, c).x;
+    }
+
     JComponent strip() {
         return strip;
     }
@@ -1215,6 +1224,14 @@ public final class CommunityDock extends JPanel {
         d.setOpen(true, true);
     }
 
+    /** 29.12.2026: «Друзі та чат» у нижній смузі: відкрити друзів, а коли вони вже на екрані, згорнути панель. */
+    static void togglePeople() {
+        CommunityDock d = current == null ? null : current.get();
+        if (d == null) return;
+        if (d.open && d.section == Section.PEOPLE) d.setOpen(false, true);
+        else openSection(Section.PEOPLE);
+    }
+
     /**
      * 25.12.2026: клік по «Підтримка відповіла», що прийшло під час гри: оверлей на розмові з підтримкою. Лаунчер уже на
      * екрані (клік на дзвіночку після гри): звичайне вікно підтримки.
@@ -1278,13 +1295,23 @@ public final class CommunityDock extends JPanel {
      * 21.12.2026 (гаммер: «Кнопку "Сторінка модератора" винеси кудись де вона не заважатиме»): окремої кнопки немає.
      * Гравцю клік по своїй аватарці в шапці відкриває акаунт, як і раніше; модератору меню «Мій акаунт» і «Сторінка
      * модератора». Ще вона є на картці будь-якого гравця в розділі «Модератор».
+     *
+     * <p>29.12.2026 (гаммер: «нам дуже бракує прямої кнопки в публічний профіль гравця», «роби»): як і будь-яка аватарка, своя
+     * відкриває сторінку гравця. Акаунт: плашка вгорі, «Мій акаунт» на цій сторінці та в меню модератора.</p>
      */
     static void meMenu(Component c, Runnable account) {
-        if (!PlayerCard.isMod()) {
+        final String nick = ServerAccount.savedNick();
+        if (nick.isEmpty()) {
             account.run();
             return;
         }
+        final Window w = SwingUtilities.getWindowAncestor(c);
+        if (!PlayerCard.isMod()) {
+            PlayerCard.open(w, nick);
+            return;
+        }
         JPopupMenu m = DockUi.menu();
+        DockUi.item(m, FunIcon.Kind.STAR, tr("community.profile.title"), () -> PlayerCard.open(w, nick));
         DockUi.item(m, FunIcon.Kind.FRIENDS, tr("friends.tabAccount"), account);
         DockUi.item(m, FunIcon.Kind.SHIELD, tr("community.modpage.title"), () -> ModPage.open(c, null));
         DockUi.showInside(m, c, 0, c.getHeight() + 4);
@@ -1657,6 +1684,7 @@ public final class CommunityDock extends JPanel {
         if (remember) LauncherPrefs.set(PREF_OPEN, want);
         if (want == open) return;
         open = want;
+        DownloadsPage.fit(); // ще до руху: далі сторінка під панеллю не міняється
         peeking = false; // клік по смузі: панель їде далі з того місця, куди визирнула
         edge.setVisible(false);
         final long clicked = System.nanoTime();
@@ -2003,6 +2031,7 @@ public final class CommunityDock extends JPanel {
 
     private void placeGrip() {
         JLayeredPane lp = frame.getLayeredPane();
+        if (!game && !moving) DownloadsPage.fit();
         boolean on = !game && overlay && open && !moving && panel.getParent() == lp;
         if (on) {
             if (grip.getParent() != lp) lp.add(grip, Integer.valueOf(JLayeredPane.PALETTE_LAYER + 2));
@@ -3001,7 +3030,7 @@ public final class CommunityDock extends JPanel {
             counts();
         }
 
-        /** Своя аватарка: акаунт, модератору ще «Сторінка модератора» ({@link CommunityDock#meMenu}). */
+        /** Своя аватарка: своя сторінка, модератору меню ({@link CommunityDock#meMenu}). */
         private void meClick() {
             meMenu(meBtn, () -> ServerAccountDialog.openMine());
         }
@@ -3141,7 +3170,7 @@ public final class CommunityDock extends JPanel {
             countsLabel.setIconTextGap(6);
             // 18.12.2026 (гаммер: «клац по своїй іконці ніку в чаті має відкривати "аккаунт на гаммеркрафті", вкладку "мій
             // аккаунт"»)
-            meBtn = new DockUi.Me(tr("friends.tabAccount"), () -> meClick());
+            meBtn = new DockUi.Me(tr("community.profile.title"), () -> meClick());
             DockUi.Round fold = fold(), chatFold = fold();
             head.setOpaque(false);
             heads.setOpaque(false);
@@ -3450,7 +3479,7 @@ public final class CommunityDock extends JPanel {
         private final DockUi.Round back = new DockUi.Round(new FunIcon(FunIcon.Kind.BACK, 20), H, null, tr("community.back"), null, this::back);
         private final DockUi.Round find = new DockUi.Round(new com.formdev.flatlaf.icons.FlatSearchIcon(), H, null, tr("community.find"), null, this::find);
         private final DockUi.Round fold = new DockUi.Round(new Chevron(), H, null, tr("community.fold"), null, () -> setOpen(false, true));
-        final DockUi.Me me = new DockUi.Me(tr("friends.tabAccount"), () -> meMenu(this.me, () -> ServerAccountDialog.openMine()));
+        final DockUi.Me me = new DockUi.Me(tr("community.profile.title"), () -> meMenu(this.me, () -> ServerAccountDialog.openMine()));
         private DockView view;
         private JTextField field;
         private boolean finding, signed;
@@ -3630,13 +3659,15 @@ public final class CommunityDock extends JPanel {
 
     // ------------------------------------------------------------------ чат
 
+    /** Символів у повідомленні загального чату і лобі, як {@code LS_CHAT_LEN} на сервері (до 29.12.2026 було 300). */
+    static final int CHAT_LEN = 1000;
+
     private final class ChatView extends JPanel {
         private final ChatRows list = new ChatRows();
         private final JScrollPane scroll = new JScrollPane(list, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         // 18.12.2026: емодзі і «Поділитись збіркою» в самому полі; 20.12.2026: кілька рядків (Shift+Enter)
-        private final JButton share = BuildShare.button(tag -> sendText(tag, false), null);
-        private final ChatInput box = new ChatInput(tr("community.placeholder"), 300, this::doSend, Stickers.button(tag -> sendText(tag, false)), share)
-                .images(1); // 25.12.2026: одна картинка на повідомлення: сервер приймає повідомлення раз на 3 с, а чотири скріни підряд це вже спам
+        private final ChatInput box = new ChatInput(tr("community.placeholder"), CHAT_LEN, this::doSend, tag -> sendText(tag, false))
+                .images(1, tag -> sendText(tag, false), null); // 25.12.2026: одна картинка на повідомлення: сервер приймає повідомлення раз на 3 с, а чотири скріни підряд це вже спам
         /** 22.12.2026: «Шукають компанію: N» над чатом, коли колонці праворуч немає місця. */
         final ChatSide.Bar lfg = new ChatSide.Bar();
         final JPanel north = new JPanel(new BorderLayout());
@@ -3670,7 +3701,6 @@ public final class CommunityDock extends JPanel {
             pinShown = null;
             refresh();
         }
-        private boolean sending;
         private Boolean wasLogged;
         // 18.12.2026: відповідь з цитатою (смужка над полем вводу), закріплене згори, історія при прокрутці вгору
         private Community.Message replyTo;
@@ -3681,7 +3711,7 @@ public final class CommunityDock extends JPanel {
         /** Закріплене розгорнуто на весь текст; що саме зараз показано. */
         private boolean pinFull;
         private String pinShown;
-        private final JButton unpin = flat(new JButton("✕"));
+        private final JButton unpin = flat(new JButton("×"));
         private JPanel replyWrap;
         private boolean olderBusy;
         private final ChatScroll smart = new ChatScroll(scroll, this::newBelow);
@@ -3759,7 +3789,7 @@ public final class CommunityDock extends JPanel {
             replyBar.setBorder(new EmptyBorder(5, 12, 5, 2));
             replyText.setOpaque(false);
             replyBar.add(replyText, BorderLayout.CENTER);
-            JButton cancelReply = flat(new JButton("✕"));
+            JButton cancelReply = flat(new JButton("×"));
             cancelReply.setToolTipText(tr("community.reply.cancel"));
             cancelReply.addActionListener(e -> {
                 if (editing != null) endEdit();
@@ -4246,7 +4276,7 @@ public final class CommunityDock extends JPanel {
             }
             List<Community.Message> ms = Community.messages();
             long last = ms.isEmpty() ? 0 : ms.get(ms.size() - 1).id;
-            if (ms.size() > PART && !(last == shownLast && ms.size() == shownCount && Community.version() == shownVersion)) {
+            if (ms.size() > PART && !(last == shownLast && ms.size() + (out == null ? 0 : out.items().size()) == shownCount && ver() == shownVersion)) {
                 if (builtW == 0) builtW = panel.chatW();
                 translate(ms); // крапки замість тексту теж частина вигляду рядка
                 final List<Runnable> todo = new ArrayList<Runnable>();
@@ -4300,13 +4330,71 @@ public final class CommunityDock extends JPanel {
             return row;
         }
 
+        /** 29.12.2026: мої повідомлення в дорозі, як у Telegram: видно одразу після Enter ({@link Outbox}). */
+        private Outbox out;
+        private final Runnable outChanged = this::outMoved;
+        /** Найновіше ненадіслане, про яке вже сказано під полем (номери від'ємні: новіше менше). */
+        private long toldBad;
+
+        private void outMoved() {
+            refresh();
+            for (Outbox.Item i : out.items()) {
+                if (i.failed == null || i.id >= toldBad) continue;
+                toldBad = i.id;
+                bad(i.failed);
+            }
+        }
+        /** Повідомлення в дорозі, готові до показу, за своїм від'ємним номером. */
+        private final java.util.Map<Long, Community.Message> going = new java.util.HashMap<Long, Community.Message>();
+
+        /** Черга мого акаунта (після «Змінити акаунт» уже інша). */
+        private Outbox out() {
+            if (ServerAccount.saved() == null) return null;
+            Outbox o = Outbox.of("chat", i -> Community.send(i.text, i.reply, i.aid));
+            if (o != out) {
+                if (out != null) out.unlisten(outChanged);
+                out = o;
+                going.clear();
+                o.listen(outChanged);
+            }
+            return o;
+        }
+
+        /** Моє в дорозі після справжніх; те, що вже прийшло справжнім, з черги зникає. */
+        private List<Community.Message> waiting(List<Community.Message> ms) {
+            Outbox o = out();
+            if (o == null || o.items().isEmpty()) return java.util.Collections.emptyList();
+            List<Outbox.Real> own = new ArrayList<Outbox.Real>();
+            for (int k = ms.size() - 1; k >= 0 && ms.get(k).id > o.since(); k--) if (ms.get(k).mine()) own.add(0, new Outbox.Real(ms.get(k).id, ms.get(k).text, ms.get(k).img));
+            o.settle(own, Community.newest());
+            List<Community.Message> all = new ArrayList<Community.Message>();
+            for (Outbox.Item i : o.items()) {
+                Community.Message m = going.get(i.id);
+                if (m == null) going.put(i.id, m = new Community.Message(i.id, i.at, i.text, i.reply, i.replyNick, i.replyText));
+                all.add(m);
+            }
+            return all;
+        }
+
+        private Outbox.Item going(long id) {
+            if (id >= 0 || out == null) return null;
+            for (Outbox.Item i : out.items()) if (i.id == id) return i;
+            return null;
+        }
+
+        private int ver() {
+            return (Community.version() * 4096 + (out == null ? 0 : out.version() % 4096)) & 0x7fffffff;
+        }
+
         void refresh() {
             relayoutBottom();
             refreshPin();
-            List<Community.Message> ms = Community.messages();
-            long last = ms.isEmpty() ? 0 : ms.get(ms.size() - 1).id;
-            long firstId = ms.isEmpty() ? 0 : ms.get(0).id;
-            int ver = Community.version();
+            List<Community.Message> real = Community.messages(), mine = waiting(real);
+            List<Community.Message> ms = real;
+            if (!mine.isEmpty()) (ms = new ArrayList<Community.Message>(real)).addAll(mine);
+            long last = real.isEmpty() ? 0 : real.get(real.size() - 1).id;
+            long firstId = real.isEmpty() ? 0 : real.get(0).id;
+            int ver = ver();
             if (shownVersion == -1 || builtW == 0) builtW = panel.chatW();
             if (last == shownLast && ms.size() == shownCount && ver == shownVersion) {
                 // 24.12.2026: увесь чат малювався на кожну відповідь сервера про друзів. Голови скінів, щойно готові,
@@ -4314,7 +4402,7 @@ public final class CommunityDock extends JPanel {
                 if (looksWas != com.gummer.launcher.account.Cosmetics.looks()) list.repaint();
                 looksWas = com.gummer.launcher.account.Cosmetics.looks();
                 if (restorePending && last > 0 && scroll.getViewport().getHeight() > 0) restore();
-                if (!sending) status.setText(Community.chatError() != null ? tr("community.offline") : " ");
+                if (!oops.isRunning()) status.setText(Community.chatError() != null ? tr("community.offline") : " ");
                 gate.settle();
                 return;
             }
@@ -4635,23 +4723,18 @@ public final class CommunityDock extends JPanel {
                 endEdit();
                 return;
             }
-            if (sending) return;
-            sending = true;
-            send.setEnabled(false);
-            status.setText(tr("community.edit.saving"));
+            // 29.12.2026: змінене видно одразу; сервер відмовив: у чаті знову старе, а новий текст повертається в поле
+            endEdit();
+            input.requestFocusInWindow();
             background(() -> {
                 Community.edit(m.id, text);
                 return null;
             }, r -> {
-                sending = false;
-                send.setEnabled(true);
-                status.setText(" ");
-                if (editing == m) endEdit();
-                input.requestFocusInWindow();
             }, ex -> {
-                sending = false;
-                send.setEnabled(true);
                 sendFailed(ex);
+                if (editing != null || !input.getText().isEmpty() || !input.isShowing()) return;
+                startEdit(m);
+                input.setText(words);
             });
         }
 
@@ -4666,74 +4749,57 @@ public final class CommunityDock extends JPanel {
             sendText(text, fromInput, null);
         }
 
-        /** Картинка, яку вже вивантажено, а повідомлення з нею ще не прийняли (повільний режим): вдруге не вивантажується. */
-        private java.io.File upped;
-        private String uppedAid = "";
-
-        /** 25.12.2026: {@code pic}: скріншот до повідомлення або null; текст з ним може бути порожній. */
+        /**
+         * 25.12.2026: {@code pic}: скріншот до повідомлення або null; текст з ним може бути порожній. 29.12.2026 (гаммер:
+         * «Після ентер нехай пвд одразу покажеться в чаті, а всі обробки серверні йдуть на фоні»): поле вільне тієї ж миті,
+         * решту робить {@link Outbox}.
+         */
         private void sendText(final String text, final boolean fromInput, final java.io.File pic) {
-            if (text.isEmpty() && pic == null || sending) return;
-            sending = true;
+            Outbox o = text.isEmpty() && pic == null ? null : out();
+            if (o == null) return;
             userScrolled(); // своє повідомлення: чат більше не тримається за місце після відкриття
-            send.setEnabled(false);
-            status.setText(tr("community.sending"));
-            final long reply = replyTo != null ? replyTo.id : 0;
-            background(() -> {
-                String aid = "";
-                if (pic != null) {
-                    aid = pic.equals(upped) ? uppedAid : ChatPics.upload(java.util.Collections.singletonList(pic)).get(0);
-                    upped = pic;
-                    uppedAid = aid;
-                }
-                Community.send(text, reply, aid);
-                upped = null;
-                return null;
-            }, r -> {
-                sending = false;
-                send.setEnabled(true);
-                if (reply > 0) setReply(null);
-                if (fromInput) input.setText("");
-                if (pic != null) box.clearPics();
-                // як у Telegram: надіслав, і чат унизу, а рядок «Нові повідомлення» зникає
-                backTo = 0;
-                toLow = true;
-                if (freshId != 0) {
-                    freshId = 0;
-                    shownVersion = -1;
-                }
-                refresh();
-                List<Community.Message> ms = Community.messages();
-                toLow = ms.isEmpty() || !ms.get(ms.size() - 1).mine(); // своє ще не прийшло в чат: вниз, коли прийде
-                smart.toBottom();
-                status.setText(" ");
-                input.requestFocusInWindow();
-            }, ex -> {
-                sending = false;
-                send.setEnabled(true);
-                if (ex instanceof ServerAccount.AccountException && "forum_att_gone".equals(((ServerAccount.AccountException) ex).code)) upped = null;
-                if (!fromInput && ex instanceof ServerAccount.AccountException && "chat_slow".equals(((ServerAccount.AccountException) ex).code)
-                        && ((ServerAccount.AccountException) ex).body != null) {
-                    // збірку вже вивантажено: повідомлення з нею піде саме, щойно мине повільний режим
-                    int wait = Math.max(1, ((ServerAccount.AccountException) ex).body.path("wait").asInt(3));
-                    Timer again = new Timer(wait * 1000 + 300, e -> sendText(text, false));
-                    again.setRepeats(false);
-                    again.start();
-                    status.setText(tr("community.err.slow", wait));
-                    return;
-                }
-                sendFailed(ex);
-            });
+            Community.Message to = replyTo;
+            Outbox.Item i = o.add(text, Community.newest(), pic);
+            if (to != null) {
+                i.reply = to.id;
+                i.replyNick = to.nick;
+                i.replyText = ChatPics.said(to);
+                setReply(null);
+            }
+            if (fromInput) {
+                input.setText("");
+                EmojiText.forget(input);
+                saveDraft();
+            }
+            if (pic != null) box.clearPics();
+            // як у Telegram: надіслав, і чат унизу, а рядок «Нові повідомлення» зникає
+            backTo = 0;
+            toLow = true;
+            holdId = 0;
+            if (freshId != 0) {
+                freshId = 0;
+                shownVersion = -1;
+            }
+            refresh();
+            smart.toBottom();
+            input.requestFocusInWindow();
         }
 
+        /** Помилка під полем ще видна: стан чату її не затирає. */
+        private final Timer oops = new Timer(8000, e -> {
+            status.setForeground(LookTheme.palette().text3);
+            status.setText(" ");
+        });
+
         private void sendFailed(Throwable ex) {
-            status.setText("<html>" + esc(errorText(ex)) + "</html>");
+            bad(errorText(ex));
+        }
+
+        private void bad(String why) {
+            status.setText("<html>" + esc(why) + "</html>");
             status.setForeground(LookTheme.palette().danger);
-            Timer t = new Timer(8000, e -> {
-                status.setForeground(LookTheme.palette().text3);
-                status.setText(" ");
-            });
-            t.setRepeats(false);
-            t.start();
+            oops.setRepeats(false);
+            oops.restart();
         }
     }
 
@@ -4755,6 +4821,8 @@ public final class CommunityDock extends JPanel {
     private String rowSig(Community.Message m, boolean more) {
         StringBuilder b = new StringBuilder();
         b.append(bubble()).append('|').append(m.edited).append('|');
+        Outbox.Item going = panel.chat.going(m.id);
+        if (going != null) b.append(going.failed).append('|');
         b.append(m.text).append('|').append(m.avatar).append('|').append(m.badges).append('|').append(more).append('|')
                 .append(m.replyId).append(m.replyGone).append(m.replyText).append('|').append(m.mine()).append('|');
         b.append(speak(m, words(m))).append('|').append(m.replyId > 0 && !m.replyGone ? quoted(m) + com.gummer.launcher.look.Say.waiting(replied(m, null)) : "").append('|');
@@ -4926,10 +4994,12 @@ public final class CommunityDock extends JPanel {
                 col.add(bubble, side);
             }
             if (!m.img.isEmpty()) col.add(ChatPics.open(m.img, m.imgW, m.imgH), side); // 25.12.2026
+            final Outbox.Item going = panel.chat.going(m.id);
+            if (going != null && going.pic != null) col.add(ChatPics.local(going.pic, going.picW, going.picH), side);
             for (JComponent card : ShareCards.cards(m.text)) col.add(card, side + ", " + ShareCards.wide(card, Math.min(400, bubble())));
             right = mine;
             face = col.getComponentCount() > 0 ? col.getComponent(col.getComponentCount() - 1) : col;
-            sticker = reactions(m);
+            sticker = going != null ? Outbox.mark(going) : reactions(m); // годинник там, де згодом реакції: рядок від нього не росте
             if (mine) {
                 add(col);
                 add(head, headAt);
@@ -4938,6 +5008,11 @@ public final class CommunityDock extends JPanel {
                 add(col);
             }
             final JLabel headFace = head;
+            if (going != null) { // ще в дорозі: ні реакцій, ні відповіді, лише своє меню
+                panel.chat.out.hook(going, col);
+                panel.chat.out.hook(going, sticker);
+                return;
+            }
             hook(this, new MouseAdapter() {
                 @Override
                 public void mouseEntered(MouseEvent e) {
@@ -5035,7 +5110,8 @@ public final class CommunityDock extends JPanel {
      * «Відповісти». Вона стоїть на місці, коли реакції розгортаються.</p>
      */
     private final class QuickReact extends JComponent {
-        private static final int CELL = 34, H = 34, SMALL_W = 64, SMALL_H = 26, REPLY = 32;
+        /** 29.12.2026 (гаммер: «вікно вибору реакцій треба зробити вдвічі меншим, як в телеграмі»): було 138x34, стало 94x24. */
+        private static final int CELL = 22, H = 24, SMALL_W = 48, SMALL_H = 24, REPLY = 24;
         /**
          * 21.12.2026 (гаммер: «зроби зону вибору емодзі більшою ("допомога попадання")»): навколо кнопки невидимий запас,
          * що теж ловить мишу. Миша поряд з кнопкою вже розгортає її, а клік поряд з крайньою реакцією влучає в неї.
@@ -5046,8 +5122,13 @@ public final class CommunityDock extends JPanel {
         private Community.Message m;
         private boolean wide;
         private int hot = -1;
-        /** Миша мала б спинитись над повідомленням, а не пролетіти через чат. */
-        private final Timer wait = new Timer(110, e -> open());
+        /**
+         * 29.12.2026 (гаммер: «В тг меню для вибору реакції на пвд відкривається десь за пів секунди ... зроби в нас так»): як у
+         * Telegram Desktop ({@code kButtonShowDelay} = 300, {@code Manager::updateButton}): 300 мс від останнього руху миші над
+         * повідомленням, кожен рух починає відлік наново. Було 110 мс від наведення.
+         */
+        private final Timer wait = new Timer(300, e -> open());
+        private Point stop;
         /** Чи миша ще над повідомленням чи кнопкою: події виходу приходять і від тексту всередині бульбашки. */
         private final Timer watch = new Timer(40, e -> watch());
         /**
@@ -5057,12 +5138,15 @@ public final class CommunityDock extends JPanel {
          * кнопці і пішла геть, чекати нема чого: {@link #LEFT} мс.
          *
          * <p>22.12.2026 (гаммер: «дуже довго залишається "поставити реакцію" при наведенні»): миша пішла не до кнопки,
-         * кнопки немає за {@link #KEEP} мс (було 700), а дорогою до неї тримається щонайбільше {@link #ROAD} мс. Миша
-         * {@link #IDLE} мс стоїть на повідомленні нерухомо (гравець читає): кнопка теж зникає, рух її повертає.</p>
+         * кнопки немає за {@link #KEEP} мс (було 700), а дорогою до неї тримається щонайбільше {@link #ROAD} мс.</p>
+         *
+         * <p>29.12.2026 (гаммер: «вікно вибору реакцій дивне, зникає невчасно»): як у Telegram Desktop. Доки миша над
+         * повідомленням, кнопка нікуди не зникає (раніше ховалась за 1,8 с нерухомої миші, просто під час читання).
+         * Розгорнуті реакції згортаються назад, щойно миша зійшла з них на повідомлення, а не висять поверх тексту. Поява і
+         * розгортання плавні: {@link #SHOW} і {@link #GROW} мс.</p>
          */
-        private static final int KEEP = 200, ROAD = 900, YIELD = 250, LEFT = 200, IDLE = 1800;
-        private long nearAt, closerAt, movedAt;
-        private Point last;
+        private static final int KEEP = 300, ROAD = 900, YIELD = 250, LEFT = 300, FOLD = 250, SHOW = 120, GROW = 150;
+        private long nearAt, closerAt, onAt;
         private double far;
 
         QuickReact(ChatRows rows) {
@@ -5090,8 +5174,7 @@ public final class CommunityDock extends JPanel {
                 private void come(int x) {
                     if (!wide && at(x) != ANSWER) {
                         int from = getX();
-                        wide = true;
-                        place();
+                        wide(true);
                         x += from - getX(); // кнопка могла рости ліворуч
                     }
                     point(x);
@@ -5156,14 +5239,36 @@ public final class CommunityDock extends JPanel {
             double d = distance();
             if (d < far - 0.5) closerAt = now;
             far = d;
-            Point at = mouse();
-            if (at != null && (last == null || last.distance(at) > 2)) {
-                last = at;
-                movedAt = now;
-            }
             if (near()) nearAt = now;
+            if (under(this, 0)) onAt = now;
             boolean gone = wide ? now - nearAt > LEFT : now - Math.max(nearAt, closerAt) > KEEP || now - nearAt > ROAD;
-            if (gone || now - movedAt > IDLE && !under(this, 0)) off();
+            if (gone) off();
+            else if (wide && now - onAt > FOLD) wide(false);
+        }
+
+        // ---- плавність: кнопка проявляється, реакції виїжджають з неї
+        private long shownAt, turnedAt;
+        private final Timer move = new Timer(15, e -> step());
+
+        private void wide(boolean on) {
+            if (wide == on) return;
+            wide = on;
+            hot = NONE;
+            turnedAt = System.nanoTime();
+            onAt = System.currentTimeMillis();
+            place();
+            move.start();
+        }
+
+        private float part(long from, int ms) {
+            float t = Math.max(0, Math.min(1, (System.nanoTime() - from) / 1000000f / ms));
+            return 1 - (1 - t) * (1 - t);
+        }
+
+        /** Перемальовується лише сама кнопка. */
+        private void step() {
+            if (part(shownAt, SHOW) >= 1 && part(turnedAt, GROW) >= 1) move.stop();
+            repaint();
         }
 
         /** Миша рухається в рядку {@code r}: показати кнопку, якщо вона над самим повідомленням. */
@@ -5177,8 +5282,9 @@ public final class CommunityDock extends JPanel {
                 forget();
                 return;
             }
-            if (r == next || ServerAccount.saved() == null) return; // реагувати може лише гравець з акаунтом
+            if (r == next && at.equals(stop) || ServerAccount.saved() == null) return; // реагувати може лише гравець з акаунтом
             next = r;
+            stop = at;
             wait.restart();
         }
 
@@ -5204,9 +5310,11 @@ public final class CommunityDock extends JPanel {
             rows.top(this);
             place();
             far = distance();
-            nearAt = movedAt = System.currentTimeMillis();
-            last = at;
+            nearAt = System.currentTimeMillis();
             closerAt = 0;
+            shownAt = System.nanoTime();
+            turnedAt = 0;
+            move.start();
             watch.start();
         }
 
@@ -5238,6 +5346,7 @@ public final class CommunityDock extends JPanel {
             forget();
             if (row == null) return;
             watch.stop();
+            move.stop();
             row = null;
             m = null;
             wide = false;
@@ -5289,8 +5398,15 @@ public final class CommunityDock extends JPanel {
         protected void paintComponent(Graphics g0) {
             if (m == null) return;
             Graphics2D g = DockUi.smooth(g0);
+            float seen = part(shownAt, SHOW), grow = wide && turnedAt != 0 ? part(turnedAt, GROW) : 1;
+            if (seen < 1) g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, seen));
             g.translate(PAD, PAD); // запас навколо не малюється
             int w = getWidth() - 2 * PAD, h = getHeight() - 2 * PAD;
+            if (grow < 1) { // росте від краю бульбашки, реакції відкриваються одна за одною
+                int full = w;
+                w = Math.round(SMALL_W + (full - SMALL_W) * grow);
+                if (row != null && row.right) g.translate(full - w, 0);
+            }
             LookTheme.Palette p = LookTheme.palette();
             Color base = new Color(p.surface3.getRGB());
             com.gummer.launcher.look.Edge.pill(g, 0, 0, w, h, h, base, mix(base, Color.WHITE, 0.22f));
@@ -5299,20 +5415,21 @@ public final class CommunityDock extends JPanel {
                 g.setColor(DockUi.alpha(p.accentText, 70));
                 g.fillRoundRect(right ? w - REPLY : 2, 2, REPLY - 2, h - 4, h - 4, h - 4);
             }
-            Icon back = new FunIcon(FunIcon.Kind.REPLY, hot == ANSWER ? 18 : 16);
+            Icon back = new FunIcon(FunIcon.Kind.REPLY, hot == ANSWER ? 15 : 13);
             back.paintIcon(this, g, (right ? w - REPLY - 1 : 1) + (REPLY - back.getIconWidth()) / 2, (h - back.getIconHeight()) / 2);
             if (!wide) {
-                Icon i = Emoji.icon(rxEmoji(Community.REACTIONS[0]), 15);
-                g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.85f));
+                Icon i = Emoji.icon(rxEmoji(Community.REACTIONS[0]), 14);
+                g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.85f * seen));
                 i.paintIcon(this, g, (right ? 1 : REPLY - 1) + (w - REPLY - i.getIconWidth()) / 2, (h - i.getIconHeight()) / 2);
             } else {
                 for (int k = 0; k < Community.REACTIONS.length; k++) {
-                    int x = (right ? 4 : REPLY) + k * CELL;
+                    int x = right ? w - REPLY - (Community.REACTIONS.length - k) * CELL : REPLY + k * CELL;
+                    if (x < 0 || x + CELL > w) continue; // ще не розгорнулось сюди
                     if (mine(Community.REACTIONS[k])) {
                         g.setColor(DockUi.alpha(p.accentText, 80));
-                        g.fillOval(x + 2, 2, CELL - 4, CELL - 4);
+                        g.fillOval(x + 1, (h - CELL) / 2 + 1, CELL - 2, CELL - 2);
                     }
-                    Icon i = Emoji.icon(rxEmoji(Community.REACTIONS[k]), hot == k ? 25 : 20);
+                    Icon i = Emoji.icon(rxEmoji(Community.REACTIONS[k]), hot == k ? 18 : 15);
                     i.paintIcon(this, g, x + (CELL - i.getIconWidth()) / 2, (h - i.getIconHeight()) / 2);
                 }
             }
@@ -6152,7 +6269,7 @@ public final class CommunityDock extends JPanel {
 
     static void showRules(Component parent) {
         Window owner = SwingUtilities.getWindowAncestor(parent);
-        JDialog d = DockUi.dialog(owner, tr("community.rulesTitle"), true);
+        JDialog d = DockUi.dialog(owner, tr("community.rulesTitle"), false);
         JPanel c = DockUi.column(420);
         c.add(DockUi.head(FunIcon.Kind.SHIELD, tr("community.rulesTitle"), null, 420));
         JPanel card = LookUi.card("insets 12 14 12 14, gap 0 7", "[388!]", "");

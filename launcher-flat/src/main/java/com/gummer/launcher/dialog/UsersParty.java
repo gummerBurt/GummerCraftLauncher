@@ -63,7 +63,7 @@ final class UsersParty {
 
     /** 24.12.2026 (гаммер: «стандартне вікно лаунчера, для такої події треба щось гарніше»): сцена {@link PartyStage}. */
     static void show(JFrame owner) {
-        final JDialog d = DockUi.dialog(owner, tr("party.users.title"), true);
+        final JDialog d = DockUi.dialog(owner, tr("party.users.title"), false);
         final PartyStage stage = new PartyStage(() -> Fireworks.party(owner, 60000)); // доки вікно відкрите
         JPanel p = new JPanel(Mig.of("insets 16 18 18 18, wrap 1, gap 0 16", "[" + PartyStage.W + "!,center]", ""));
         p.add(stage, "w " + PartyStage.W + "!, h " + PartyStage.H + "!");
@@ -74,8 +74,13 @@ final class UsersParty {
         ok.addActionListener(e -> d.dispose());
         p.add(ok, "h 40!, wmin 140");
         d.getRootPane().setDefaultButton(ok);
+        d.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosed(java.awt.event.WindowEvent e) {
+                stage.stop();
+                Fireworks.party(owner, 4000); // вікно закрито: ще трохи салюту по всьому лаунчеру
+            }
+        });
         DockUi.show(d, p, owner);
-        stage.stop();
-        Fireworks.party(owner, 4000); // вікно закрито: ще трохи салюту по всьому лаунчеру
     }
 }

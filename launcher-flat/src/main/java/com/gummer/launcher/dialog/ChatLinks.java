@@ -46,7 +46,18 @@ final class ChatLinks {
     }
 
     static boolean has(String text) {
-        return text != null && URL.matcher(text).find();
+        return text != null && (URL.matcher(text).find() || !places(text).isEmpty());
+    }
+
+    /** 29.12.2026 (гаммер: «4 топ»): {@code #нова-збірка} веде в це місце лаунчера ({@link Places}). Незнайомі слова з решіткою це просто текст. */
+    private static final Pattern PLACE = Pattern.compile("(?<![\\p{L}\\p{N}_#&/])#([\\p{L}][\\p{L}\\p{N}-]*)");
+
+    private static List<Hit> places(String text) {
+        List<Hit> l = new ArrayList<Hit>();
+        if (text.indexOf('#') < 0) return l;
+        Matcher m = PLACE.matcher(text);
+        while (m.find()) if (Places.known(m.group(1))) l.add(new Hit(m.start(), m.end(), m.group()));
+        return l;
     }
 
     /** Знайдене посилання в тексті: [початок, кінець) і саме посилання (без розділових знаків у кінці). */
@@ -68,6 +79,11 @@ final class ChatLinks {
             int end = m.end();
             while (end > m.start() && ".,;:!?)»\"'".indexOf(text.charAt(end - 1)) >= 0) end--;
             if (end > m.start()) l.add(new Hit(m.start(), end, text.substring(m.start(), end)));
+        }
+        for (Hit p : places(text)) {
+            boolean inside = false; // частина адреси сайту
+            for (Hit h : l) inside |= p.from >= h.from && p.from < h.to;
+            if (!inside) l.add(p);
         }
         return l;
     }
@@ -120,6 +136,10 @@ final class ChatLinks {
                 if (p.getSelectionStart() != p.getSelectionEnd()) return; // виділяв текст, а не клацав
                 Hit h = at(e);
                 if (h == null) return;
+                if (h.url.startsWith("#")) {
+                    Places.go(h.url.substring(1));
+                    return;
+                }
                 if (p.getClientProperty(TRUST) != null) SwingHelper.openURL(withScheme(h.url), p);
                 else open(h.url, p);
             }

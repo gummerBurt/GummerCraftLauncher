@@ -35,7 +35,7 @@ public final class PlayingNow {
                 }
             }
             Friends.setPlaying(p);
-            Feed.add("play", p, "", instance.getPlaySeconds(), com.gummer.launcher.manage.PackSource.of(instance), com.gummer.launcher.util.PlayTime.id(instance));
+            Feed.add("play", p, "", com.gummer.launcher.util.PlayTime.of(instance), com.gummer.launcher.manage.PackSource.of(instance), com.gummer.launcher.util.PlayTime.id(instance));
         } catch (RuntimeException e) {
             Friends.setPlaying(null); // незвична збірка: друзі побачать лише «Лаунчер відкритий»
         }
@@ -43,7 +43,8 @@ public final class PlayingNow {
 
     /** 22.12.2026: зіграний час у «Недавніх збірках» свіжий одразу після гри. */
     private static void played(Instance instance) {
-        if (instance == null || instance.getPlaySeconds() < 60 || ServerAccount.saved() == null || !Friends.showPlaying()) return;
+        final long mine = instance == null ? 0 : com.gummer.launcher.util.PlayTime.of(instance);
+        if (mine < 60 || ServerAccount.saved() == null || !Friends.showPlaying()) return;
         final Friends.Playing p;
         try {
             p = of(instance);
@@ -51,7 +52,7 @@ public final class PlayingNow {
             return;
         }
         if (p == null) return;
-        final String sec = String.valueOf(instance.getPlaySeconds()), id = com.gummer.launcher.util.PlayTime.id(instance);
+        final String sec = String.valueOf(mine), id = com.gummer.launcher.util.PlayTime.id(instance);
         Thread t = new Thread(() -> {
             try {
                 Friends.ask("prof_play", "pkind", p.kind, "title", p.title, "sec", sec, "pid", id);
@@ -65,10 +66,13 @@ public final class PlayingNow {
 
     /** 27.12.2026: час сеансу, який минулий запуск лаунчера не дорахував ({@link com.gummer.launcher.util.PlaySession}). */
     public static void recovered(Instance instance) {
+        PlayStats.played();
+        Awards.played();
         played(instance);
     }
 
     public static void ended() {
+        PlayStats.played();
         played(current);
         Awards.played();
         current = null;

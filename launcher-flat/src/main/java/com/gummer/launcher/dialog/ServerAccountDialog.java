@@ -62,6 +62,11 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     private static final Pattern PASSWORD = Pattern.compile("[!-~]{5,30}");
 
     private static ServerAccountDialog open;
+    /**
+     * 29.12.2026 (гаммер: «Коли "додати аккаунт" ... треба щоб відкривалось нове, схоже»): вікно «Додати акаунт» поверх
+     * кабінету {@code home}, лише форма. null: це саме вікно акаунта.
+     */
+    private final ServerAccountDialog home;
 
     private final Launcher launcher;
     private final ServerAccount api;
@@ -122,6 +127,9 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
      * беруться з {@link AccountCache} одразу при побудові; свіже приходить у фоні і міняє лише вміст.
      */
     private final Runnable cacheListener = () -> SwingUtilities.invokeLater(this::fromCache);
+    /** Час у збірках прийшов з сервера: картка перебудовується, лише коли числа справді інші. */
+    private final Runnable hoursListener = () -> SwingUtilities.invokeLater(this::freshHours);
+    private String shownHours = "";
     private JLabel headLabel;
     private String headNick;
     private JLabel figureLabel;
@@ -252,7 +260,13 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     }
 
     private ServerAccountDialog(Window owner, Launcher launcher, SupportService support, Supplier<Instance> selectedInstance, Runnable onChange) {
-        super(owner, tr("serverAccount.title"), ModalityType.MODELESS);
+        this(owner, launcher, support, selectedInstance, onChange, null);
+    }
+
+    private ServerAccountDialog(Window owner, Launcher launcher, SupportService support, Supplier<Instance> selectedInstance, Runnable onChange,
+                                ServerAccountDialog home) {
+        super(owner, tr(home == null ? "serverAccount.title" : "serverAccount.add.title"), home == null ? ModalityType.MODELESS : ModalityType.DOCUMENT_MODAL);
+        this.home = home;
         this.launcher = launcher;
         this.onChange = onChange;
         this.api = new ServerAccount(launcher.getProperties());
@@ -265,8 +279,13 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
                 closeAsked();
             }
         });
-        com.gummer.launcher.account.Friends.addListener(tabsListener);
-        AccountCache.addListener(cacheListener);
+        if (home == null) {
+            com.gummer.launcher.account.Friends.addListener(tabsListener);
+            AccountCache.addListener(cacheListener);
+            com.gummer.launcher.account.PlayStats.addListener(hoursListener);
+        } else {
+            getRootPane().registerKeyboardAction(e -> closeAsked(), KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        }
         root.add(buildSignedOut(), "out");
         accountCard.setOpaque(false);
         root.add(accountCard, "in");
@@ -280,12 +299,24 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         com.gummer.launcher.look.LookUi.decorate(this, owner);
         LookUi.center(this, owner);
 
-        Login saved = ServerAccount.saved();
+        Login saved = home == null ? ServerAccount.saved() : null;
         if (saved != null) {
             showAccount(saved, false);
         } else {
             showOut();
         }
+    }
+
+    /** «Додати акаунт»: нове вікно з ніком {@code nick} (порожній: ще невідомо) і поясненням {@code why} під формою. */
+    private void openAdd(String nick, String why) {
+        ServerAccountDialog d = new ServerAccountDialog(this, launcher, support, selectedInstance, null, this);
+        d.askLogin(nick, why);
+        d.setVisible(true);
+    }
+
+    /** Вікно, поверх якого показувати підсумок входу: «Додати акаунт» після входу вже закрите. */
+    private ServerAccountDialog face() {
+        return home == null ? this : home;
     }
 
     // ------------------------------------------------------------------ не увійшов
@@ -296,9 +327,13 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
      * перевірки ті самі.
      */
     private JComponent buildSignedOut() {
-        JPanel p = KidUi.column();
-        p.add(KidUi.header(FunIcon.Kind.UNLOCK, tr("serverAccount.title"), null));
-        p.add(KidUi.text(tr("serverAccount.intro"), 13.5f, true), "wmin 0");
+        // 29.12.2026: вміст завжди завширшки з вікно; звичайна панель у прокрутці лишалась би такою, як була у ширшому
+        JPanel p = new ProfileWindow.Body();
+        p.setOpaque(false);
+        p.setLayout(Mig.of("insets 20 22 18 22, wrap 1, gap 0 10, fillx", "[0:0:,grow,fill]", ""));
+        final String k = home == null ? "serverAccount.kid." : "serverAccount.add.";
+        p.add(KidUi.header(FunIcon.Kind.UNLOCK, getTitle(), null));
+        p.add(KidUi.text(tr(home == null ? "serverAccount.intro" : "serverAccount.add.intro"), 13.5f, true), "wmin 0");
 
         final CardLayout forms = new CardLayout();
         final JPanel formCards = new JPanel(forms);
@@ -306,8 +341,8 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         formCards.add(buildLogin(), "login");
         formCards.add(buildRegister(), "register");
 
-        final KidUi.Tile login = new KidUi.Tile(FunIcon.Kind.PLAY, tr("serverAccount.kid.loginTile"), tr("serverAccount.kid.loginSub"), 196);
-        final KidUi.Tile register = new KidUi.Tile(FunIcon.Kind.STAR, tr("serverAccount.kid.registerTile"), tr("serverAccount.kid.registerSub"), 196);
+        final KidUi.Tile login = new KidUi.Tile(FunIcon.Kind.PLAY, tr(k + "loginTile"), tr(k + "loginSub"), 196);
+        final KidUi.Tile register = new KidUi.Tile(FunIcon.Kind.STAR, tr(k + "registerTile"), tr(k + "registerSub"), 196);
         java.util.List<KidUi.Tile> tiles = java.util.Arrays.asList(login, register);
         KidUi.Tile.radio(tiles, 0);
         login.onChange(() -> {
@@ -335,11 +370,11 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         known.setOpaque(false);
         choice.add(known, "wmin 0, hidemode 3");
         backIn = KidUi.iconButton(LookUi.secondary(new JButton(tr("serverAccount.cabinetBack"))), FunIcon.Kind.BACK);
-        backIn.addActionListener(e -> cards.show(root, "in"));
+        backIn.addActionListener(e -> closeAsked());
         choice.add(backIn, "h 34!, hidemode 3");
         keep.setOpaque(false);
         keep.setToolTipText(tr("serverAccount.keepTip"));
-        p.add(choice, "split 2, w 196!, aligny top, gaptop 4, growx 0");
+        p.add(choice, "split 2, w 196:pref, aligny top, gaptop 4, growx 0"); // 29.12.2026: не 196!, довша кнопка заїжджала під форму
         p.add(formCards, "gaptop 4, gapleft 12, growx, wmin 0, aligny top");
 
         JScrollPane scroll = new JScrollPane(p, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
@@ -431,6 +466,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         busy(loginButton, loginStatus, tr("serverAccount.loggingIn"));
         background(() -> api.login(nick, pass), l -> {
             addLocalAccount(l.nick);
+            com.gummer.launcher.account.MicrosoftGc.linkQuietly(launcher, api, l.nick, pass);
             loginPass.setText("");
             loginButton.setEnabled(true);
             loginStatus.setText(" ");
@@ -566,7 +602,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         loginButton.setEnabled(false);
         background(() -> api.msCreate(proof), l -> {
             msSignedIn(l);
-            JOptionPane.showMessageDialog(this, tr("serverAccount.ms.created", l.nick), tr("serverAccount.title"), JOptionPane.INFORMATION_MESSAGE);
+            JOptionPane.showMessageDialog(face(), tr("serverAccount.ms.created", l.nick), tr("serverAccount.title"), JOptionPane.INFORMATION_MESSAGE);
         }, ex -> {
             msButton.setEnabled(true);
             loginButton.setEnabled(true);
@@ -622,12 +658,13 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         busy(regButton, regStatus, tr("serverAccount.registering"));
         background(() -> api.register(nick, pass), l -> {
             addLocalAccount(l.nick);
+            com.gummer.launcher.account.MicrosoftGc.linkQuietly(launcher, api, l.nick, pass);
             regPass.setText("");
             regPass2.setText("");
             regButton.setEnabled(true);
             regStatus.setText(" ");
             showAccount(l, openSkins);
-            JOptionPane.showMessageDialog(this, tr("serverAccount.registered", l.nick),
+            JOptionPane.showMessageDialog(face(), tr("serverAccount.registered", l.nick),
                     tr("serverAccount.title"), JOptionPane.INFORMATION_MESSAGE);
         }, ex -> {
             regButton.setEnabled(true);
@@ -638,6 +675,12 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     // ------------------------------------------------------------------ увійшов
 
     private void showAccount(Login login, boolean skinsFirst) {
+        if (home != null) { // додали акаунт: кабінет уже його
+            dispose();
+            home.loginStatus.setText(" ");
+            home.showAccount(login, false);
+            return;
+        }
         built = login.nick;
         accountCard.removeAll();
         skinPanels.clear();
@@ -715,6 +758,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         showPage(skinsFirst ? "skins" : "cabinet");
         if (skinsFirst) cabinetSize = null; // то був розмір форми входу
         cards.show(root, "in");
+        if (baseSize != null) setMinimumSize(new Dimension(Math.min(UIScale.scale(560), baseSize.width), Math.min(UIScale.scale(380), baseSize.height)));
         fitContent();
         changed();
     }
@@ -931,6 +975,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         facts.add(AccountUi.factTile(FunIcon.Kind.PLAY, date(n.path("last_login").asLong()), tr("serverAccount.cabinetLastLogin")));
         if (stats) facts.add(AccountUi.factTile(FunIcon.Kind.STAR, hours(n.path("total_ms").asLong()), tr("serverAccount.cabinetTotal")), "span 2");
         body.add(facts);
+        shownHours = hoursKey();
         JPanel builds = buildHours();
         if (builds != null) body.add(builds, "gaptop 2");
 
@@ -998,34 +1043,55 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         body.repaint();
     }
 
+    private String hoursKey() {
+        StringBuilder k = new StringBuilder();
+        for (com.gummer.launcher.account.PlayStats.Build x : com.gummer.launcher.account.PlayStats.builds(launcher)) {
+            if (x.sec >= 60) k.append(x.title).append(x.sec / 60).append('|');
+        }
+        return k.toString();
+    }
+
+    private void freshHours() {
+        if (closed || headLabel == null || shownProfile == null || cabinetBody == null || hoursKey().equals(shownHours)) return;
+        fillCabinet(cabinetBody, shownProfile);
+    }
+
     /** 22.12.2026 (гаммер: «Години збірок є, можна їх ще звести в якусь статистику в "Аккаунті ГК"»); null: ще не грав. */
     private JPanel buildHours() {
-        List<com.skcraft.launcher.Instance> in = new ArrayList<com.skcraft.launcher.Instance>();
+        // 29.12.2026: час цього акаунта з сервера, разом з видаленими збірками та іншими ПК, а не всього лаунчера
+        List<com.gummer.launcher.account.PlayStats.Build> in = new ArrayList<com.gummer.launcher.account.PlayStats.Build>();
         long all = 0;
-        for (int i = 0; i < launcher.getInstances().size(); i++) {
-            com.skcraft.launcher.Instance x = launcher.getInstances().get(i);
-            if (x.getPlaySeconds() < 60) continue;
+        for (com.gummer.launcher.account.PlayStats.Build x : com.gummer.launcher.account.PlayStats.builds(launcher)) {
+            if (x.sec < 60) continue;
             in.add(x);
-            all += x.getPlaySeconds();
+            all += x.sec;
         }
         if (in.isEmpty()) return null;
-        in.sort((a, b) -> Long.compare(b.getPlaySeconds(), a.getPlaySeconds()));
         JPanel c = sectionCard(FunIcon.Kind.CLOCK, tr("serverAccount.cabinetBuilds"));
         c.add(muted(tr("serverAccount.cabinetBuildsTotal", com.gummer.launcher.util.PlayTime.duration(all), in.size())), "span, wmin 0");
         JPanel t = new JPanel(Mig.of("insets 0, wrap 2, gap 10 2, fillx", "[34!][0:0:,grow,fill]", ""));
         t.setOpaque(false);
-        long max = in.get(0).getPlaySeconds();
-        for (com.skcraft.launcher.Instance x : in.subList(0, Math.min(6, in.size()))) {
-            Icon f = LaunchBar.iconOf(x);
-            t.add(new JLabel(f == null ? new FunIcon(FunIcon.Kind.BOX, 32) : LaunchBar.sized(f, 32)), "spany 2, aligny center");
+        long max = in.get(0).sec;
+        for (com.gummer.launcher.account.PlayStats.Build x : in.subList(0, Math.min(6, in.size()))) {
+            final JLabel pic = new JLabel(new FunIcon(FunIcon.Kind.BOX, 32));
+            Icon f = x.instance == null ? LaunchBar.kindIcon(x.kind, "") : LaunchBar.iconOf(x.instance);
+            if (f != null) pic.setIcon(LaunchBar.sized(f, 32));
+            else if (com.gummer.launcher.manage.PackSource.known(x.src)) {
+                CommunityDock.background(() -> com.gummer.launcher.manage.PackSource.icon(launcher, x.src), img -> {
+                    if (img != null) pic.setIcon(new com.skcraft.launcher.swing.CrispIcon(img, 32, 32));
+                }, ex -> {
+                    // без мережі лишається коробка
+                });
+            }
+            t.add(pic, "spany 2, aligny center");
             JPanel row = new JPanel(new BorderLayout(10, 0));
             row.setOpaque(false);
-            JLabel name = LookUi.title(LaunchBar.titleOf(x), 13f);
+            JLabel name = LookUi.title(x.instance == null ? x.title : LaunchBar.titleOf(x.instance), 13f);
             name.putClientProperty("html.disable", Boolean.TRUE);
             row.add(name, BorderLayout.CENTER);
-            row.add(muted(com.gummer.launcher.util.PlayTime.duration(x.getPlaySeconds())), BorderLayout.EAST);
+            row.add(muted(com.gummer.launcher.util.PlayTime.duration(x.sec)), BorderLayout.EAST);
             t.add(row, "wmin 0");
-            t.add(new Bar(x.getPlaySeconds() / (double) max), "h 12!, gapbottom 6");
+            t.add(new Bar(x.sec / (double) max), "h 12!, gapbottom 6");
         }
         c.add(t, "span, growx");
         return c;
@@ -1650,11 +1716,11 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             skinsLogin = null;
             capes = null;
         }
-        backIn.setVisible(!now.isEmpty());
+        backIn.setVisible(home != null);
         known.removeAll();
         int n = 0;
         for (com.gummer.launcher.account.KnownAccounts.Entry e : com.gummer.launcher.account.KnownAccounts.list()) {
-            if (e.nick.equalsIgnoreCase(now)) continue;
+            if (home != null) break; // список щойно був у «Змінити акаунт»
             if (n == 0) known.add(AccountUi.label(tr("serverAccount.known")), "gaptop 4");
             if (++n > KNOWN_SHOWN) {
                 JButton all = AccountUi.link(tr("serverAccount.known.all"));
@@ -1669,8 +1735,29 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         known.setVisible(n > 0);
         known.revalidate();
         cards.show(root, "out");
-        fitContent(); // галочка «Запам'ятати» і список акаунтів: у 600 px форма реєстрації вже не влазила
+        fitOut();
     }
+
+    /**
+     * 29.12.2026 (гаммер: «розмір вікна зробити не більший ніж треба, під контент»): під формою входу вікно рівно по ній, а
+     * не 860x600, як для кабінету. Висота за вищою з двох форм, щоб не стрибала між «Увійти» і «Створити».
+     */
+    private void fitOut() {
+        if (!isDisplayable()) addNotify();
+        setMinimumSize(null);
+        Rectangle screen = getGraphicsConfiguration() != null ? getGraphicsConfiguration().getBounds() : new Rectangle(Toolkit.getDefaultToolkit().getScreenSize());
+        int w = Math.min(UIScale.scale(OUT_WIDTH), screen.width - 40);
+        for (int i = 0; i < 3; i++) { // текст з переносом знає свою висоту лише після розкладки на справжній ширині
+            KidUi.invalidateAll(getContentPane());
+            validate();
+            int h = Math.min(getPreferredSize().height, LookUi.workHeight(this) - 8);
+            if (w != getWidth() || h != getHeight()) setSize(w, h);
+        }
+        validate();
+        LookUi.center(this, getOwner());
+    }
+
+    private static final int OUT_WIDTH = 660;
 
     private static final int KNOWN_SHOWN = 4;
 
@@ -1708,7 +1795,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         } else if (!l.nick.equals(built)) {
             showAccount(l, false);
         } else {
-            cards.show(root, "in"); // минулого разу закрили на «Додати інший акаунт»
+            cards.show(root, "in");
         }
     }
 
@@ -1726,6 +1813,10 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     }
 
     private void askLogin(String nick, String why) {
+        if (home == null && ServerAccount.saved() != null) { // з теперішнього акаунта не виходили: нове вікно поверх кабінету
+            if (skinsSettled()) openAdd(nick, why);
+            return;
+        }
         toLogin.run();
         loginNick.setText(nick);
         loginPass.setText("");
@@ -1767,6 +1858,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     /** 1.33 (власник): після входу чи реєстрації локальний акаунт з тим самим ніком додається сам, без окремої кнопки. */
     private void addLocalAccount(String nick) {
         if (nick == null || nick.isEmpty() || hasLocalAccount(nick)) return;
+        if (com.skcraft.launcher.auth.MergedAccounts.licence(launcher.getAccounts(), nick) != null) return; // 29.12.2026: грати ліцензією з тим самим ніком
         launcher.getAccounts().add(new OfflineSession(nick).toSavedSession());
         Persistence.commitAndForget(launcher.getAccounts());
     }
@@ -1811,7 +1903,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         int r = JOptionPane.showOptionDialog(parent, KidUi.dialogText(tr("serverAccount.noAccount.text", nick), 420),
                 tr("serverAccount.noAccount.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, opts, opts[0]);
         if (r != 0) return false;
-        ServerAccountDialog d = open;
+        ServerAccountDialog d = parent instanceof ServerAccountDialog ? (ServerAccountDialog) parent : open; // «Додати акаунт» лишається собою
         if (d == null || !d.isDisplayable()) {
             JOptionPane.showMessageDialog(parent, KidUi.dialogText(tr("serverAccount.noAccount.openAccount"), 420),
                     tr("serverAccount.noAccount.title"), JOptionPane.INFORMATION_MESSAGE);
@@ -1822,15 +1914,15 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     }
 
     private void showRegister(String nick) {
-        showPage("cabinet");
-        if (ServerAccount.saved() == null && toRegister != null) {
+        if (home == null) showPage("cabinet");
+        if ((home != null || ServerAccount.saved() == null) && toRegister != null) {
             toRegister.run();
             regNick.setText(nick);
             regPass.setText("");
             regPass2.setText("");
             SwingUtilities.invokeLater((nick.isEmpty() ? regNick : regPass)::requestFocusInWindow);
         }
-        setVisible(true);
+        if (!isVisible()) setVisible(true);
         toFront();
     }
 
@@ -1954,7 +2046,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
 
     /** Довгий рядок стану додав формі висоти: вікно росте, щоб нижній текст не ховався. Саме не зменшується. */
     private void growForm() {
-        if (!isShowing() || onSkins && skinsPage != null || built != null && !backIn.isVisible()) return;
+        if (!isShowing() || onSkins && skinsPage != null || built != null) return;
         for (int i = 0; i < 2; i++) { // текст з переносом знає висоту з другого разу
             KidUi.invalidateAll(getContentPane());
             validate();
@@ -2001,6 +2093,10 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     }
 
     private void closeAsked() {
+        if (home != null) {
+            dispose();
+            return;
+        }
         // 29.11.2026: сховати, а не зруйнувати: наступне відкриття покаже готове вікно одразу (prebuild)
         if (skinsSettled()) {
             setVisible(false);
@@ -2165,6 +2261,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
     public void dispose() {
         com.gummer.launcher.account.Friends.removeListener(tabsListener);
         AccountCache.removeListener(cacheListener);
+        com.gummer.launcher.account.PlayStats.removeListener(hoursListener);
         closed = true;
         super.dispose();
         if (open == this) open = null;

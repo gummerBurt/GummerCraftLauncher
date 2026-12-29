@@ -31,20 +31,30 @@ final class QuickAccess {
     /** Одна дія: значок, назва, пояснення і слова, за якими її знаходить Ctrl+K. */
     static final class Item {
         final FunIcon.Kind icon;
-        final String title, sub, words;
+        final String key, title, sub, words;
         final Runnable run;
 
-        private Item(FunIcon.Kind icon, String key, Runnable run) {
+        Item(FunIcon.Kind icon, String key, Runnable run) {
+            this(icon, key, tr("quick.go." + key + ".sub"), run);
+        }
+
+        Item(FunIcon.Kind icon, String key, String sub, Runnable run) {
             this.icon = icon;
+            this.key = key;
             this.title = tr("quick.go." + key);
-            this.sub = tr("quick.go." + key + ".sub");
-            this.words = (title + " " + tr("quick.go." + key + ".words")).toLowerCase(Locale.ROOT);
+            this.sub = sub;
+            this.words = plain(title + " " + tr("quick.go." + key + ".words"));
             this.run = run;
+        }
+
+        /** Апостроф на клавіатурі буває різний, і його часто пропускають. */
+        private static String plain(String s) {
+            return s.toLowerCase(Locale.ROOT).replaceAll("['’ʼ`]", "");
         }
 
         /** Кожне слово запиту є в назві чи серед слів. */
         boolean match(String q) {
-            for (String w : q.toLowerCase(Locale.ROOT).trim().split("\\s+")) if (!words.contains(w)) return false;
+            for (String w : plain(q).trim().split("\\s+")) if (!words.contains(w)) return false;
             return true;
         }
     }

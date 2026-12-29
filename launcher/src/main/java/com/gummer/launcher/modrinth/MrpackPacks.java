@@ -329,6 +329,7 @@ public final class MrpackPacks implements ProgressObservable {
                 name = PREFIX + slug + "-" + n;
                 dir = new File(launcher.getInstancesDir(), name);
             }
+            com.gummer.launcher.install.Downloads.making(name); // 29.12.2026: у фоні список перечитується, а збірка ще не вся
             File content = new File(dir, "minecraft");
             content.mkdirs();
             try {
@@ -364,11 +365,7 @@ public final class MrpackPacks implements ProgressObservable {
                 final com.gummer.launcher.manage.SamePack.OnDisk disk = new com.gummer.launcher.manage.SamePack.OnDisk(launcher.getInstancesDir());
                 final java.util.concurrent.atomic.AtomicInteger copied = new java.util.concurrent.atomic.AtomicInteger();
                 java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(16, // 24.11.2026: 6 -> 16, як HttpDownloader
-                         r -> {
-                    Thread t = new Thread(r, "mrpack-download");
-                    t.setDaemon(true);
-                    return t;
-                });
+                        com.gummer.launcher.install.Downloads.threads("mrpack-download"));
                 try {
                     java.util.List<java.util.concurrent.Future<?>> jobs = new java.util.ArrayList<java.util.concurrent.Future<?>>();
                     for (final JsonNode f : todo) {
@@ -707,6 +704,7 @@ public final class MrpackPacks implements ProgressObservable {
             name = PREFIX + slug + "-" + n;
             dir = new File(launcher.getInstancesDir(), name);
         }
+        com.gummer.launcher.install.Downloads.making(name);
         final File content = new File(dir, "minecraft");
         content.mkdirs();
         try {
@@ -812,11 +810,7 @@ public final class MrpackPacks implements ProgressObservable {
             filesPhase = true;
             final com.gummer.launcher.manage.SamePack.OnDisk disk = new com.gummer.launcher.manage.SamePack.OnDisk(launcher.getInstancesDir()); // 27.12.2026
             java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(16, // 24.11.2026: 6 -> 16, як HttpDownloader
-                     r -> {
-                Thread t = new Thread(r, "curseforge-download");
-                t.setDaemon(true);
-                return t;
-            });
+                    com.gummer.launcher.install.Downloads.threads("curseforge-download"));
             try {
                 java.util.List<java.util.concurrent.Future<?>> jobs = new java.util.ArrayList<java.util.concurrent.Future<?>>();
                 for (final com.gummer.launcher.curseforge.CurseForge.FileInfo i : todo) {

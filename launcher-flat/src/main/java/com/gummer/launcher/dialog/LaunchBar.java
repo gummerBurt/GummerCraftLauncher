@@ -64,6 +64,11 @@ final class LaunchBar extends JPanel {
     static void target(JFrame frame, JTable table, InstanceTableModel model, JButton launch, Supplier<Instance> selected) {
         target = new Target(frame, table, model, launch, selected);
         QuickFind.bind(frame); // Ctrl+K: спільне місце трьох виглядів
+        BottomBar.install(frame); // 29.12.2026: «Нова збірка», завантаження, «Друзі та чат»
+        DropFile.install(frame, table); // 29.12.2026: файл можна кинути будь-куди
+        FindBar.install(frame); // після смуги: де заголовок системний, поле пошуку стоїть у ній
+        com.gummer.launcher.ui.UiHooks.openDownloads = DownloadsPage::open;
+        com.gummer.launcher.ui.UiHooks.downloaded = Fetch::ready;
         SessionShots.install();
         table.getSelectionModel().addListSelectionListener(e -> later());
         model.addTableModelListener(e -> later());
@@ -164,6 +169,16 @@ final class LaunchBar extends JPanel {
     /** Іконка збірки потрібного розміру (і зі значком), чітка на будь-якому масштабі екрана. */
     static Icon sized(Icon i, int size) {
         return com.skcraft.launcher.swing.CrispIcon.sized(i, size, size);
+    }
+
+    /** Встановлена збірка в списку головного вікна під цією точкою, або null. */
+    static Instance at(Component c, Point p) {
+        if (target == null || p == null || !target.table.isShowing()) return null;
+        Point t = SwingUtilities.convertPoint(c, p, target.table);
+        if (!target.table.getVisibleRect().contains(t)) return null;
+        int row = target.table.rowAtPoint(t);
+        Instance in = row < 0 ? null : target.model.getInstanceAt(row);
+        return in == null || !in.isLocal() || !in.isInstalled() || InstanceTableModel.isBrowser(in) ? null : in;
     }
 
     /** Збірка, обрана в головному вікні, або null. */

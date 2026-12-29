@@ -74,7 +74,7 @@ final class SkinPaint {
     private final JButton apply = LookUi.primary(new JButton(tr("skinPaint.apply")));
     private final JToggleButton body = new Pill(tr("skinPaint.layerBody")), over = new Pill(tr("skinPaint.layerOver"));
     private final JToggleButton classic = new Pill(tr("serverAccount.armsClassic")), slim = new Pill(tr("serverAccount.armsSlim"));
-    private final JCheckBox mirror = new JCheckBox(tr("skinPaint.mirror"), true), grid = new JCheckBox(tr("skinPaint.grid"), true);
+    private final JCheckBox mirror = new JCheckBox(tr("skinPaint.mirror")), grid = new JCheckBox(tr("skinPaint.grid"), true);
     private final JToggleButton[] tools = new JToggleButton[Tool.values().length];
     private Tool tool = Tool.BRUSH;
     private int size = 1;
@@ -86,6 +86,7 @@ final class SkinPaint {
      * @param fresh почати саме з {@code skin}, а не з чернетки
      */
     static void open(Window owner, File baseDir, String where, String title, int[] skin, boolean slim, boolean fresh, Done done) {
+        if (DockUi.raise(tr("skinPaint.title"))) return; // недомальоване не губиться
         new SkinPaint(owner, baseDir, new Drafts(baseDir, where), title, skin, slim, fresh, done);
     }
 
@@ -108,7 +109,7 @@ final class SkinPaint {
         canvas = kept ? new SkinCanvas(old.px, old.slim) : new SkinCanvas(mine, mineSlim);
         if (kept) canvas.replace(mine, mineSlim);
         if (draft) canvas.replace(old.px, old.slim);
-        d = DockUi.dialog(owner, tr("skinPaint.title"), true);
+        d = DockUi.beside(owner, tr("skinPaint.title")); // 29.12.2026: малюють довго, чат поруч працює
         JPanel root = new JPanel(Mig.of("insets 18 20 16 20, gap 18 12, wrap 2", "[" + FIG_W + "!,fill][" + SIDE + "!,fill]", "[][grow,fill][]"));
         root.add(DockUi.head(FunIcon.Kind.PALETTE, tr("skinPaint.title"), tr("skinPaint.sub", title), FIG_W + SIDE + 18), "span 2");
         root.add(left(), "grow, h 330:" + (FIG_H + 48) + ":");

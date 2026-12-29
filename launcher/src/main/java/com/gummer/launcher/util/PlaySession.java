@@ -18,14 +18,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 /**
  * 27.12.2026 (гаммер: «а просто в збірках гравців, не серверних? Там, очевидно, теж факапи?»): час гри додавався до збірки
  * лише після закриття гри, тож сеанс пропадав, якщо лаунчер закрили раніше за гру чи вимкнувся ПК. Тепер поруч зі збіркою
- * лежить {@value #FILE}: рядок на сеанс «початок секунд pid», раз на хвилину. Гра закрилась, рядка немає. Рядок залишився:
+ * лежить {@value #FILE}: рядок на сеанс «початок секунд pid акаунт», раз на хвилину. Гра закрилась, рядка немає. Рядок залишився:
  * наступний старт лаунчера дораховує сеанс, а якщо гра досі йде, чекає на її кінець.
  */
 @Log
@@ -33,13 +32,27 @@ public final class PlaySession {
 
     public static final String FILE = "gc-playing.txt";
     private static final int TICK_SEC = 60;
+    private static final String NOBODY = "-";
     /** Гру запущено за мить до запису «початок»: інший процес з тим самим номером так не збіжиться. */
     private static final long SAME_MS = 2 * 60_000L;
     /** Відкрито два лаунчери: той, що запустив гру, рахує сеанс першим, другий дивиться, чи рядок ще є. */
     private static final long OWNER_FIRST_MS = 5000;
 
     /** Сеанси, за якими стежить цей лаунчер: «шлях|початок». */
-    private static final Set<String> MINE = ConcurrentHashMap.newKeySet();
+    private static final java.util.Map<String, String> MINE = new ConcurrentHashMap<String, String>();
+
+    /** Рядок файла. {@code who}: Акаунт ГК, який був у лаунчері на старті гри, порожній: без входу. */
+    static final class Saved {
+        final long at, sec, pid;
+        final String who;
+
+        Saved(long at, long sec, long pid, String who) {
+            this.at = at;
+            this.sec = sec;
+            this.pid = pid;
+            this.who = who;
+        }
+    }
 
     private PlaySession() {
     }
@@ -50,10 +63,11 @@ public final class PlaySession {
     public static void started(final Instance instance, final Process process, final long startedAt) {
         final File dir = instance == null ? null : instance.getDir();
         if (dir == null) return;
-        MINE.add(key(dir, startedAt));
+        MINE.put(key(dir, startedAt), com.gummer.launcher.account.ServerAccount.savedNick());
         final long pid = GameWindow.pid(process);
         put(dir, startedAt, 0, pid);
         daemon(() -> {
+            com.gummer.launcher.account.Awards.gameStarted(instance); // 29.12.2026: скільки драконів уже було до цієї гри
             try {
                 while (!process.waitFor(TICK_SEC, TimeUnit.SECONDS)) tick(dir, startedAt, pid);
             } catch (InterruptedException e) {
@@ -64,8 +78,11 @@ public final class PlaySession {
 
     /** Гру закрито: додати її час до збірки. */
     public static void ended(Instance instance, long startedAt) {
+        String who = instance == null || instance.getDir() == null ? null : MINE.get(key(instance.getDir(), startedAt));
         close(instance, startedAt);
-        PlayTime.add(instance, System.currentTimeMillis() - startedAt);
+        if (who == null) who = com.gummer.launcher.account.ServerAccount.savedNick();
+        PlayTime.add(instance, System.currentTimeMillis() - startedAt, who);
+        com.gummer.launcher.account.Awards.gameEnded(instance, who);
     }
 
     /** Прибрати рядок сеансу. @return чи він ще був: ні, якщо сеанс уже дорахував інший відкритий лаунчер */
@@ -74,8 +91,8 @@ public final class PlaySession {
         if (dir == null) return false;
         synchronized (PlaySession.class) {
             MINE.remove(key(dir, startedAt));
-            List<long[]> left = read(dir);
-            if (!left.removeIf(s -> s[0] == startedAt)) return false;
+            List<Saved> left = read(dir);
+            if (!left.removeIf(s -> s.at == startedAt)) return false;
             write(dir, left);
             return true;
         }
@@ -87,31 +104,33 @@ public final class PlaySession {
     public static void recover(final Instance instance) {
         final File dir = instance == null ? null : instance.getDir();
         if (dir == null || !new File(dir, FILE).isFile()) return;
-        for (final long[] s : read(dir)) {
-            if (!MINE.add(key(dir, s[0]))) continue; // цей лаунчер за ним уже стежить
-            final WinNT.HANDLE game = running(s[2], s[0]);
+        for (final Saved s : read(dir)) {
+            if (MINE.putIfAbsent(key(dir, s.at), s.who) != null) continue; // цей лаунчер за ним уже стежить
+            final WinNT.HANDLE game = running(s.pid, s.at);
             if (game != null) {
                 log.info(instance.getName() + ": the game started by the previous launcher is still running");
                 daemon(() -> {
-                    while (Kernel32.INSTANCE.WaitForSingleObject(game, TICK_SEC * 1000) == 0x102) tick(dir, s[0], s[2]); // WAIT_TIMEOUT
+                    while (Kernel32.INSTANCE.WaitForSingleObject(game, TICK_SEC * 1000) == 0x102) tick(dir, s.at, s.pid); // WAIT_TIMEOUT
                     Kernel32.INSTANCE.CloseHandle(game);
-                    long ms = System.currentTimeMillis() - s[0];
+                    long ms = System.currentTimeMillis() - s.at;
                     try {
                         Thread.sleep(OWNER_FIRST_MS);
                     } catch (InterruptedException e) {
                         return; // рядок лишається, дорахує наступний запуск
                     }
                     Instance now = fresh(instance);
-                    if (!close(now, s[0])) return;
-                    PlayTime.add(now, ms);
+                    if (!close(now, s.at)) return;
+                    PlayTime.add(now, ms, s.who);
+                    com.gummer.launcher.account.Awards.gameEnded(now, s.who);
                     com.gummer.launcher.account.PlayingNow.recovered(instance);
                 });
                 continue;
             }
-            long ms = length(s[0], s[1], new File(new File(instance.getContentDir(), "logs"), "latest.log").lastModified());
+            long ms = length(s.at, s.sec, new File(new File(instance.getContentDir(), "logs"), "latest.log").lastModified());
             log.info(instance.getName() + ": the previous launcher closed before the game, its session is counted now");
-            if (!close(instance, s[0])) continue;
-            PlayTime.add(instance, ms);
+            if (!close(instance, s.at)) continue;
+            PlayTime.add(instance, ms, s.who);
+            com.gummer.launcher.account.Awards.gameEnded(instance, s.who);
             com.gummer.launcher.account.PlayingNow.recovered(instance);
         }
     }
@@ -160,22 +179,25 @@ public final class PlaySession {
     }
 
     private static synchronized void put(File dir, long startedAt, long sec, long pid) {
-        if (!MINE.contains(key(dir, startedAt)) || !dir.isDirectory()) return; // уже дораховано чи збірку видалено
-        List<long[]> all = read(dir);
-        all.removeIf(s -> s[0] == startedAt);
-        all.add(new long[]{startedAt, sec, pid});
+        String who = MINE.get(key(dir, startedAt));
+        if (who == null || !dir.isDirectory()) return; // уже дораховано чи збірку видалено
+        List<Saved> all = read(dir);
+        all.removeIf(s -> s.at == startedAt);
+        all.add(new Saved(startedAt, sec, pid, who));
         write(dir, all);
     }
 
-    static List<long[]> read(File dir) {
-        List<long[]> out = new ArrayList<long[]>();
+    static List<Saved> read(File dir) {
+        List<Saved> out = new ArrayList<Saved>();
         File f = new File(dir, FILE);
         if (!f.isFile()) return out;
         try {
             for (String line : Files.readAllLines(f.toPath(), StandardCharsets.US_ASCII)) {
                 String[] p = line.trim().split(" ");
-                if (p.length == 3 && p[0].matches("[0-9]{10,15}") && p[1].matches("[0-9]{1,9}") && p[2].matches("-?[0-9]{1,18}")) {
-                    out.add(new long[]{Long.parseLong(p[0]), Long.parseLong(p[1]), Long.parseLong(p[2])});
+                if ((p.length == 3 || p.length == 4) && p[0].matches("[0-9]{10,15}") && p[1].matches("[0-9]{1,9}") && p[2].matches("-?[0-9]{1,18}")) {
+                    // три слова: рядок лаунчера до 1.48.9, акаунта в ньому ще немає
+                    String who = p.length == 3 ? com.gummer.launcher.account.ServerAccount.savedNick() : p[3].equals(NOBODY) ? "" : java.net.URLDecoder.decode(p[3], "UTF-8");
+                    out.add(new Saved(Long.parseLong(p[0]), Long.parseLong(p[1]), Long.parseLong(p[2]), who));
                 }
             }
         } catch (IOException | RuntimeException e) {
@@ -184,7 +206,7 @@ public final class PlaySession {
         return out;
     }
 
-    static void write(File dir, List<long[]> all) {
+    static void write(File dir, List<Saved> all) {
         File f = new File(dir, FILE);
         try {
             if (all.isEmpty()) {
@@ -192,7 +214,10 @@ public final class PlaySession {
                 return;
             }
             StringBuilder sb = new StringBuilder();
-            for (long[] s : all) sb.append(s[0]).append(' ').append(s[1]).append(' ').append(s[2]).append('\n');
+            for (Saved s : all) {
+                sb.append(s.at).append(' ').append(s.sec).append(' ').append(s.pid).append(' ')
+                        .append(s.who.isEmpty() ? NOBODY : java.net.URLEncoder.encode(s.who, "UTF-8")).append('\n');
+            }
             Files.write(f.toPath(), sb.toString().getBytes(StandardCharsets.US_ASCII));
         } catch (IOException e) {
             log.info("Could not write " + f + ": " + e);

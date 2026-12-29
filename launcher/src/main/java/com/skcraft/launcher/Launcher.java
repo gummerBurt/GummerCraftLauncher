@@ -26,7 +26,6 @@ import com.skcraft.launcher.util.HttpRequest;
 //import com.skcraft.launcher.util.SharedLocale;
 import com.skcraft.launcher.util.SimpleLogFormatter;
 import com.gummer.launcher.util.PasteUtils;
-import com.sun.management.OperatingSystemMXBean;
 import javax.swing.filechooser.*;
 import lombok.Getter;
 import lombok.NonNull;
@@ -40,7 +39,6 @@ import java.io.File;
 import java.io.FileFilter;
 import java.io.IOException;
 import java.io.UnsupportedEncodingException;
-import java.lang.management.ManagementFactory;
 import java.net.URL;
 import java.net.URLEncoder;
 //import java.util.Locale;
@@ -149,15 +147,14 @@ public final class Launcher {
         double suggestedMax = 2;
         double available = Double.MAX_VALUE;
 
-        try {
-            OperatingSystemMXBean bean = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
-            available = bean.getTotalPhysicalMemorySize() / 1024.0 / 1024.0 / 1024.0;
+        long ram = com.gummer.launcher.util.Jvm.totalMemory(); // 29.12.2026 (тікет #748): без management.dll лаунчер тут падав
+        if (ram > 0) {
+            available = ram / 1024.0 / 1024.0 / 1024.0;
             if (available <= 6) {
                 suggestedMax = available * 0.48;
             } else {
                 suggestedMax = 4;
             }
-        } catch (Exception ignored) {
         }
 
         if (config.getMaxMemory() <= 0 || configMax >= available - 1) {

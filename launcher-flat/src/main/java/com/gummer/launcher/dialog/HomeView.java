@@ -307,7 +307,7 @@ final class HomeView extends DockView {
                 .append(' ').append(news.size()).append(' ').append(talks.size()).append(' ').append(game == null ? 0 : game.pid).append(LfgPanel.count()).append('|');
         com.gummer.launcher.account.Cosmetics.Goal goal = com.gummer.launcher.account.Cosmetics.goal();
         if (goal != null) k.append(goal.title).append(goal.have).append('/').append(goal.need).append('|');
-        for (Instance i : mine) k.append(i.getName()).append(i.getPlaySeconds()).append(i.getLastAccessed() == null ? 0 : i.getLastAccessed().getTime()).append(',');
+        for (Instance i : mine) k.append(i.getName()).append(PlayTime.shown(i)).append(i.getLastAccessed() == null ? 0 : i.getLastAccessed().getTime()).append(',');
         final com.gummer.launcher.account.Cosmetics.Mine sale = Sale.on() ? com.gummer.launcher.account.Cosmetics.mineNow() : null; // 24.12.2026
         if (sale != null) k.append(sale.off).append('%').append(sale.offUntil).append('|');
         k.append(careOpen);
@@ -615,7 +615,7 @@ final class HomeView extends DockView {
 
     /** «6 хв тому · зіграно 2 год»: чого немає, того не пишемо. */
     private static String about(Instance in) {
-        String played = PlayTime.label(in.getPlaySeconds());
+        String played = PlayTime.label(PlayTime.shown(in));
         if (in.getLastAccessed() == null) return played;
         String when = FriendsPanel.ago(Math.max(0, (System.currentTimeMillis() - in.getLastAccessed().getTime()) / 1000));
         if (!when.isEmpty()) when = when.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + when.substring(1);
@@ -833,7 +833,7 @@ final class HomeView extends DockView {
             setOpaque(false);
             for (final Instance in : l) {
                 Icon i = LaunchBar.iconOf(in);
-                String name = LaunchBar.titleOf(in), played = PlayTime.label(in.getPlaySeconds());
+                String name = LaunchBar.titleOf(in), played = PlayTime.label(PlayTime.shown(in));
                 add(tile(i == null ? new FunIcon(FunIcon.Kind.BOX, 30) : LaunchBar.sized(i, 30), name, played.isEmpty() ? about(in) : played,
                         name + ". " + about(in), () -> CommunityDock.openBuild(in)));
             }

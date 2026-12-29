@@ -308,6 +308,8 @@ public final class PreLaunchCheck {
                 }
                 if (!on) miss.add("ngtlib");
             }
+            // 29.12.2026 (тікет #753): coremod без MixinBooter валить гру 1.12.2 ще до вікна
+            if (needsBooter(e.getValue(), loader, game) && !have.contains("mixinbooter")) miss.add("mixinbooter");
             // Collective у Forge-збірці «вимагав» fabric: хибна тривога гірша за пропуск
             boolean declared = checkDepends(loader, e.getValue(), connector);
             if (!declared && miss.isEmpty()) continue;
@@ -421,7 +423,12 @@ public final class PreLaunchCheck {
     public static java.util.Set<String> depends(ModInfo mi, String loader, String game, FabricOverrides over) {
         java.util.Set<String> out = new java.util.LinkedHashSet<String>(over.depends(mi, mi.dependsFor(loader, game)));
         out.addAll(impliedDeps(mi, loader));
+        if (needsBooter(mi, loader, game)) out.add("mixinbooter");
         return out;
+    }
+
+    private static boolean needsBooter(ModInfo mi, String loader, String game) {
+        return mi.mixinBooter && LegacyDeps.applies(game, loader);
     }
 
     /** Моди, які разом з OptiFine не працюють (замінюють його рендер). */

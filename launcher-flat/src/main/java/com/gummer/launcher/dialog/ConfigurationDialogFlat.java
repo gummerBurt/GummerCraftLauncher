@@ -192,6 +192,11 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
         initialMaxMemory = config.getMaxMemory();
     }
 
+    /** Розділи за порядком меню. */
+    static final int GENERAL = 0, JAVA = 1, NOTIFY = 2, PRIVACY = 3, ADVANCED = 4;
+    /** 29.12.2026: з якого розділу відкрити наступного разу (пошук, посилання в чаті). */
+    static int openAt = GENERAL;
+
     private Runnable allSheets;
 
     /** 25.12.2026: прогрів після старту розкладає і сторінки, яких гравець ще не бачив (перше відкриття кожної без затупу). */
@@ -427,7 +432,8 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
         content.add(body, BorderLayout.CENTER);
         content.add(buttonsPanel, BorderLayout.SOUTH);
         setContentPane(content);
-        nav.select(0);
+        nav.select(openAt);
+        openAt = GENERAL;
 
         logButton.addActionListener(e -> ConsoleFrame.showMessagesColor(config.isConsoleUseColors()));
 

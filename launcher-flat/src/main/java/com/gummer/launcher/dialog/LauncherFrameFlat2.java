@@ -204,8 +204,6 @@ public class LauncherFrameFlat2 extends JFrame {
     private final static Icon folderIcon = com.gummer.launcher.look.MenuIcon.FOLDER; // 20.11.2026: вектор, чітко на 125-150%
     private final static Icon javaIcon = com.gummer.launcher.look.MenuIcon.SETTINGS; // 20.11.2026: вектор, чітко на 125-150%
     private final static Icon widgetIcon = com.gummer.launcher.look.MenuIcon.WIDGET; // 20.11.2026: вектор, чітко на 125-150%
-    private final static Icon imageIcon = com.gummer.launcher.look.MenuIcon.IMAGE; // 20.11.2026: вектор, чітко на 125-150%
-    private final static Icon crashIcon = com.gummer.launcher.look.MenuIcon.CRASH; // 20.11.2026: вектор, чітко на 125-150%
     private final static Icon reinstallIcon = com.gummer.launcher.look.MenuIcon.REINSTALL; // 20.11.2026: вектор, чітко на 125-150%
     private final static Icon trashIcon = com.gummer.launcher.look.MenuIcon.TRASH; // 20.11.2026: вектор, чітко на 125-150%
 
@@ -817,7 +815,7 @@ public class LauncherFrameFlat2 extends JFrame {
         text.setFont(Fonts.derive(text.getFont(), Font.BOLD, 13f));
         JButton get = new JButton(tr("launcher.oldExeBannerButton"));
         get.addActionListener(e -> SwingHelper.openURL(url, LauncherFrameFlat2.this));
-        JButton close = new JButton("✕");
+        JButton close = new JButton("×");
         close.setToolTipText(tr("launcher.oldExeBannerClose"));
         close.addActionListener(e -> {
             banner.setVisible(false);
@@ -2003,6 +2001,13 @@ public class LauncherFrameFlat2 extends JFrame {
 
     // ------------------------------------------------------------------ 1.32: дії для вікон помилок і вильотів
 
+    /** 29.12.2026: хрестик посеред завантаження спершу питає. */
+    @Override
+    protected void processWindowEvent(java.awt.event.WindowEvent e) {
+        if (e.getID() == java.awt.event.WindowEvent.WINDOW_CLOSING && !Fetch.mayClose(this)) return;
+        super.processWindowEvent(e);
+    }
+
     private void registerUiHooks() {
         LaunchBar.target(this, instancesTable, instancesModel, launchButton, this::getSelectedInstance); // 22.12.2026: смужка «ЗАПУСК» у панелі спільноти
         com.gummer.launcher.ui.UiHooks.support = supportService == null ? null
@@ -2070,10 +2075,19 @@ public class LauncherFrameFlat2 extends JFrame {
                 () -> openManage(instance, InstanceManageDialog.IMPEX), null);
         com.gummer.launcher.ui.UiHooks.openWorlds = (owner, instance) -> openManage(instance, InstanceManageDialog.WORLDS);
         com.gummer.launcher.ui.UiHooks.openPerf = (owner, instance) -> openManage(instance, InstanceManageDialog.PERF);
+        com.gummer.launcher.ui.UiHooks.managePage = this::openManage; // 29.12.2026: пошук і посилання в чаті
+        com.gummer.launcher.ui.UiHooks.importPack = this::importMrpack; // 29.12.2026: збірку перетягнули у вікно
+        com.gummer.launcher.ui.UiHooks.openSettings = page -> {
+            ConfigurationDialogFlat.openAt = page;
+            showOptions();
+        };
         // 14.12.2026 (тікет #413): вікно вильоту зняло «Одразу на сервер»
         com.gummer.launcher.ui.UiHooks.quickJoinChanged = () -> quickJoinBox.setSelected(
                 com.gummer.launcher.prefs.LauncherPrefs.getBoolean(com.gummer.launcher.prefs.LauncherPrefs.QUICK_JOIN, true));
-        com.gummer.launcher.ui.UiHooks.rollback = (owner, instance) -> MrpackUpdateFlow.rollback(LauncherFrameFlat2.this, launcher, instance, null);
+        com.gummer.launcher.ui.UiHooks.rollback = (owner, instance) -> {
+            ManageFollow.close();
+            MrpackUpdateFlow.rollback(LauncherFrameFlat2.this, launcher, instance, null);
+        };
         com.gummer.launcher.crash.CrashDialog.driversHelpUrl = launcher.getProperties().getProperty("driversHelpUrl");
     }
 
@@ -2161,7 +2175,8 @@ public class LauncherFrameFlat2 extends JFrame {
 
     /** Помічник «Гра з другом» для збірки (наклейка, іконка на плитці «Робочого столу»). */
     private void openFriend(Instance i) {
-        if (i == null) return;
+        if (i == null || Fetch.refuse(i)) return;
+        ManageFollow.close();
         FriendPlayDialog.open(this, launcher, i, () -> openManage(i, InstanceManageDialog.IMPEX), this::friendSwitch);
     }
 
@@ -2182,7 +2197,7 @@ public class LauncherFrameFlat2 extends JFrame {
      * На рядку «Додати +» (шаблон, ще не встановлено) спершу вибір встановленої збірки цього типу або нова (CatalogInstall.openMods).
      */
     private void openModsWindow(Instance sel) {
-        if (sel == null || InstanceTableModel.isBrowser(sel) || !InstanceManageDialog.hasModsWindow(sel)) return;
+        if (sel == null || InstanceTableModel.isBrowser(sel) || !InstanceManageDialog.hasModsWindow(sel) || Fetch.refuse(sel)) return;
         boolean catalog = !instancesModel.isInstalledOnly() && (instancesModel.isFreshInstall(sel) || !(sel.isLocal() && sel.isInstalled()))
                 || !(sel.isLocal() && sel.isInstalled());
         CatalogInstall.openMods(this, launcher, sel, catalog, target -> {
@@ -2199,6 +2214,7 @@ public class LauncherFrameFlat2 extends JFrame {
     private void openManage(Instance instance, int page) {
         if (InstanceTableModel.isBrowser(instance)) return;
         if (instance == null) return;
+        if (Fetch.refuse(instance)) return;
         CoachMark.manageSeen(launcher, manageButton);
         InstanceManageDialog.Host host = new InstanceManageDialog.Host() {
             @Override
@@ -2341,16 +2357,8 @@ public class LauncherFrameFlat2 extends JFrame {
                 menuItem.addActionListener(e -> chooseLoader(selected));
                 popup.add(menuItem);
             }
-            if (selected.isLoaderPack() || selected.isMrpack()) {
-                if (selected.isLocal()) {
-                    menuItem = new JMenuItem(tr("fabric.openMods"), folderIcon);
-                    menuItem.addActionListener(ActionListeners.browseDir(
-                            LauncherFrameFlat2.this, new File(selected.getContentDir(), "mods"), true));
-                    popup.add(menuItem);
-                }
-            }
-
             if (selected.isLocal()) {
+                JMenu care = BuildMenu.care();
                 if (!selected.isUpdatePending()) {
                     // hide 'soft-force-update' option
                     // menuItem = new JMenuItem(SharedLocale.tr("instance.forceUpdate"), forceUpdateIcon);
@@ -2374,7 +2382,7 @@ public class LauncherFrameFlat2 extends JFrame {
                                     i -> openModsPage(i, InstanceManageDialog.MODS_WINDOW));
                         }
                     });
-                    popup.add(menuItem);
+                    care.add(menuItem);
                 }
 
                 menuItem = new JMenuItem(SharedLocale.tr("instance.openSettings"), javaIcon);
@@ -2388,31 +2396,7 @@ public class LauncherFrameFlat2 extends JFrame {
 
                 popup.addSeparator();
 
-                menuItem = new JMenuItem(SharedLocale.tr("instance.openFolder"), folderIcon);
-                menuItem.addActionListener(ActionListeners.browseDir(
-                        LauncherFrameFlat2.this, selected.getContentDir(), true));
-                popup.add(menuItem);
-
-                if (!com.gummer.launcher.manage.InstanceMods.packModsLocked(selected)) { // StalDayZ: сторонні ресурспаки заборонені
-                    menuItem = new JMenuItem(SharedLocale.tr("instance.openResourcePacks"), widgetIcon);
-                    menuItem.addActionListener(ActionListeners.browseDir(
-                            LauncherFrameFlat2.this, new File(selected.getContentDir(), "resourcepacks"), true));
-                    popup.add(menuItem);
-
-                }
-
-                menuItem = new JMenuItem(SharedLocale.tr("instance.openScreenshots"), imageIcon);
-                menuItem.addActionListener(ActionListeners.browseDir(
-                        LauncherFrameFlat2.this, new File(selected.getContentDir(), "screenshots"), true));
-                popup.add(menuItem);
-
-                menuItem = new JMenuItem(SharedLocale.tr("instance.openCrashReports"), crashIcon);
-                menuItem.addActionListener(ActionListeners.browseDir(
-                    LauncherFrameFlat2.this, new File(selected.getContentDir(), "crash-reports"), true));
-                popup.add(menuItem);
-
-                popup.addSeparator();
-
+                popup.add(BuildMenu.folders(this, selected));
                 if (!selected.isMrpack() && !selected.isCopy()) { // Modrinth і копії: перевстановлення стерло б моди гравця
                     menuItem = new JMenuItem(trFor(selected, "instance.hardForceUpdate"), reinstallIcon);
                     menuItem.addActionListener(new ActionListener() {
@@ -2421,7 +2405,7 @@ public class LauncherFrameFlat2 extends JFrame {
                             confirmHardUpdate(selected);
                         }
                     });
-                    popup.add(menuItem);
+                    care.add(menuItem);
                 }
 
                 menuItem = new JMenuItem(trFor(selected, "instance.deleteFiles"), trashIcon);
@@ -2431,7 +2415,8 @@ public class LauncherFrameFlat2 extends JFrame {
                         confirmDelete(selected);
                     }
                 });
-                popup.add(menuItem);
+                care.add(menuItem);
+                popup.add(care);
             }
 
         }
@@ -2439,7 +2424,7 @@ public class LauncherFrameFlat2 extends JFrame {
         // 1.33: імпорт збірки з Modrinth (.mrpack)
         if (com.gummer.launcher.modrinth.MrpackPacks.ENABLED) {
             // 20.11.2026: роздільник лише під пунктами збірки; клік по порожньому місцю давав порожню смужку зверху
-            if (popup.getComponentCount() > 0) popup.addSeparator();
+            int own = popup.getComponentCount();
             // 17.12.2026 (тест 1.46, гаммер: «ПКМ по збірці - і біля імпорту додати кнопку "експортувати" з
             // налаштуваннями експорту»): вкладка «Імпорт/Експорт» вікна збірки, там кому і що класти у файл
             if (selected != null && selected.isLocal() && !InstanceTableModel.isBrowser(selected)
@@ -2449,19 +2434,24 @@ public class LauncherFrameFlat2 extends JFrame {
                 popup.add(menuItem);
             }
             HubPublish.menu(this, popup, selected, downloadIcon); // 22.12.2026: «Поділитися зі спільнотою»
-            // 27.12.2026: посилання «Гра з другом» для всіх (те саме вікно приймає і запрошення на сервер ГК хоста)
-            menuItem = new JMenuItem(tr("playLink.menu"), downloadIcon);
-            menuItem.addActionListener(e -> HostGuest.paste(this, launcher));
-            popup.add(menuItem);
-            menuItem = new JMenuItem(tr("mrpack.importMenu"), downloadIcon);
-            menuItem.addActionListener(e -> importMrpack());
-            popup.add(menuItem);
-            // 19.11.2026: збірки з Prism, CurseForge, ATLauncher, Modrinth App, офіційного лаунчера, TLauncher
-            menuItem = new JMenuItem(tr("import.menu"), downloadIcon);
-            menuItem.addActionListener(e -> importOther());
-            popup.add(menuItem);
+            BuildMenu.separate(popup, own);
+            // 29.12.2026: це не про обрану збірку, тож лише в меню порожнього місця (і в пошуку Ctrl+K)
+            if (selected == null) {
+                // 27.12.2026: посилання «Гра з другом» для всіх (те саме вікно приймає і запрошення на сервер ГК хоста)
+                menuItem = new JMenuItem(tr("playLink.menu"), downloadIcon);
+                menuItem.addActionListener(e -> HostGuest.paste(this, launcher));
+                popup.add(menuItem);
+                menuItem = new JMenuItem(tr("mrpack.importMenu"), downloadIcon);
+                menuItem.addActionListener(e -> importMrpack());
+                popup.add(menuItem);
+                // 19.11.2026: збірки з Prism, CurseForge, ATLauncher, Modrinth App, офіційного лаунчера, TLauncher
+                menuItem = new JMenuItem(tr("import.menu"), downloadIcon);
+                menuItem.addActionListener(e -> importOther());
+                popup.add(menuItem);
+            }
         }
 
+        ManageFollow.guard(popup);
         popup.show(component, x, y);
     }
 
@@ -2478,6 +2468,7 @@ public class LauncherFrameFlat2 extends JFrame {
             Instance added = showNewBuild(name);
             if (added != null) InstanceManageDialog.installOnly(this, launcher, added, () -> {
                 refreshInstancesQuietly();
+                if (Fetch.quiet()) return;
                 // 17.12.2026 (тест 1.46, гаммер: після імпорту «на мілісекунду показує бекграунд збірки, з якої я заходив
                 // в додати»): «Встановлені» відкриваються одразу на новій збірці, а не на запам'ятаній попередній
                 launcher.getConfig().setLastInstanceInstalled(name);
@@ -2493,30 +2484,36 @@ public class LauncherFrameFlat2 extends JFrame {
         if (file != null) FriendInvite.trusted(this, launcher, file, f -> importMrpack(f));
     }
 
+    /** Моди збірки на місці: далі гра і завантажувач, потім показати її. */
+    private void installImported(String name) {
+        Instance added = showNewBuild(name);
+        if (added != null) InstanceManageDialog.installOnly(this, launcher, added, () -> afterCatalogInstall(name));
+    }
+
     private void importMrpack(final File file) {
         final com.gummer.launcher.modrinth.MrpackPacks importer = new com.gummer.launcher.modrinth.MrpackPacks();
-        com.google.common.util.concurrent.ListenableFuture<String> task = launcher.getExecutor().submit(
-                () -> importer.importFile(launcher, file));
-        ObservableFuture<String> future = new ObservableFuture<>(task, importer);
-        ProgressDialog.showProgress(this, future, tr("mrpack.progressTitle"), tr("mrpack.progressText", file.getName()));
-        SwingHelper.addErrorDialogCallback(this, future);
-        future.addListener(() -> {
+        final Fetch.Mark mark = Fetch.mark();
+        final ObservableFuture<String> future = Fetch.start(this, launcher, file.getName(), null, true, () -> importer.importFile(launcher, file),
+                importer, tr("mrpack.progressTitle"), tr("mrpack.progressText", file.getName()));
+        future.addListener(() -> Fetch.then(mark, () -> {
             try {
-                String name = task.get();
-                if (name != null) afterCatalogInstall(name); // 23.12.2026: одразу показати нову збірку, а не ту, що була вибрана
+                String name = future.get();
+                if (name != null) installImported(name); // 29.12.2026: гра теж одразу, як у модпака з каталогу
                 refreshInstancesQuietly();
-            } catch (Exception ignored) {
-                // помилку вже показав addErrorDialogCallback
+            } catch (Exception e) {
+                Fetch.errors(this, future, file.getName());
             }
-        }, SwingExecutor.INSTANCE);
+        }), SwingExecutor.INSTANCE);
     }
 
     private void confirmDelete(Instance instance) {
+        if (Fetch.refuse(instance)) return;
         if (!SwingHelper.confirmDialog(this,
                 trFor(instance, "instance.confirmDelete", instance.getTitle()) + com.gummer.launcher.manage.DeletedWorlds.line(instance), SharedLocale.tr("confirmTitle"))) {
             return;
         }
 
+        ManageFollow.close();
         ObservableFuture<Instance> future = launcher.getInstanceTasks().delete(this, instance);
 
         // update the list of instances after updating
@@ -2540,10 +2537,12 @@ public class LauncherFrameFlat2 extends JFrame {
     }
 
     private void confirmHardUpdate(Instance instance) {
+        if (Fetch.refuse(instance)) return;
         if (!SwingHelper.confirmDialog(this, trFor(instance, "instance.confirmHardUpdate"), SharedLocale.tr("confirmTitle"))) {
             return;
         }
 
+        ManageFollow.close();
         ObservableFuture<Instance> future = launcher.getInstanceTasks().hardUpdate(this, instance);
 
         // Update the list of instances after updating
@@ -2612,6 +2611,7 @@ public class LauncherFrameFlat2 extends JFrame {
         com.skcraft.launcher.InstanceList.Enumerator loader = launcher.getInstances().createEnumerator();
         ObservableFuture<InstanceList> future = new ObservableFuture<InstanceList>(launcher.getExecutor().submit(loader), loader);
         future.addListener(() -> {
+            ManageFollow.reread(launcher);
             Instance current = getSelectedInstance();
             String keep = select != null ? select : current != null ? current.getName() : null;
         instancesLoadedOnce = true;
@@ -2656,7 +2656,7 @@ public class LauncherFrameFlat2 extends JFrame {
             // збірка вибирається і одразу ставляться гра і завантажувач, без ще одного натискання «Встановити»
             Instance added = showNewBuild(name);
             // 20.11.2026: після встановлення «Встановлені» на цій збірці, гра не запускається
-            if (added != null) InstanceManageDialog.installOnly(this, launcher, added, () -> afterCatalogInstall(added.getName()));
+            if (added != null) InstanceManageDialog.installOnly(this, launcher, added, () -> afterCatalogInstall(name));
         }, this::playBuild);
         mainHolder.add(modrinthPage, "modrinth");
         // 25.11.2026: сторінка «Робочий стіл» (рядок угорі «Встановлених»): усі збірки сіткою чи списком
@@ -2672,7 +2672,7 @@ public class LauncherFrameFlat2 extends JFrame {
             // збірка вибирається і одразу ставляться гра і завантажувач, без ще одного натискання «Встановити»
             Instance added = showNewBuild(name);
             // 20.11.2026: після встановлення «Встановлені» на цій збірці, гра не запускається
-            if (added != null) InstanceManageDialog.installOnly(this, launcher, added, () -> afterCatalogInstall(added.getName()));
+            if (added != null) InstanceManageDialog.installOnly(this, launcher, added, () -> afterCatalogInstall(name));
         }, this::playBuild);
         mainHolder.add(curseforgePage, "curseforge");
         // 20.12.2026: на одному сайті не знайшлось, а на другому є: кнопка над списком відкриває його там
@@ -2692,6 +2692,14 @@ public class LauncherFrameFlat2 extends JFrame {
      * і без вікна перевірки модпаків) і вибирається вона. null, якщо її не знайдено (тоді звичайне перечитування).
      */
     private Instance showNewBuild(String name) {
+        if (Fetch.quiet()) { // 29.12.2026: встановилось у фоні, а гравець уже в іншому місці: список новий, вибір той самий
+            Instance here = getSelectedInstance();
+            if (loadInstancesFromCache()) {
+                instancesModel.update();
+                if (here != null) reselect(here.getName());
+            }
+            return Fetch.named(name);
+        }
         launcher.getConfig().setLastInstance(name);
         // 17.12.2026 (тест 1.46, гаммер: «дублювання відбулось, але дубль ніде в лаунчері не з'явився»): після
         // перебудови списку вибір відновлюється з пам'яті вкладки (ListMemory), а там була стара збірка; і копія
@@ -2730,6 +2738,11 @@ public class LauncherFrameFlat2 extends JFrame {
 
     /** 20.11.2026: після встановлення з «Додати інсталяцію»: «Встановлені», вибрана саме нова збірка, кнопка «Запуск». */
     private void afterCatalogInstall(String name) {
+        if (Fetch.quiet()) {
+            refreshInstancesQuietly();
+            return;
+        }
+        DownloadsPage.close();
         launcher.getConfig().setLastInstanceInstalled(name);
         // 19.12.2026 (гравець: «Коли натискаю на відкрити встановлену, мене перекидує до сталдейзу»): збірка стояла в
         // згорнутому розділі «Встановлених», її рядок не вибирався, і список падав на запам'ятовану збірку. Тепер розділ
@@ -2785,6 +2798,7 @@ public class LauncherFrameFlat2 extends JFrame {
     }
 
     private boolean showCatalogRow(Instance row) {
+        DownloadsPage.close();
         launcher.getConfig().setLastInstanceAll(row.getName());
         if (listSwitchRef != null && listSwitchRef.isInstalledOnly()) {
             listSwitchRef.setInstalledOnly(false); // слухач перемикача: setInstalledOnly(false), він вибирає запам'ятований рядок
@@ -2914,6 +2928,7 @@ public class LauncherFrameFlat2 extends JFrame {
 
     /** 22.12.2026: клік по збірці на «Головній»: показати її у «Встановлених». null: «Додати +», обрати нову збірку. */
     private void openFromHome(Instance instance) {
+        DownloadsPage.close();
         boolean installed = instance != null;
         if (installed) {
             launcher.getConfig().setLastInstanceInstalled(instance.getName());
@@ -3042,6 +3057,7 @@ public class LauncherFrameFlat2 extends JFrame {
     }
 
     private void showOptions() {
+        ManageFollow.close(); // новий вигляд лаунчера перебудовує головне вікно
         ConfigurationDialogFlat configDialog = new ConfigurationDialogFlat(this, launcher, LauncherFrameFlat2.rootFrame);
         configDialog.setVisible(true);
     }
@@ -3064,7 +3080,8 @@ public class LauncherFrameFlat2 extends JFrame {
     /** 17.11.2026: бейджі оновлень (UpdateBadges) змінились: перемалювати список, не скидаючи вибір. */
     /** 01.12.2026: вікно «Помічник» збірки; після змін список і «Проблем: N» оновлюються. */
     private void openHelper(Instance instance) {
-        if (instance == null || InstanceTableModel.isBrowser(instance)) return;
+        if (instance == null || InstanceTableModel.isBrowser(instance) || Fetch.refuse(instance)) return;
+        ManageFollow.close();
         BuildHelperDialog.open(this, launcher, instance, () -> {
             refreshInstancesQuietly();
             com.gummer.launcher.manage.BuildDoctor.Badges.refresh(launcher, this::badgesChanged);
@@ -3087,6 +3104,7 @@ public class LauncherFrameFlat2 extends JFrame {
         boolean permitUpdate = updateCheck.isSelected();
         if (InstanceTableModel.isBrowser(instance)) return; // рядок Modrinth: сторінка модпаків, не збірка
         if (instance == null) return;
+        ManageFollow.close(); // 29.12.2026: головне вікно працює і поруч з «Керуванням»
         // 20.11.2026 (власник: «Додати інсталяцію» це «меню суто для встановлення нових збірок»): ваніль і завантажувачі
         // щоразу ставлять нову інсталяцію, не встановлений сервер ставиться; гра після цього не запускається
         if (!instancesModel.isInstalledOnly()

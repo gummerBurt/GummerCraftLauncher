@@ -118,4 +118,55 @@ public class Tickets1512EveningTest {
         assertEquals(off.getName(), d.depFile.getName());
         assertNull(CrashAnalyzer.mixinTweakerMissing(i, "java.lang.ClassNotFoundException: a.B", null));
     }
+
+    /** 29.12.2026, тікет #753: Entity Culling 1.6.3 для 1.12.2 без MixinBooter. */
+    @Test
+    public void ticket753MixinBooter() throws Exception {
+        Instance i = instance("forge-1.12.2");
+        String name = "entityculling-1.12.2-1.6.3.jar";
+        coremod(i, name, "zone/rong/mixinbooter/IEarlyMixinLoader");
+        coremod(i, "other-1.0.jar", "net/minecraftforge/fml/relauncher/IFMLLoadingPlugin");
+        String log = "Caused by: java.lang.NoClassDefFoundError: zone/rong/mixinbooter/IEarlyMixinLoader\n"
+                + "Caused by: java.lang.ClassNotFoundException: zone.rong.mixinbooter.IEarlyMixinLoader\n";
+        CrashAnalyzer.Diagnosis d = CrashAnalyzer.mixinTweakerMissing(i, log, null);
+        assertNotNull(d);
+        assertEquals("missingDep", d.key);
+        assertEquals("mixinbooter", d.depId);
+        assertEquals("EntityCulling", d.modName);
+        assertEquals(name, d.modFile.getName());
+        List<PreLaunchCheck.Issue> l = PreLaunchCheck.find(i); // і ще до запуску
+        assertEquals(1, l.size());
+        assertEquals(PreLaunchCheck.Kind.MISSING, l.get(0).kind);
+        assertEquals(name, l.get(0).disable.get(0).file.getName());
+        jar(i, "!mixinbooter-10.6.jar", "zone/rong/mixinbooter/IEarlyMixinLoader.class", "x", "mcmod.info", "[{\"modid\": \"mixinbooter\"}]");
+        assertNull(CrashAnalyzer.mixinTweakerMissing(i, log, null));
+        assertTrue(PreLaunchCheck.find(i).isEmpty());
+    }
+
+    /** Coremod, чий клас реалізує {@code iface}. */
+    private void coremod(Instance i, String name, String iface) throws Exception {
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+        java.io.DataOutputStream c = new java.io.DataOutputStream(b);
+        c.writeInt(0xCAFEBABE);
+        c.writeInt(52);
+        c.writeShort(7);
+        for (String s : new String[]{"a/Core", "java/lang/Object", iface}) {
+            c.writeByte(1);
+            c.writeUTF(s);
+        }
+        for (int k = 1; k <= 3; k++) {
+            c.writeByte(7);
+            c.writeShort(k);
+        }
+        for (int v : new int[]{1, 4, 5, 1, 6, 0, 0, 0}) c.writeShort(v);
+        File f = new File(jar(i, name, "mcmod.info", "[]").getPath());
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(f))) {
+            z.putNextEntry(new java.util.zip.ZipEntry("META-INF/MANIFEST.MF"));
+            z.write("Manifest-Version: 1.0\r\nFMLCorePlugin: a.Core\r\n\r\n".getBytes("UTF-8"));
+            z.putNextEntry(new java.util.zip.ZipEntry("mcmod.info"));
+            z.write(("[{\"modid\": \"" + name.split("-")[0] + "\", \"name\": \"" + (name.startsWith("entity") ? "EntityCulling" : "Other") + "\"}]").getBytes("UTF-8"));
+            z.putNextEntry(new java.util.zip.ZipEntry("a/Core.class"));
+            z.write(b.toByteArray());
+        }
+    }
 }

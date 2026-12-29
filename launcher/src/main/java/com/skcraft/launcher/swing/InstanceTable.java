@@ -175,24 +175,26 @@ public class InstanceTable extends DefaultTable {
             e.consume();
             return;
         }
-        if (captionHeight != null && getModel() instanceof InstanceTableModel) {
-            int viewRow = rowAtPoint(e.getPoint());
-            if (viewRow >= 0) {
-                InstanceTableModel m = (InstanceTableModel) getModel();
-                final int row = convertRowIndexToModel(viewRow);
-                if (m.isToggleCaptionAt(row)) {
-                    java.awt.Rectangle r = getCellRect(viewRow, 0, true);
-                    if (m.isCollapsedStubAt(row) || e.getY() - r.y < captionHeight.applyAsInt(viewRow)) {
-                        if (e.getID() == java.awt.event.MouseEvent.MOUSE_PRESSED && javax.swing.SwingUtilities.isLeftMouseButton(e)) {
-                            javax.swing.SwingUtilities.invokeLater(() -> m.toggleSectionAt(row));
-                        }
-                        e.consume();
-                        return;
-                    }
-                }
+        final int caption = captionAt(e.getPoint());
+        if (caption >= 0) {
+            if (e.getID() == java.awt.event.MouseEvent.MOUSE_PRESSED && javax.swing.SwingUtilities.isLeftMouseButton(e)) {
+                final InstanceTableModel m = (InstanceTableModel) getModel();
+                javax.swing.SwingUtilities.invokeLater(() -> m.toggleSectionAt(caption));
             }
+            e.consume();
+            return;
         }
         super.processMouseEvent(e);
+    }
+
+    /** Рядок моделі, чий підпис розділу (клік згортає його) у цій точці, або -1. */
+    public int captionAt(java.awt.Point p) {
+        if (captionHeight == null || !(getModel() instanceof InstanceTableModel)) return -1;
+        int viewRow = rowAtPoint(p);
+        if (viewRow < 0) return -1;
+        InstanceTableModel m = (InstanceTableModel) getModel();
+        int row = convertRowIndexToModel(viewRow);
+        return m.isToggleCaptionAt(row) && (m.isCollapsedStubAt(row) || p.y - getCellRect(viewRow, 0, true).y < captionHeight.applyAsInt(viewRow)) ? row : -1;
     }
 
     /** 21.11.2026: рядок-заглушка згорнутого розділу не вибирається; стрілки його перестрибують. */

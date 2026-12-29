@@ -55,7 +55,7 @@ public class PlaySessionTest {
     public void lostSessionIsCountedOnce() throws Exception {
         Instance i = build(1000);
         long at = System.currentTimeMillis() - 7_200_000;
-        PlaySession.write(i.getDir(), Collections.singletonList(new long[]{at, 1800, -1}));
+        PlaySession.write(i.getDir(), Collections.singletonList(new PlaySession.Saved(at, 1800, -1, "")));
         PlaySession.recover(i);
         assertEquals(2800, i.getPlaySeconds());
         assertEquals("записано на диск", 2800, onDisk(i));
@@ -99,7 +99,7 @@ public class PlaySessionTest {
     public void onlyOneLauncherTakesTheSession() throws Exception {
         Instance i = build(10);
         long at = System.currentTimeMillis() - 600_000;
-        PlaySession.write(i.getDir(), java.util.Arrays.asList(new long[]{at, 600, 7}, new long[]{at + 1, 5, 8}));
+        PlaySession.write(i.getDir(), java.util.Arrays.asList(new PlaySession.Saved(at, 600, 7, ""), new PlaySession.Saved(at + 1, 5, 8, "")));
         assertTrue(PlaySession.close(i, at));
         assertFalse("уже дораховано", PlaySession.close(i, at));
         assertEquals("чужий сеанс лишився", 1, PlaySession.read(i.getDir()).size());
@@ -113,6 +113,6 @@ public class PlaySessionTest {
         assertTrue(id, id.matches("[0-9a-f]{16}"));
         assertEquals(id, PlayTime.id(i));
         assertEquals(id, ((Instance) Persistence.load(new File(i.getDir(), "instance.json"), Instance.class)).getPlayId());
-        PlaySession.write(i.getDir(), new ArrayList<long[]>());
+        PlaySession.write(i.getDir(), new ArrayList<PlaySession.Saved>());
     }
 }

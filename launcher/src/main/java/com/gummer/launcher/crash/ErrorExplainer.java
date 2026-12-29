@@ -30,6 +30,13 @@ public final class ErrorExplainer {
     }
 
     public static String explain(Throwable t) {
+        // 29.12.2026 (тікет #745): годинник ПК відставав на 17 годин, сертифікат для нього «ще не діє», і лаунчер звинувачував
+        // антивірус. Справжня причина лежить на дні ланцюжка, під SSLException, тому шукається до решти
+        for (Throwable c = t; c != null; c = c.getCause() == c ? null : c.getCause()) {
+            if (c instanceof java.security.cert.CertificateNotYetValidException || c instanceof java.security.cert.CertificateExpiredException) {
+                return "clock";
+            }
+        }
         for (Throwable c = t; c != null; c = c.getCause() == c ? null : c.getCause()) {
             String m = String.valueOf(c.getMessage()).toLowerCase(Locale.ROOT);
             // 19.11.2026: перевірка місця до завантаження знає, скільки треба і скільки є
@@ -97,6 +104,11 @@ public final class ErrorExplainer {
                     || m.contains("не удается найти указанный путь")) && parentMissing(c.getMessage())) {
                 return "access";
             }
+            // 29.12.2026 (тікет #759): той самий захист для файлу в наявній теці: Windows каже «файл не знайдено» (createLink
+            // дає NoSuchFileException без пояснення), і гравець бачив лише два шляхи. Чи пишеться туди, видно з проби
+            if ((c instanceof FileNotFoundException || c instanceof java.nio.file.NoSuchFileException) && writeBlocked(c)) {
+                return "access";
+            }
             // 19.12.2026: обірване завантаження архіву (jar мода, бібліотеки, Java) дає биту структуру zip
             if (m.contains("checksum") || m.contains("hash mismatch") || m.contains("sha1") && m.contains("mismatch")
                     || c instanceof java.util.zip.ZipException && (m.contains("end header") || m.contains("cen header")
@@ -141,6 +153,13 @@ public final class ErrorExplainer {
             String av = com.gummer.launcher.util.WindowsSecurityInfo.otherAntivirus();
             if (av != null) return com.skcraft.launcher.util.SharedLocale.tr("errors.why.runBlocked.named", av);
         }
+        // 29.12.2026 (тікет #759): захист увімкнено за реєстром: точний крок замість «Windows або антивірус»
+        if ("access".equals(why) && Boolean.TRUE.equals(com.gummer.launcher.util.WindowsSecurityInfo.cfaEnabled())) {
+            return com.skcraft.launcher.util.SharedLocale.tr("errors.why.access.cfa");
+        }
+        if ("clock".equals(why)) {
+            return com.skcraft.launcher.util.SharedLocale.tr("errors.why.clock", now(java.time.ZonedDateTime.now()));
+        }
         if ("dns".equals(why)) {
             for (Throwable c = t; c != null; c = c.getCause() == c ? null : c.getCause()) {
                 if (c instanceof UnknownHostException && c.getMessage() != null) {
@@ -150,6 +169,27 @@ public final class ErrorExplainer {
             return com.skcraft.launcher.util.SharedLocale.tr("errors.why.dns", "?");
         }
         return com.skcraft.launcher.util.SharedLocale.tr("errors.why." + why);
+    }
+
+    /** Дата, час і пояс, як їх бачить цей ПК: гравець одразу помітить, що не так. */
+    static String now(java.time.ZonedDateTime t) {
+        return t.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm, 'GMT'xxx", Locale.ROOT));
+    }
+
+    /** Чи пишеться в теку; тести підставляють своє. */
+    static java.util.function.Predicate<File> writable = com.gummer.launcher.util.DataDirCheck::probeWrite;
+
+    /** Файлу немає, і в найближчу наявну теку над ним не пишеться. Корінь диска не рахується: файли туди не дають і без захисту. */
+    static boolean writeBlocked(Throwable t) {
+        String path = t instanceof java.nio.file.NoSuchFileException ? ((java.nio.file.NoSuchFileException) t).getFile() : t.getMessage();
+        if (path == null) return false;
+        int cut = path.lastIndexOf(" (");
+        if (cut > 0 && path.endsWith(")")) path = path.substring(0, cut);
+        File f = new File(path.trim());
+        if (!f.isAbsolute() || f.exists()) return false;
+        File dir = f.getParentFile();
+        while (dir != null && !dir.isDirectory()) dir = dir.getParentFile();
+        return dir != null && dir.getParentFile() != null && !writable.test(dir);
     }
 
     /** «C:\...\instance.json (The system cannot find the path specified)»: чи немає теки, де мав лежати файл. */
@@ -173,7 +213,7 @@ public final class ErrorExplainer {
      */
     public static boolean retryHelps(String why) {
         return why == null || "offline".equals(why) || "dns".equals(why) || "network".equals(why) || "locked".equals(why)
-                || "corrupt".equals(why) || "ssl".equals(why);
+                || "corrupt".equals(why) || "ssl".equals(why) || "clock".equals(why);
     }
 
     /** 19.12.2026: місце на диску: кнопка «Звільнити місце». */

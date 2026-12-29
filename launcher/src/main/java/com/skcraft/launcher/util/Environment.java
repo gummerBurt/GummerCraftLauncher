@@ -8,10 +8,8 @@
 package com.skcraft.launcher.util;
 
 import com.gummer.launcher.util.Architecture;
-import com.sun.management.OperatingSystemMXBean;
 import lombok.Getter;
 
-import java.lang.management.ManagementFactory;
 
 /**
  * Represents information about the current environment.
@@ -187,11 +185,10 @@ public class Environment {
     }
 
     /**
-     * get total system memory
+     * get total system memory, bytes; 0 if unknown
      */
     public static long getTotalSystemMemory() {
-        OperatingSystemMXBean osBean = (OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
-        return osBean.getTotalPhysicalMemorySize();
+        return com.gummer.launcher.util.Jvm.totalMemory();
     }
 
 }

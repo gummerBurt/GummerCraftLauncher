@@ -1,7 +1,10 @@
 package com.gummer.launcher.manage;
 
+import com.gummer.launcher.curseforge.CurseBrowse;
 import com.gummer.launcher.lan.FriendNet;
 import com.skcraft.launcher.Instance;
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 
 import java.io.File;
@@ -15,6 +18,20 @@ import static org.junit.Assert.*;
 
 /** 27.12.2026: «Гра з другом» без мода у збірці. */
 public class FriendNetTest {
+
+    private com.skcraft.launcher.Launcher was;
+
+    /** Тут лаунчера немає: інакше Java для тунелю знаходиться чи ні залежно від того, який тест пройшов раніше (29.12.2026). */
+    @Before
+    public void noLauncher() {
+        was = CurseBrowse.shared();
+        CurseBrowse.use(null);
+    }
+
+    @After
+    public void restoreLauncher() {
+        CurseBrowse.use(was);
+    }
 
     private static Instance build(String loader, String mc) throws Exception {
         File dir = Files.createTempDirectory("gc-friend").toFile();

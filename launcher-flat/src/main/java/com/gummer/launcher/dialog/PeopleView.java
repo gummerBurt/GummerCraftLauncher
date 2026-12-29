@@ -333,7 +333,7 @@ final class PeopleView extends DockView {
         });
         LookTheme.Palette p = LookTheme.palette();
         r.add(DockUi.plain(tr("friends.group.line", title, n), 12.5f, true, p.text2));
-        r.add(DockUi.plain(open ? "▾" : "›", open ? 12.5f : 15f, true, p.text3)); // «▸» у шрифті лаунчера немає
+        r.add(DockUi.plain(open ? "⌄" : "›", 15f, true, p.text3)); // «▸» і «▾» у шрифті лаунчера немає
         rows.add(DockFlow.full(r));
         if (open) fill.run();
     }

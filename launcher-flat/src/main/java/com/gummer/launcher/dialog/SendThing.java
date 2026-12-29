@@ -18,6 +18,7 @@ import com.gummer.launcher.manage.ModrinthBrowse;
 import com.gummer.launcher.manage.ModrinthBrowse.Kind;
 import com.gummer.launcher.manage.WorldImport;
 import com.gummer.launcher.manage.Worlds;
+import com.gummer.launcher.modrinth.MrpackExport;
 import com.gummer.launcher.schem.Schem;
 import com.gummer.launcher.schem.SchemFiles;
 import com.gummer.launcher.swing.Mig;
@@ -84,6 +85,26 @@ final class SendThing {
         });
         DockUi.item(menu, FunIcon.Kind.BLUEPRINT, tr("send.kind.schem"), () -> schemPick(w, send));
         if (friend != null) DockUi.item(menu, FunIcon.Kind.GRASS, tr("send.kind.world"), () -> new Pick(w, Kind.WORLD, f -> worldTo(w, f.file, friend, send)).show());
+    }
+
+    /** «Збірка»: вікно з пошуком по всіх збірках, якими можна поділитись. */
+    static void build(final Window w, final Launcher l, final Consumer<String> send) {
+        build(w, tr("send.go"), tr("share.goneSub"), in -> FriendInvite.share(w, l, in, send));
+    }
+
+    private static long when(Instance in) {
+        return in.getLastAccessed() == null ? 0L : in.getLastAccessed().getTime();
+    }
+
+    static void build(final Window w, final String go, final String about, final Consumer<Instance> use) {
+        CommunityDock.background(() -> things(null, Kind.MODPACK), all -> {
+            if (all.isEmpty()) JOptionPane.showMessageDialog(w, KidUi.dialogText(tr("share.none"), 420), tr("share.sendTitle"), JOptionPane.INFORMATION_MESSAGE);
+            else {
+                Pick p = new Pick(w, all, about, t -> use.accept(t.build));
+                p.go.setText(go);
+                p.show();
+            }
+        }, CommunityDock::toastError);
     }
 
     /** Каталог, де «Надіслати» є під кожною назвою. */
@@ -493,17 +514,40 @@ final class SendThing {
     private static final class Thing {
         final File file;
         final String name, about;
+        /** Сама збірка, коли обирають її. */
+        Instance build;
+        Icon icon;
 
         Thing(File file, String name, String about) {
             this.file = file;
             this.name = name;
             this.about = about;
         }
+
+        Thing(Instance in) {
+            this(null, LaunchBar.titleOf(in), about(in));
+            build = in;
+        }
+
+        private static String about(Instance in) {
+            String[] ld = ModrinthBrowse.loadersOf(Kind.MOD, in);
+            return FriendsPanel.gameLine(ModrinthBrowse.gameVersionOf(in), ld == null || ld.length == 0 ? "" : ld[0]);
+        }
+
+        boolean has(String q) {
+            return name.toLowerCase(Locale.ROOT).contains(q) || about.toLowerCase(Locale.ROOT).contains(q) && build != null
+                    || file != null && file.getName().toLowerCase(Locale.ROOT).contains(q);
+        }
     }
 
     /** Моди, ресурспаки, шейдери чи світи збірки. Не потік Swing: читає файли. */
     private static List<Thing> things(Instance in, Kind k) {
         List<Thing> out = new ArrayList<Thing>();
+        if (k == Kind.MODPACK) { // остання запущена вгорі
+            for (Instance i : new ArrayList<Instance>(BuildShare.launcher.getInstances().getInstances())) if (MrpackExport.canExport(i)) out.add(new Thing(i));
+            Collections.sort(out, (a, b) -> Long.compare(when(b.build), when(a.build)));
+            return out;
+        }
         if (k == Kind.MOD) {
             for (InstanceMods.Mod m : InstanceMods.list(in)) {
                 ModInfo i = ModInfo.of(m.file);
@@ -537,23 +581,37 @@ final class SendThing {
         private final JComboBox<Instance> box = new JComboBox<Instance>();
         private final JTextField find;
         private final DefaultListModel<Thing> model = new DefaultListModel<Thing>();
-        private final JList<Thing> list = new JList<Thing>(model);
+        private final JList<Thing> list = new JList<Thing>(model) {
+            @Override
+            public boolean getScrollableTracksViewportWidth() {
+                return true; // інакше одна довга назва розтягує весь список, і версії праворуч за краєм вікна
+            }
+        };
         private final JLabel say = DockUi.plain(" ", 12.5f, false, LookTheme.palette().text3);
         private final JButton go = LookUi.primary(new JButton(tr("send.go")));
         private List<Thing> all = new ArrayList<Thing>();
         private int seq;
 
         Pick(Window owner, Kind kind, Consumer<Thing> use) {
+            this(owner, kind, null, null, use);
+        }
+
+        /** Вибір самої збірки. */
+        Pick(Window owner, List<Thing> builds, String about, Consumer<Thing> use) {
+            this(owner, Kind.MODPACK, builds, about, use);
+        }
+
+        private Pick(Window owner, Kind kind, List<Thing> builds, String about, Consumer<Thing> use) {
             this.owner = owner;
             this.kind = kind;
             this.use = use;
-            String what = kind == Kind.WORLD ? "world" : key(kind);
+            String what = kind == Kind.WORLD ? "world" : builds != null ? "build" : key(kind);
             d = DockUi.dialog(owner, tr("send.kind." + what), true);
             find = SearchFocus.of(AccountUi.field(new JTextField(), tr("send.find")));
             JPanel c = DockUi.column(W);
-            c.add(DockUi.head(kind == Kind.WORLD ? FunIcon.Kind.GRASS : icon(kind), tr("send.kind." + what), tr(kind == Kind.WORLD ? "send.world.limits" : "send.linkNote"), W));
+            c.add(DockUi.head(kind == Kind.WORLD ? FunIcon.Kind.GRASS : icon(kind), tr("send.kind." + what), builds != null ? about : tr(kind == Kind.WORLD ? "send.world.limits" : "send.linkNote"), W));
             Launcher l = BuildShare.launcher;
-            for (Instance in : l == null ? Collections.<Instance>emptyList() : SchemUi.builds(l)) box.addItem(in);
+            for (Instance in : l == null || builds != null ? Collections.<Instance>emptyList() : SchemUi.builds(l)) box.addItem(in);
             box.setRenderer(new DefaultListCellRenderer() {
                 @Override
                 public Component getListCellRendererComponent(JList<?> x, Object v, int i, boolean sel, boolean focus) {
@@ -564,7 +622,7 @@ final class SendThing {
                 }
             });
             box.setMaximumRowCount(12);
-            c.add(box, "h 36!, wmin 0");
+            if (builds == null) c.add(box, "h 36!, wmin 0");
             c.add(find, "h 34!, wmin 0");
             list.setOpaque(false);
             list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -589,7 +647,7 @@ final class SendThing {
             go.setEnabled(false);
             go.addActionListener(e -> run());
             JButton more = null;
-            if (kind != Kind.WORLD && UiHooks.openCatalog != null) {
+            if (kind != Kind.WORLD && builds == null && UiHooks.openCatalog != null) {
                 more = LookUi.secondary(new JButton(tr("send.fromCatalog")));
                 more.addActionListener(e -> {
                     d.dispose();
@@ -614,7 +672,8 @@ final class SendThing {
                 }
             });
             content = c;
-            first();
+            if (builds == null) first();
+            else fill(builds);
         }
 
         private final JPanel content;
@@ -663,7 +722,7 @@ final class SendThing {
         private void filter() {
             String q = find.getText().trim().toLowerCase(Locale.ROOT);
             model.clear();
-            for (Thing t : all) if (q.isEmpty() || t.name.toLowerCase(Locale.ROOT).contains(q) || t.file.getName().toLowerCase(Locale.ROOT).contains(q)) model.addElement(t);
+            for (Thing t : all) if (q.isEmpty() || t.has(q)) model.addElement(t);
             say.setText(!model.isEmpty() ? " " : tr(all.isEmpty() ? "send.empty" : "manage.mods.notFound"));
             if (model.size() == 1) list.setSelectedIndex(0);
         }
@@ -690,9 +749,12 @@ final class SendThing {
             @Override
             public Component getListCellRendererComponent(JList<? extends Thing> l, Thing v, int i, boolean sel, boolean focus) {
                 name.setText(v.name);
+                if (v.build != null && v.icon == null) v.icon = LaunchBar.iconOf(v.build);
+                name.setIcon(v.icon);
                 about.setText(v.about);
                 about.setPreferredSize(null);
-                if (about.getPreferredSize().width > 130) about.setPreferredSize(new Dimension(130, about.getPreferredSize().height));
+                int most = v.build != null ? 200 : 130;
+                if (about.getPreferredSize().width > most) about.setPreferredSize(new Dimension(most, about.getPreferredSize().height));
                 on = sel;
                 return this;
             }

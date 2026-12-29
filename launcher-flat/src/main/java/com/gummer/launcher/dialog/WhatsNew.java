@@ -125,7 +125,8 @@ public final class WhatsNew {
     /** Вікно зі змінами; {@code afterUpdate} додає вгорі «Лаунчер оновлено до X». */
     public static void show(Window owner, Launcher launcher, boolean afterUpdate) {
         List<Entry> entries = read("en".equals(tr("whatsNew.part")));
-        final JDialog d = new JDialog(owner, tr("whatsNew.title"), Dialog.ModalityType.APPLICATION_MODAL);
+        final JDialog d = new JDialog(owner, tr("whatsNew.title"), Dialog.ModalityType.MODELESS); // 29.12.2026: читаєш і одразу пробуєш
+        DockUi.single(d, tr("whatsNew.title"));
         d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE); // 25.12.2026: хрестик лише ховав вікно, і кожне відкриття лишало його в пам'яті
         final Pages pages = new Pages(entries, launcher.getVersion(), afterUpdate, d);
         final JScrollPane scroll = new JScrollPane(pages);

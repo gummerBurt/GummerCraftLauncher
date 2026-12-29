@@ -262,8 +262,16 @@ final class SchemUi {
 
     /** 27.12.2026: те саме для схематики з повідомлення. */
     static void add(Window owner, Hub.Item i, Fetch from, Runnable done) {
+        if (BuildShare.launcher != null && CommunityDock.needLogin()) choose(owner, i, from, done);
+    }
+
+    /** 29.12.2026: файл схематики, перетягнутий у вікно: вхід в акаунт не потрібен. */
+    static void addFile(Window owner, Hub.Item i, Fetch from) {
+        if (BuildShare.launcher != null) choose(owner, i, from, null);
+    }
+
+    private static void choose(Window owner, Hub.Item i, Fetch from, Runnable done) {
         Launcher l = BuildShare.launcher;
-        if (l == null || !CommunityDock.needLogin()) return;
         List<Instance> all = builds(l);
         if (all.isEmpty()) {
             JOptionPane.showMessageDialog(owner, KidUi.dialogText(tr("community.schem.noBuilds"), 400), tr("community.schem.add"), JOptionPane.INFORMATION_MESSAGE);
@@ -478,7 +486,7 @@ final class SchemUi {
                     }
                 }
             }, tr("community.schem.add"), LaunchBar.titleOf(in), r -> {
-                done.run();
+                if (done != null) done.run(); // 29.12.2026: зі схематикою з повідомлення тут було null, і вікно «Готово» не відкривалось
                 ready(owner, item.title, item.commands, in, r);
             });
         }

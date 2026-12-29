@@ -43,6 +43,54 @@ public class MorphRootPane extends JRootPane implements OnePaint.Live {
     private final Still was = new Still(), will = new Still();
     private boolean waiting;
 
+    /**
+     * 29.12.2026: смуга на всю ширину під вмістом ({@code BottomBar}). Для розкладки вікна це нижній відступ, тож вміст, шари
+     * над ним і бокова панель рахуються без змін.
+     */
+    public static final int BAR = 34;
+    private JComponent bar;
+    private int barH;
+
+    public void setBar(JComponent c, int h) {
+        if (bar != null) remove(bar);
+        bar = c;
+        barH = h;
+        add(c);
+        revalidate();
+    }
+
+    public JComponent bar() {
+        return bar;
+    }
+
+    @Override
+    public Insets getInsets() {
+        Insets in = super.getInsets();
+        return barH == 0 ? in : new Insets(in.top, in.left, in.bottom + barH, in.right);
+    }
+
+    @Override
+    public Insets getInsets(Insets to) {
+        Insets in = super.getInsets(to);
+        if (barH != 0 && in != null) in.bottom += barH;
+        return in;
+    }
+
+    private void placeBar() {
+        if (bar == null) return;
+        Insets in = super.getInsets();
+        bar.setBounds(in.left, getHeight() - in.bottom - barH, getWidth() - in.left - in.right, barH);
+    }
+
+    /** Старий вигляд розтягується лише над смугою, сама смуга завжди справжня. */
+    private void old(Graphics g, float a) {
+        overlay.paintAt(g, a);
+        if (bar == null) return;
+        Graphics b = g.create(bar.getX(), bar.getY(), bar.getWidth(), bar.getHeight());
+        bar.paint(b);
+        b.dispose();
+    }
+
     /** Поки перетікає, малюється лише звідси: інакше Swing малював би шари вікна наживо повз картинки. */
     @Override
     protected boolean isPaintingOrigin() {
@@ -60,7 +108,7 @@ public class MorphRootPane extends JRootPane implements OnePaint.Live {
             will.fraction(f[0], f[1]);
         }
         if (tries == 0) {
-            if (!was.take(this, at, g -> overlay.paintAt(g, 1f))) {
+            if (!was.take(this, at, g -> old(g, 1f))) {
                 fade(); // без картинок: наживо, як раніше
                 return;
             }
@@ -139,7 +187,7 @@ public class MorphRootPane extends JRootPane implements OnePaint.Live {
         }
         if (overlay.holding) {
             overlay.holding = false;
-            overlay.paintAt(g, 1.0F);
+            old(g, 1.0F);
             double[] f = Still.fractionOf(g);
             SwingUtilities.invokeLater(() -> prepare(f, 0));
             return;
@@ -171,6 +219,7 @@ public class MorphRootPane extends JRootPane implements OnePaint.Live {
         }
         if (beforeLayout != null) beforeLayout.run();
         super.doLayout();
+        placeBar();
         if (overlay.getParent() != getLayeredPane()) getLayeredPane().add(overlay, JLayeredPane.DRAG_LAYER);
         overlay.setBounds(0, 0, getLayeredPane().getWidth(), getLayeredPane().getHeight());
         if (now.width > 0 && now.height > 0) laidOut = now;
@@ -226,7 +275,7 @@ public class MorphRootPane extends JRootPane implements OnePaint.Live {
             GraphicsConfiguration gc = getGraphicsConfiguration();
             if (gc == null) return null;
             JLayeredPane lp = getLayeredPane();
-            int w = size.width, h = size.height;
+            int w = Math.min(size.width, lp.getWidth()), h = Math.min(size.height, lp.getHeight());
             if (w <= 0 || h <= 0) return null;
             VolatileImage img = gc.createCompatibleVolatileImage(w, h); // логічний розмір: масштаб екрана картинка має сама (19.12.2026, раніше двічі)
             if (img.validate(gc) == VolatileImage.IMAGE_INCOMPATIBLE) return null;

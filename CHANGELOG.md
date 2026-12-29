@@ -4,6 +4,47 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.48.9
+
+- **Черга завантажень як у Steam.** Встановлення збірки більше не блокує лаунчер вікном з прогрес-баром - тепер ти можеш писати в чат, обирати наступну збірку для завантаження або навіть паралельно грати в іншу збірку. Внизу лаунчера з'явилась смуга, котра показує, що зараз завантажується, а клацнувши по ній ти відкриєш сторінку «Завантаження». Там ти знайдеш:
+  - швидкість завантаження та чергу з усього, що встановиться наступним;
+  - кнопки «Призупинити» та «Завантажити зараз», щоб змінити порядок встановлення. Файли, які вже завантажились, не доведеться завантажувати знову;
+  - перемикач «Завантажувати під час гри». Якщо його не увімкнути, черга продовжиться після гри;
+  - список завершених завантажень з кнопкою «Грати».
+- **Пошук по всьому лаунчеру.** В лаунчері з'явився глобальний пошук. Він знаходиться посередині заголовка вікна, а також його можна відкрити комбінацією клавіш Ctrl+K. Ти можеш написати, наприклад, «як встановити мод» або «пам'ять» - і пошук приведе тебе в потрібне місце. Наразі реалізовано 39 цілей пошуку, і з часом ми додаватимемо нові за вашими відгуками.
+- **Лаунчером можна користуватись, доки відкриті інші вікна.** Ти можеш писати в чат або обрати іншу збірку, не закриваючи «Керування збіркою», «Моди», «Твої скіни», «Мій сервер» та більшість інших вікон.
+- **Будь-який файл, який приймає лаунчер, можна перетягнути в будь-яке місце лаунчера.** Мод, ресурспак, шейдери, схематика, світ або ціла збірка - лаунчер визначить, що це, та запитає, в яку збірку його додати. Якщо мод створено для іншої версії гри чи іншого модлоадера, ти дізнаєшся про це ще до встановлення. Якщо жодна з твоїх збірок йому не підходить, лаунчер запропонує створити нову та помістить мод в неї.
+- **Зручніший чат.** Оновлення загального чату, особистих повідомлень та лобі:
+  - твоє повідомлення в чаті з'являється одразу, а якщо його не вдалось надіслати, ти зможеш спробувати надіслати його ще раз;
+  - в особистих тепер можна написати повідомлення до 4096 символів, а в загальному чаті та лобі - до 1000;
+  - поле вводу стало просторішим. Скріншот, збірку або скін ти можеш додати через скріпку, а емодзі та наліпки знаходяться в одному вікні, яке не закривається після кожного емодзі;
+  - вибір реакції став вдвічі меншим та з'являється лише тоді, коли курсор миші зупинився на повідомленні;
+  - напиши # та обери ціль зі списку, наприклад #нова-збірка або #шейдери. Друг зможе клацнути по такому посиланню, і в нього відкриється саме це місце;
+  - збірку, якою хочеш поділитись, тепер можна знайти через пошук.
+- **Години в збірках, досягнення та інша статистика тепер свої у кожного акаунта.** Вони зберігаються на сервері, тому залишаться з тобою після перевстановлення лаунчера та переїдуть на інший комп'ютер. Години, які вже зберіг лаунчер, отримає найстарший з акаунтів, в які ти входив на цьому комп'ютері. Значки за дракона, візерів та зіграні години отримає той акаунт GummerCraft, в який ти увійшов під час гри. Нік, під яким ти граєш у світі, на це не впливає - завжди можна обрати інший локальний акаунт під час запуску гри.
+- **Зручніша робота з акаунтами.** Що змінилось:
+  - у новому вікні «Додати акаунт» ти можеш увійти в існуючий акаунт або зареєструвати новий, а теперішній акаунт залишиться доступним в лаунчері;
+  - у вікні «Значки» ти можеш обрати до двох значків, які бачитимуть інші гравці, а можеш не обирати жодного;
+  - твоя публічна сторінка відкриється, якщо клацнути по аватарці в панелі «соцмережі»;
+  - у полях для пароля ти знайдеш кнопку з оком, щоб побачити введений пароль;
+  - ліцензія та акаунт GummerCraft з одним і тим самим ніком тепер показані в списку одним рядком.
+- **Керування скінами.** Що змінилось:
+  - у вікні «Історія скінів» ти можеш прибрати один скін або очистити всю історію. Скін, який зараз на тобі, залишиться;
+  - дзеркальне малювання в малювалці скінів тепер вимкнене, доки ти не увімкнеш «Дзеркально»;
+  - якщо мод TLSkinCape показує скін з TLauncher замість твого скіна GummerCraft, лаунчер запропонує вимкнути цей мод перед запуском гри;
+  - каталог скінів більше не закривається через швидке перемикання категорій. Він міг припинити працювати на хвилину та порадити відновити пароль, хоча з сесією все було добре.
+- **Моди для ванільної збірки.** У вкладці «Моди» ванільної збірки ти знайдеш кнопку, яка створить збірку Fabric тієї ж версії та з твоїми світами, налаштуваннями і ресурспаками з ванілі. Ванільна збірка залишиться без змін, а ці файли продублюються в нову збірку.
+- **Коротше меню ПКМ.** П'ять пунктів «Відкрити теку» у меню збірки тепер зібрані в одному підменю, а перевірка оновлень, перевстановлення та видалення - в «Оновлення та файли».
+- **Помічник та пояснення помилок.** Лаунчер навчився:
+  - ще до запуску гри пропонувати MixinBooter, якщо він потрібен твоїм модам для Minecraft 1.12.2;
+  - показувати, яка дата встановлена на комп'ютері, якщо через неї не вдалось завантажити файли, та пояснити, що з цим робити;
+  - показувати, як дозволити запис файлів гри, якщо його блокує «Контрольований доступ до папок» у Windows;
+  - радити для старих відеокарт Intel версії гри, які на них працюють;
+  - називати мод, через помилку в якому гра вилітає під час створення світу;
+  - відрізняти звичайний вихід з гри у збірках з голосовим чатом від проблеми з драйвером.
+- **На Linux кнопки та написи більше не налазять одне на одного.** Якщо в системі встановлено великий шрифт, кнопки у вікнах лаунчера обрізались або ховались одна за одну. Тепер вікна мають такий самий вигляд, як на Windows. Прапори та смайли теж більше не закривають сусідні літери.
+- **Лаунчер запускається навіть якщо пошкоджена його вбудована Java.** Якщо з лаунчера зникав файл management.dll, лаунчер не відкривався взагалі. Тепер він працюватиме і без цього файлу.
+
 ## 1.48.8
 
 - **Новий набір прикрас - «Магія поза сервером».** В «Крамничці» ти знайдеш анімовану рамку «Чари», рухому шапку чарівника з хитрим обличчям, широкий анімований фон «Чарівний замок» та плащ «Сова». Їх можна придбати окремо або всі разом зі знижкою.
@@ -15,9 +56,6 @@
 ## 1.48.7
 
 - **Новий набір прикрас - «Магія поза сервером».** В «Крамничці» ти знайдеш анімовану рамку «Чари», рухому шапку чарівника з хитрим обличчям, широкий анімований фон «Чарівний замок» та плащ «Сова». Їх можна придбати окремо або всі разом зі знижкою.
-
-  ![Набір «Магія поза сервером»](https://raw.githubusercontent.com/gummerBurt/GummerCraftLauncher/main/docs/images/kit-magic.gif)
-
 - **Порожні теки версій більше не з'являються.** Починаючи з версії 1.47 лаунчер створював порожню папку для кожної версії гри, навіть якщо ти її не встановлював. Тепер він цього не робить, а вже створені порожні папки прибере під час запуску.
 - **Менше затупів одразу після запуску.** Якщо відкрити «Головну» в перші секунди після запуску, лаунчер тепер працюватиме плавніше.
 - **Плавніша «Крамничка» та сторінки гравців.** «Крамничка» тепер прокручується плавніше. А коли ти переходиш від одного гравця до іншого, нова сторінка з'являється одразу готовою.
@@ -1061,6 +1099,47 @@
 
 ## English changelog
 
+**1.48.9:**
+
+- **A download queue like in Steam.** Installing a build no longer blocks the launcher with a progress bar window: now you can chat, pick the next build to download or even play another build at the same time. A bar at the bottom of the launcher shows what is downloading now, and a click on it opens the Downloads page with:
+  - the download speed and the queue of everything that installs next;
+  - the Pause and Download now buttons to change the order. Files you already have are not downloaded again;
+  - the "Download while a game is running" switch. If it is off, the queue continues after the game;
+  - the list of finished downloads with a Play button.
+- **Search across the whole launcher.** The launcher now has a global search. It is in the middle of the window title, and Ctrl+K opens it too. Type, for example, "how to install a mod" or "memory" - and it takes you to the right place. It knows 39 places so far, and we will add more based on your feedback.
+- **You can use the launcher while other windows are open.** Write in the chat or pick another build without closing Manage, Mods, Your skins, My server and most other windows.
+- **Any file the launcher accepts can be dropped anywhere in the launcher.** A mod, resource pack, shaders, schematic, world or a whole build: the launcher works out what it is and asks which build to add it to. If a mod was made for another game version or mod loader, you find out before it is installed. If none of your builds suit it, the launcher offers to create a new one and puts the mod in it.
+- **A more comfortable chat.** Updates to the public chat, private messages and lobbies:
+  - your message appears in the chat right away, and if it could not be sent, you can try to send it again;
+  - private messages can now have up to 4096 characters, and messages in the public chat and lobbies up to 1000;
+  - the input field has more room. You can add a screenshot, a build or a skin with the paper clip, and emoji and stickers share one window that stays open after each emoji;
+  - the reaction picker is half the size and shows up only when the cursor stops on a message;
+  - type # and choose a place from the list, for example #new-build or #shaders. When your friend clicks the link, that place opens for them;
+  - you can now search for the build you want to share.
+- **Each account now has its own build hours, achievements and other statistics.** They are kept on the server, so they stay with you after reinstalling the launcher and move to another computer. The hours the launcher has already saved go to the oldest of the accounts you have signed in to on this computer. The badges for the dragon, withers and hours played go to the GummerCraft account you are signed in to while playing. The nickname you use in the world does not matter: you can always choose another local account when you start the game.
+- **Easier work with accounts.** What has changed:
+  - in the new "Add account" window you can sign in to an existing account or register a new one, and the current account stays available in the launcher;
+  - in the Badges window you can choose up to two badges that other players see, or none at all;
+  - your public page opens when you click the avatar in the social panel;
+  - password fields have an eye button that shows the password you typed;
+  - a license and a GummerCraft account with the same nickname now share one row in the list.
+- **Managing skins.** What has changed:
+  - in the Skin history window you can remove a single skin or clear the whole history. The skin you are wearing stays;
+  - mirror painting in the skin editor is now off until you turn on "Mirror";
+  - if the TLSkinCape mod shows a TLauncher skin instead of your GummerCraft skin, the launcher offers to turn the mod off before starting the game;
+  - the skin catalog no longer shuts down when you switch categories quickly. It could stop working for a minute and suggest recovering your password, even though the session was fine.
+- **Mods for a vanilla build.** The Mods tab of a vanilla build now has a button that makes a Fabric build of the same version with your vanilla worlds, settings and resource packs. The vanilla build stays as it is, and these files are copied to the new build.
+- **A shorter right-click menu.** The five "Open folder" items are now in one submenu, and checking for updates, reinstalling and deleting a build are in "Updates and files".
+- **The Assistant and error explanations.** The launcher has learned to:
+  - suggest MixinBooter before the game starts if your Minecraft 1.12.2 mods need it;
+  - show the date your computer is set to when it keeps files from downloading, and explain what to do about it;
+  - show how to allow writing game files when Windows "Controlled folder access" blocks it;
+  - suggest game versions that work on old Intel graphics;
+  - name the mod whose error crashes the game while a world is being created;
+  - tell a normal exit from the game in builds with voice chat from a driver problem.
+- **Buttons and labels no longer run into each other on Linux.** With a large system font, buttons in the launcher windows were cut off or hid behind one another. Now the windows look the same as on Windows. Flags and smileys no longer cover the letters next to them either.
+- **The launcher starts even when its built-in Java is damaged.** When the management.dll file went missing from it, the launcher did not open at all. Now it works without that file.
+
 **1.48.8:**
 
 - **A new set - “Magic outside the server”.** The Shop now has the animated “Spellbound” frame, a moving wizard hat with a sly face, the “Enchanted castle” animated wide background and the “Owl” cape. Buy them one by one or all together at a discount.
@@ -1072,9 +1151,6 @@
 **1.48.7:**
 
 - **A new set - “Magic outside the server”.** The Shop now has the animated “Spellbound” frame, a moving wizard hat with a sly face, the “Enchanted castle” animated wide background and the “Owl” cape. Buy them one by one or all together at a discount.
-
-  ![The “Magic outside the server” set](https://raw.githubusercontent.com/gummerBurt/GummerCraftLauncher/main/docs/images/kit-magic.gif)
-
 - **Empty version folders no longer appear.** Since version 1.47 the launcher created an empty folder for every version of the game, even if you had not installed it. It no longer does that, and the empty folders it already created are removed on start.
 - **Less stutter right after start.** The launcher now runs more smoothly if you open Home in the first seconds after start.
 - **Smoother Shop and player pages.** The Shop now scrolls more smoothly. When you go from one player to another, the new page appears complete right away.

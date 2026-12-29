@@ -42,7 +42,7 @@ public final class LookUi {
      * завдань, тож вікно не можна було ні вмістити, ні зменшити.
      */
     public static Dimension leastMain(Window w) {
-        return new Dimension(1194, Math.max(600, Math.min(725, workHeight(w))));
+        return new Dimension(1194, Math.max(600, Math.min(725 + MorphRootPane.BAR, workHeight(w))));
     }
 
     /** Головне вікно не вище робочої області і не заходить під панель завдань. */

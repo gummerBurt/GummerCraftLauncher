@@ -255,17 +255,16 @@ final class PackInstall {
 
     private void make(final String[] build, final String named) {
         final InstanceCopies.Copier copier = PackCatalog.copier(launcher, build, named);
-        final ListenableFuture<String> task = launcher.getExecutor().submit(() -> {
+        final Fetch.Mark mark = Fetch.mark();
+        final ObservableFuture<String> future = Fetch.start(owner(), launcher, named != null ? named : title, null, true, () -> {
             String made = copier.call();
             PackCatalog.fill(launcher, made, build, kind, hit);
             return made;
-        });
-        ObservableFuture<String> future = new ObservableFuture<String>(task, copier);
-        ProgressDialog.showProgress(owner(), future, tr(key("newBuild")), tr("manage.copy.preparing"));
-        future.addListener(() -> {
+        }, copier, tr(key("newBuild")), tr("manage.copy.preparing"));
+        future.addListener(() -> Fetch.then(mark, () -> {
             String made;
             try {
-                made = task.get();
+                made = future.get();
             } catch (Exception e) {
                 Throwable t = e.getCause() != null ? e.getCause() : e;
                 if (t instanceof java.util.concurrent.CancellationException || t instanceof InterruptedException) return;
@@ -276,6 +275,6 @@ final class PackInstall {
             LaunchStats.added(launcher, kind.projectType);
             toast.accept(Notification.Type.SUCCESS, tr("mpage.mod.newBuildDone", named != null ? named : title));
             if (installed != null) installed.accept(made); // вікно вибирає збірку і ставить гру
-        }, SwingExecutor.INSTANCE);
+        }), SwingExecutor.INSTANCE);
     }
 }

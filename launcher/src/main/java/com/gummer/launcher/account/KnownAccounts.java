@@ -107,6 +107,13 @@ public final class KnownAccounts {
         List<Entry> all = read();
         if (all.removeIf(e -> e.nick.equalsIgnoreCase(nick))) write(all);
         AccountCache.forget(nick);
+        PlayStats.forget(nick);
+        FirstAccount.since(nick, "");
+    }
+
+    /** Збережений список як є: дешева ознака, що він змінився. */
+    static String raw() {
+        return LauncherPrefs.getString(KEY, "");
     }
 
     private static List<Entry> read() {

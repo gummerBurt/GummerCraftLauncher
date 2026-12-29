@@ -191,6 +191,31 @@ public class LaunchSupervisor {
         return true;
     }
 
+    /**
+     * 29.12.2026 (скарги в TikTok і в чаті: скін GummerCraft не видно, доки в збірці мод TLauncher): вимкнути його? Лише коли в
+     * гравця є наш скін; «Залишити» запам'ятовується для збірки, закрите вікно ні. Гра запускається в будь-якому разі.
+     */
+    private void askTlSkins(Window window, final Instance instance, final Session session) {
+        if (!instance.isInstalled() || !com.gummer.launcher.lan.TlSkins.asks(instance)) return;
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        final boolean[] own = new boolean[1];
+        Thread t = new Thread(() -> {
+            try {
+                own[0] = com.gummer.launcher.lan.GameSkins.hasOwn(launcher.getBaseDir(), session, launcher.getProperties());
+            } finally {
+                done.countDown();
+            }
+        }, "tl-skins");
+        t.setDaemon(true);
+        t.start();
+        if (!await(window, done, SERVER_MS) || !own[0]) return;
+        Object[] buttons = {tr("launcher.tlSkins.off"), tr("launcher.tlSkins.keep")};
+        int a = javax.swing.JOptionPane.showOptionDialog(window, SwingHelper.htmlWrap(tr("launcher.tlSkins", instance.getTitle())), tr("launcher.tlSkinsTitle"),
+                javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.QUESTION_MESSAGE, null, buttons, buttons[0]);
+        if (a == 0) com.gummer.launcher.lan.TlSkins.disable(instance);
+        else if (a == 1) com.gummer.launcher.lan.TlSkins.keep(instance);
+    }
+
     /** «Відкрити світ для друзів?» у налаштованій збірці ({@code FriendNet.asks}); false: запуск скасовано. */
     private boolean askFriends(Window window, Instance instance) {
         com.gummer.launcher.ui.UiHooks.LaunchHelper ask = com.gummer.launcher.ui.UiHooks.askFriends;
@@ -213,6 +238,11 @@ public class LaunchSupervisor {
 
     public void launch(LaunchOptions options) {
         if (preparing) return;
+        // 29.12.2026: збірку саме ставлять чи оновлюють: показати поступ, а не запускати наполовину готову
+        if (com.gummer.launcher.install.Downloads.busy(options.getInstance())) {
+            if (com.gummer.launcher.ui.UiHooks.openDownloads != null) com.gummer.launcher.ui.UiHooks.openDownloads.run();
+            return;
+        }
         preparing = true;
         try {
             launchNow(options);
@@ -320,6 +350,7 @@ public class LaunchSupervisor {
                 } else if (!askFriends(window, instance)) {
                     return;
                 }
+                askTlSkins(window, instance, session);
             }
 
             // Store last access date. 22.12.2026: після вибору акаунта, бо закрите вікно вибору ще не гра, а «Головна» писала
@@ -393,11 +424,13 @@ public class LaunchSupervisor {
                 // Execute the updater
                 Updater updater = new Updater(launcher, instance);
                 updater.setOnline(options.getUpdatePolicy() == UpdatePolicy.ALWAYS_UPDATE || session.isOnline());
-                ObservableFuture<Instance> future = new ObservableFuture<Instance>(
-                        launcher.getExecutor().submit(updater), updater);
-
-                // Show progress
-                ProgressDialog.showProgress(window, future, SharedLocale.tr("launcher.updatingTitle"), tr("launcher.updatingStatus", instance.getTitle()));
+                // 29.12.2026 (гаммер: «злизати меню завантаження в стім»): у фоні, поперед черги, далі сама гра. Лаунчер
+                // тим часом працює, поступ на сторінці «Завантаження» і в нижній смузі
+                ObservableFuture<Instance> future = com.gummer.launcher.install.Downloads.start(launcher, instance.getTitle(), instance, true, false, updater, updater);
+                com.gummer.launcher.install.Downloads.Job job = com.gummer.launcher.install.Downloads.of(instance);
+                if (job != null) job.onRetry(() -> launchNow(new LaunchOptions.Builder().setWindow(window).setInstance(instance).setSession(session)
+                        .setUpdatePolicy(options.getUpdatePolicy()).setListener(listener).build()));
+                if (com.gummer.launcher.ui.UiHooks.openDownloads != null) com.gummer.launcher.ui.UiHooks.openDownloads.run();
                 // встановлена збірка + помилка мережі: замість помилки питання «грати встановлену?» (див. onFailure нижче)
                 final boolean installed = instance.isInstalled();
                 // 19.12.2026: помилка першого встановлення теж іде у вікно з кнопками (installError нижче), а не в
@@ -421,15 +454,20 @@ public class LaunchSupervisor {
                     @Override
                     public void onSuccess(Instance result) {
                         if (afterInstall != null) {
-                            afterInstall.run(window, instance, () -> launch(window, instance, session, listener));
+                            afterInstall.run(window, instance, () -> launchOrTell(window, instance, session, listener));
                             return;
                         }
-                        launch(window, instance, session, listener);
+                        launchOrTell(window, instance, session, listener);
                     }
 
                     @Override
                     public void onFailure(Throwable t) {
                         if (t instanceof InterruptedException || t instanceof CancellationException) {
+                            com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
+                            return;
+                        }
+                        if (com.gummer.launcher.util.RunningGame.any()) { // посеред іншої гри без вікон: причина на сторінці завантажень
+                            log.log(Level.WARNING, "Install of " + instance.getName() + " failed while another game is running", t);
                             com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
                             return;
                         }
@@ -535,6 +573,18 @@ public class LaunchSupervisor {
                     .setUpdatePolicy(UpdatePolicy.UPDATE_IF_SESSION_ONLINE).setListener(listener).build());
         };
         SwingHelper.showErrorDialog(window, t.getLocalizedMessage(), tr("errorTitle"), t.getCause(), fix);
+    }
+
+    /** Встановлено у фоні. Якщо гравець тим часом уже в іншій грі, нічого поверх неї не запускати, лише сказати. */
+    private void launchOrTell(Window window, Instance instance, Session session, LaunchListener listener) {
+        // вікно, з якого запускали, могло перебудуватись (інший вигляд чи мова)
+        if (com.gummer.launcher.util.RunningGame.any() || ProgressDialog.isBusy() || window != null && !window.isDisplayable()) {
+            log.info("Launch of " + instance.getName() + ": installed, but the player is busy, not starting it");
+            com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
+            if (com.gummer.launcher.ui.UiHooks.downloaded != null) com.gummer.launcher.ui.UiHooks.downloaded.accept(instance);
+            return;
+        }
+        launch(window, instance, session, listener);
     }
 
     private void launch(Window window, Instance instance, Session session, final LaunchListener listener) {

@@ -468,7 +468,7 @@ final class Wardrobe {
 
     /** Недоступний предмет: який він, скільки коштує, «Приміряти» і кнопка, щоб написати про нього в підтримку. */
     private void locked(final Window owner, final String nick, final Cosmetics.Item i) {
-        final JDialog d = DockUi.dialog(owner, tr("cos.item." + i.id), true);
+        final JDialog d = DockUi.beside(owner, tr("cos.item." + i.id));
         JPanel root = DockUi.column(380);
         JComponent look = new JComponent() {
             @Override

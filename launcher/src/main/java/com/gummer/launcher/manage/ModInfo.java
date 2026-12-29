@@ -196,6 +196,26 @@ public final class ModInfo implements java.io.Serializable {
         if (!id.isEmpty() && !SYSTEM.contains(id)) depends.add(id);
     }
 
+    static final String MIXIN_BOOTER = "zone/rong/mixinbooter/";
+    /**
+     * 29.12.2026 (тікет #753, Entity Culling 1.6.3 у SevTech: Ages): Forge до 1.13 завантажує coremod раніше за всі
+     * моди, і клас, що реалізує {@code zone.rong.mixinbooter.IEarlyMixinLoader}, без MixinBooter валить гру на старті.
+     * Ні в {@code mcmod.info}, ні в {@code @Mod} цього не сказано, тож видно лише з самого класу.
+     */
+    public boolean mixinBooter;
+
+    /** Чи coremod {@code plugin} реалізує щось із MixinBooter (згадки в тілі класу не рахуються: вони бувають під умовою). */
+    private static boolean coreNeeds(ZipFile zip, String plugin) {
+        ZipEntry e = plugin == null ? null : zip.getEntry(plugin.trim().replace('.', '/') + ".class");
+        if (e == null || e.getSize() > MAX_ENTRY) return false;
+        try (InputStream in = zip.getInputStream(e)) {
+            for (String i : ContextCtor.interfaces(com.google.common.io.ByteStreams.toByteArray(in))) if (i.startsWith(MIXIN_BOOTER)) return true;
+        } catch (IOException | RuntimeException ex) {
+            // незвичний клас: гра покаже сама
+        }
+        return false;
+    }
+
     private void provide(String id) {
         if (id != null && !id.trim().isEmpty()) provides.add(id.trim().toLowerCase(Locale.ROOT));
     }
@@ -425,6 +445,8 @@ public final class ModInfo implements java.io.Serializable {
                 if (zip.getEntry("mcmod.info") != null) m.loaders.add("mcmod");
                 // 19.11.2026: OptiFine (у новіших jar є mods.toml з id optifine, у старих лише класи встановлювача)
                 if (zip.getEntry("optifine/Installer.class") != null || zip.getEntry("optifine/OptiFineClassTransformer.class") != null) m.provide("optifine");
+                if (zip.getEntry(MIXIN_BOOTER + "IEarlyMixinLoader.class") != null) m.provide("mixinbooter");
+                else m.mixinBooter = coreNeeds(zip, manifestAttr(zip, "FMLCorePlugin"));
                 m.loginHook = LoginClash.hook(zip, m.id);
                 m.contextCtor = ContextCtor.only(zip);
                 allNested(zip, m);
@@ -798,6 +820,7 @@ public final class ModInfo implements java.io.Serializable {
         } catch (IOException | RuntimeException ignored) {
             // не jar: без залежностей
         }
+        if (ModInfo.of(jar).mixinBooter) out.add("mixinbooter");
         return out;
     }
 

@@ -151,6 +151,39 @@ public final class Gpu {
 
     private static final String DISPLAY_CLASS = "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}";
 
+    /**
+     * 29.12.2026 (тікети #756, #757): відеокарти з реєстру без reg.exe, {назва, версія драйвера або null}. reg.exe пише в
+     * кодуванні консолі, тож «Семейство наборов микросхем Mobile Intel(R) 4 Series Express» ставало кракозябрами і
+     * відкидалось, а 360 Total Security взагалі не дає запускати reg.exe.
+     */
+    static List<String[]> cards() {
+        List<String[]> out = new ArrayList<String[]>();
+        String cls = DISPLAY_CLASS.substring(5);
+        try {
+            List<String> subs = new ArrayList<String>(com.skcraft.launcher.util.WinRegistry.readStringSubKeys(HKLM, cls));
+            Collections.sort(subs);
+            for (String sub : subs) {
+                if (!sub.matches("[0-9]{4}")) continue;
+                String name = value(cls + "\\" + sub, "DriverDesc");
+                if (name != null) out.add(new String[]{name, value(cls + "\\" + sub, "DriverVersion")});
+            }
+        } catch (RuntimeException | LinkageError e) {
+            log.info("Display class is not readable: " + e);
+        }
+        return out;
+    }
+
+    private static final com.sun.jna.platform.win32.WinReg.HKEY HKLM = com.sun.jna.platform.win32.WinReg.HKEY_LOCAL_MACHINE;
+
+    private static String value(String key, String name) {
+        try {
+            String v = com.skcraft.launcher.util.WinRegistry.readString(HKLM, key, name);
+            return v == null || v.trim().isEmpty() ? null : v.trim();
+        } catch (RuntimeException | LinkageError e) {
+            return null;
+        }
+    }
+
     /** Назви з «reg query ... /v DriverDesc»; дві однакові відеокарти двома рядками, як і в PowerShell. */
     static List<String> fromRegistry(List<String> lines) {
         List<String> out = new ArrayList<String>();
@@ -221,6 +254,13 @@ public final class Gpu {
         StringBuilder b = new StringBuilder();
         try {
             if (isWindows()) {
+                String cpuName = value("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString");
+                List<String[]> cards = cards();
+                if (cpuName != null && !cards.isEmpty()) {
+                    b.append("Процесор: ").append(cpuName).append('\n');
+                    for (String[] c : cards) b.append("Відеокарта: ").append(c[0]).append(c[1] == null ? "" : ", драйвер " + c[1]).append('\n');
+                    return b.toString();
+                }
                 List<String> cpu = new ArrayList<String>(), desc = new ArrayList<String>(), version = new ArrayList<String>();
                 reg(cpu, "query", "HKLM\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "/v", "ProcessorNameString");
                 for (String l : cpu) {
@@ -278,6 +318,10 @@ public final class Gpu {
         }
         // 19.12.2026 (тікет #513, 4 ГБ пам'яті): PowerShell не встигав за 10 с, список був порожній, і вибір відеокарти для
         // гри не діяв. Ті самі назви є в реєстрі, reg.exe віддає їх одразу
+        if (out.isEmpty() && isWindows()) {
+            for (String[] c : cards()) if (!c[0].startsWith("Microsoft ")) out.add(c[0]);
+            if (!out.isEmpty()) log.info("GPU list read from the registry");
+        }
         if (out.isEmpty() && isWindows()) {
             try {
                 List<String> lines = new ArrayList<String>();

@@ -18,7 +18,6 @@ import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.gummer.launcher.look.WrapRow;
 import com.gummer.launcher.manage.FriendPlay;
-import com.gummer.launcher.modrinth.MrpackExport;
 import com.gummer.launcher.prefs.LauncherPrefs;
 import com.gummer.launcher.ui.UiHooks;
 import com.skcraft.launcher.Instance;
@@ -59,7 +58,7 @@ final class PartyView extends DockView {
     private boolean firstLines;
     /** Під яку ширину зібрано рядки переписки. */
     private int builtW;
-    private final ChatInput input = new ChatInput(tr("community.party.say"), 300, this::say, Stickers.button(this::sayTag)).images(); // 21.12.2026: і картинки
+    private final ChatInput input = new ChatInput(tr("community.party.say"), CommunityDock.CHAT_LEN, this::say, this::sayTag).images(); // 21.12.2026: і картинки
     /** 22.12.2026: «Sonya пише…» над полем вводу. */
     private final JLabel typing = DockUi.plain(" ", 11.5f, false, LookTheme.palette().accentText);
     private final Timer typingTick = new Timer(1000, e -> typing());
@@ -79,7 +78,7 @@ final class PartyView extends DockView {
         Party p = party();
         if (p != null) planDialog(p);
     });
-    private boolean active, loading, busy, sending;
+    private boolean active, loading, busy;
     /** 23.12.2026: чи є на сервері старші рядки; {@code history}: гравець їх гортає, тож верх списку не обрізати. */
     private boolean more, history, loadingOlder;
     /** Дані збірки лідера (номер і моди), щоб знати, чи вона в мене вже є. */
@@ -442,6 +441,8 @@ final class PartyView extends DockView {
         room(p, s);
         if (active && p.last > lastLine() && !loading) loadLines();
         else seenAll();
+        // не надіслане минулого разу в лоббі, де ще ніхто не писав
+        if (p.last == 0 && chat.isEmpty() && going.isEmpty() && !out(p).items().isEmpty()) showChat(true);
     }
 
     // ------------------------------------------------------------------ список лоббі
@@ -889,7 +890,7 @@ final class PartyView extends DockView {
         draw[0] = () -> {
             chosen.removeAll();
             for (final Long t : times) {
-                JButton b = LookUi.secondary(new JButton(day(t) + "  ✕"));
+                JButton b = LookUi.secondary(new JButton(day(t) + "  ×"));
                 b.setFont(b.getFont().deriveFont(12f));
                 b.addActionListener(e -> {
                     times.remove(t);
@@ -940,15 +941,8 @@ final class PartyView extends DockView {
         DockUi.item(menu, FunIcon.Kind.GLOBE, "Main", () -> act(() -> p.setGame(new Party.Game("main", "Main", "", "", "", "", "", ""))));
         DockUi.item(menu, FunIcon.Kind.GLOBE, "StalDayZ", () -> act(() -> p.setGame(new Party.Game("staldayz", "StalDayZ", "", "", "", "", "", ""))));
         DockUi.separator(menu);
-        int n = 0;
-        for (int i = 0; i < l.getInstances().size() && n < 20; i++) {
-            final Instance in = l.getInstances().get(i);
-            if (!MrpackExport.canExport(in)) continue;
-            n++;
-            DockUi.item(menu, FunIcon.Kind.BOX, in.getTitle(), () -> setOwn(p, l, in));
-        }
-        if (n == 0) DockUi.item(menu, FunIcon.Kind.CONFUSED, tr("share.none"), null);
-        DockUi.separator(menu);
+        // 29.12.2026: у меню вміщалось 20 збірок, тепер вікно з пошуком по всіх, як у чаті
+        DockUi.item(menu, FunIcon.Kind.BOX, tr("send.kind.build"), () -> SendThing.build(window(), tr("host.buildPick"), null, in -> setOwn(p, l, in)));
         DockUi.item(menu, FunIcon.Kind.ROCKET, tr("community.party.fromHub"), () -> {
             gameFor = p.id;
             CommunityDock.openSection(CommunityDock.Section.HUB);
@@ -1157,8 +1151,9 @@ final class PartyView extends DockView {
                 chat.remove(0);
                 more = true;
             }
+            boolean first = firstLines;
             firstLines = false;
-            if (fresh) showChat(true);
+            if (fresh || first) showChat(true);
             gate.settle();
             seenAll();
         }, ex -> {
@@ -1214,9 +1209,6 @@ final class PartyView extends DockView {
         final JScrollBar b = scroll.getVerticalScrollBar();
         boolean atEnd = b.getValue() + b.getVisibleAmount() >= b.getMaximum() - 30;
         builtW = scroll.getWidth();
-        int max = Math.max(160, Math.min(520, builtW - 90));
-        LookTheme.Palette p = LookTheme.palette();
-        Font f = UIManager.getFont("Label.font").deriveFont(13.5f);
         if (!chatId.isEmpty() && PrivateSay.always("party:" + chatId)) {
             // останні рядки, а не всі 200: приватне сервер не зберігає, тож лоббі щоразу перекладалось би заново
             List<String> need = new ArrayList<String>();
@@ -1227,33 +1219,100 @@ final class PartyView extends DockView {
             com.gummer.launcher.look.Say.always(need, again);
         }
         lines.removeAll();
+        going.clear();
         Party.Line was = null;
         for (Party.Line l : chat) {
-            boolean same = was != null && was.nick.equals(l.nick) && l.at - was.at < 300;
-            JPanel r = new JPanel(Mig.of("insets " + (same ? 1 : 7) + " 14 1 6, gap 0 2, wrap 1, fillx", l.mine ? "[grow,right]" : "[grow,left]", ""));
-            r.setOpaque(false);
-            if (!same && !l.mine) r.add(DockUi.plain(l.nick, 11.5f, true, p.accentText));
-            final String own = ShareCards.words(l.text), words = l.mine ? own : com.gummer.launcher.look.Say.secret(own);
-            if (!l.img.isEmpty() || !words.isEmpty()) {
-                DockUi.Box box = new DockUi.Box(Mig.of("insets 6 11 6 11", "", ""), l.mine ? p.accent : p.surface2, 16, null);
-                if (!l.img.isEmpty()) box.add(ChatPics.pic(l.img), words.isEmpty() ? "" : "wrap"); // 21.12.2026
-                JLabel link = l.mine || own.isEmpty() ? null : PrivateSay.link(own, p.accentText, 11f, again);
-                if (!words.isEmpty()) {
-                    JComponent t = DockUi.text(words, f, l.mine ? Color.WHITE : p.text, max - 22);
-                    boolean wait = !l.mine && com.gummer.launcher.look.Say.waiting(own);
-                    box.add(wait ? new WaitDots(t.getPreferredSize(), p.text2, tr("community.loading")) : t, link == null ? "" : "wrap");
-                }
-                if (link != null) box.add(link);
-                box.setToolTipText(CommunityDock.time(l.at));
-                if (!l.mine) PrivateSay.on(box, own, again);
-                r.add(box);
-            }
-            for (JComponent card : ShareCards.cards(l.text)) r.add(card, ShareCards.wide(card, Math.min(400, max)));
-            r.setMaximumSize(new Dimension(Integer.MAX_VALUE, r.getPreferredSize().height));
+            lines.add(line(l, was, null));
+            was = l;
+        }
+        tail();
+        layoutLines(down && (atEnd || was != null && was.mine));
+    }
+
+    // ------------------------------------------------------------------ в дорозі
+
+    /*
+     * 29.12.2026 (гаммер: «Після ентер нехай пвд одразу покажеться в чаті, а всі обробки серверні йдуть на фоні»): мої ще не
+     * доставлені стоять у кінці чату з годинником ({@link Outbox}).
+     */
+    private Outbox out;
+    private final Runnable outChanged = () -> {
+        if (out == null) return;
+        for (Outbox.Item i : out.items()) if (i.sent) {
+            if (!loading) loadLines();
+            break;
+        }
+        JScrollBar b = scroll.getVerticalScrollBar();
+        boolean low = b.getValue() + b.getVisibleAmount() >= b.getMaximum() - 30;
+        tail();
+        layoutLines(low);
+    };
+    private final List<Component> going = new ArrayList<Component>();
+
+    /** Черга відкритого лоббі. */
+    private Outbox out(final Party p) {
+        Outbox o = p == null || !p.id.equals(chatId) ? null : Outbox.of("party." + p.id, i -> p.say(i.text, i.aid));
+        if (o == out) return o;
+        if (out != null) out.unlisten(outChanged);
+        out = o;
+        if (o != null) o.listen(outChanged);
+        return o;
+    }
+
+    /** Повідомлення в дорозі в кінець чату; розкладку робить той, хто кличе. */
+    private void tail() {
+        for (Component c : going) lines.remove(c);
+        going.clear();
+        Outbox o = out(party());
+        if (o == null || o.items().isEmpty()) return;
+        List<Outbox.Real> own = new ArrayList<Outbox.Real>();
+        for (int k = chat.size() - 1; k >= 0 && chat.get(k).id > o.since(); k--) if (chat.get(k).mine) own.add(0, new Outbox.Real(chat.get(k).id, chat.get(k).text, chat.get(k).img));
+        o.settle(own, lastLine());
+        Party.Line was = chat.isEmpty() ? null : chat.get(chat.size() - 1);
+        for (Outbox.Item i : o.items()) {
+            Party.Line l = new Party.Line(i.id, i.at, com.gummer.launcher.account.ServerAccount.savedNick(), i.text);
+            JComponent r = line(l, was, i);
+            o.hook(i, r);
+            going.add(r);
             lines.add(r);
             was = l;
         }
-        layoutLines(down && (atEnd || was != null && was.mine));
+    }
+
+    /** Рядок чату; {@code was}: попередній (кілька підряд від одного стоять щільніше), {@code i}: ще в дорозі або null. */
+    private JComponent line(Party.Line l, Party.Line was, Outbox.Item i) {
+        int max = Math.max(160, Math.min(520, builtW - 90));
+        LookTheme.Palette p = LookTheme.palette();
+        Font f = UIManager.getFont("Label.font").deriveFont(13.5f);
+        boolean same = was != null && was.nick.equals(l.nick) && l.at - was.at < 300;
+        JPanel r = new JPanel(Mig.of("insets " + (same ? 1 : 7) + " 14 1 6, gap 0 2, wrap 1, fillx", l.mine ? "[grow,right]" : "[grow,left]", ""));
+        r.setOpaque(false);
+        if (!same && !l.mine) r.add(DockUi.plain(l.nick, 11.5f, true, p.accentText));
+        final String own = ShareCards.words(l.text), words = l.mine ? own : com.gummer.launcher.look.Say.secret(own);
+        boolean pic = !l.img.isEmpty() || i != null && i.pic != null;
+        String at = i == null ? "" : "id b"; // позначка ліворуч від бульбашки (чи наліпки), поза її місцем
+        if (pic || !words.isEmpty()) {
+            DockUi.Box box = new DockUi.Box(Mig.of("insets 6 11 6 11", "", ""), l.mine ? p.accent : p.surface2, 16, null);
+            if (pic) box.add(i != null ? ChatPics.local(i.pic, i.picW, i.picH) : ChatPics.pic(l.img), words.isEmpty() ? "" : "wrap"); // 21.12.2026
+            JLabel link = l.mine || own.isEmpty() ? null : PrivateSay.link(own, p.accentText, 11f, again);
+            if (!words.isEmpty()) {
+                JComponent t = DockUi.text(words, f, l.mine ? Color.WHITE : p.text, max - 22);
+                boolean wait = !l.mine && com.gummer.launcher.look.Say.waiting(own);
+                box.add(wait ? new WaitDots(t.getPreferredSize(), p.text2, tr("community.loading")) : t, link == null ? "" : "wrap");
+            }
+            if (link != null) box.add(link);
+            box.setToolTipText(CommunityDock.time(l.at));
+            if (!l.mine) PrivateSay.on(box, own, again);
+            r.add(box, at);
+            at = "";
+        }
+        for (JComponent card : ShareCards.cards(l.text)) {
+            r.add(card, ShareCards.wide(card, Math.min(400, max)) + (at.isEmpty() ? "" : ", " + at));
+            at = "";
+        }
+        if (i != null) r.add(Outbox.mark(i), "pos (b.x - 18) (b.y2 - 20)");
+        r.setMaximumSize(new Dimension(Integer.MAX_VALUE, r.getPreferredSize().height));
+        return r;
     }
 
     /** Розкладка до кінця і прокрутка вниз, до наступного кадру (раніше переписка ставала на місце вже на екрані). */
@@ -1267,40 +1326,27 @@ final class PartyView extends DockView {
 
     /** Наліпка чи картка: поле вводу залишається як було. */
     private void sayTag(final String tag) {
-        final Party to = party();
-        if (to != null) CommunityDock.background(() -> {
-            to.say(tag);
-            return null;
-        }, r -> {
-            if (!loading) loadLines();
-        }, CommunityDock::toastError);
+        say(tag, new ArrayList<java.io.File>(), false);
     }
 
     private void say() {
-        final String t = input.area.getText().trim();
-        final List<java.io.File> pics = new ArrayList<java.io.File>(input.pics);
-        final Party to = party();
-        if (t.isEmpty() && pics.isEmpty() || sending || to == null) return;
-        sending = true;
-        CommunityDock.background(() -> {
-            if (pics.isEmpty()) to.say(t);
-            else {
-                List<String> aids = ChatPics.upload(pics);
-                for (int i = 0; i < aids.size(); i++) to.say(i == 0 ? t : "", aids.get(i));
-            }
-            return null;
-        }, r -> {
-            sending = false;
-            if (!to.id.equals(chatId)) { // поки надсилалось, відкрили інше лоббі: його текст не чіпати
-                ChatPics.draft("party:" + to.id, "");
-                return;
-            }
+        say(input.area.getText().trim(), new ArrayList<java.io.File>(input.pics), true);
+    }
+
+    private void say(String t, List<java.io.File> pics, boolean fromInput) {
+        Party to = party();
+        Outbox o = t.isEmpty() && pics.isEmpty() ? null : out(to);
+        if (o == null) return;
+        if (pics.isEmpty()) o.add(t, lastLine(), null);
+        for (int i = 0; i < pics.size(); i++) o.add(i == 0 ? t : "", lastLine(), pics.get(i));
+        if (fromInput) {
             input.area.setText("");
+            EmojiText.forget(input.area);
+            ChatPics.draft("party:" + to.id, "");
             input.clearPics();
-            if (!loading) loadLines();
-        }, ex -> {
-            sending = false;
-            CommunityDock.toastError(ex);
-        });
+        }
+        tail();
+        layoutLines(true);
+        input.area.requestFocusInWindow();
     }
 }

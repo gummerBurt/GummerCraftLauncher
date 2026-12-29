@@ -73,7 +73,7 @@ final class ChatSide extends JPanel {
 
     /** Рядок над чатом у вузькій панелі: клік розгортає картки під ним. */
     static final class Bar extends JPanel {
-        private final JLabel text = DockUi.plain(" ", 12.5f, true, LookTheme.palette().text), arrow = DockUi.plain("▸", 12.5f, true, LookTheme.palette().text3);
+        private final JLabel text = DockUi.plain(" ", 12.5f, true, LookTheme.palette().text), arrow = DockUi.plain("›", 15f, true, LookTheme.palette().text3);
         private JScrollPane cards;
         private JComponent rows;
         private final Runnable changed = this::fill;
@@ -138,7 +138,7 @@ final class ChatSide extends JPanel {
                 cards = null;
                 rows = null;
             }
-            arrow.setText(cards == null ? "▸" : "▾");
+            arrow.setText(cards == null ? "›" : "⌄"); // «▸» і «▾» у шрифті лаунчера немає, замість них малювалась рамка
             revalidate();
             repaint();
         }

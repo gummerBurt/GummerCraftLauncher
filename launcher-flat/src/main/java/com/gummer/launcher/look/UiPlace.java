@@ -3551,7 +3551,7 @@ public final class UiPlace {
 
         private void chipMenu(String text, java.util.function.Consumer<JPopupMenu> fill) {
             final JButton[] b = new JButton[1];
-            b[0] = chip(chipIcon(text), text + " ▾", () -> drop(b[0], fill));
+            b[0] = chip(chipIcon(text), text + " ⌄", () -> drop(b[0], fill));
         }
 
         /** 18.12.2026: кольорова іконка кнопки панелі вибраного за її текстом (null: без іконки). */

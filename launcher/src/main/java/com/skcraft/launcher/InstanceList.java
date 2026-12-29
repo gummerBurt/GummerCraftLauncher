@@ -195,6 +195,7 @@ public class InstanceList {
                 for (File dir : dirs) {
                     if (!com.gummer.launcher.modrinth.MrpackPacks.ENABLED
                             && com.gummer.launcher.modrinth.MrpackPacks.isMrpackName(dir.getName())) continue; // до 1.34
+                    if (com.gummer.launcher.install.Downloads.isMaking(dir.getName())) continue; // 29.12.2026: ще складається у фоні
                     File file = new File(dir, "instance.json");
                     // 17.11.2026 ~23:15: «примарна» тека (без instance.json, лише порожні теки і updates-check.json) лишилась
                     // від перевірки «чи вже є мод» у ще не встановленій версії; це не збірка, версія лишається не встановленою
@@ -659,11 +660,13 @@ public class InstanceList {
                 }
                 synchronized (InstanceList.this) {
                     instances.clear();
-                    instances.addAll(local);
-                    instances.addAll(remote);
+                    // 29.12.2026: встановлення у фоні працює зі своїм об'єктом збірки, список бере його ж
+                    for (Instance i : local) instances.add(com.gummer.launcher.install.Downloads.live(i));
+                    for (Instance i : remote) instances.add(com.gummer.launcher.install.Downloads.live(i));
 
                     log.info(instances.size() + " instance(s) enumerated.");
                 }
+                com.gummer.launcher.account.PlayStats.loaded(launcher);
             }
 
             return InstanceList.this;

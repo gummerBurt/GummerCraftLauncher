@@ -98,7 +98,7 @@ final class ChatPics {
 
     /** Мініатюра з мережі, вже зменшена під розмір на екрані; рахується у фоні. */
     private static BufferedImage load(String aid, boolean open, double sc) throws IOException {
-        BufferedImage i = ImageIO.read(new ByteArrayInputStream(open ? Forum.chatPic(aid, true, 2 * 1024 * 1024) : Forum.chatFile(aid, true, 2 * 1024 * 1024)));
+        BufferedImage i = aid.startsWith(LOCAL) ? ImageIO.read(new File(aid.substring(LOCAL.length()))) : ImageIO.read(new ByteArrayInputStream(open ? Forum.chatPic(aid, true, 2 * 1024 * 1024) : Forum.chatFile(aid, true, 2 * 1024 * 1024)));
         if (i == null) return null;
         Dimension d = fit(i.getWidth(), i.getHeight());
         int w = com.gummer.launcher.look.DevicePixels.px(d.width, sc), h = com.gummer.launcher.look.DevicePixels.px(d.height, sc);
@@ -119,11 +119,46 @@ final class ChatPics {
         return s.trim().isEmpty() && !m.img.isEmpty() ? com.skcraft.launcher.util.SharedLocale.tr("friends.msg.pic") : s;
     }
 
-    /** Вивантажити картинки; номери по порядку. */
+    /** Вивантажити картинку; її номер. Мініатюра з повідомлення в дорозі дістається і справжньому: вдруге не вантажиться. */
+    static String upload(File f) throws IOException {
+        String aid = Forum.attach(false, ForumCompose.readShot(f));
+        BufferedImage i = thumb(LOCAL + f.getAbsolutePath());
+        if (i != null) keep(aid, i);
+        return aid;
+    }
+
+    /** Кілька картинок; номери по порядку. */
     static List<String> upload(List<File> files) throws IOException {
         List<String> out = new ArrayList<String>();
-        for (File f : files) out.add(Forum.attach(false, ForumCompose.readShot(f)));
+        for (File f : files) out.add(upload(f));
         return out;
+    }
+
+    /** Картинка з диска в повідомленні, яке ще в дорозі. */
+    private static final String LOCAL = "file:";
+
+    /** 29.12.2026: файл видно в чаті одразу, ще до вивантаження. */
+    static JComponent local(File f, int iw, int ih) {
+        return new Pic(LOCAL + f.getAbsolutePath(), true, iw, ih);
+    }
+
+    /** Розмір картинки з заголовка файла, без її читання; 0x0: невідомо. */
+    static Dimension size(File f) {
+        try (javax.imageio.stream.ImageInputStream in = ImageIO.createImageInputStream(f)) {
+            java.util.Iterator<javax.imageio.ImageReader> r = in == null ? Collections.<javax.imageio.ImageReader>emptyIterator() : ImageIO.getImageReaders(in);
+            if (r.hasNext()) {
+                javax.imageio.ImageReader x = r.next();
+                try {
+                    x.setInput(in);
+                    return new Dimension(x.getWidth(0), x.getHeight(0));
+                } finally {
+                    x.dispose();
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            // розмір стане відомий разом з картинкою
+        }
+        return new Dimension();
     }
 
     /** Картинка з повідомлення: мініатюра, клік відкриває повний розмір. */
@@ -159,6 +194,7 @@ final class ChatPics {
                     if (!SwingUtilities.isLeftMouseButton(e) || BuildShare.launcher == null) return;
                     e.consume();
                     CommunityDock.background(() -> {
+                        if (aid.startsWith(LOCAL)) return new File[]{new File(aid.substring(LOCAL.length()))};
                         File dir = new File(BuildShare.launcher.getTemporaryDir(), "chat-pics");
                         dir.mkdirs();
                         File f = new File(dir, aid + ".jpg");

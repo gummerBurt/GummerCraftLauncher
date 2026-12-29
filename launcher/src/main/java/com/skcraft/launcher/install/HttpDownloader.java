@@ -180,7 +180,7 @@ public class HttpDownloader implements Downloader {
         }
 
         ListeningExecutorService executor = MoreExecutors.listeningDecorator(
-                Executors.newFixedThreadPool(threadCount));
+                Executors.newFixedThreadPool(threadCount, com.gummer.launcher.install.Downloads.threads("download")));
         ListeningExecutorService retryExecutor = null;
 
         try {
@@ -213,7 +213,7 @@ public class HttpDownloader implements Downloader {
                 futures.clear();
                 if (retryExecutor == null) {
                     retryExecutor = MoreExecutors.listeningDecorator(
-                            Executors.newFixedThreadPool(Math.min(RETRY_THREADS, threadCount)));
+                            Executors.newFixedThreadPool(Math.min(RETRY_THREADS, threadCount), com.gummer.launcher.install.Downloads.threads("download-retry")));
                 }
                 for (HttpDownloadJob job : retry) {
                     futures.add(retryExecutor.submit(job));

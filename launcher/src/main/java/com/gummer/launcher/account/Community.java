@@ -165,6 +165,12 @@ public final class Community {
             who = java.util.Collections.unmodifiableList(w);
         }
 
+        Reaction(int count, int fromDiscord, List<String> who) {
+            this.count = count;
+            this.fromDiscord = fromDiscord;
+            this.who = java.util.Collections.unmodifiableList(who);
+        }
+
         /** Я цю реакцію поставив. */
         public boolean mine() {
             ServerAccount.Login l = ServerAccount.saved();
@@ -248,6 +254,28 @@ public final class Community {
             reactions = reactionsOf(n.path("rx"));
         }
 
+        /**
+         * 29.12.2026: моє повідомлення, яке ще в дорозі на сервер ({@code id} від'ємний). Нік, голова і значки такі, як у
+         * моїх попередніх, тож справжнє стає на його місце непомітно.
+         */
+        public Message(long id, long at, String text, long replyId, String replyNick, String replyText) {
+            Player me = self();
+            this.id = id;
+            this.at = at;
+            this.text = text;
+            nick = me.nick;
+            uuid = me.uuid;
+            avatar = me.avatar;
+            badges = me.badges;
+            img = "";
+            lang = replyLang = "";
+            discord = fresh = replyImg = replyGone = false;
+            this.replyId = replyId;
+            this.replyNick = replyNick;
+            this.replyText = replyText;
+            reactions = java.util.Collections.<String, Reaction>emptyMap();
+        }
+
         /** Самі слова: у {@code text} до повідомлення з картинкою сервер дописує пояснення для старих лаунчерів. */
         static String said(JsonNode n) {
             return n.path(n.has("txt") ? "txt" : "text").asText("");
@@ -327,6 +355,14 @@ public final class Community {
     private static volatile int version;
     /** Час сервера останньої відповіді: з наступним запитом сервер віддасть реакції, що змінились відтоді. */
     private static volatile long serverNow;
+    /** Коли прийшов {@link #serverNow}, за лічильником Java. */
+    private static volatile long nowAt;
+
+    /** Котра зараз година на сервері (с): годинник ПК буває неправильний. */
+    public static long clock() {
+        long s = serverNow;
+        return s > 0 ? s + (System.nanoTime() - nowAt) / 1000000000L : System.currentTimeMillis() / 1000L;
+    }
     private static volatile Pin pin;
     /** На сервері є старіші за перше повідомлення в пам'яті (історія). */
     private static volatile boolean more;
@@ -497,6 +533,15 @@ public final class Community {
         return cards.get(nick.toLowerCase(Locale.ROOT));
     }
 
+    /** Я сам, яким мене бачать у чаті. */
+    static Player self() {
+        String nick = ServerAccount.savedNick();
+        Player p = known(nick);
+        Friends.State st = Friends.state();
+        String avatar = p.avatar.isEmpty() && st != null ? st.avatar : p.avatar;
+        return new Player(nick, p.uuid, avatar, p.badges);
+    }
+
     /** Що вже відомо про гравця без мережі: список онлайн, чат, друзі. Ніколи не null. */
     public static Player known(String nick) {
         for (Player p : lastOnline) if (p.nick.equalsIgnoreCase(nick)) return p;
@@ -660,7 +705,7 @@ public final class Community {
             if (rx.isObject() && rx.size() > 0) {
                 for (Message m : messages) {
                     JsonNode r = rx.get(String.valueOf(m.id));
-                    if (r != null) {
+                    if (r != null && !wanted.containsKey(m.id)) { // мій клік ще в дорозі: повні числа принесе його відповідь
                         m.reactions = reactionsOf(r);
                         any = true;
                     }
@@ -692,7 +737,10 @@ public final class Community {
             if ((p == null) != (was == null) || p != null && (p.at != was.at || !p.text.equals(was.text))) any = true;
             pin = p;
         }
-        if (n.path("now").asLong(0) > 0) serverNow = n.path("now").asLong();
+        if (n.path("now").asLong(0) > 0) {
+            serverNow = n.path("now").asLong();
+            nowAt = System.nanoTime();
+        }
         chatLoaded = true;
         boolean wasError = chatError != null;
         chatError = null;
@@ -764,10 +812,19 @@ public final class Community {
         send(text, replyId, "");
     }
 
-    /** 25.12.2026: разом з картинкою {@code img} (номер з {@link Forum#attach}; порожньо: без неї); текст тоді може бути порожній. */
-    public static void send(String text, long replyId, String img) throws IOException {
-        Friends.ask("chat_send", "text", text, "reply", String.valueOf(replyId), "img", img);
+    /**
+     * 25.12.2026: разом з картинкою {@code img} (номер з {@link Forum#attach}; порожньо: без неї); текст тоді може бути порожній.
+     * Повертає номер повідомлення на сервері.
+     */
+    public static long send(String text, long replyId, String img) throws IOException {
+        JsonNode n = Friends.ask("chat_send", "text", text, "reply", String.valueOf(replyId), "img", img);
         refreshChat();
+        return n.path("id").asLong(0);
+    }
+
+    /** Найновіше повідомлення, яке прийшло з сервера (і сховане теж). */
+    public static long newest() {
+        return lastId;
     }
 
     /** Лічильник змін вмісту чату: змінився, отже треба перемалювати рядки. */
@@ -820,14 +877,90 @@ public final class Community {
         }
     }
 
-    /** 18.12.2026: поставити чи зняти реакцію (мережа). Відповідь сервера одразу оновлює повідомлення. */
+    /** Реакції, які я щойно натиснув і сервер ще не підтвердив: повідомлення, ключ, поставити чи зняти. */
+    private static final java.util.Map<Long, java.util.Map<String, Boolean>> wanted = new java.util.concurrent.ConcurrentHashMap<Long, java.util.Map<String, Boolean>>();
+    private static final Object RX = new Object();
+
+    /**
+     * 18.12.2026: поставити чи зняти реакцію (мережа). 29.12.2026: видно одразу, як у Telegram, а відповідь сервера лише
+     * уточнює числа; сервер відмовив: усе повертається, як було.
+     */
     public static void react(long id, String key, boolean on) throws IOException {
-        JsonNode n = Friends.ask("chat_react", "id", String.valueOf(id), "r", key, "on", on ? "1" : "0");
+        final java.util.Map<String, Boolean> want = wanted.computeIfAbsent(id, k -> new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
+        want.put(key, on);
+        java.util.Map<String, Reaction> was = null;
         synchronized (messages) {
-            for (Message m : messages) if (m.id == id) m.reactions = reactionsOf(n.path("rx"));
+            for (Message m : messages) if (m.id == id) {
+                was = m.reactions;
+                m.reactions = with(was, key, on, ServerAccount.savedNick());
+            }
         }
         version++;
         changed();
+        try {
+            synchronized (RX) { // кілька швидких натискань йдуть на сервер по одному
+                if (!Boolean.valueOf(on).equals(want.get(key))) return; // вже передумав: надішле останнє натискання
+                JsonNode n = Friends.ask("chat_react", "id", String.valueOf(id), "r", key, "on", on ? "1" : "0");
+                if (!Boolean.valueOf(on).equals(want.get(key))) return;
+                want.remove(key);
+                if (!want.isEmpty()) return; // інша моя реакція на це ж повідомлення ще в дорозі
+                wanted.remove(id);
+                put(id, reactionsOf(n.path("rx")));
+            }
+        } catch (IOException | RuntimeException e) {
+            if (want.remove(key, on) && was != null) {
+                if (want.isEmpty()) wanted.remove(id);
+                synchronized (messages) {
+                    for (Message m : messages) if (m.id == id) m.reactions = with(m.reactions, key, !on, ServerAccount.savedNick());
+                }
+                version++;
+                changed();
+            }
+            throw e;
+        }
+    }
+
+    private static void put(long id, java.util.Map<String, Reaction> rx) {
+        boolean any = false;
+        synchronized (messages) {
+            for (Message m : messages) if (m.id == id && !sameRx(m.reactions, rx)) {
+                m.reactions = rx;
+                any = true;
+            }
+        }
+        if (!any) return; // показане вже таке саме: чат не перемальовується вдруге
+        version++;
+        changed();
+    }
+
+    private static boolean sameRx(java.util.Map<String, Reaction> a, java.util.Map<String, Reaction> b) {
+        if (!a.keySet().equals(b.keySet())) return false;
+        for (String k : a.keySet()) {
+            Reaction x = a.get(k), y = b.get(k);
+            if (x.count != y.count || x.fromDiscord != y.fromDiscord || !x.who.equals(y.who)) return false;
+        }
+        return true;
+    }
+
+    /** Реакції, якими вони стануть після мого натискання. */
+    static java.util.Map<String, Reaction> with(java.util.Map<String, Reaction> was, String key, boolean on, String nick) {
+        java.util.Map<String, Reaction> out = new java.util.LinkedHashMap<String, Reaction>();
+        for (String k : REACTIONS) {
+            Reaction r = was.get(k);
+            if (k.equals(key)) {
+                List<String> who = new ArrayList<String>();
+                boolean had = false;
+                if (r != null) for (String w : r.who) {
+                    if (w.equalsIgnoreCase(nick)) had = true;
+                    else who.add(w);
+                }
+                int n = (r == null ? 0 : r.count) - (had ? 1 : 0) + (on ? 1 : 0);
+                if (on) who.add(nick);
+                r = n > 0 ? new Reaction(n, r == null ? 0 : r.fromDiscord, who) : null;
+            }
+            if (r != null) out.put(k, r);
+        }
+        return java.util.Collections.unmodifiableMap(out);
     }
 
     /** Модератор: закріпити текст згори чату в усіх (замінює попереднє). */
@@ -1025,12 +1158,30 @@ public final class Community {
 
     /** 20.12.2026 (гаммер: «редагування свого повідомлення»): змінити текст свого повідомлення. */
     public static void edit(long id, String text) throws IOException {
-        JsonNode r = Friends.ask("chat_edit", "id", String.valueOf(id), "text", text);
+        // 29.12.2026: новий текст видно одразу; сервер відмовив: попередній повертається
+        String was = null;
+        long before = 0;
         synchronized (messages) {
-            for (Message m : messages) {
-                if (m.id != id) continue;
-                m.text = r.path("text").asText(text);
-                m.edited = r.path("edited").asLong(System.currentTimeMillis() / 1000L);
+            for (Message m : messages) if (m.id == id) {
+                was = m.text;
+                before = m.edited;
+            }
+        }
+        if (was != null) edited(id, text, clock());
+        try {
+            JsonNode r = Friends.ask("chat_edit", "id", String.valueOf(id), "text", text);
+            edited(id, r.path("text").asText(text), r.path("edited").asLong(clock()));
+        } catch (IOException | RuntimeException e) {
+            if (was != null) edited(id, was, before);
+            throw e;
+        }
+    }
+
+    private static void edited(long id, String text, long at) {
+        synchronized (messages) {
+            for (Message m : messages) if (m.id == id) {
+                m.text = text;
+                m.edited = at;
                 version++;
             }
         }
@@ -1038,11 +1189,26 @@ public final class Community {
     }
 
     public static void deleteMine(long id) throws IOException {
-        Friends.ask("chat_delete", "id", String.valueOf(id));
+        // 29.12.2026: зникає одразу; сервер відмовив: стає назад на своє місце
+        Message gone = null;
         synchronized (messages) {
-            messages.removeIf(m -> m.id == id);
+            for (Message m : messages) if (m.id == id) gone = m;
+            if (gone != null) messages.remove(gone);
         }
         changed();
+        try {
+            Friends.ask("chat_delete", "id", String.valueOf(id));
+        } catch (IOException | RuntimeException e) {
+            if (gone != null) {
+                synchronized (messages) {
+                    int at = 0;
+                    while (at < messages.size() && messages.get(at).id < id) at++;
+                    if (at == messages.size() || messages.get(at).id != id) messages.add(at, gone);
+                }
+                changed();
+            }
+            throw e;
+        }
     }
 
     /** Модератор: сховати повідомлення. */

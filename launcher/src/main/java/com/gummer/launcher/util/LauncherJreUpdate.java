@@ -290,13 +290,8 @@ public final class LauncherJreUpdate {
 
     /** PID цього процесу Java (Java 8 сумісно) або "" (тоді cmd не чекає). */
     static String currentPid() {
-        try {
-            String n = java.lang.management.ManagementFactory.getRuntimeMXBean().getName();
-            String p = n.substring(0, n.indexOf('@'));
-            return p.matches("[0-9]+") ? p : "";
-        } catch (RuntimeException e) {
-            return "";
-        }
+        long p = Jvm.pid();
+        return p > 0 ? String.valueOf(p) : "";
     }
 
     /** Прибрати {@code .old} після заміни (при першому запуску він ще міг бути зайнятий). */
@@ -383,7 +378,7 @@ public final class LauncherJreUpdate {
 
     /** Запустити exe через ~3 с, коли цей процес уже закриється і відпустить файли, і закритись. */
     private static void runAndExit(final File exe, Launcher launcher) {
-        SwingExecutor.INSTANCE.execute(() -> {
+        com.gummer.launcher.install.Downloads.whenIdle(() -> SwingExecutor.INSTANCE.execute(() -> { // 29.12.2026: не посеред завантаження
             try {
                 new ProcessBuilder(Arrays.asList("cmd.exe", "/c", "ping -n 4 127.0.0.1 >nul & start \"\" \""
                         + exe.getAbsolutePath() + "\"")).directory(exe.getParentFile()).start();
@@ -392,7 +387,7 @@ public final class LauncherJreUpdate {
             } catch (IOException e) {
                 log.log(Level.WARNING, "Can't start " + exe, e);
             }
-        });
+        }));
     }
 
     /** Порівняння версій за числами: 17.0.21 < 17.0.21.1 < 17.0.22, 1.36.9 < 1.36.15. */

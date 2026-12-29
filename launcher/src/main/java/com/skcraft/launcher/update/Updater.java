@@ -104,6 +104,8 @@ public class Updater extends BaseUpdater implements Callable<Instance>, Progress
     public Instance call() throws Exception {
         log.info("Checking for an update for '" + instance.getName() + "'...");
 
+        installer = new Installer(com.gummer.launcher.install.Downloads.tempDir(launcher)); // 29.12.2026: в черзі своя тека
+
         // Force the directory to be created
         instance.getContentDir();
 
@@ -166,7 +168,7 @@ public class Updater extends BaseUpdater implements Callable<Instance>, Progress
                     if (!e.moved) throw e;
                     log.warning("Java folder moved to " + e.to + ", installing " + instance.getTitle() + " again right away");
                     com.gummer.launcher.stats.DownloadStats.retried();
-                    installer = new Installer(launcher.getInstallerDir());
+                    installer = new Installer(com.gummer.launcher.install.Downloads.tempDir(launcher));
                     forgetCompletion();
                     update(instance);
                 }

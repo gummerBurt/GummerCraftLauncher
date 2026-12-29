@@ -256,7 +256,7 @@ final class FriendsPanel extends JPanel {
         return b;
     }
 
-    private static String gameLine(String mc, String loader) {
+    static String gameLine(String mc, String loader) {
         String l = loader == null || loader.isEmpty() ? "" : " " + Character.toUpperCase(loader.charAt(0)) + loader.substring(1);
         return "Minecraft " + (mc == null || mc.isEmpty() ? "?" : mc) + l;
     }
