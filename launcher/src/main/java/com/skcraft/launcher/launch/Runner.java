@@ -265,6 +265,8 @@ public class Runner implements Callable<Process>, ProgressObservable {
 
         callLaunchModifier();
         addOfflineAuthArgs();
+        // 29.12.2026: вікно Distant Horizons про нову версію закривало собою сервер чи світ, у який гра зайшла сама
+        if (!trial) com.gummer.launcher.manage.DhUpdateWindow.beforeLaunch(instance, builder.getArgs());
         step("arguments");
         // 29.11.2026: java-агент «Гри з другом» (автовідкриття світу для мережі, LAN з локальним акаунтом), див. LanAgent
         if (!trial) builder.getFlags().addAll(com.gummer.launcher.lan.LanAgent.flagsFor(launcher.getBaseDir(), instance, session, launcher.getProperties(),

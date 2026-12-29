@@ -4,6 +4,14 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.48.8
+
+- **Новий набір прикрас - «Магія поза сервером».** В «Крамничці» ти знайдеш анімовану рамку «Чари», рухому шапку чарівника з хитрим обличчям, широкий анімований фон «Чарівний замок» та плащ «Сова». Їх можна придбати окремо або всі разом зі знижкою.
+
+  ![Набір «Магія поза сервером»](https://raw.githubusercontent.com/gummerBurt/GummerCraftLauncher/main/docs/images/kit-magic.gif)
+
+- **«Одразу на сервер» більше не повертає в меню.** Мод Distant Horizons відкривав своє вікно про нову версію поверх сервера, і після нього ти бачив головне меню, хоча вже був на сервері. Тепер це вікно не з'являється, коли гра запускається одразу на сервер, у світ або до друга.
+
 ## 1.48.7
 
 - **Новий набір прикрас - «Магія поза сервером».** В «Крамничці» ти знайдеш анімовану рамку «Чари», рухому шапку чарівника з хитрим обличчям, широкий анімований фон «Чарівний замок» та плащ «Сова». Їх можна придбати окремо або всі разом зі знижкою.
@@ -1053,6 +1061,14 @@
 
 ## English changelog
 
+**1.48.8:**
+
+- **A new set - “Magic outside the server”.** The Shop now has the animated “Spellbound” frame, a moving wizard hat with a sly face, the “Enchanted castle” animated wide background and the “Owl” cape. Buy them one by one or all together at a discount.
+
+  ![The “Magic outside the server” set](https://raw.githubusercontent.com/gummerBurt/GummerCraftLauncher/main/docs/images/kit-magic.gif)
+
+- **“Join the server” no longer drops you into the menu.** The Distant Horizons mod opened its window about a new version on top of the server, and after it you saw the main menu while still being on the server. This window no longer appears when the game starts straight into a server, a world or a friend's game.
+
 **1.48.7:**
 
 - **A new set - “Magic outside the server”.** The Shop now has the animated “Spellbound” frame, a moving wizard hat with a sly face, the “Enchanted castle” animated wide background and the “Owl” cape. Buy them one by one or all together at a discount.
@@ -1076,6 +1092,7 @@
 - **Import builds from more launchers.** "Import from other launchers" now also finds your builds from the new Modrinth App, GDLauncher, FTB App, Technic, X Minecraft Launcher, Millida Launcher, FreesmLauncher and other Prism-based launchers. Their worlds and mods are moved over too.
 - **Worlds of a deleted build now go to the Recycle Bin.** If you delete a build, you can still bring its worlds back from the Recycle Bin.
 - **A smooth overlay on top of the game.** Opening the overlay used to show the desktop or other open windows for a moment. Now it fades in right over the game and fades out the same way.
+- **Explanations and support right in the overlay.** If you could not join a server and pressed the report button in the game, the launcher opens the overlay and explains what happened. You can also write to support from there. This window used to stay behind the game, and only Alt + Tab showed it.
 - **Slim and classic skin arms.** You can now change the arm type of a skin you are already wearing. Before, the launcher did not save this change and the arms in the game stayed the same.
 - **Your first build.** If you have no builds yet, the launcher will offer to create one.
 - **Clicking a notification opens what it is about.** Click a notification and you will see that exact chat reply, comment, message or invitation. It works even when the launcher is minimized.

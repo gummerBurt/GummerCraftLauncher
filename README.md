@@ -81,20 +81,13 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.48.7
+## What's new in 1.48.8
 
 - **A new set - “Magic outside the server”.** The Shop now has the animated “Spellbound” frame, a moving wizard hat with a sly face, the “Enchanted castle” animated wide background and the “Owl” cape. Buy them one by one or all together at a discount.
 
   ![The “Magic outside the server” set](https://raw.githubusercontent.com/gummerBurt/GummerCraftLauncher/main/docs/images/kit-magic.gif)
 
-- **Empty version folders no longer appear.** Since version 1.47 the launcher created an empty folder for every version of the game, even if you had not installed it. It no longer does that, and the empty folders it already created are removed on start.
-- **Less stutter right after start.** The launcher now runs more smoothly if you open Home in the first seconds after start.
-- **Smoother Shop and player pages.** The Shop now scrolls more smoothly. When you go from one player to another, the new page appears complete right away.
-- **Real social network icons.** Links on a player's page now show the Discord, YouTube, Steam, Instagram, Twitch and Telegram icons instead of letters.
-- **Better hover tips.** A tip stays on screen while the cursor is on the button and does not get in the way after a click. Long text wraps onto several lines.
-- **"Save to PC" and "Previous skin" buttons.** They are next to the other skin buttons, and the window no longer changes its height.
-- **Install count in "Community".** Point at the rocket under a publication to see how many times it was installed.
-- **Modrinth and CurseForge back each other up.** If a mod, resource pack or shader cannot be downloaded from one site or has no matching version there, the launcher installs it from the other. The same goes for mod updates, changing the mod loader and moving a build to another game version.
+- **“Join the server” no longer drops you into the menu.** The Distant Horizons mod opened its window about a new version on top of the server, and after it you saw the main menu while still being on the server. This window no longer appears when the game starts straight into a server, a world or a friend's game.
 
 The full list of changes is in the [CHANGELOG](CHANGELOG.md#english-changelog).
 
