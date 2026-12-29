@@ -1390,20 +1390,21 @@ public final class ModrinthPage extends JPanel {
             final java.util.List<com.skcraft.launcher.Instance> targets = modTargets();
             ModrinthBrowse.POOL.submit(() -> {
                 try {
-                    final List<ModrinthBrowse.PackVersion> vs = curse
-                            ? com.gummer.launcher.curseforge.CurseBrowse.modVersions(launcher, hit) : ModrinthBrowse.modVersions(hit.id);
+                    // 29.12.2026: у меню і збірки, для яких мод є лише на другому сайті (встановлення візьме звідти)
+                    final List<List<ModrinthBrowse.PackVersion>> both = com.gummer.launcher.manage.ModSources.versions(launcher, ModrinthBrowse.Kind.MOD, hit);
+                    final List<ModrinthBrowse.PackVersion> vs = both.get(1);
                     final java.util.List<Object[]> fit = new java.util.ArrayList<Object[]>();
                     for (com.skcraft.launcher.Instance i : targets) {
                         String game = ModrinthBrowse.gameVersionOf(i);
                         String[] loaders = ModrinthBrowse.loadersOf(ModrinthBrowse.Kind.MOD, i);
                         if (!ModrinthBrowse.fits(vs, game, loaders)) continue;
                         boolean has = i.peekDir() != null && ModrinthBrowse.looksInstalled(com.gummer.launcher.manage.InstanceMods.peekModsDir(i), hit.id, hit.slug);
-                        fit.add(new Object[]{i, game, loaders, has});
+                        fit.add(new Object[]{i, game, loaders, has, ModrinthBrowse.fits(both.get(0), game, loaders)});
                     }
                     SwingUtilities.invokeLater(() -> {
                         button.setEnabled(true);
                         com.gummer.launcher.look.Loading.keepWidth(button, tr("mpage.mod.install"));
-                        showModMenu(button, vs, fit);
+                        showModMenu(button, both.get(0), vs, fit);
                     });
                 } catch (Exception e) {
                     log.log(Level.INFO, (curse ? "CurseForge" : "Modrinth") + " mod versions failed: " + hit.slug, e);
@@ -1416,7 +1417,9 @@ public final class ModrinthPage extends JPanel {
             });
         }
 
-        private void showModMenu(JButton button, final List<ModrinthBrowse.PackVersion> vs, java.util.List<Object[]> fit) {
+        /** {@code vs}: версії цього сайту (з них вибирає гравець), {@code all}: разом з другим. */
+        private void showModMenu(JButton button, final List<ModrinthBrowse.PackVersion> vs, final List<ModrinthBrowse.PackVersion> all,
+                                 java.util.List<Object[]> fit) {
             JPopupMenu menu = new JPopupMenu();
             JMenuItem head = new JMenuItem(tr("mpage.mod.into"));
             head.setEnabled(false);
@@ -1445,7 +1448,7 @@ public final class ModrinthPage extends JPanel {
                 final com.skcraft.launcher.Instance i = (com.skcraft.launcher.Instance) f[0];
                 final String game = (String) f[1];
                 final String[] loaders = (String[]) f[2];
-                if ((Boolean) f[3]) continue;
+                if ((Boolean) f[3] || !(Boolean) f[4]) continue;
                 String where = loaderTitle(loaders[0]) + " " + game;
                 JMenuItem item = new JMenuItem(i.getTitle() + (i.getTitle().contains(game) ? "" : "  (" + where + ")"));
                 item.addActionListener(e -> pickVersionInto(button, i, game, loaders, vs));
@@ -1459,7 +1462,7 @@ public final class ModrinthPage extends JPanel {
             JMenuItem create = new JMenuItem(tr("mpage.mod.newBuild"));
             create.addActionListener(e -> {
                 try {
-                    newBuildWith(vs);
+                    newBuildWith(all);
                 } catch (RuntimeException ex) {
                     log.log(Level.WARNING, "New build with mod failed", ex);
                     toast(Notification.Type.WARNING, tr(curse ? "manage.browse.failedCurse" : "manage.browse.failed"));
@@ -1550,14 +1553,10 @@ public final class ModrinthPage extends JPanel {
             });
         }
 
-        /** Мод (з залежностями) у теку модів: з Modrinth або, на сторінці CurseForge, з CurseForge. */
+        /** Мод (з залежностями) у теку модів: з сайту цієї сторінки, а не вийшло, то з другого. */
         private void installMod(String game, String[] loaders, java.io.File mods, List<String> added, List<String> missing,
                                 List<String> conflicts, String versionId) throws Exception {
-            if (curse) {
-                com.gummer.launcher.curseforge.CurseBrowse.installFile(launcher, ModrinthBrowse.Kind.MOD, hit, game, loaders, mods, added, missing, conflicts, versionId);
-            } else {
-                ModrinthBrowse.install(ModrinthBrowse.Kind.MOD, hit, game, loaders, mods, added, missing, conflicts, versionId);
-            }
+            com.gummer.launcher.manage.ModSources.installHit(ModrinthBrowse.Kind.MOD, hit, game, loaders, mods, added, missing, conflicts, versionId);
         }
 
         /**

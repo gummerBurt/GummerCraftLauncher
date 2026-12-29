@@ -83,6 +83,11 @@ final class Alive {
     /** Розкладено, і гравець це зараз бачить: можна малювати одразу. */
     private static boolean ready(JComponent c) {
         JRootPane root = SwingUtilities.getRootPane(c);
-        return root != null && root.isValid();
+        if (root == null) return false;
+        // 29.12.2026 (гаммер: «постійне промальовування всієї сторінки через одну анімацію прикраси»): після побудови вікна
+        // розкладка бувала позначена незавершеною назавжди, і кожен крок анімації йшов через repaint: Swing зливав смуги
+        // обабіч сторінки в один прямокутник, тобто малював усю сторінку. Тепер розкладку спершу завершено
+        if (!root.isValid()) root.validate();
+        return root.isValid();
     }
 }

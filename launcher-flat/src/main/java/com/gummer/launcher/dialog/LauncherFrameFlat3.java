@@ -1910,6 +1910,11 @@ public class LauncherFrameFlat3 extends JFrame {
                 ServerAccountDialog.prebuild(this, launcher, supportService, this::getSelectedInstance, () -> accountChip.refresh());
             }
         });
+        com.gummer.launcher.FancyLauncher.accountWarm = () -> { // 29.12.2026: ще під заставкою, таймер запасний
+            if (isDisplayable() && accountChip != null) {
+                ServerAccountDialog.prebuild(this, launcher, supportService, this::getSelectedInstance, () -> accountChip.refresh());
+            }
+        };
         prebuildAccount.setInitialDelay(2500);
         prebuildAccount.start();
         com.gummer.launcher.ui.UiHooks.openAccount = () -> {

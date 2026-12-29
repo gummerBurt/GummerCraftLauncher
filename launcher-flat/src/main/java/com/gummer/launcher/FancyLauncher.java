@@ -214,6 +214,7 @@ public class FancyLauncher {
                             // Раніше її закривала подія WINDOW_OPENED, тобто вже після появи лаунчера, і мить вона стояла поверх нього.
                             // У потоці інтерфейсу close() прибирає вікно заставки одразу; подія лишилась запасною для інших вікон
                             prepaint(first);
+                            warmUnderSplash(launcher, first);
                             com.gummer.launcher.shared.StartSplash.close();
                             first.setVisible(true);
                             SwingUtilities.invokeLater(() -> log.info("Main window shown at " + ((RootPaneContainer) first).getRootPane().getWidth() + "x"
@@ -440,17 +441,44 @@ public class FancyLauncher {
         t.addActionListener(e -> {
             if (com.gummer.launcher.look.PackPrewarm.idleMs() < 1500 && System.currentTimeMillis() - started < 60_000) return;
             t.stop();
-            try {
-                if (!owner.isShowing()) return;
-                com.gummer.launcher.dialog.ConfigurationDialogFlat d =
-                        new com.gummer.launcher.dialog.ConfigurationDialogFlat(owner, launcher, (JFrame) owner);
-                d.prewarmSheets();
-                d.dispose();
-            } catch (Throwable ex) {
-                log.log(Level.FINE, "Options prewarm failed", ex);
-            }
+            if (owner.isShowing()) buildOptions(launcher, owner);
         });
         t.start();
+    }
+
+    private static boolean optionsWarm;
+    /** Вікно «Акаунт ГК» наперед; ставить головне вікно, коли збудоване. */
+    public static Runnable accountWarm;
+
+    private static void buildOptions(Launcher launcher, Window owner) {
+        if (optionsWarm) return;
+        optionsWarm = true;
+        long t0 = System.nanoTime();
+        try {
+            com.gummer.launcher.dialog.ConfigurationDialogFlat d =
+                    new com.gummer.launcher.dialog.ConfigurationDialogFlat(owner, launcher, (JFrame) owner);
+            d.prewarmSheets();
+            d.dispose();
+            log.info("Options window warmed up in " + (System.nanoTime() - t0) / 1000000L + " ms");
+        } catch (Throwable ex) {
+            log.log(Level.FINE, "Options prewarm failed", ex);
+        }
+    }
+
+    /*
+     * 29.12.2026 (гаммер: «як пофіксити затупи першого відкриття Головної»): заміряно, що сама «Головна» перший раз
+     * коштує ~20 мс, а завмирали в ті самі секунди підготовки вікна акаунта (80-230 мс) і налаштувань (150-240 мс), бо
+     * чекали паузи миші вже після показу лаунчера. Тепер обидві під заставкою; таймери лишились запасними.
+     */
+    private static void warmUnderSplash(Launcher launcher, Window w) {
+        if (!(w instanceof JFrame)) return;
+        try {
+            if (accountWarm != null) accountWarm.run();
+        } catch (RuntimeException e) {
+            log.log(Level.FINE, "Account prewarm failed", e);
+        }
+        accountWarm = null;
+        buildOptions(launcher, w);
     }
 
     private static volatile boolean quickReopen;
@@ -560,11 +588,8 @@ public class FancyLauncher {
         letters.setPriority(Thread.MIN_PRIORITY);
         letters.start();
         com.gummer.launcher.look.TextFit.install(); // 22.11.2026: написи не обрізаються з масштабом Windows 125-150%
-        // 19.12.2026 (тест 1.46, 61, гаммер: підказки «працює лише коли лаунчер в фокусі. Якщо в фокусі скажімо браузер -
-        // не працює»): FlatLaf ставить ToolTipManager.enableToolTipMode = activeApplication, і Swing показує підказки лише
-        // у вікні з фокусом. Як у звичайних програмах Windows: підказка й тоді, коли лаунчер позаду іншого вікна.
-        UIManager.getDefaults().put("ToolTipManager.enableToolTipMode", "allWindows");
-        com.gummer.launcher.look.TipGuard.install(); // 19.12.2026 (тест 160): підказка, з якої вийшли, не висить
+        // 29.12.2026: підказки показує Tips, а не Swing: як у Windows, і коли лаунчер позаду іншого вікна (19.12.2026, тест 61)
+        com.gummer.launcher.look.Tips.install();
 
         // 01.12.2026 (власник, знімок «Керування збіркою»: список «За назвою / Спершу нові / Є оновлення» інколи
         // відкривається зліва вгорі поза вікном): FlatLaf 3.5.4 на Linux заради тіні робить УСІ спливні вікна (списки,

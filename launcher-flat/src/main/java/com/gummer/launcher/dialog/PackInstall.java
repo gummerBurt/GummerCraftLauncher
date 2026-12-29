@@ -93,7 +93,7 @@ final class PackInstall {
         ModrinthBrowse.POOL.submit(() -> {
             JPopupMenu made = null;
             try {
-                final List<ModrinthBrowse.PackVersion> versions = PackCatalog.versions(launcher, kind, hit);
+                final List<ModrinthBrowse.PackVersion> versions = com.gummer.launcher.manage.ModSources.versions(launcher, kind, hit).get(1);
                 final List<Instance> fit = new ArrayList<Instance>(), have = new ArrayList<Instance>();
                 for (Instance i : all) {
                     if (!PackCatalog.takes(i, kind) || !PackCatalog.fits(versions, ModrinthBrowse.gameVersionOf(i))) continue;

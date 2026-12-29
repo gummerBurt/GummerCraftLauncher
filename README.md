@@ -81,26 +81,20 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.48.6
+## What's new in 1.48.7
 
-- **A new set - “Magic outside the server”.** The Shop now has the animated “Spellbound” frame, an animated wizard hat with a sly face, the “Enchanted castle” animated wide background and the “Owl” cape. Buy them one by one or all together at a discount.
+- **A new set - “Magic outside the server”.** The Shop now has the animated “Spellbound” frame, a moving wizard hat with a sly face, the “Enchanted castle” animated wide background and the “Owl” cape. Buy them one by one or all together at a discount.
 
   ![The “Magic outside the server” set](https://raw.githubusercontent.com/gummerBurt/GummerCraftLauncher/main/docs/images/kit-magic.gif)
 
-- **The Helper repairs a build all the way.** After "Fix the build" the launcher checks the build again and fixes whatever showed up after the first repair, for example when a mod it just installed needs another mod. Before, you had to press the button several times.
-- **The Helper explains more crashes.** Sometimes it said the game files were damaged when a mod was actually missing another mod. Now it checks the files first, names the missing mod and offers to install it. It also explains crashes while switching servers, crashes of Java itself and conflicts between two mods that cannot work together.
-- **The Helper no longer brings back an outdated mod loader.** If the game closed after the mod loader version had changed, the Helper could return the version chosen by the modpack author even when it was too old for your mods. Now it checks that version against the mods in the build first.
-- **Import builds from more launchers.** "Import from other launchers" now also finds your builds from the new Modrinth App, GDLauncher, FTB App, Technic, X Minecraft Launcher, Millida Launcher, FreesmLauncher and other Prism-based launchers. Their worlds and mods are moved over too.
-- **Worlds of a deleted build now go to the Recycle Bin.** If you delete a build, you can still bring its worlds back from the Recycle Bin.
-- **A smooth overlay on top of the game.** Opening the overlay used to show the desktop or other open windows for a moment. Now it fades in right over the game and fades out the same way.
-- **Explanations and support right in the overlay.** If you could not join a server and pressed the report button in the game, the launcher opens the overlay and explains what happened. You can also write to support from there. This window used to stay behind the game, and only Alt + Tab showed it.
-- **Slim and classic skin arms.** You can now change the arm type of a skin you are already wearing. Before, the launcher did not save this change and the arms in the game stayed the same.
-- **Your first build.** If you have no builds yet, the launcher will offer to create one.
-- **Clicking a notification opens what it is about.** Click a notification and you will see that exact chat reply, comment, message or invitation. It works even when the launcher is minimized.
-- **"Play with a friend" finds the mod that keeps your friend out.** Some mods do not let a friend into your world if the friend does not have the same mod or has a different version. The launcher names the mod and offers to disable it. With the Essential mod on NeoForge, your friend can now join even with a different version.
-- **Logs and crash reports for support.** You can now add a log or a crash report from your PC to a support message. Before, the launcher only took screenshots.
-- **Cheats in a world opened for friends.** The world used to open for friends before you could allow cheats in it. Now you can allow them before the game starts or in the "Play with a friend" window.
-- **Cosmetics on a player page open in the Shop.** Click a frame, hat, cape, nickname or background on a player page to see that item in the Shop. From there you can go back to the page.
+- **Empty version folders no longer appear.** Since version 1.47 the launcher created an empty folder for every version of the game, even if you had not installed it. It no longer does that, and the empty folders it already created are removed on start.
+- **Less stutter right after start.** The launcher now runs more smoothly if you open Home in the first seconds after start.
+- **Smoother Shop and player pages.** The Shop now scrolls more smoothly. When you go from one player to another, the new page appears complete right away.
+- **Real social network icons.** Links on a player's page now show the Discord, YouTube, Steam, Instagram, Twitch and Telegram icons instead of letters.
+- **Better hover tips.** A tip stays on screen while the cursor is on the button and does not get in the way after a click. Long text wraps onto several lines.
+- **"Save to PC" and "Previous skin" buttons.** They are next to the other skin buttons, and the window no longer changes its height.
+- **Install count in "Community".** Point at the rocket under a publication to see how many times it was installed.
+- **Modrinth and CurseForge back each other up.** If a mod, resource pack or shader cannot be downloaded from one site or has no matching version there, the launcher installs it from the other. The same goes for mod updates, changing the mod loader and moving a build to another game version.
 
 The full list of changes is in the [CHANGELOG](CHANGELOG.md#english-changelog).
 

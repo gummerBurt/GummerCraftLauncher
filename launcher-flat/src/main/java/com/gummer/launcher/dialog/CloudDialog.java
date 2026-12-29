@@ -221,6 +221,17 @@ final class CloudDialog {
 
     // ------------------------------------------------------------------ встановити
 
+    /** Модпак з картки {@code h}: збережена версія, а немає її, то найновіша під ту саму версію гри. */
+    private String pack(Cloud.Build b, ModrinthBrowse.Hit h, MrpackPacks importer) throws Exception {
+        boolean cf = CurseBrowse.isCurseId(h.id);
+        List<ModrinthBrowse.PackVersion> all = cf ? CurseBrowse.versions(launcher, h) : ModrinthBrowse.modpackVersions(h.id);
+        ModrinthBrowse.PackVersion pick = null;
+        for (ModrinthBrowse.PackVersion v : all) if (b.version.equals(v.id)) pick = v;
+        if (pick == null) for (ModrinthBrowse.PackVersion v : all) if (pick == null && v.games.contains(b.mc)) pick = v; // ту версію автор прибрав
+        if (pick == null) throw new IOException(ModrinthBrowse.NO_VERSION);
+        return cf ? CurseBrowse.install(launcher, h, pick, importer) : ModrinthBrowse.installModpackVersion(launcher, h, pick, importer);
+    }
+
     private void install(final Cloud.Build b) {
         if (ProgressDialog.refuseWhileBusy(d)) return;
         if ("hub".equals(b.kind)) {
@@ -244,13 +255,19 @@ final class CloudDialog {
             ModrinthBrowse.Hit h = new ModrinthBrowse.Hit();
             h.id = h.slug = b.project;
             h.title = b.title;
-            boolean cf = "cf".equals(b.kind);
-            List<ModrinthBrowse.PackVersion> all = cf ? CurseBrowse.versions(launcher, h) : ModrinthBrowse.modpackVersions(b.project);
-            ModrinthBrowse.PackVersion pick = null;
-            for (ModrinthBrowse.PackVersion v : all) if (b.version.equals(v.id)) pick = v;
-            if (pick == null) for (ModrinthBrowse.PackVersion v : all) if (pick == null && v.games.contains(b.mc)) pick = v; // ту версію автор прибрав
-            if (pick == null) throw new IOException(ModrinthBrowse.NO_VERSION);
-            return cf ? CurseBrowse.install(launcher, h, pick, importer) : ModrinthBrowse.installModpackVersion(launcher, h, pick, importer);
+            try {
+                return pack(b, h, importer);
+            } catch (IOException e) {
+                // 29.12.2026: автор прибрав модпак з цього сайту: той самий з другого, під ту саму версію гри
+                ModrinthBrowse.Hit o;
+                try {
+                    o = com.gummer.launcher.manage.ModSources.other(ModrinthBrowse.Kind.MODPACK, h);
+                } catch (IOException off) {
+                    throw e;
+                }
+                if (o == null || Thread.currentThread().isInterrupted()) throw e;
+                return pack(b, o, importer);
+            }
         });
         ObservableFuture<String> future = new ObservableFuture<String>(task, importer);
         ProgressDialog.showProgress(d, future, tr("mrpack.progressTitle"), tr("mrpack.progressText", b.title));

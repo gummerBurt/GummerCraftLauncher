@@ -22,6 +22,7 @@ public class ModCartTest {
     private final Map<String, List<ModrinthBrowse.PackVersion>> versions = new HashMap<String, List<ModrinthBrowse.PackVersion>>();
     private final Map<String, ModrinthBrowse.Hit> projects = new HashMap<String, ModrinthBrowse.Hit>();
     private final Set<String> here = new HashSet<String>();
+    private final Map<String, ModrinthBrowse.Hit> other = new HashMap<String, ModrinthBrowse.Hit>();
     private int asked;
 
     private final ModCart.Source src = new ModCart.Source() {
@@ -48,6 +49,11 @@ public class ModCartTest {
         @Override
         public boolean bad(ModrinthBrowse.Hit hit, ModrinthBrowse.PackVersion v) {
             return "bad".equals(v.number);
+        }
+
+        @Override
+        public ModrinthBrowse.Hit other(ModrinthBrowse.Hit hit) {
+            return other.get(hit.id);
         }
     };
 
@@ -104,6 +110,21 @@ public class ModCartTest {
         List<ModCart.Row> l = ModCart.plan(Arrays.asList(a, b), src);
         assertEquals("2", l.get(0).version.number);
         assertEquals("2-beta", l.get(1).version.number);
+    }
+
+    /** 29.12.2026: на сайті картки версії немає чи він не відповів, а на другому є: мод можна встановити. */
+    @Test
+    public void theOtherSiteCovers() throws Exception {
+        ModrinthBrowse.Hit none = mod("A", "a"), down = mod("cf-2", "b"), alone = mod("C", "c");
+        versions.remove("cf-2");
+        other.put("A", mod("cf-1", "a", v("5", "release")));
+        other.put("cf-2", mod("B", "b", v("7", "release")));
+        List<ModCart.Row> l = ModCart.plan(Arrays.asList(none, down, alone), src);
+        assertEquals("5", l.get(0).version.number);
+        assertEquals("A", l.get(0).hit.id);
+        assertEquals(ModCart.State.OK, l.get(1).state);
+        assertEquals("7", l.get(1).version.number);
+        assertEquals(ModCart.State.NO_VERSION, l.get(2).state);
     }
 
     @Test

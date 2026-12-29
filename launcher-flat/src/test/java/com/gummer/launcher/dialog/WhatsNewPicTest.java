@@ -27,7 +27,7 @@ public class WhatsNewPicTest {
     public void realChangelogShowsTheKitInBothLanguages() {
         for (boolean en : new boolean[]{false, true}) {
             WhatsNew.Entry kit = null;
-            for (WhatsNew.Entry e : WhatsNew.read(en)) if (e.title.contains("1.48.6")) kit = e;
+            for (WhatsNew.Entry e : WhatsNew.read(en)) if (kit == null && !e.pics.isEmpty()) kit = e; // 29.12.2026: набір переїхав у чейнджлог 1.48.7
             assertNotNull("en=" + en, kit);
             assertTrue("набір першим, en=" + en, kit.pics.containsKey(0));
             for (String i : kit.items) assertFalse(i, i.contains("kit-magic"));

@@ -1126,6 +1126,10 @@ public final class MrpackUpdate implements ProgressObservable {
         byHand(blocked, plan);
         // 25.12.2026 (тікет #669): файли, які автор прибрав з CurseForge: той самий шлях, що й заборонені
         final List<com.gummer.launcher.curseforge.CurseForge.Blocked> gone = java.util.Collections.synchronizedList(new ArrayList<com.gummer.launcher.curseforge.CurseForge.Blocked>());
+        // 29.12.2026, як в імпорті: файл, якого не віддала адреса з модпака, з CurseForge за sha1; лише з сайту: одним вікном
+        final com.gummer.launcher.curseforge.CurseBrowse.SiteLater later = new com.gummer.launcher.curseforge.CurseBrowse.SiteLater();
+        final java.util.Map<String, Entry> waiting = new java.util.concurrent.ConcurrentHashMap<String, Entry>();
+        final String mc = plan.index == null ? null : plan.index.path("dependencies").path("minecraft").asText(null);
         final int total = todo.size();
         final java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
         status = SharedLocale.tr("mrpack.update.status.files", 0, total);
@@ -1157,7 +1161,10 @@ public final class MrpackUpdate implements ProgressObservable {
                                     continue;
                                 }
                                 try {
-                                    data = MrpackPacks.fetch(url, null); // 24.11.2026: з повторами
+                                    byte[] got = MrpackPacks.fetch(url, null); // 24.11.2026: з повторами
+                                    MrpackPacks.check(e.path, got, "SHA-512", e.sha512);
+                                    MrpackPacks.check(e.path, got, "SHA-1", e.sha1);
+                                    data = got;
                                     break;
                                 } catch (IOException ex) {
                                     last = ex;
@@ -1169,6 +1176,11 @@ public final class MrpackUpdate implements ProgressObservable {
                                 com.gummer.launcher.curseforge.CurseForge.Blocked b = new com.gummer.launcher.curseforge.CurseForge.Blocked(e.cf, target);
                                 b.gone = true;
                                 gone.add(b);
+                                return null;
+                            }
+                            if (data == null) data = otherSite(e, mc, MrpackPacks.safe(tmp, e.path).getParentFile(), later);
+                            if (data == null && later.has(e.sha1)) {
+                                waiting.put(e.sha1.toLowerCase(Locale.ROOT), e);
                                 return null;
                             }
                             if (data == null) throw last != null ? last : new IOException("No download for " + e.path);
@@ -1201,6 +1213,35 @@ public final class MrpackUpdate implements ProgressObservable {
             }
         }
         byHand(gone, plan);
+        if (waiting.isEmpty()) return;
+        JsonNode info = MrpackPacks.info(instance);
+        Map<String, File> got = later.resolve(tmp, info != null ? info.path("name").asText("") : "");
+        List<String> left = new ArrayList<String>();
+        for (Map.Entry<String, Entry> w : waiting.entrySet()) {
+            File f = got.get(w.getKey());
+            if (f != null) Files.move(f.toPath(), MrpackPacks.safe(tmp, w.getValue().path).toPath(), StandardCopyOption.REPLACE_EXISTING);
+            else if (!w.getValue().extra) left.add(w.getValue().path);
+        }
+        if (!left.isEmpty()) throw new IOException(CF_MISSING + String.join(", ", left));
+    }
+
+    /** Той самий файл (sha1) з другого сайту: для файлу CurseForge копія з Modrinth, для решти CurseForge. Немає: null. */
+    private static byte[] otherSite(Entry e, String mc, File dir, com.gummer.launcher.curseforge.CurseBrowse.SiteLater later)
+            throws IOException, InterruptedException {
+        if (e.sha1 == null || e.sha1.isEmpty()) return null;
+        if (e.cf != null) {
+            com.gummer.launcher.curseforge.CurseForge.ModrinthCopy copy = com.gummer.launcher.curseforge.CurseForge
+                    .modrinthCopies(java.util.Collections.singletonList(e.sha1)).get(e.sha1.toLowerCase(Locale.ROOT));
+            return copy == null ? null : MrpackPacks.fetch(new URL(copy.url), null);
+        }
+        dir.mkdirs();
+        File part = com.gummer.launcher.curseforge.CurseBrowse.fetchBySha1(0, e.sha1, e.path, mc, dir, null, later);
+        if (part == null) return null;
+        try {
+            return Files.readAllBytes(part.toPath());
+        } finally {
+            if (!part.delete()) part.deleteOnExit();
+        }
     }
 
     /** Файли, яких CurseForge лаунчеру не дає: копія з Modrinth, «Завантаження», вікно. Не всі знайдено: оновлення не буде. */

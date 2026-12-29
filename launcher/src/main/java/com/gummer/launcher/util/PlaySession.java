@@ -130,7 +130,7 @@ public final class PlaySession {
         com.skcraft.launcher.Launcher l = com.gummer.launcher.curseforge.CurseBrowse.shared();
         if (l != null) {
             for (Instance i : new ArrayList<Instance>(l.getInstances().getInstances())) {
-                if (instance.getDir().equals(i.getDir())) return i;
+                if (instance.getDir().equals(i.peekDir())) return i;
             }
         }
         return instance;

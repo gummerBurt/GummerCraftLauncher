@@ -474,6 +474,11 @@ public final class BuildHelperDialog {
                 look.addActionListener(e -> com.skcraft.launcher.swing.SwingHelper.openURL(
                         "https://www.curseforge.com/minecraft/search?class=mc-mods&search=" + id.replace('_', '+'), d));
                 body.add(look, "wmin 0, gaptop 2, growx 0");
+                JButton mr = LookUi.secondary(new JButton(tr("helper.searchModrinth", id))); // 29.12.2026: і навпаки
+                mr.setToolTipText(tr("helper.searchModrinthTip"));
+                mr.addActionListener(e -> com.skcraft.launcher.swing.SwingHelper.openURL(
+                        "https://modrinth.com/discover/mods?q=" + id.replace('_', '+'), d));
+                body.add(mr, "wmin 0, gaptop 2, growx 0");
             }
             if (!res.notFound.isEmpty()) body.add(KidUi.text(tr("helper.searchCurseHint"), 12.5f, true), "wmin 0, w " + KidUi.W + "!, gaptop 2");
         }

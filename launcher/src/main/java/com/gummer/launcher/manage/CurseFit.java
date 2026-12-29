@@ -118,7 +118,7 @@ final class CurseFit {
             int tries = 0;
             for (CurseBrowse.Pick p : files) {
                 if (tries >= MAX_TRIES) break;
-                if (ModSets.knownBad(p.fileName, game)) continue;
+                if (ModSets.knownBad(p.fileName, game) || CurseBrowse.knownBad(same, p.fileName, game, loader)) continue;
                 File part;
                 try {
                     part = CurseBrowse.fetchQuiet(p, dir);
@@ -145,6 +145,10 @@ final class CurseFit {
             ModInfo info = ModInfo.of(part);
             DepRanges.Cond no = DepRanges.rejecting(conds, DepRanges.modrinthVersion(info.version, game));
             if (no == null) no = ModrinthBrowse.installedDepClash(part, dir, loader, game);
+            if (no == null && LoginClash.clashes(part, dir)) {
+                log.info("CurseForge " + p.fileName + ": does not work with Krypton, skipped");
+                return null;
+            }
             if (no != null || have != null && !have.fits(info, dir)) {
                 log.info("CurseForge " + p.fileName + " does not fit the build: " + (no != null ? no.toString() : "loader " + have.needOf(info, dir)));
                 return null;
@@ -184,6 +188,23 @@ final class CurseFit {
             if (c != 0) return c > 0;
         }
         return a.size() != b.size();
+    }
+
+    /**
+     * 29.12.2026: суворіше за {@link #newerName}, для порівняння файлів з різних сайтів: однакова кількість чисел у назвах, і
+     * перше відмінне більше. Назви буває складено по-різному, тож у сумніві «ні».
+     */
+    static boolean surelyNewer(String cur, String next, String game) {
+        List<String> a = numbers(cur, game), b = numbers(next, game);
+        if (a.isEmpty() || a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            int c = ModVersionFix.compare(b.get(i), a.get(i));
+            if (c == 0) continue;
+            // «1.2.3» і «7»: на другому сайті автор міг рахувати версії зовсім інакше
+            String[] x = a.get(i).split("\\."), y = b.get(i).split("\\.");
+            return c > 0 && (x.length == y.length || x[0].equals(y[0]));
+        }
+        return false;
     }
 
     private static List<String> numbers(String fileName, String game) {

@@ -454,18 +454,160 @@ public final class ModSources {
     public static String install(Found f, ModrinthBrowse.Kind kind, String game, String[] loaders, File dir, List<String> installed,
                                  List<String> missing, List<String> conflicts) throws IOException, InterruptedException {
         if (f == null || f.hit == null) throw new IOException(ModrinthBrowse.NO_VERSION);
-        if (f.curse) {
-            Launcher l = CurseBrowse.shared();
-            if (l == null) throw new IOException("CurseForge is not ready");
-            return CurseBrowse.installFile(l, kind, f.hit, game, kind == ModrinthBrowse.Kind.MOD ? loaders : null, dir, installed, missing, conflicts);
-        }
+        return installHit(kind, f.hit, game, loaders, dir, installed, missing, conflicts, null);
+    }
+
+    /**
+     * 29.12.2026 (гаммер: «пошукай ще місця, де курсфордж не страхує модрінт та навпаки»): єдине місце, де мод, ресурспак
+     * чи шейдер ставиться з картки сайту. Зі свого сайту не вийшло (файл не скачався, жодна версія не йде під збірку,
+     * автор дозволяє лише з сайту, а гравець не скачав): той самий проєкт з другого. Не вийшло і там: помилка першого.
+     * {@code versionId}: версія, яку вибрав гравець, замість неї іншої не підсовуємо. Напряму
+     * {@link ModrinthBrowse#install} і {@link CurseBrowse#installFile} не кликати: це ловить {@code BothSitesTest}.
+     */
+    public static String installHit(ModrinthBrowse.Kind kind, ModrinthBrowse.Hit hit, String game, String[] loaders, File dir,
+                                    List<String> installed, List<String> missing, List<String> conflicts, String versionId)
+            throws IOException, InterruptedException {
+        Launcher l = CurseBrowse.shared();
+        IOException failed;
         try {
-            return ModrinthBrowse.install(kind, f.hit, game, loaders, dir, installed, missing, conflicts);
-        } catch (ModUpdates.LoaderTooOld e) {
-            // 20.12.2026: жодна версія з Modrinth не йде під модлоадер збірки: може, є така на CurseForge
-            String cf = kind == ModrinthBrowse.Kind.MOD ? CurseFit.install(f.hit, game, loaders, dir, installed, missing) : null;
-            if (cf == null) throw e;
-            return cf;
+            if (CurseBrowse.isCurseId(hit.id)) {
+                if (l == null) throw new IOException("CurseForge is not ready");
+                return CurseBrowse.installFile(l, kind, hit, game, kind == ModrinthBrowse.Kind.MOD ? loaders : null, dir, installed, missing,
+                        conflicts, versionId);
+            }
+            return ModrinthBrowse.install(kind, hit, game, loaders, dir, installed, missing, conflicts, versionId);
+        } catch (IOException e) {
+            if (versionId != null) throw e;
+            failed = e;
+        }
+        log.info(hit.title + ": not installed from its own site (" + failed.getMessage() + "), trying the other one");
+        String file = null;
+        try {
+            file = fromOther(l, kind, hit, game, loaders, dir, installed, missing, conflicts);
+        } catch (IOException e) {
+            log.info(hit.title + ": not installed from the other site either: " + e.getMessage());
+        }
+        if (file == null) throw failed;
+        if (new File(dir, file).isFile()) ModrinthBrowse.record(dir, hit.id, file); // і картка першого сайту «Встановлено»
+        return file;
+    }
+
+    private static String fromOther(Launcher l, ModrinthBrowse.Kind kind, ModrinthBrowse.Hit hit, String game, String[] loaders, File dir,
+                                    List<String> installed, List<String> missing, List<String> conflicts)
+            throws IOException, InterruptedException {
+        boolean cf = CurseBrowse.isCurseId(hit.id);
+        if (kind == ModrinthBrowse.Kind.MOD) {
+            return cf ? ModrinthBrowse.installSameAs(hit, game, loaders, dir, installed, missing, conflicts,
+                    new java.util.HashSet<String>(java.util.Collections.singleton(hit.id)), 0)
+                    : CurseFit.install(hit, game, loaders, dir, installed, missing);
+        }
+        ModrinthBrowse.Hit o = other(kind, hit);
+        if (o == null) return null;
+        return cf ? ModrinthBrowse.install(kind, o, game, loaders, dir, installed, missing, conflicts)
+                : CurseBrowse.installFile(l, kind, o, game, null, dir, installed, missing, conflicts);
+    }
+
+    /**
+     * Найновіша версія модпака під цю гру і модлоадер зі свого сайту, а не вийшло, то той самий модпак з другого. Версію,
+     * яку гравець вибрав сам на сторінці модпака, інший сайт не замінює: то інший файл з іншими оновленнями.
+     */
+    public static String installPack(Launcher launcher, ModrinthBrowse.Hit hit, String game, String[] loaders,
+                                     com.gummer.launcher.modrinth.MrpackPacks importer) throws Exception {
+        try {
+            return pack(launcher, hit, game, loaders, importer);
+        } catch (IOException e) {
+            ModrinthBrowse.Hit o = null;
+            try {
+                if (!Thread.currentThread().isInterrupted()) o = other(ModrinthBrowse.Kind.MODPACK, hit);
+            } catch (IOException off) {
+                log.info("Modpack " + hit.slug + ": the other site is unavailable: " + off.getMessage());
+            }
+            if (o == null) throw e;
+            log.info("Modpack " + hit.slug + ": " + e.getMessage() + ", trying " + o.id);
+            try {
+                return pack(launcher, o, game, loaders, importer);
+            } catch (IOException second) {
+                log.info("Modpack " + hit.slug + " not installed from the other site either: " + second.getMessage());
+                throw e;
+            }
+        }
+    }
+
+    private static String pack(Launcher launcher, ModrinthBrowse.Hit hit, String game, String[] loaders,
+                               com.gummer.launcher.modrinth.MrpackPacks importer) throws Exception {
+        return CurseBrowse.isCurseId(hit.id) ? CurseBrowse.installModpack(launcher, hit, game, loaders, importer)
+                : ModrinthBrowse.installModpack(launcher, hit, game, loaders, importer);
+    }
+
+    /** Той самий проєкт на другому сайті (для CurseForge на Modrinth і навпаки) за slug чи повною назвою, або null. */
+    public static ModrinthBrowse.Hit other(ModrinthBrowse.Kind kind, ModrinthBrowse.Hit hit) throws IOException, InterruptedException {
+        Launcher l = CurseBrowse.shared();
+        String q = hit == null || hit.title == null ? "" : hit.title.replaceAll("[^\\p{L}\\p{Nd}' ]+", " ").trim();
+        if (l == null || q.length() < 3) return null;
+        return strictSame(hit, CurseBrowse.isCurseId(hit.id) ? ModrinthBrowse.search(kind, q, null, null, 0).hits
+                : CurseBrowse.search(l, kind, q, null, null, null, CurseBrowse.Sort.BEST, 0).hits);
+    }
+
+    /** Скільки меню «Встановити» чекає на другий сайт, коли свій уже відповів. */
+    private static final long OTHER_WAIT_MS = 2500;
+    private static final Map<String, Object[]> VERSIONS = new ConcurrentHashMap<String, Object[]>();
+
+    /**
+     * Версії знайденого: {свої, свої разом з версіями того самого проєкту на другому сайті}. Для списку «у яку збірку
+     * піде»: {@link #installHit} поставить і те, що є лише на другому. Свій сайт не відповів: {порожньо, другий}; жоден:
+     * помилка свого.
+     */
+    public static List<List<ModrinthBrowse.PackVersion>> versions(final Launcher launcher, final ModrinthBrowse.Kind kind,
+                                                                 final ModrinthBrowse.Hit hit) throws IOException, InterruptedException {
+        final String key = kind + "|" + hit.id;
+        Object[] known = VERSIONS.get(key);
+        boolean fresh = known != null && System.currentTimeMillis() - (Long) known[0] < 10 * 60_000L;
+        java.util.concurrent.Future<List<ModrinthBrowse.PackVersion>> job = fresh ? null : POOL.submit(() -> {
+            ModrinthBrowse.Hit o = other(kind, hit);
+            List<ModrinthBrowse.PackVersion> v = o == null ? java.util.Collections.<ModrinthBrowse.PackVersion>emptyList() : own(launcher, kind, o);
+            VERSIONS.put(key, new Object[]{System.currentTimeMillis(), v});
+            return v;
+        });
+        List<ModrinthBrowse.PackVersion> mine = java.util.Collections.emptyList(), theirs = java.util.Collections.emptyList();
+        IOException failed = null;
+        try {
+            mine = own(launcher, kind, hit);
+        } catch (IOException e) {
+            failed = e;
+        }
+        if (fresh) {
+            @SuppressWarnings("unchecked") List<ModrinthBrowse.PackVersion> v = (List<ModrinthBrowse.PackVersion>) known[1];
+            theirs = v;
+        } else {
+            try {
+                theirs = job.get(failed == null ? OTHER_WAIT_MS : 20_000, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+                log.info(hit.title + ": versions on the other site unknown: " + e);
+            }
+        }
+        if (failed != null && theirs.isEmpty()) throw failed;
+        List<ModrinthBrowse.PackVersion> all = new java.util.ArrayList<ModrinthBrowse.PackVersion>(mine);
+        all.addAll(theirs);
+        return Arrays.asList(mine, all);
+    }
+
+    private static List<ModrinthBrowse.PackVersion> own(Launcher launcher, ModrinthBrowse.Kind kind, ModrinthBrowse.Hit hit)
+            throws IOException, InterruptedException {
+        if (kind != ModrinthBrowse.Kind.MOD) return PackCatalog.versions(launcher, kind, hit);
+        return CurseBrowse.isCurseId(hit.id) ? CurseBrowse.modVersions(launcher, hit) : ModrinthBrowse.modVersions(hit.id);
+    }
+
+    /** Виконати одночасно (6 потоків); перша помилка назовні. Не з потоку цього пулу. */
+    static void together(List<java.util.concurrent.Callable<Void>> jobs) throws IOException, InterruptedException {
+        List<java.util.concurrent.Future<Void>> all = new java.util.ArrayList<java.util.concurrent.Future<Void>>();
+        for (java.util.concurrent.Callable<Void> j : jobs) all.add(POOL.submit(j));
+        try {
+            for (java.util.concurrent.Future<Void> f : all) f.get();
+        } catch (java.util.concurrent.ExecutionException e) {
+            if (e.getCause() instanceof IOException) throw (IOException) e.getCause();
+            throw new IOException(e.getCause());
+        } finally {
+            for (java.util.concurrent.Future<Void> f : all) f.cancel(true);
         }
     }
 

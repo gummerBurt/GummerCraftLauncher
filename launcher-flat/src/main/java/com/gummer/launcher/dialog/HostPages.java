@@ -1027,7 +1027,8 @@ final class HostPages {
     static String page(JsonNode a) {
         String p = text(a, "project"), s = text(a, "source");
         if (!p.matches("[A-Za-z0-9_.!@$()`+,\"\\-']{2,64}(/[A-Za-z0-9_.\\-]{1,64})?")) return null;
-        return s.equals("hangar") ? "https://hangar.papermc.io/" + (p.contains("/") ? p : "projects/" + p) : s.equals("modrinth") ? "https://modrinth.com/project/" + p : null;
+        return s.equals("hangar") ? "https://hangar.papermc.io/" + (p.contains("/") ? p : "projects/" + p) : s.equals("modrinth") ? "https://modrinth.com/project/" + p
+                : s.equals("curseforge") && p.matches("cf-[0-9]+") ? "https://www.curseforge.com/projects/" + p.substring(3) : null;
     }
 
     /** Каталог з готовим запитом чи категорією. */

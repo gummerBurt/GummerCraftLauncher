@@ -4545,10 +4545,8 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
             install.setEnabled(false);
             com.gummer.launcher.look.Loading.keepWidth(install, tr("manage.browse.installing"));
             final com.gummer.launcher.modrinth.MrpackPacks importer = new com.gummer.launcher.modrinth.MrpackPacks();
-            final boolean cf = com.gummer.launcher.curseforge.CurseBrowse.isCurseId(h.id);
             final com.google.common.util.concurrent.ListenableFuture<String> task = launcher.getExecutor().submit(
-                    () -> cf ? com.gummer.launcher.curseforge.CurseBrowse.installModpack(launcher, h, game, loaders, importer)
-                            : com.gummer.launcher.manage.ModrinthBrowse.installModpack(launcher, h, game, loaders, importer));
+                    () -> com.gummer.launcher.manage.ModSources.installPack(launcher, h, game, loaders, importer));
             com.skcraft.concurrency.ObservableFuture<String> future = new com.skcraft.concurrency.ObservableFuture<String>(task, importer);
             com.skcraft.launcher.dialog.ProgressDialog.showProgress(InstanceManageDialog.this, future,
                     tr("manage.browse.modpackProgressTitle"), tr("manage.browse.modpackProgress", h.title));
@@ -4723,11 +4721,30 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                 versions.setEnabled(false);
                 com.gummer.launcher.look.Loading.keepWidth(versions, tr("manage.browse.loading"));
                 final boolean cf = com.gummer.launcher.curseforge.CurseBrowse.isCurseId(h.id);
+                // 29.12.2026: на сайті картки версій під збірку немає чи він не відповів: версії того самого мода з другого
+                final com.gummer.launcher.manage.ModrinthBrowse.Hit[] from = {h};
                 new SwingWorker<List<com.gummer.launcher.manage.ModrinthBrowse.PackVersion>, Void>() {
+                    private List<com.gummer.launcher.manage.ModrinthBrowse.PackVersion> list(com.gummer.launcher.manage.ModrinthBrowse.Hit x) throws Exception {
+                        return com.gummer.launcher.curseforge.CurseBrowse.isCurseId(x.id)
+                                ? com.gummer.launcher.curseforge.CurseBrowse.fileChoices(launcher, kind, x, game, loaders)
+                                : ModVersionPicker.forBuild(com.gummer.launcher.manage.ModrinthBrowse.modVersions(x.id), game, loaders);
+                    }
+
                     @Override
                     protected List<com.gummer.launcher.manage.ModrinthBrowse.PackVersion> doInBackground() throws Exception {
-                        return cf ? com.gummer.launcher.curseforge.CurseBrowse.fileChoices(launcher, kind, h, game, loaders)
-                                : ModVersionPicker.forBuild(com.gummer.launcher.manage.ModrinthBrowse.modVersions(h.id), game, loaders);
+                        java.io.IOException failed = null;
+                        try {
+                            List<com.gummer.launcher.manage.ModrinthBrowse.PackVersion> own = list(h);
+                            if (!own.isEmpty()) return own;
+                        } catch (java.io.IOException ex) {
+                            failed = ex;
+                        }
+                        com.gummer.launcher.manage.ModrinthBrowse.Hit o = com.gummer.launcher.manage.ModSources.other(kind, h);
+                        List<com.gummer.launcher.manage.ModrinthBrowse.PackVersion> there = o == null
+                                ? java.util.Collections.<com.gummer.launcher.manage.ModrinthBrowse.PackVersion>emptyList() : list(o);
+                        if (!there.isEmpty()) from[0] = o;
+                        else if (failed != null) throw failed;
+                        return there;
                     }
 
                     @Override
@@ -4749,7 +4766,9 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                         }
                         com.gummer.launcher.manage.ModrinthBrowse.PackVersion v = ModVersionPicker.pick(InstanceManageDialog.this, h.title,
                                 loaderTitle(loaders) + " " + (game != null ? game : "?"), vs);
-                        if (v != null) installHit(h, install, versions, v.id);
+                        if (v == null) return;
+                        if (from[0] != h) marks.put(from[0].id, marks.get(h.id)); // «Встановлено» на тій самій картці
+                        installHit(from[0], install, versions, v.id);
                     }
                 }.execute();
             }
@@ -4766,10 +4785,8 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                     new SwingWorker<String, Void>() {
                         @Override
                         protected String doInBackground() throws Exception {
-                            if (com.gummer.launcher.curseforge.CurseBrowse.isCurseId(h.id)) {
-                                return com.gummer.launcher.curseforge.CurseBrowse.installFile(launcher, kind, h, game, loaders, dir, got, missing, conflicts, versionId);
-                            }
-                            return com.gummer.launcher.manage.ModrinthBrowse.install(kind, h, game, loaders, dir, got, missing, conflicts, versionId);
+                            // 29.12.2026: не вийшло з сайту картки: той самий проєкт з другого
+                            return com.gummer.launcher.manage.ModSources.installHit(kind, h, game, loaders, dir, got, missing, conflicts, versionId);
                         }
 
                         @Override

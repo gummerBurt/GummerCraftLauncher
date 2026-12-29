@@ -142,7 +142,6 @@ public final class ModUpdates {
         out.clear();
         Map<String, Update> found = new HashMap<String, Update>();
         java.util.Set<String> onModrinth = new java.util.HashSet<String>();
-        java.util.Set<String> blocked = new java.util.HashSet<String>(); // новіша є, але не йде під модлоадер збірки
         boolean modrinthOk = true;
         try {
             Map<String, Object> body = new HashMap<String, Object>();
@@ -172,10 +171,8 @@ public final class ModUpdates {
                 JsonNode primary = primaryFile(next);
                 if (primary == null) continue;
                 if (e.getKey().equalsIgnoreCase(primary.path("hashes").path("sha1").asText(""))) continue;
-                if (TOO_NEW.contains(e.getKey() + "|" + next.path("id").asText(""))) {
-                    blocked.add(e.getKey());
-                    continue;
-                }
+                // новіша є, але не йде під модлоадер збірки: 29.12.2026 питаємо і CurseForge, там буває проміжна
+                if (TOO_NEW.contains(e.getKey() + "|" + next.path("id").asText(""))) continue;
                 found.put(e.getKey(), new Update(e.getValue(), next.path("project_id").asText(null),
                         next.path("version_number").asText("?"), next, primary,
                         now.path("version_number").asText("?"), now.path("date_published").asText("")));
@@ -193,15 +190,30 @@ public final class ModUpdates {
         // 20.12.2026 (гаммер: «на модрінті нема, на курсфордж мені похуй»): і моди, які Modrinth знає, але новішої версії
         // там немає. Частина авторів викладає нові версії лише на CurseForge, і лаунчер писав «оновлень немає»
         for (Map.Entry<String, File> e : byHash.entrySet()) {
-            if (!found.containsKey(e.getKey()) && !blocked.contains(e.getKey())) rest.put(e.getKey(), e.getValue());
+            if (!found.containsKey(e.getKey())) rest.put(e.getKey(), e.getValue());
         }
         boolean curseOk = true;
+        Map<String, int[]> onCurse = new HashMap<String, int[]>(); // sha1 -> {fileId, modId}
         if (!rest.isEmpty()) {
             try {
-                found.putAll(curse(rest, game, loaders, onModrinth, false));
+                found.putAll(curse(rest, game, loaders, onModrinth, false, onCurse));
             } catch (IOException | RuntimeException e) {
                 log.info("Mod updates are unavailable on CurseForge: " + e);
                 curseOk = false;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return out;
+            }
+        }
+        // 29.12.2026, і навпаки: файл з CurseForge, новішого там немає, а на Modrinth той самий мод уже новіший
+        if (modrinthOk) {
+            onCurse.keySet().removeAll(onModrinth);
+            onCurse.keySet().removeAll(found.keySet());
+            try {
+                found.putAll(newerOnModrinth(onCurse, byHash, game, loaders));
+            } catch (IOException | RuntimeException e) {
+                log.info("Mods from CurseForge not checked on Modrinth: " + e);
+                curseOk = false; // «немає» не перевірено: не запам'ятовувати
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return out;
@@ -263,8 +275,67 @@ public final class ModUpdates {
 
     /** Найновіша стабільна версія між поставленою і {@code u}, яку приймають усі моди збірки, або null. */
     private static Update fitting(Update u, String game, String[] loaders) {
+        Update own = u.cf != null ? fittingCurse(u, game, loaders) : fittingModrinth(u, game, loaders);
+        if (own != null) return own;
+        // 29.12.2026: на своєму сайті такої немає: другий
+        Update other;
+        try {
+            other = other(u, game, loaders);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+        if (other == null) return null;
+        String plain = versionOf(other, game);
+        if (plain != null && LegacyDeps.rejects(u.file, plain, game) == null) return other;
+        return other.cf != null ? fittingCurse(other, game, loaders) : fittingModrinth(other, game, loaders);
+    }
+
+    /** sha1 файлу, гра, модлоадери і сайт -> {час, Update або NONE}: {@link #held} питає про це й тоді, коли решта з кешу. */
+    private static final Map<String, Object[]> OTHER = new ConcurrentHashMap<String, Object[]>();
+
+    /** Те саме оновлення з другого сайту: для Modrinth з CurseForge, для CurseForge з Modrinth. Немає чи сайт не відповів: null. */
+    static Update other(Update u, String game, String[] loaders) throws InterruptedException {
+        try {
+            String key = ModSides.sha1Cached(u.file) + "|" + game + "|" + Arrays.toString(loaders) + "|" + u.source();
+            Object[] hit = OTHER.get(key);
+            if (hit == null || System.currentTimeMillis() - (Long) hit[0] >= TTL) {
+                Update x = u.cf != null ? sameOnModrinth(u, game, loaders)
+                        : checkCurse(java.util.Collections.singletonList(u.file), game, loaders).get(u.file);
+                OTHER.put(key, hit = new Object[]{System.currentTimeMillis(), x != null ? x : NONE});
+            }
+            return !(hit[1] instanceof Update) ? null : ((Update) hit[1]).file.equals(u.file) ? (Update) hit[1] : rebind((Update) hit[1], u.file);
+        } catch (IOException | RuntimeException e) {
+            log.info("The other site is unavailable for " + u.file.getName() + ": " + e);
+        }
+        return null;
+    }
+
+    /** Мод, якому на CurseForge новішого файлу немає: той самий на Modrinth, новіший за поставлений файл, або null. */
+    static Update onModrinth(File jar, String game, String[] loaders) throws InterruptedException {
+        com.gummer.launcher.curseforge.CurseForge.FileInfo i = curseIdentity(jar);
+        if (i == null) return null;
+        try {
+            return modrinthSame(jar, i.modName, com.gummer.launcher.curseforge.CurseForge.slugOf(i.modUrl), label(i),
+                    com.gummer.launcher.curseforge.CurseBrowse.fileDate(com.gummer.launcher.curseforge.CurseBrowse.shared(), i.modId, i.id, game, loaders),
+                    game, loaders);
+        } catch (IOException e) {
+            log.info("CurseForge file date unavailable for " + jar.getName() + ": " + e.getMessage());
+            return null;
+        }
+    }
+
+    /** Оновлення з CurseForge {@code u}: той самий мод на Modrinth, новіший за поставлений файл, або null. */
+    private static Update sameOnModrinth(Update u, String game, String[] loaders) throws IOException, InterruptedException {
+        com.skcraft.launcher.Launcher launcher = com.gummer.launcher.curseforge.CurseBrowse.shared();
+        int[] at = launcher == null ? null : CurseFit.locate(u.file, game, loaders);
+        if (at == null) return null;
+        return modrinthSame(u.file, u.cf.modName, com.gummer.launcher.curseforge.CurseForge.slugOf(u.cf.modUrl), u.currentNumber,
+                com.gummer.launcher.curseforge.CurseBrowse.fileDate(launcher, at[1], at[0], game, loaders), game, loaders);
+    }
+
+    private static Update fittingModrinth(Update u, String game, String[] loaders) {
         long since = dateOf(u.currentDate);
-        if (u.cf != null) return fittingCurse(u, game, loaders);
         if (since <= 0 || u.projectId == null || !u.projectId.matches("[A-Za-z0-9]+")) return null;
         try {
             for (JsonNode v : newerThan(u.projectId, game, loaders, since)) {
@@ -313,7 +384,7 @@ public final class ModUpdates {
         Map<String, File> byHash = new LinkedHashMap<String, File>();
         for (File f : jars) byHash.put(ModSides.sha1Cached(f), f);
         Map<File, Update> out = new HashMap<File, Update>();
-        for (Update u : curse(byHash, game, loaders, byHash.keySet(), true).values()) out.put(u.file, u);
+        for (Update u : curse(byHash, game, loaders, byHash.keySet(), true, null).values()) out.put(u.file, u);
         return out;
     }
 
@@ -375,7 +446,7 @@ public final class ModUpdates {
             log.info("Same mod on Modrinth for " + jar.getName() + ": " + same.slug + " " + chosen.path("version_number").asText("?")
                     + " (" + chosen.path("date_published").asText("") + " > " + currentDate + ")");
             return new Update(jar, same.id, chosen.path("version_number").asText("?"), chosen, primary,
-                    currentNumber != null ? currentNumber : "?", "");
+                    currentNumber != null ? currentNumber : "?", currentDate); // дата: щоб далі перебрати і проміжні версії
         } catch (IOException | RuntimeException e) {
             log.info("Same mod on Modrinth unavailable for " + jar.getName() + ": " + e);
             return null;
@@ -434,9 +505,10 @@ public final class ModUpdates {
      * Оновлення з CurseForge для цих файлів (sha1 -> файл): sha1 -> Update. {@code strict}: файли, для яких новіший файл
      * має бути новішим і за номером у назві ({@link CurseFit#newerName}). {@code byName}: файлу на CurseForge немає
      * (скачаний з Modrinth, зібраний окремо), то шукати той самий мод за назвою ({@link CurseFit#locate}).
+     * {@code known}: сюди {fileId, modId} кожного файлу, який CurseForge знає (може бути null).
      */
     private static Map<String, Update> curse(Map<String, File> byHash, String game, String[] loaders,
-                                             java.util.Set<String> strict, boolean byName)
+                                             java.util.Set<String> strict, boolean byName, Map<String, int[]> known)
             throws IOException, InterruptedException {
         Map<String, Update> found = new HashMap<String, Update>();
         com.skcraft.launcher.Launcher launcher = com.gummer.launcher.curseforge.CurseBrowse.shared();
@@ -458,6 +530,7 @@ public final class ModUpdates {
             if (e.getValue()[1] <= 0) continue;
             currentFile.put(e.getValue()[1], e.getValue()[0]);
             hashOfMod.put(e.getValue()[1], byFp.get(e.getKey()));
+            if (known != null) known.put(byFp.get(e.getKey()), e.getValue());
         }
         if (byName) {
             for (Map.Entry<String, File> e : byHash.entrySet()) {
@@ -505,6 +578,85 @@ public final class ModUpdates {
                     label(nx), null, null, cur != null ? label(cur) : "?", "", nx));
         }
         return found;
+    }
+
+    /**
+     * 29.12.2026 (гаммер: «де курсфордж не страхує модрінт та навпаки»): моди, поставлені з CurseForge, яких Modrinth за
+     * файлом не знає ({@code mods}: sha1 -> {fileId, modId}): той самий проєкт на Modrinth (той самий slug і схожа назва)
+     * одним запитом на всіх, далі версії кожного знайденого. Пропонується лише те, що новіше і за номером у назві файлу
+     * ({@link CurseFit#surelyNewer}), і за датою.
+     */
+    private static Map<String, Update> newerOnModrinth(Map<String, int[]> mods, Map<String, File> byHash, String game, String[] loaders)
+            throws IOException, InterruptedException {
+        Map<String, Update> found = new java.util.concurrent.ConcurrentHashMap<String, Update>();
+        com.skcraft.launcher.Launcher launcher = com.gummer.launcher.curseforge.CurseBrowse.shared();
+        if (mods.isEmpty() || launcher == null) return found;
+        List<Integer> ids = new ArrayList<Integer>();
+        for (int[] m : mods.values()) ids.add(m[0]);
+        gate();
+        Map<Integer, com.gummer.launcher.curseforge.CurseForge.FileInfo> info = new HashMap<Integer, com.gummer.launcher.curseforge.CurseForge.FileInfo>();
+        for (com.gummer.launcher.curseforge.CurseForge.FileInfo i : lookupSome(launcher, ids)) info.put(i.id, i);
+        Map<String, String> bySlug = new LinkedHashMap<String, String>(); // slug -> sha1
+        for (Map.Entry<String, int[]> e : mods.entrySet()) {
+            com.gummer.launcher.curseforge.CurseForge.FileInfo i = info.get(e.getValue()[0]);
+            String slug = i == null ? null : com.gummer.launcher.curseforge.CurseForge.slugOf(i.modUrl);
+            if (slug != null && slug.matches("[A-Za-z0-9_-]+")) bySlug.put(slug.toLowerCase(Locale.ROOT), e.getKey());
+        }
+        List<String> slugs = new ArrayList<String>(bySlug.keySet());
+        List<java.util.concurrent.Callable<Void>> jobs = new ArrayList<java.util.concurrent.Callable<Void>>();
+        for (int from = 0; from < slugs.size(); from += 100) {
+            JsonNode page = ModrinthBrowse.getJson(API + "projects?ids=" + ModrinthBrowse.enc(
+                    ModrinthBrowse.MAPPER.writeValueAsString(slugs.subList(from, Math.min(slugs.size(), from + 100)))));
+            for (final JsonNode p : page) {
+                final String hash = bySlug.get(p.path("slug").asText("").toLowerCase(Locale.ROOT));
+                if (hash == null || !candidate(p, info.get(mods.get(hash)[0]).modName, game, loaders)) continue;
+                final com.gummer.launcher.curseforge.CurseForge.FileInfo cur = info.get(mods.get(hash)[0]);
+                jobs.add(() -> {
+                    Update u = newerOnModrinth(launcher, p, cur, byHash.get(hash), hash, game, loaders);
+                    if (u != null) found.put(hash, u);
+                    return null;
+                });
+            }
+        }
+        ModSources.together(jobs);
+        return found;
+    }
+
+    /** Чи проєкт Modrinth {@code p} той самий мод (slug уже збігся) і чи є в ньому щось під цю гру і модлоадер. */
+    static boolean candidate(JsonNode p, String title, String game, String[] loaders) {
+        if (!"mod".equals(p.path("project_type").asText("mod"))) return false;
+        String a = ModrinthBrowse.plainName(title), b = ModrinthBrowse.plainName(p.path("title").asText(""));
+        if (a.length() < 3 || b.length() < 3 || !a.contains(b) && !b.contains(a)) return false;
+        boolean g = false, l = false;
+        for (JsonNode x : p.path("game_versions")) g |= game.equals(x.asText(""));
+        for (JsonNode x : p.path("loaders")) l |= Arrays.asList(loaders).contains(x.asText(""));
+        return g && l;
+    }
+
+    private static Update newerOnModrinth(com.skcraft.launcher.Launcher launcher, JsonNode p,
+                                          com.gummer.launcher.curseforge.CurseForge.FileInfo cur, File jar, String hash, String game,
+                                          String[] loaders) throws IOException, InterruptedException {
+        String id = p.path("id").asText("");
+        if (!id.matches("[A-Za-z0-9]+")) return null;
+        JsonNode best = null;
+        for (JsonNode v : newerThan(id, game, loaders, 0)) { // від найновішої: стабільна, інакше найновіша
+            if (primaryFile(v) == null || KnownBadVersions.bad(p.path("slug").asText(""), v.path("version_number").asText(""), game, loaders[0])
+                    || ModSets.knownBad(primaryFile(v).path("filename").asText(""), game)) continue;
+            if (best == null) best = v;
+            if ("release".equals(v.path("version_type").asText("release"))) {
+                best = v;
+                break;
+            }
+        }
+        if (best == null || TOO_NEW.contains(hash + "|" + best.path("id").asText(""))) return null;
+        JsonNode primary = primaryFile(best);
+        if (hash.equalsIgnoreCase(primary.path("hashes").path("sha1").asText(""))
+                || !CurseFit.surelyNewer(cur.fileName, primary.path("filename").asText(""), game)) return null;
+        gate();
+        String date = com.gummer.launcher.curseforge.CurseBrowse.fileDate(launcher, cur.modId, cur.id, game, loaders);
+        if (date == null || dateOf(date) <= 0 || dateOf(best.path("date_published").asText("")) <= dateOf(date)) return null;
+        log.info("Newer on Modrinth than on CurseForge: " + jar.getName() + " -> " + primary.path("filename").asText(""));
+        return new Update(jar, id, best.path("version_number").asText("?"), best, primary, label(cur), date);
     }
 
     /** Дані файлів CurseForge; файл, якого вже немає (автор прибрав), просто пропускається. */
@@ -592,8 +744,105 @@ public final class ModUpdates {
      * Те саме, але не найновіша, а найменша версія, новіша за поставлену, у jar якої версія не нижча за {@code atLeast}
      * (для {@link ModVersionFix}: моду потрібна версія залежності від 1.3.4, тож ставимо першу таку, а не найновішу,
      * яка може вимагати ще щось). {@code atLeast} null: найновіша, як {@link #apply(Update, String, String[], List, List)}.
+     * <p>
+     * 29.12.2026 (гаммер: «де курсфордж не страхує модрінт та навпаки»): не вийшло зі свого сайту (не скачалось, жодна
+     * версія не йде під збірку): те саме з другого. Не вийшло і там: помилка першого.
      */
     public static File apply(Update u, String game, String[] loaders, List<String> missing, List<String> conflicts, String atLeast)
+            throws IOException, InterruptedException {
+        Update other = null;
+        if (u.cf != null && u.cf.downloadUrl == null) {
+            // автор дозволяє лише з сайту: якщо на Modrinth не старіша версія, браузер не потрібен
+            other = other(u, game, loaders);
+            if (other != null && !CurseFit.surelyNewer(other.primary.path("filename").asText(""), u.cf.fileName, game)) {
+                try {
+                    return applyFrom(other, game, loaders, missing, conflicts, atLeast, null, null);
+                } catch (IOException e) {
+                    if (!u.file.isFile()) throw e;
+                    log.info(u.file.getName() + ": not updated from Modrinth: " + e.getMessage());
+                }
+                other = null; // уже пробували
+            }
+        }
+        try {
+            return applyFrom(u, game, loaders, missing, conflicts, atLeast, null, null);
+        } catch (IOException e) {
+            if (!u.file.isFile()) throw e; // файл уже замінено, не вийшло щось після того
+            if (other == null) other = other(u, game, loaders);
+            if (other == null) throw e;
+            log.info(u.file.getName() + ": not updated from " + u.source() + " (" + e.getMessage() + "), trying " + other.source());
+            boolean unfit = e instanceof LoaderTooOld || e instanceof LegacyDeps.HeldBack;
+            try {
+                return applyFrom(other, game, loaders, missing, conflicts, atLeast,
+                        unfit && u.primary != null ? u.primary.path("hashes").path("sha1").asText(null) : null, e);
+            } catch (IOException second) {
+                log.info(u.file.getName() + ": not updated from " + other.source() + " either: " + second.getMessage());
+                throw u.file.isFile() ? e : second;
+            }
+        }
+    }
+
+    /**
+     * З сайту самого {@code u}. CurseForge: найновіша, а не йде вона під збірку, то нижчі (лише новіші за поставлену).
+     * {@code unfit}: sha1 файлу, який уже перевірено на другому сайті і який не підійшов ({@code why}).
+     */
+    private static File applyFrom(Update u, String game, String[] loaders, List<String> missing, List<String> conflicts, String atLeast,
+                                  String unfit, IOException why) throws IOException, InterruptedException {
+        if (u.cf == null) return applyOne(u, game, loaders, missing, conflicts, atLeast);
+        IOException failed;
+        if (unfit != null && unfit.equalsIgnoreCase(u.cf.sha1)) {
+            if (why instanceof LoaderTooOld) TOO_NEW.add(ModSides.sha1Cached(u.file) + "|cf" + u.cf.id);
+            failed = why;
+        } else {
+            try {
+                return applyOne(u, game, loaders, missing, conflicts, atLeast);
+            } catch (LoaderTooOld | LegacyDeps.HeldBack e) {
+                failed = e;
+            }
+        }
+        for (Update x : lower(u, game, loaders)) {
+            if (!u.file.isFile()) break;
+            try {
+                File f = applyOne(x, game, loaders, missing, conflicts, atLeast);
+                log.info("Mod updated from CurseForge, not the newest " + u.versionNumber + ": " + f.getName());
+                return f;
+            } catch (IOException e) {
+                log.info("CurseForge " + x.cf.fileName + " does not fit either: " + e.getMessage());
+            }
+        }
+        throw failed;
+    }
+
+    /** Файли CurseForge між поставленим і {@code u}, від новішого: стабільні, а немає їх, то бети. */
+    private static List<Update> lower(Update u, String game, String[] loaders) throws InterruptedException {
+        List<Update> out = new ArrayList<Update>();
+        com.skcraft.launcher.Launcher launcher = com.gummer.launcher.curseforge.CurseBrowse.shared();
+        try {
+            int[] at = launcher == null ? null : CurseFit.locate(u.file, game, loaders);
+            if (at == null) return out;
+            for (String loader : loaders) {
+                List<Integer> stable = new ArrayList<Integer>(), beta = new ArrayList<Integer>();
+                boolean site = false;
+                for (com.gummer.launcher.curseforge.CurseBrowse.Pick p : com.gummer.launcher.curseforge.CurseBrowse.files(at[1], game, loader)) {
+                    if (p.id <= at[0] || p.id >= u.cf.id || ModSets.knownBad(p.fileName, game)) continue;
+                    if (p.siteOnly && site) continue; // вікно «Скачай з CurseForge» не більше одного зайвого разу
+                    site |= p.siteOnly;
+                    (p.release ? stable : beta).add(p.id);
+                }
+                List<Integer> ids = stable.isEmpty() ? beta : stable;
+                if (ids.isEmpty()) continue;
+                for (com.gummer.launcher.curseforge.CurseForge.FileInfo i : lookupSome(launcher, ids.subList(0, Math.min(ids.size(), MAX_TRIES - 1)))) {
+                    out.add(new Update(u.file, u.projectId, label(i), null, null, u.currentNumber, "", i));
+                }
+                break;
+            }
+        } catch (IOException | RuntimeException e) {
+            log.info("CurseForge versions unavailable for " + u.file.getName() + ": " + e);
+        }
+        return out;
+    }
+
+    private static File applyOne(Update u, String game, String[] loaders, List<String> missing, List<String> conflicts, String atLeast)
             throws IOException, InterruptedException {
         File dir = u.file.getParentFile();
         LoaderVersion have = LoaderVersion.ofModsDir(dir);
@@ -604,7 +853,7 @@ public final class ModUpdates {
             DepRanges.Cond no = legacy ? LegacyDeps.rejects(u.file, versionOf(u, game), game) : null;
             if (no != null) throw new LegacyDeps.HeldBack(nameOf(u.file), no);
             File nf = com.gummer.launcher.curseforge.CurseBrowse.replace(launcher, u.file, u.cf, u.currentNumber, game, loaders, missing, conflicts);
-            // CurseForge: інших версій тут не перебираємо; не йде під завантажувач збірки, повертаємо як було
+            // не йде під завантажувач збірки: повертаємо як було (інші версії перебирає applyFrom)
             ModInfo info = ModInfo.of(nf);
             no = legacy ? LegacyDeps.tooNewFor(nf, dir, game) : hidesLib(u, nf, dir, game, loaders);
             if (no != null) {

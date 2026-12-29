@@ -130,6 +130,11 @@ final class Glide {
         return SwingUtilities.isDescendingFrom(c, m.pane) || SwingUtilities.isDescendingFrom(m.pane, c);
     }
 
+    /** Щось саме прокручують: решті анімацій варто брати менше часу потоку інтерфейсу. */
+    static boolean any() {
+        return moving != null && moving.running && moving.pane.isShowing();
+    }
+
     boolean running() {
         return running;
     }

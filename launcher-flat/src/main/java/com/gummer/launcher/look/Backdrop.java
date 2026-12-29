@@ -34,7 +34,7 @@ public final class Backdrop extends JPanel {
         this.ownerAt = ownerAt;
         setOpaque(true);
         setBackground(LookTheme.GLASS.bg);
-        snapVersion = ownerVersion;
+        snapVersion = blur == null && owner instanceof RootPaneContainer ? -1 : ownerVersion; // 29.12.2026: збудоване під заставкою, скло зніметься при показі
         /*
          * 19.12.2026, тест гаммера (3): «аккаунт ліквід глас, позаду бекграунд, перемикаю збірку - бекграунд лишається з
          * попередньої збірки, таке вже було під іншим вікном». Вікно акаунта (і «Керування») будуються наперед і потім

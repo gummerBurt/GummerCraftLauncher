@@ -4,11 +4,22 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
-## 1.48.6
+## 1.48.7
 
-- **Новий набір прикрас - «Магія поза сервером».** В «Крамничці» ти знайдеш рухому рамку «Чари», анімовану шапку чарівника з хитрим обличчям, широкий анімований фон «Чарівний замок» та плащ «Сова». Їх можна придбати окремо або всі разом зі знижкою.
+- **Новий набір прикрас - «Магія поза сервером».** В «Крамничці» ти знайдеш анімовану рамку «Чари», рухому шапку чарівника з хитрим обличчям, широкий анімований фон «Чарівний замок» та плащ «Сова». Їх можна придбати окремо або всі разом зі знижкою.
 
   ![Набір «Магія поза сервером»](https://raw.githubusercontent.com/gummerBurt/GummerCraftLauncher/main/docs/images/kit-magic.gif)
+
+- **Порожні теки версій більше не з'являються.** Починаючи з версії 1.47 лаунчер створював порожню папку для кожної версії гри, навіть якщо ти її не встановлював. Тепер він цього не робить, а вже створені порожні папки прибере під час запуску.
+- **Менше затупів одразу після запуску.** Якщо відкрити «Головну» в перші секунди після запуску, лаунчер тепер працюватиме плавніше.
+- **Плавніша «Крамничка» та сторінки гравців.** «Крамничка» тепер прокручується плавніше. А коли ти переходиш від одного гравця до іншого, нова сторінка з'являється одразу готовою.
+- **Справжні іконки соцмереж.** На сторінці гравця біля посилань тепер видно значки Discord, YouTube, Steam, Instagram, Twitch та Telegram замість літер.
+- **Зручніші підказки при наведенні.** Підказка залишається на екрані, доки курсор знаходиться на кнопці, і не заважає після кліку. Довгий текст переноситься на кілька рядків.
+- **Кнопки «Зберегти на ПК» та «Попередній скін».** Вони знаходяться поряд з іншими кнопками скіна, і вікно більше не змінює свою висоту.
+- **Кількість встановлень у «Спільноті».** Якщо навести курсор на ракету під публікацією, ти побачиш кількість її встановлень.
+- **Modrinth та CurseForge страхують один одного.** Якщо мод, ресурспак або шейдер не вдалось завантажити з одного сайту чи там немає потрібної версії, лаунчер встановить його з іншого. Те саме стосується оновлення модів, зміни модлоадера та перенесення збірки на іншу версію гри.
+
+## 1.48.6
 
 - **«Помічник» лагодить збірку до кінця.** Після кнопки «Полагодити збірку» лаунчер перевірить збірку ще раз та виправить те, що з'явилось після першого виправлення, наприклад коли щойно встановленому моду теж потрібен інший мод. Раніше для цього потрібно було натискати кнопку кілька разів.
 - **«Помічник» пояснює більше причин вильоту.** Іноді він писав, що файли гри пошкоджено, хоча насправді моду бракувало іншого мода. Тепер він спершу перевірить файли, назве мод, якого не вистачає, та запропонує встановити його. Також він пояснить виліт під час переходу між серверами, збій самої Java та конфлікт двох модів, які не можуть працювати разом.
@@ -1042,11 +1053,22 @@
 
 ## English changelog
 
-**1.48.6:**
+**1.48.7:**
 
-- **A new set - “Magic outside the server”.** The Shop now has the animated “Spellbound” frame, an animated wizard hat with a sly face, the “Enchanted castle” animated wide background and the “Owl” cape. Buy them one by one or all together at a discount.
+- **A new set - “Magic outside the server”.** The Shop now has the animated “Spellbound” frame, a moving wizard hat with a sly face, the “Enchanted castle” animated wide background and the “Owl” cape. Buy them one by one or all together at a discount.
 
   ![The “Magic outside the server” set](https://raw.githubusercontent.com/gummerBurt/GummerCraftLauncher/main/docs/images/kit-magic.gif)
+
+- **Empty version folders no longer appear.** Since version 1.47 the launcher created an empty folder for every version of the game, even if you had not installed it. It no longer does that, and the empty folders it already created are removed on start.
+- **Less stutter right after start.** The launcher now runs more smoothly if you open Home in the first seconds after start.
+- **Smoother Shop and player pages.** The Shop now scrolls more smoothly. When you go from one player to another, the new page appears complete right away.
+- **Real social network icons.** Links on a player's page now show the Discord, YouTube, Steam, Instagram, Twitch and Telegram icons instead of letters.
+- **Better hover tips.** A tip stays on screen while the cursor is on the button and does not get in the way after a click. Long text wraps onto several lines.
+- **"Save to PC" and "Previous skin" buttons.** They are next to the other skin buttons, and the window no longer changes its height.
+- **Install count in "Community".** Point at the rocket under a publication to see how many times it was installed.
+- **Modrinth and CurseForge back each other up.** If a mod, resource pack or shader cannot be downloaded from one site or has no matching version there, the launcher installs it from the other. The same goes for mod updates, changing the mod loader and moving a build to another game version.
+
+**1.48.6:**
 
 - **The Helper repairs a build all the way.** After "Fix the build" the launcher checks the build again and fixes whatever showed up after the first repair, for example when a mod it just installed needs another mod. Before, you had to press the button several times.
 - **The Helper explains more crashes.** Sometimes it said the game files were damaged when a mod was actually missing another mod. Now it checks the files first, names the missing mod and offers to install it. It also explains crashes while switching servers, crashes of Java itself and conflicts between two mods that cannot work together.

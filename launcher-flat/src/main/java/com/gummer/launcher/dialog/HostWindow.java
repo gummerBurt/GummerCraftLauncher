@@ -360,7 +360,7 @@ final class HostWindow {
         }
     }
 
-    private static final java.util.regex.Pattern GETS = java.util.regex.Pattern.compile("(modrinth|hangar|pack):.*");
+    private static final java.util.regex.Pattern GETS = java.util.regex.Pattern.compile("(modrinth|hangar|curseforge|pack):.*");
 
     private void state(ObjectNode s) {
         ObjectNode was = st;

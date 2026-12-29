@@ -1065,8 +1065,7 @@ public final class DesktopPage extends JPanel {
                 private void popup(MouseEvent e) {
                     if (!e.isPopupTrigger() || menu == null) return;
                     // 16.12.2026 (знімок гаммера): підказка плитки лишалась висіти над меню
-                    ToolTipManager.sharedInstance().setEnabled(false);
-                    ToolTipManager.sharedInstance().setEnabled(true);
+                    com.gummer.launcher.look.Tips.hide();
                     setToolTipText(null);
                     int i = indexAt(e.getPoint());
                     if (i < 0) {

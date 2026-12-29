@@ -24,6 +24,8 @@ final class DotsGate extends JPanel {
     /** Крапки щойно сховались, вміст на своєму місці, кадру ще не було. */
     Runnable opened = () -> {
     };
+    /** Показати наступну фазу крапок (сторінка гравця до готовності показує стару). */
+    Runnable again = this::repaint;
     private List<BooleanSupplier> pics;
     private long since;
 
@@ -61,7 +63,7 @@ final class DotsGate extends JPanel {
             open();
             return;
         }
-        repaint();
+        again.run();
         if (!ready.getAsBoolean() || getWidth() <= 0) return;
         if (pics != null) for (BooleanSupplier b : pics) if (!b.getAsBoolean()) return;
         pics = Loads.of(this::rehearse); // усе попереднє прийшло: чи не просить хтось нового

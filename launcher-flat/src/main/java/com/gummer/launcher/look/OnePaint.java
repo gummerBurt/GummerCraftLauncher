@@ -103,10 +103,27 @@ public final class OnePaint {
             }
         }
         if (at.isEmpty()) return true;
+        inside(root, at, who);
         Still pic = PICS.get(root);
         if (pic == null) PICS.put(root, pic = new Still());
         IDLE.restart();
         return pic.pieces(root, f, at, (i, g) -> as(who.get(i), () -> root.paint(g)));
+    }
+
+    /**
+     * 29.12.2026: ділянка всередині іншої (рамка аватарки на рухомому фоні сторінки) вже намальована разом з нею, а
+     * малювалась двічі. Шарів над вікном це не стосується: {@link Ahead#over} мусить знати про кожен.
+     */
+    private static void inside(JRootPane root, List<Rectangle> at, List<JComponent> who) {
+        for (JComponent c : who) if (!SwingUtilities.isDescendingFrom(c, root.getContentPane())) return;
+        for (int i = at.size() - 1; i >= 0; i--) {
+            for (int j = 0; j < at.size(); j++) {
+                if (i == j || !at.get(j).contains(at.get(i))) continue;
+                at.remove(i);
+                who.remove(i);
+                break;
+            }
+        }
     }
 
     private void apart(JComponent c) {

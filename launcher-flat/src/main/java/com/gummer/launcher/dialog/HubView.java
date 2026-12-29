@@ -1232,7 +1232,15 @@ final class HubView extends DockView {
 
         @Override
         public String getToolTipText(MouseEvent e) {
-            return name(item);
+            boolean list = grid.view() == DockFlow.LIST;
+            int x = list ? ROW_W + 18 : 4, w = getWidth(), base = list ? 58 : w * 9 / 16 + 59;
+            // 29.12.2026 (гаммер: «Нехай буде ракета, але коли на неї навестись, там писатиме "Встановлень: "»)
+            if (item.got > 0 && "live".equals(item.state) && e.getY() >= base - 15 && e.getY() <= base + 7 && e.getX() >= x - 2
+                    && e.getX() <= x + 25 + getFontMetrics(Fonts.derive(getFontBold(11.5f), Font.PLAIN)).stringWidth(String.valueOf(item.got))) {
+                return tr("community.hub.got", item.got);
+            }
+            String n = name(item);
+            return getFontMetrics(getFontBold(14f)).stringWidth(n) > w - (list ? x + 8 : 8) ? n : null;
         }
 
         /** Рядок списку: картинка ліворуч, назва, автор і числа праворуч від неї. */
@@ -1659,7 +1667,7 @@ final class HubView extends DockView {
             java.nio.file.Path at = f.toPath().toAbsolutePath().normalize();
             if (l != null) for (int i = 0; i < l.getInstances().size(); i++) {
                 Instance in = l.getInstances().get(i);
-                if (!at.startsWith(in.getContentDir().toPath().toAbsolutePath().normalize())) continue;
+                if (in.peekDir() == null || !at.startsWith(in.peekContentDir().toPath().toAbsolutePath().normalize())) continue;
                 String mc = com.gummer.launcher.manage.ModrinthBrowse.gameVersionOf(in), pack = "";
                 com.gummer.launcher.account.Friends.Playing p = PlayingNow.of(in);
                 com.fasterxml.jackson.databind.JsonNode info = com.gummer.launcher.modrinth.MrpackPacks.info(in);

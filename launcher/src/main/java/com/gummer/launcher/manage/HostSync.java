@@ -191,8 +191,10 @@ public final class HostSync {
             for (JsonNode s : n.path("need")) {
                 if (!files.containsKey(s.asText())) throw new IOException("Unknown file requested: " + s.asText());
                 need.add(s.asText());
-                all += files.get(s.asText()).length();
             }
+            ObjectNode cf = ServerMaker.curse(launcher, need, files);
+            need = ServerMaker.left(j, need, cf);
+            for (String sha : need) all += files.get(sha).length();
             j.listen(() -> {
                 progress = j.pct / 100.0;
                 if (!j.step.isEmpty()) status = j.step;
@@ -202,7 +204,6 @@ public final class HostSync {
                 done += files.get(sha).length();
             }
             ObjectNode go = MAPPER.createObjectNode().put("action", "go").put("ref", j.ref);
-            ObjectNode cf = ServerMaker.curse(launcher, need, files);
             if (cf.size() > 0) go.set("cf", cf);
             ServerMaker.call("POST", j.url(), go);
             j.state = ServerMaker.State.MAKING;

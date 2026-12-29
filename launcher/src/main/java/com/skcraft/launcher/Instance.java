@@ -294,6 +294,14 @@ public class Instance implements Comparable<Instance> {
     }
 
     /**
+     * 29.12.2026: тека гри, як {@link #getContentDir()}, але на диску нічого не створюється. Для читання, а надто в обході
+     * всього каталогу: з 1.47 пошук скріншотів створював порожню теку кожній версії Minecraft, понад тисячу за раз.
+     */
+    public File peekContentDir() {
+        return new File(dir, "minecraft");
+    }
+
+    /**
      * Get the file for the package manifest.
      *
      * @return the manifest path, which may not exist

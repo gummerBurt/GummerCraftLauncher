@@ -449,14 +449,20 @@ public final class Cloud {
         ArrayNode files = index.putArray("files"), curse = MAPPER.createArrayNode();
         List<String[]> left = new ArrayList<String[]>();
         List<String> lost = new ArrayList<String>();
+        IOException down = null;
         if (!b.files.isEmpty()) {
             List<String> shas = new ArrayList<String>();
             for (String[] f : b.files) shas.add(f[1]);
             Map<String, Object> body = new HashMap<String, Object>();
             body.put("hashes", shas);
             body.put("algorithm", "sha1");
-            JsonNode versions = MAPPER.readTree(HttpRequest.post(new URL("https://api.modrinth.com/v2/version_files")).bodyJson(body).execute()
-                    .expectResponseCode(200).returnContent().asString("UTF-8"));
+            JsonNode versions = com.fasterxml.jackson.databind.node.MissingNode.getInstance();
+            try {
+                versions = MAPPER.readTree(HttpRequest.post(new URL("https://api.modrinth.com/v2/version_files")).bodyJson(body).execute()
+                        .expectResponseCode(200).returnContent().asString("UTF-8"));
+            } catch (IOException e) {
+                down = e; // 29.12.2026: решту шукаємо на CurseForge; чого немає і там, невідомо, тоді помилка
+            }
             for (String[] f : b.files) {
                 JsonNode hit = null;
                 for (JsonNode x : versions.path(f[1]).path("files")) {
@@ -483,6 +489,7 @@ public final class Cloud {
                 else curse.addObject().put("projectID", id[1]).put("fileID", id[0]).put("path", "mods/" + f[0]).put("sha1", f[1]).put("name", f[0]);
             }
         }
+        if (down != null && !lost.isEmpty()) throw down;
         ObjectNode deps = index.putObject("dependencies").put("minecraft", b.mc);
         if (!b.loader.isEmpty()) deps.put(b.loader, b.loaderVersion);
         try (ZipOutputStream z = new ZipOutputStream(new FileOutputStream(out))) {

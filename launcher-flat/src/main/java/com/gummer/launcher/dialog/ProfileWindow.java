@@ -4,7 +4,10 @@
 
 package com.gummer.launcher.dialog;
 
+import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
+import com.gummer.launcher.look.RoundBg;
+import com.gummer.launcher.look.Still;
 
 import com.gummer.launcher.account.Cosmetics;
 
@@ -53,7 +56,24 @@ final class ProfileWindow implements ProfilePage.Host {
             return onBack(e) ? ProfilePage.shopTip(Cosmetics.BG, page.back()) : null;
         }
     };
-    private final JPanel bar = new JPanel(new BorderLayout());
+    /**
+     * Смуга з кнопкою «Повернутись». 29.12.2026 (гаммер: «кнопка "Повернутись до" опиняється посеред сторінки»): відступ був
+     * рамкою, яку міняли посеред розкладки вікна, і після переходу з широкої сторінки на вузьку залишався старий.
+     */
+    private final JPanel bar = new JPanel(null) {
+        @Override
+        public Dimension getPreferredSize() {
+            return new Dimension(0, getComponentCount() == 0 ? 0 : 12 + getComponent(0).getPreferredSize().height);
+        }
+
+        @Override
+        public void doLayout() {
+            if (getComponentCount() == 0) return;
+            Dimension b = getComponent(0).getPreferredSize();
+            int x = left();
+            getComponent(0).setBounds(x, 12, Math.max(0, Math.min(b.width, getWidth() - x - 20)), b.height);
+        }
+    };
     private final DotsGate gate = new DotsGate(sp);
     private ProfilePage page;
     /** Фон, з яким сторінку намальовано. */
@@ -129,7 +149,7 @@ final class ProfileWindow implements ProfilePage.Host {
                 int w = Math.min(p.getWidth(), p.getComponent(0).getPreferredSize().width);
                 p.getComponent(0).setBounds((p.getWidth() - w) / 2, 0, w, p.getHeight());
                 beside = (p.getWidth() - w) / 2;
-                pad();
+                bar.doLayout();
             }
         });
         sp.setBorder(BorderFactory.createEmptyBorder());
@@ -138,7 +158,6 @@ final class ProfileWindow implements ProfilePage.Host {
         sp.setOpaque(false);
         sp.getViewport().setOpaque(false);
         bar.setOpaque(false);
-        bar.setBorder(new javax.swing.border.EmptyBorder(12, 20, 0, 20));
         // 22.12.2026 (гаммер: «фон не до самого верху, виправ»): фон сторінки малює все вікно, і смуга з «Повернутись» теж
         // на ньому; з прокруткою він їде разом зі сторінкою
         root = new JPanel(new BorderLayout()) {
@@ -146,6 +165,28 @@ final class ProfileWindow implements ProfilePage.Host {
             @Override
             public boolean isOpaque() {
                 return covered() || super.isOpaque();
+            }
+
+            @Override
+            public void paint(Graphics g) {
+                if (old && drawOld(g)) return;
+                Rectangle c = g.getClipBounds();
+                if (c == null || c.contains(0, 0, getWidth(), getHeight())) {
+                    double[] f = Still.fractionOf(g);
+                    if (f != null) live = f;
+                }
+                super.paint(g);
+            }
+
+            /** Доки видно стару сторінку, усе малюється звідси, а клацати невидиму нову не можна. */
+            @Override
+            protected boolean isPaintingOrigin() {
+                return old;
+            }
+
+            @Override
+            public boolean contains(int x, int y) {
+                return !old && super.contains(x, y);
             }
 
             private boolean covered() {
@@ -200,6 +241,11 @@ final class ProfileWindow implements ProfilePage.Host {
                 if (s != null) s.over();
             }
         });
+        gate.again = () -> {
+            if (!old) gate.repaint();
+            else if (System.nanoTime() - oldAt > WAIT_NS) root.repaint();
+        };
+        gate.opened = this::reveal;
         root.add(bar, BorderLayout.NORTH);
         root.add(gate, BorderLayout.CENTER);
         d.setContentPane(Emoji.host(root)); // 21.12.2026: кольорові емодзі в статусі, профілі, стіні
@@ -229,8 +275,68 @@ final class ProfileWindow implements ProfilePage.Host {
     private int beside;
 
     /** Кнопка «Повернутись» рівно над лівим краєм вмісту. */
-    private void pad() {
-        bar.setBorder(new javax.swing.border.EmptyBorder(12, beside + (shop != null ? Shop.INSIDE : 20), 0, 20));
+    private int left() {
+        return shop != null && shopBox != null ? shop.view().getX() + Shop.INSIDE : beside + 20;
+    }
+
+    /*
+     * 29.12.2026 (гаммер: «перебудова широких і вузьких сторінок багана - сторінка перезбирується на очах і прям видно, як
+     * елементи стрибають на свої місця»): вікно міняло ширину одразу, кнопка переїжджала, замість сторінки були крапки, і
+     * лише потім з'являлась сама сторінка. Тепер на екрані стоїть готова картинка старої сторінки (довше ніж WAIT_NS ще й з
+     * крапками), доки нова не готова вся, а тоді ширина, кнопка і сторінка міняються за один кадр.
+     */
+    private final Still oldPic = new Still();
+    private boolean old;
+    private long oldAt;
+    private double[] live;
+    private static final long WAIT_NS = 180_000_000L;
+
+    private void keepOld() {
+        if (old || !ready || shop != null || gate.held() || !d.isShowing() || !(d.getContentPane() instanceof JComponent)) return;
+        JComponent all = (JComponent) d.getContentPane(); // разом зі склом під сторінкою
+        if (live != null) oldPic.fraction(live[0], live[1]);
+        old = oldPic.take(all, SwingUtilities.convertPoint(all, 0, 0, d.getRootPane()), all::paint);
+        oldAt = System.nanoTime();
+    }
+
+    private boolean drawOld(Graphics g) {
+        Point at = SwingUtilities.convertPoint(root, 0, 0, d.getContentPane());
+        Graphics2D o = (Graphics2D) g.create();
+        try {
+            o.translate(-at.x, -at.y);
+            if (!oldPic.draw(o, d.getContentPane(), 1f)) {
+                old = false; // відеопам'ять забрали: крапки, як раніше
+                return false;
+            }
+        } finally {
+            o.dispose();
+        }
+        if (System.nanoTime() - oldAt > WAIT_NS) {
+            g.setColor(DockUi.alpha(LookTheme.palette().bg, 150));
+            g.fillRect(0, 0, root.getWidth(), root.getHeight());
+            int w = 116, h = 56;
+            Graphics2D dots = (Graphics2D) g.create((root.getWidth() - w) / 2, (root.getHeight() - h) / 2, w, h); // на плашці: під ними текст
+            RoundBg.paint(dots, w, h, 20, LookTheme.palette().surface2, LookTheme.palette().line, 1);
+            DockUi.Dots.draw(dots, w, h);
+            dots.dispose();
+        }
+        return true;
+    }
+
+    /** Нова сторінка готова: ширина вікна, кнопка і сторінка разом. */
+    private void reveal() {
+        old = false;
+        oldPic.drop();
+        Rectangle to = shop == null && page.wide() != wide ? target(page.wide()) : null;
+        if (to != null && d.isShowing()) {
+            // перше малювання нового розміру найдовше (сцена, картки): хай мине, доки вікно ще старе
+            root.setSize(to.width - d.getInsets().left - d.getInsets().right, root.getHeight());
+            root.validate();
+            Still first = new Still();
+            first.take(root, new Point(0, 0), root::paint);
+            first.drop();
+        }
+        resize();
     }
 
     /**
@@ -240,6 +346,7 @@ final class ProfileWindow implements ProfilePage.Host {
     private void place(Rectangle r) {
         d.setBounds(r);
         d.validate();
+        if (d.isShowing()) d.getRootPane().paintImmediately(0, 0, d.getRootPane().getWidth(), d.getRootPane().getHeight());
     }
 
     private boolean onBack(MouseEvent e) {
@@ -251,7 +358,13 @@ final class ProfileWindow implements ProfilePage.Host {
         if (shop != null) return;
         shop = Shop.inside(d, slot, id, this::leaveShop);
         if (shop == null) return;
-        shopBox = new JPanel(com.gummer.launcher.swing.Mig.of("insets 0, fill", "[center]", "[grow,fill]"));
+        shopBox = new JPanel(com.gummer.launcher.swing.Mig.of("insets 0, fill", "[center]", "[grow,fill]")) {
+            @Override
+            public void doLayout() {
+                super.doLayout();
+                bar.doLayout(); // кнопка над вмістом «Крамнички»
+            }
+        };
         shopBox.setOpaque(false);
         shopBox.add(shop.view());
         root.remove(gate);
@@ -293,6 +406,10 @@ final class ProfileWindow implements ProfilePage.Host {
 
     /** Ширина вікна: сторінка, а з широким фоном ще й по смузі малюнка з боків, скільки дає екран. */
     private int width(GraphicsConfiguration gc) {
+        return width(gc, wide);
+    }
+
+    private int width(GraphicsConfiguration gc, boolean wide) {
         int w = page.windowWidth() + sp.getVerticalScrollBar().getPreferredSize().width + 4 + d.getInsets().left + d.getInsets().right;
         if (!wide) return w;
         int side = Math.min(SIDE, (LookUi.work(gc).width - 40 - w) / 2);
@@ -307,13 +424,16 @@ final class ProfileWindow implements ProfilePage.Host {
     private void resize() {
         if (!ready || shop != null || page.wide() == wide) return;
         wide = page.wide();
-        Rectangle was = d.getBounds(), s = d.getGraphicsConfiguration().getBounds();
-        int w = width(d.getGraphicsConfiguration());
-        int x = Math.max(s.x + 10, Math.min(was.x + (was.width - w) / 2, s.x + s.width - w - 10));
-        place(new Rectangle(x, was.y, w, was.height));
+        place(target(wide));
     }
 
-    /** Показати гравця в цьому вікні. */
+    /** Де стоятиме вікно з широким чи звичайним фоном. */
+    private Rectangle target(boolean wide) {
+        Rectangle was = d.getBounds(), s = d.getGraphicsConfiguration().getBounds();
+        int w = width(d.getGraphicsConfiguration(), wide);
+        return new Rectangle(Math.max(s.x + 10, Math.min(was.x + (was.width - w) / 2, s.x + s.width - w - 10)), was.y, w, was.height);
+    }
+
     /** Сторінка цього гравця відкрита: вивести її вперед. */
     static boolean front(String nick) {
         if (now == null || !now.d.isShowing() || !now.page.nick.equalsIgnoreCase(nick)) return false;
@@ -322,7 +442,9 @@ final class ProfileWindow implements ProfilePage.Host {
         return true;
     }
 
+    /** Показати гравця в цьому вікні. */
     private void put(String nick) {
+        keepOld();
         leaveShop();
         d.setTitle(nick);
         Toasts.visited("wall:" + nick);
@@ -338,18 +460,15 @@ final class ProfileWindow implements ProfilePage.Host {
         page.reload();
         gate.hold(() -> {
             if (!page.ready()) return false;
-            resize(); // який у гравця фон, могла сказати лише відповідь сервера
-            backWas = page.back();
+            backWas = page.back(); // який у гравця фон, могла сказати лише відповідь сервера; ширину під нього ставить reveal
             page.dress();
             return true;
         });
-        resize();
     }
 
     /** Кнопка назад: до попереднього гравця або в «Акаунт ГК»; прийшли нізвідки, то її немає. */
     private void back() {
         bar.removeAll();
-        pad();
         final String was = shop != null ? page.nick : before.peek();
         if (was != null || account) {
             JButton b = DockView.secondary(FunIcon.Kind.BACK, was != null ? tr("community.card.backTo", was) : tr("community.card.backAccount"), () -> {
@@ -364,7 +483,7 @@ final class ProfileWindow implements ProfilePage.Host {
                 }
             });
             b.setPreferredSize(new Dimension(b.getPreferredSize().width, 32));
-            bar.add(b, BorderLayout.WEST);
+            bar.add(b);
         }
         bar.setVisible(bar.getComponentCount() > 0);
         bar.revalidate();

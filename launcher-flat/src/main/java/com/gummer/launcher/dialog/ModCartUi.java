@@ -262,7 +262,7 @@ final class ModCartUi {
                 for (final ModrinthBrowse.Hit h : hits) {
                     all.add(CompletableFuture.supplyAsync(() -> {
                         try {
-                            return CurseBrowse.isCurseId(h.id) ? CurseBrowse.modVersions(launcher, h) : ModrinthBrowse.modVersions(h.id);
+                            return com.gummer.launcher.manage.ModSources.versions(launcher, ModrinthBrowse.Kind.MOD, h).get(1);
                         } catch (Exception e) {
                             log.log(Level.INFO, "Versions failed: " + h.slug, e);
                             return Collections.<ModrinthBrowse.PackVersion>emptyList();

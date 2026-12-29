@@ -188,6 +188,8 @@ public class InstanceList {
             List<Instance> local = new ArrayList<Instance>();
             List<Instance> remote = new ArrayList<Instance>();
 
+            // раз за запуск і на самому початку, поки ще ніщо не встановлюється
+            final boolean sweep = SWEPT.compareAndSet(false, true);
             File[] dirs = launcher.getInstancesDir().listFiles((FileFilter) DirectoryFileFilter.INSTANCE);
             if (dirs != null) {
                 for (File dir : dirs) {
@@ -196,7 +198,10 @@ public class InstanceList {
                     File file = new File(dir, "instance.json");
                     // 17.11.2026 ~23:15: «примарна» тека (без instance.json, лише порожні теки і updates-check.json) лишилась
                     // від перевірки «чи вже є мод» у ще не встановленій версії; це не збірка, версія лишається не встановленою
-                    if (!file.exists() && isPhantom(dir)) continue;
+                    if (!file.exists() && isPhantom(dir)) {
+                        if (sweep) dropEmpty(dir, System.currentTimeMillis());
+                        continue;
+                    }
                     Instance instance = Persistence.load(file, Instance.class);
                     instance.setDir(dir);
                     instance.setName(dir.getName());
@@ -715,6 +720,25 @@ public class InstanceList {
         public String getStatus() {
             return progress.getStatus();
         }
+    }
+
+    private static final java.util.concurrent.atomic.AtomicBoolean SWEPT = new java.util.concurrent.atomic.AtomicBoolean();
+    private static final long EMPTY_AGE = java.util.concurrent.TimeUnit.HOURS.toMillis(1);
+
+    /**
+     * 29.12.2026: 1.47-1.48.6 створювали порожню теку «версія/minecraft» кожній версії каталогу. Прибирається лише така:
+     * всередині тільки порожня «minecraft», і обом більше години. File.delete не видаляє теку, у якій щось є, тож файл, що
+     * з'явився між перевіркою і видаленням, лишиться.
+     */
+    public static boolean dropEmpty(File dir, long now) {
+        String[] in = dir.list();
+        if (in == null || in.length != 1 || !"minecraft".equals(in[0])) return false;
+        File game = new File(dir, "minecraft");
+        if (java.nio.file.Files.isSymbolicLink(dir.toPath()) || java.nio.file.Files.isSymbolicLink(game.toPath())) return false;
+        String[] inside = game.list();
+        if (inside == null || inside.length > 0) return false;
+        if (now - dir.lastModified() < EMPTY_AGE || now - game.lastModified() < EMPTY_AGE) return false;
+        return game.delete() && dir.delete();
     }
 
     /** Тека, у якій немає нічого, крім порожніх тек і updates-check.json (див. виклик у переліку збірок). */

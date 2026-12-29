@@ -295,21 +295,28 @@ public final class CompatFix {
         LoaderVersion have = LoaderVersion.ofModsDir(dir);
         ModInfo byInfo = ModInfo.of(by.file), tInfo = ModInfo.of(target.file);
         int downloads = 0;
-        for (Object[] c : cands) {
-            if (downloads >= MAX_DOWNLOADS) break;
+        // 29.12.2026: перший файл, який автор дозволяє лише з сайту: якщо з решти нічого не підійде, вікно «Скачай з
+        // CurseForge» (раніше такі файли тут мовчки пропускались)
+        Object[] site = null;
+        for (int n = 0; n <= cands.size(); n++) {
+            boolean ask = n == cands.size() || downloads >= MAX_DOWNLOADS;
+            if (ask && site == null) break;
+            if (ask) n = cands.size();
+            Object[] c = ask ? site : cands.get(n);
             String hid = (String) c[0];
             ModrinthBrowse.PackVersion v = (ModrinthBrowse.PackVersion) c[1];
             boolean replaceBy = (Boolean) c[2];
             File part = new File(dir, ".compat-" + v.id + ".part");
             boolean used = false;
             try {
-                downloads++;
-                String fileName = com.gummer.launcher.curseforge.CurseBrowse.downloadFile(l, hid, game, loaders, v.id, part);
-                ModInfo ci = ModInfo.of(part);
                 ModInfo other = replaceBy ? tInfo : byInfo, oldInfo = replaceBy ? byInfo : tInfo;
-                InstanceMods.Mod old = replaceBy ? by : target;
                 String need = "compat " + (other.id != null ? other.id : other.name);
-                if (AutoFixLog.declined(instance, oldInfo.id, need)) continue;
+                if (AutoFixLog.declined(instance, oldInfo.id, need)) continue; // до вікна «Скачай з CurseForge», а не після
+                downloads++;
+                String fileName = ask ? fromSite(c, (replaceBy ? by : target).name, dir, game, loaders, part)
+                        : com.gummer.launcher.curseforge.CurseBrowse.downloadFile(l, hid, game, loaders, v.id, part);
+                ModInfo ci = ModInfo.of(part);
+                InstanceMods.Mod old = replaceBy ? by : target;
                 String why = rejects(ci, other, have, game, instance, old);
                 if (why != null) {
                     log.info("Compat fix: CurseForge " + fileName + " does not fit: " + why);
@@ -334,6 +341,7 @@ public final class CompatFix {
                 com.gummer.launcher.curseforge.CurseBrowse.dependenciesOf(dest, game, loaders, dir, null, null);
                 return r;
             } catch (IOException e) {
+                if (site == null && com.gummer.launcher.curseforge.CurseBrowse.NOT_DOWNLOADED.equals(e.getMessage())) site = c;
                 log.info("Compat fix: CurseForge file " + v.id + " unavailable: " + e.getMessage());
             } finally {
                 if (!used) part.delete();
@@ -341,6 +349,23 @@ public final class CompatFix {
         }
         log.info("Compat fix: no compatible version of " + by.name + " or " + target.name + " on CurseForge (" + downloads + " checked)");
         return null;
+    }
+
+    /** Файл {@code c} через вікно «Скачай з CurseForge» у {@code part}; повертає його назву. Гравець не скачав: IOException. */
+    private static String fromSite(Object[] c, String title, File dir, String game, String[] loaders, File part)
+            throws IOException, InterruptedException {
+        String id = ((ModrinthBrowse.PackVersion) c[1]).id;
+        int mod = Integer.parseInt(((String) c[0]).substring(com.gummer.launcher.curseforge.CurseBrowse.ID_PREFIX.length()));
+        for (String loader : loaders) {
+            for (com.gummer.launcher.curseforge.CurseBrowse.Pick p : com.gummer.launcher.curseforge.CurseBrowse.files(mod, game, loader)) {
+                if (!id.equals(String.valueOf(p.id))) continue;
+                File got = com.gummer.launcher.curseforge.CurseBrowse.fetchFromSite(java.util.Collections.singletonList(p), dir, title).get(p);
+                if (got == null) throw new IOException(com.gummer.launcher.curseforge.CurseBrowse.NOT_DOWNLOADED);
+                com.skcraft.launcher.install.FileMover.move(got, part);
+                return p.fileName;
+            }
+        }
+        throw new IOException(ModrinthBrowse.NO_VERSION);
     }
 
     /** Файли мода CurseForge під цю гру, новіші чи старіші за поточний {@code fileId} за датою, від найновішого. */

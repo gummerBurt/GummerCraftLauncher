@@ -42,6 +42,16 @@ public class ServerMakerTest {
         assertEquals("aaaaaaaaaaaaaaaaaaaaaaa", ServerMaker.latin("aaaaaaaaaaaaaaaaaaaaaaa bbb", l));
     }
 
+    /** Що сервіс візьме з CurseForge сам, те не вивантажуємо. Старий сервіс цього не вміє, і тоді їде все. */
+    @Test
+    public void onlyWhatIsNowhereIsUploaded() throws Exception {
+        List<String> need = Arrays.asList("a", "b", "c");
+        assertEquals(Arrays.asList("b"), ServerMaker.kept(need, json("['b','x']")));
+        assertTrue(ServerMaker.kept(need, json("[]")).isEmpty());
+        assertEquals(need, ServerMaker.kept(need, json("{}").path("need")));
+        assertEquals(need, ServerMaker.left(null, need, new ObjectMapper().createObjectNode()));
+    }
+
     private static final String CORES = "{'cores':{'paper':['1.21.1','1.8.8'],'vanilla':['1.21.1','1.7.10','1.8.8'],'fabric':['1.21.1'],"
             + "'forge':['1.7.10','1.12.2'],'neoforge':['1.21.1']},'plans':['friends','mods','pack','max']}";
 

@@ -39,11 +39,25 @@ public final class RoundBg {
      * h - inset, arc, arc) і drawRoundRect(0, 0, w - 1, h - 1, arc, arc) зі згладжуванням.
      */
     public static void paint(Graphics2D g, int w, int h, int arc, Color fill, Color line, int inset) {
+        paint(g, w, h, arc, fill, line, inset, 1);
+    }
+
+    /** 29.12.2026: {@link Edge#pill} у цілих логічних точках, з рамкою {@code lineW}, готовими кутами. */
+    public static void pill(Graphics2D g, int x, int y, int w, int h, int arc, Color fill, Color line, double lineW) {
+        g.translate(x, y);
+        try {
+            paint(g, w, h, arc, fill, line, 0, lineW);
+        } finally {
+            g.translate(-x, -y);
+        }
+    }
+
+    private static void paint(Graphics2D g, int w, int h, int arc, Color fill, Color line, int inset, double lineW) {
         if (w <= 0 || h <= 0) return;
         AffineTransform at = g.getTransform();
         double ds = at.getScaleX();
         if (!DevicePixels.plain(at) || Math.abs(at.getScaleY() - ds) > 1e-6) {
-            direct(g, w, h, arc, fill, line, inset);
+            direct(g, w, h, arc, fill, line, inset, lineW);
             return;
         }
         int c = (int) Math.ceil(arc / 2.0 * ds) + 2;
@@ -51,10 +65,10 @@ public final class RoundBg {
         int ox = Edge.snap(at.getTranslateX()), oy = Edge.snap(at.getTranslateY());
         int pw = Edge.snap(at.getTranslateX() + w * ds) - ox, ph = Edge.snap(at.getTranslateY() + h * ds) - oy;
         if (pw < s + 2 || ph < s + 2) { // дрібна плашка: дешевше намалювати як є
-            direct(g, w, h, arc, fill, line, inset);
+            direct(g, w, h, arc, fill, line, inset, lineW);
             return;
         }
-        BufferedImage p = patch(c, ds, arc, fill, line, inset);
+        BufferedImage p = patch(c, ds, arc, fill, line, inset, lineW);
         int[] dx = {ox, ox + c, ox + pw - c, ox + pw}, dy = {oy, oy + c, oy + ph - c, oy + ph};
         int[] sx = {0, c, c + 1, s};
         Graphics2D d = (Graphics2D) g.create();
@@ -98,8 +112,8 @@ public final class RoundBg {
         d.fillRect(x0, y0, x1 - x0, y1 - y0);
     }
 
-    private static BufferedImage patch(int c, double ds, int arc, Color fill, Color line, int inset) {
-        List<Object> key = Arrays.<Object>asList(c, ds, arc, fill, line, inset);
+    private static BufferedImage patch(int c, double ds, int arc, Color fill, Color line, int inset, double lineW) {
+        List<Object> key = Arrays.<Object>asList(c, ds, arc, fill, line, inset, lineW);
         synchronized (PATCHES) {
             BufferedImage img = PATCHES.get(key);
             if (img != null) return img;
@@ -112,7 +126,7 @@ public final class RoundBg {
                 float l = (float) (s / ds);
                 // 19.12.2026: рамка в ті самі фізичні пікселі, що і Edge (раніше на 125% її зрізало знизу і справа)
                 int in = line != null ? 0 : inset;
-                Edge.pill(b, 0, 0, l - in, l - in, arc, fill, line);
+                Edge.pill(b, 0, 0, l - in, l - in, arc, fill, line, lineW);
             } finally {
                 b.dispose();
             }
@@ -121,12 +135,12 @@ public final class RoundBg {
         }
     }
 
-    private static void direct(Graphics2D g, int w, int h, int arc, Color fill, Color line, int inset) {
+    private static void direct(Graphics2D g, int w, int h, int arc, Color fill, Color line, int inset, double lineW) {
         Graphics2D g2 = (Graphics2D) g.create();
         try {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             int in = line != null ? 0 : inset;
-            Edge.pill(g2, 0, 0, w - in, h - in, arc, fill, line);
+            Edge.pill(g2, 0, 0, w - in, h - in, arc, fill, line, lineW);
         } finally {
             g2.dispose();
         }

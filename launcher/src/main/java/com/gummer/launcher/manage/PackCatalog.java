@@ -17,7 +17,7 @@ import java.util.TreeSet;
 /**
  * 25.12.2026 (гаммер: «звідки йому знати що курсфордж?»): ресурспаки і шейдери у «Додати +», поза вікном збірки. Тут: які
  * версії гри має знайдене, у які збірки гравця воно піде і нова збірка під нього. Сам файл ставлять ті самі
- * {@link ModrinthBrowse#install} і {@link CurseBrowse#installFile}, що і вкладка «Знайти» в збірці.
+ * {@link ModSources#installHit}, що і вкладка «Знайти» в збірці.
  */
 public final class PackCatalog {
 
@@ -58,12 +58,11 @@ public final class PackCatalog {
         return new File(i.getContentDir(), kind.folder);
     }
 
-    /** Поставити у теку: Modrinth чи CurseForge, залежно від того, звідки знайдене. */
+    /** Поставити у теку: зі свого сайту, а не вийшло, то з другого. */
     public static String install(Launcher launcher, ModrinthBrowse.Kind kind, ModrinthBrowse.Hit hit, String game, String[] loaders, File dir)
             throws IOException, InterruptedException {
         dir.mkdirs();
-        return CurseBrowse.isCurseId(hit.id) ? CurseBrowse.installFile(launcher, kind, hit, game, loaders, dir, null, null, null)
-                : ModrinthBrowse.install(kind, hit, game, loaders, dir);
+        return ModSources.installHit(kind, hit, game, loaders, dir, null, null, null, null);
     }
 
     /** Випущені версії гри з цих версій, від новішої. */
@@ -80,7 +79,7 @@ public final class PackCatalog {
     public static List<String[]> newBuilds(Launcher launcher, ModrinthBrowse.Kind kind, List<ModrinthBrowse.PackVersion> versions)
             throws IOException, InterruptedException {
         boolean shader = kind == ModrinthBrowse.Kind.SHADER;
-        List<ModrinthBrowse.PackVersion> iris = shader ? ModrinthBrowse.modVersions(IRIS) : null;
+        List<ModrinthBrowse.PackVersion> iris = shader ? ModSources.versions(launcher, ModrinthBrowse.Kind.MOD, iris()).get(1) : null;
         List<String[]> out = new ArrayList<String[]>();
         for (String game : games(versions)) {
             if (shader && !ModrinthBrowse.fits(iris, game, new String[]{"fabric"}) || !shader && !hasResourcePacks(game)) continue;
@@ -91,6 +90,14 @@ public final class PackCatalog {
             }
         }
         return out;
+    }
+
+    private static ModrinthBrowse.Hit iris() {
+        ModrinthBrowse.Hit h = new ModrinthBrowse.Hit();
+        h.id = IRIS;
+        h.slug = "iris";
+        h.title = "Iris";
+        return h;
     }
 
     /** Чиста копія розділу під нову збірку; далі {@link #fill}. */
@@ -108,13 +115,9 @@ public final class PackCatalog {
             boolean shader = kind == ModrinthBrowse.Kind.SHADER;
             install(launcher, kind, hit, build[1], shader ? new String[]{"iris"} : null, new File(content, kind.folder));
             if (shader) {
-                ModrinthBrowse.Hit iris = new ModrinthBrowse.Hit();
-                iris.id = IRIS;
-                iris.slug = "iris";
-                iris.title = "Iris";
                 File mods = new File(content, "mods");
                 mods.mkdirs();
-                ModrinthBrowse.install(ModrinthBrowse.Kind.MOD, iris, build[1], new String[]{build[0]}, mods);
+                ModSources.installHit(ModrinthBrowse.Kind.MOD, iris(), build[1], new String[]{build[0]}, mods, null, null, null, null);
             }
             ok = true;
         } finally {

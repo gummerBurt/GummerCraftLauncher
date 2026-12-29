@@ -47,6 +47,13 @@ final class GameFiles {
         List<Instance> out = new ArrayList<Instance>();
         Launcher l = BuildShare.launcher;
         if (l != null) for (int i = 0; i < l.getInstances().size(); i++) out.add(l.getInstances().get(i));
+        return onDisk(out);
+    }
+
+    /** 29.12.2026: лише збірки, які є на диску. У каталозі понад тисяча версій, і в решти немає ні скріншотів, ні логів. */
+    static List<Instance> onDisk(List<Instance> all) {
+        List<Instance> out = new ArrayList<Instance>();
+        for (Instance in : all) if (in.peekDir() != null && in.peekContentDir().isDirectory()) out.add(in);
         return out;
     }
 
@@ -54,7 +61,7 @@ final class GameFiles {
     static List<File> shots(int max) {
         List<File> all = new ArrayList<File>();
         for (Instance in : builds()) {
-            File[] fs = new File(in.getContentDir(), "screenshots").listFiles(f -> f.isFile() && f.length() > 0 && f.length() < 40L << 20
+            File[] fs = new File(in.peekContentDir(), "screenshots").listFiles(f -> f.isFile() && f.length() > 0 && f.length() < 40L << 20
                     && f.getName().toLowerCase(Locale.ROOT).matches(".*[.](png|jpe?g)"));
             if (fs != null) for (File f : fs) all.add(f);
         }
@@ -65,7 +72,7 @@ final class GameFiles {
     static List<Log> logs(int max) {
         java.util.Map<File, String> names = new java.util.HashMap<File, String>();
         for (Instance in : builds()) {
-            File f = new File(in.getContentDir(), "logs/latest.log");
+            File f = new File(in.peekContentDir(), "logs/latest.log");
             if (f.isFile() && f.length() > 0) names.put(f, in.getTitle());
         }
         List<Log> out = new ArrayList<Log>();

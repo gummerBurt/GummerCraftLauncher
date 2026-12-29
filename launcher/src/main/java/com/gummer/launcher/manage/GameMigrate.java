@@ -264,13 +264,13 @@ public final class GameMigrate implements Callable<String>, ProgressObservable {
                 + " same, " + p.of(State.SITE).size() + " site only, " + p.of(State.NONE).size() + " none, in " + (System.nanoTime() - t0) / 1000000 + " ms");
     }
 
-    /** {fileId, modId} на CurseForge для модів, яких Modrinth за файлом не знає. CurseForge недоступний: порожньо. */
+    /** {fileId, modId} на CurseForge за відбитком, одним запитом на всі моди. CurseForge недоступний: порожньо. */
     private static Map<Item, int[]> fingerprints(List<Item> items) throws InterruptedException {
         Map<Item, int[]> out = new HashMap<Item, int[]>();
         if (CurseBrowse.shared() == null) return out;
         try {
             Map<Long, Item> fp = new HashMap<Long, Item>();
-            for (Item i : items) if (i.projectId == null) fp.put(CurseForge.fingerprint(i.jar), i);
+            for (Item i : items) fp.put(CurseForge.fingerprint(i.jar), i);
             if (fp.isEmpty()) return out;
             for (Map.Entry<Long, int[]> e : CurseForge.matchFingerprints(CurseBrowse.shared(), fp.keySet()).entrySet()) {
                 if (fp.get(e.getKey()) != null && e.getValue() != null) out.put(fp.get(e.getKey()), e.getValue());
@@ -290,10 +290,13 @@ public final class GameMigrate implements Callable<String>, ProgressObservable {
             } catch (IOException e) {
                 failed = e;
             }
+            if (curse != null && curse(p, i, curse[1])) return;
             ModrinthBrowse.Hit same = ModrinthBrowse.sameMod(hit(i), curseHits(p, i.name));
             if (same != null && curse(p, i, modId(same.id))) return;
         } else {
-            if (curse != null && curse(p, i, curse[1])) return;
+            boolean here = curse != null && curse(p, i, curse[1]);
+            if (here && i.state != State.SITE) return;
+            // 29.12.2026: і коли автор дозволяє лише сайт CurseForge: з Modrinth гравцеві не треба нічого качати руками
             if (modrinthDown == null) {
                 try {
                     ModrinthBrowse.Hit same = ModrinthBrowse.sameMod(hit(i), ModrinthBrowse.search(ModrinthBrowse.Kind.MOD, i.name, p.game, p.loaders, 0).hits);
@@ -302,6 +305,7 @@ public final class GameMigrate implements Callable<String>, ProgressObservable {
                     log.info("Migration: " + i.name + " not found on Modrinth: " + e);
                 }
             }
+            if (here) return;
             // 20.12.2026: файлу не знає жоден сайт (зібраний окремо чи старий): той самий мод на CurseForge за назвою.
             // Раніше за назвою шукали лише на Modrinth
             if (curse == null) {
@@ -498,7 +502,7 @@ public final class GameMigrate implements Callable<String>, ProgressObservable {
                     siteOf.put(i.pick, i);
                 } else {
                     log.info("Migration: " + i.name + " not downloaded: " + e);
-                    hold(i, modsDir);
+                    if (!otherSite(i, modsDir, site, siteOf)) hold(i, modsDir);
                 }
             }
         }
@@ -514,6 +518,37 @@ public final class GameMigrate implements Callable<String>, ProgressObservable {
         dependencies(modsDir);
         fit(modsDir);
         holdDependents(modsDir);
+    }
+
+    /** 29.12.2026: файл зі свого сайту не скачався: той самий мод з другого. false: і там не вийшло. */
+    private boolean otherSite(Item i, File modsDir, List<CurseBrowse.Pick> site, Map<CurseBrowse.Pick, Item> siteOf) throws InterruptedException {
+        if (i.state == State.NONE || i.state == State.SAME) return false;
+        boolean modrinth = i.version != null;
+        i.version = null;
+        i.pick = null;
+        try {
+            if (!modrinth) {
+                ModrinthBrowse.Hit same = ModrinthBrowse.sameMod(hit(i),
+                        ModrinthBrowse.search(ModrinthBrowse.Kind.MOD, i.name, plan.game, plan.loaders, 0).hits);
+                if (same == null || !modrinth(plan, i, same.id)) return false;
+                JsonNode f = ModUpdates.primaryFile(i.version);
+                place(i, ModUpdates.fetch(f, modsDir), f.path("filename").asText(), modsDir);
+                return true;
+            }
+            ModrinthBrowse.Hit same = ModrinthBrowse.sameMod(hit(i), curseHits(plan, i.name));
+            if (same == null || !curse(plan, i, modId(same.id))) return false;
+            try {
+                place(i, CurseBrowse.fetchQuiet(i.pick, modsDir), i.pick.fileName, modsDir);
+            } catch (IOException e) {
+                if (!i.enabled || !CurseBrowse.NOT_DOWNLOADED.equals(e.getMessage())) throw e;
+                site.add(i.pick);
+                siteOf.put(i.pick, i);
+            }
+            return true;
+        } catch (IOException e) {
+            log.info("Migration: " + i.name + " not downloaded from the other site either: " + e);
+            return false;
+        }
     }
 
     /** {@code part} null: той самий файл, що в старій збірці. */
@@ -555,31 +590,81 @@ public final class GameMigrate implements Callable<String>, ProgressObservable {
         for (int pass = 0; pass < 2; pass++) {
             boolean changed = false;
             for (Item i : plan.items) {
-                if (!i.enabled || i.placed == null || i.version == null) continue;
+                if (!i.enabled || i.placed == null || i.version == null && i.pick == null) continue;
                 List<DepRanges.Cond> conds = condsOn(i.placed, modsDir);
                 String have = ModInfo.of(i.placed).forLoader(plan.loaders[0], plan.game).version;
                 DepRanges.Cond no = DepRanges.rejecting(conds, have);
                 if (no == null) continue;
-                try {
-                    for (JsonNode v : ModUpdates.newerThan(i.projectId, plan.game, plan.loaders, 0)) {
-                        String number = v.path("version_number").asText("?");
-                        String plain = LegacyDeps.version(number, null, plan.game);
-                        if (plain == null || DepRanges.rejecting(conds, plain) != null || ModUpdates.primaryFile(v) == null) continue;
-                        File part = ModUpdates.fetch(ModUpdates.primaryFile(v), modsDir);
-                        Files.delete(i.placed.toPath());
-                        i.version = v;
-                        i.number = number;
-                        place(i, part, ModUpdates.primaryFile(v).path("filename").asText(), modsDir);
-                        log.info("Migration: " + i.name + " " + have + " -> " + number + ", because " + no);
-                        changed = true;
-                        break;
-                    }
-                } catch (IOException e) {
-                    log.info("Migration: no fitting version of " + i.name + ": " + e);
-                }
+                // 29.12.2026: свій сайт, далі другий (раніше моди з CurseForge тут пропускались зовсім)
+                boolean done = i.version != null ? fitModrinth(i, conds, modsDir) || fitCurse(i, conds, modsDir)
+                        : fitCurse(i, conds, modsDir) || fitModrinth(i, conds, modsDir);
+                log.info("Migration: " + i.name + " " + have + (done ? " -> " + i.number : ": no fitting version") + ", because " + no);
+                changed |= done;
             }
             if (!changed) return;
         }
+    }
+
+    private boolean fitModrinth(Item i, List<DepRanges.Cond> conds, File modsDir) throws InterruptedException {
+        try {
+            String project = i.projectId;
+            if (i.version == null) {
+                ModrinthBrowse.Hit same = ModrinthBrowse.sameMod(hit(i),
+                        ModrinthBrowse.search(ModrinthBrowse.Kind.MOD, i.name, plan.game, plan.loaders, 0).hits);
+                if (same == null) return false;
+                project = same.id;
+            }
+            for (JsonNode v : ModUpdates.newerThan(project, plan.game, plan.loaders, 0)) {
+                String number = v.path("version_number").asText("?");
+                String plain = LegacyDeps.version(number, null, plan.game);
+                if (plain == null || DepRanges.rejecting(conds, plain) != null || ModUpdates.primaryFile(v) == null) continue;
+                File part = ModUpdates.fetch(ModUpdates.primaryFile(v), modsDir);
+                Files.delete(i.placed.toPath());
+                i.version = v;
+                i.pick = null;
+                i.projectId = project;
+                i.number = number;
+                place(i, part, ModUpdates.primaryFile(v).path("filename").asText(), modsDir);
+                return true;
+            }
+        } catch (IOException e) {
+            log.info("Migration: no fitting version of " + i.name + " on Modrinth: " + e);
+        }
+        return false;
+    }
+
+    private boolean fitCurse(Item i, List<DepRanges.Cond> conds, File modsDir) throws InterruptedException {
+        int mod = i.pick != null ? i.pick.modId : 0;
+        if (mod == 0) {
+            ModrinthBrowse.Hit same = ModrinthBrowse.sameMod(hit(i), curseHits(plan, i.name));
+            mod = same == null ? 0 : modId(same.id);
+        }
+        if (mod <= 0 || CurseBrowse.shared() == null) return false;
+        int tries = 0;
+        for (String l : plan.loaders) {
+            try {
+                for (CurseBrowse.Pick x : CurseBrowse.files(mod, plan.game, l)) {
+                    String plain = LegacyDeps.version(null, x.fileName, plan.game);
+                    if (plain == null || DepRanges.rejecting(conds, plain) != null || x.siteOnly) continue;
+                    if (++tries > 4) return false;
+                    File part = CurseBrowse.fetchQuiet(x, modsDir);
+                    if (DepRanges.rejecting(conds, ModInfo.of(part).forLoader(plan.loaders[0], plan.game).version) != null) {
+                        Files.delete(part.toPath()); // номер у назві файлу буває не той, що в самому моді
+                        continue;
+                    }
+                    Files.delete(i.placed.toPath());
+                    i.version = null;
+                    i.pick = x;
+                    i.projectId = CurseBrowse.ID_PREFIX + mod;
+                    i.number = x.displayName;
+                    place(i, part, x.fileName, modsDir);
+                    return true;
+                }
+            } catch (IOException e) {
+                log.info("Migration: no fitting version of " + i.name + " on CurseForge: " + e);
+            }
+        }
+        return false;
     }
 
     private List<DepRanges.Cond> condsOn(File jar, File modsDir) {

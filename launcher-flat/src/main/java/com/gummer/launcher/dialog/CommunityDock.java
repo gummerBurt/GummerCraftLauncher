@@ -438,7 +438,7 @@ public final class CommunityDock extends JPanel {
         final List<Section> l = new ArrayList<Section>(views());
         if (open && section != Section.CHAT) l.remove(section);
         final Timer t = new Timer(300, null);
-        t.setInitialDelay(2000);
+        t.setInitialDelay(900); // 29.12.2026: з 2000, «Головну» відкривають одразу після входу
         t.addActionListener(e -> {
             if (moving) return; // панель їде: не заважати
             if (l.isEmpty() || !frame.isDisplayable()) {

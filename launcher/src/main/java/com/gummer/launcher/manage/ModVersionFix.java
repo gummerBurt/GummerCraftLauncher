@@ -209,8 +209,22 @@ public final class ModVersionFix {
                             + ", CurseForge " + cf.versionNumber);
                     u = cf;
                 } else {
-                    log.info("No new enough " + p.dep + " (>= " + p.need + ") on Modrinth or CurseForge for " + game + " " + String.join(",", loaders));
-                    continue;
+                    // 29.12.2026, і навпаки: мод з CurseForge, а досить нова версія лише на Modrinth
+                    ModUpdates.Update mr = null;
+                    try {
+                        ModUpdates.Update known = u != null && u.cf != null ? u : cf;
+                        if (known != null) mr = ModUpdates.other(known, game, loaders);
+                        else if (u == null) mr = ModUpdates.onModrinth(p.file, game, loaders);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                    if (mr == null || tooOld(mr, p, game, loaders)) {
+                        log.info("No new enough " + p.dep + " (>= " + p.need + ") on Modrinth or CurseForge for " + game + " " + String.join(",", loaders));
+                        continue;
+                    }
+                    log.info(p.dep + ": too old on CurseForge, Modrinth " + mr.versionNumber);
+                    u = mr;
                 }
             }
             if (!ModLock.allow(p.file)) {

@@ -826,7 +826,8 @@ final class Shop {
             LookTheme.Palette p = LookTheme.palette();
             int w = getWidth(), h = getHeight(), cx = w / 2;
             boolean on = item.id.equals(Cosmetics.trial().get(item.slot)), in = cart.has(item.id), mineNow = item.forever();
-            com.gummer.launcher.look.Edge.pill(g, 1, 1, w - 2, h - 2, 16, hover == 1 ? p.surface3 : p.surface2, on ? p.accentText : p.line, on ? 2 : 1);
+            // 29.12.2026 (гаммер: «дроп фпс при скролі крамнички»): згладжені фігури плиток брали 59% кожного кадру прокрутки
+            com.gummer.launcher.look.RoundBg.pill(g, 1, 1, w - 2, h - 2, 16, hover == 1 ? p.surface3 : p.surface2, on ? p.accentText : p.line, on ? 2 : 1);
             double k = 1.25;
             Graphics2D s = (Graphics2D) g.create();
             s.scale(k, k);
@@ -847,7 +848,7 @@ final class Shop {
             // 24.12.2026 (гаммер: «в магазині зроби кнопки покупки зеленими - забагато червоного вийшло»): купити - зелена,
             // а те, що вже в кошику, - темна із зеленою рамкою і галочкою, щоб їх не плутати
             if (!mineNow) {
-                com.gummer.launcher.look.Edge.pill(g, 8, by, w - 16, BUY_H, 12, in ? hover == 2 ? p.surface3 : p.surface : hover == 2 ? p.accentHover : p.accent, in ? p.accentText : p.accentHover, in ? 1.5 : 1);
+                com.gummer.launcher.look.RoundBg.pill(g, 8, by, w - 16, BUY_H, 12, in ? hover == 2 ? p.surface3 : p.surface : hover == 2 ? p.accentHover : p.accent, in ? p.accentText : p.accentHover, in ? 1.5 : 1);
             }
             g.setFont(Fonts.derive(f, Font.BOLD, 12f));
             fm = g.getFontMetrics();

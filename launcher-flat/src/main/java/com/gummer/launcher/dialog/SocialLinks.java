@@ -7,6 +7,7 @@ package com.gummer.launcher.dialog;
 import com.gummer.launcher.swing.Mig;
 import com.gummer.launcher.util.Fonts;
 import com.formdev.flatlaf.util.UIScale;
+import com.gummer.launcher.look.BrandShapes;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
 import com.skcraft.launcher.swing.SwingHelper;
@@ -29,8 +30,7 @@ final class SocialLinks {
     /** Ключі, як на сервері (prof_set, prof). */
     static final String[] KEYS = {"ds", "yt", "st", "ig", "tw", "tg"};
     private static final String[] NAMES = {"Discord", "YouTube", "Steam", "Instagram", "Twitch", "Telegram"};
-    private static final Color[] COLORS = {new Color(0x5865F2), new Color(0xFF0033), new Color(0x2A75BB), new Color(0xE1306C), new Color(0x9146FF), new Color(0x229ED9)};
-    private static final String[] MARKS = {"D", "▶", "S", "IG", "T", ""};
+    private static final Color[] COLORS = {new Color(0x5865F2), new Color(0xFF0033), new Color(0x1B3A5C), new Color(0xE1306C), new Color(0x9146FF), new Color(0x229ED9)};
 
     private SocialLinks() {
     }
@@ -66,7 +66,10 @@ final class SocialLinks {
         return v;
     }
 
-    /** Значок соцмережі: кольоровий квадрат з її літерою. */
+    /**
+     * Справжній знак соцмережі. 29.12.2026 (гаммер: «замінити на справжні ... бо зараз там ті буковки, нікому не цікаво
+     * і уваги не привертає»): до того був квадрат з літерою.
+     */
     static Icon icon(String key, int size) {
         final int i = Math.max(0, index(key));
         final int s = UIScale.scale(size);
@@ -75,29 +78,32 @@ final class SocialLinks {
             public void paintIcon(Component c, Graphics g0, int x, int y) {
                 Graphics2D g = (Graphics2D) g0.create();
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-                g.setColor(COLORS[i]);
-                g.fill(new RoundRectangle2D.Float(x, y, s, s, s * 0.42f, s * 0.42f));
-                g.setColor(Color.WHITE);
-                String m = MARKS[i];
-                if (m.isEmpty()) { // Telegram: паперовий літачок
-                    java.awt.geom.Path2D p = new java.awt.geom.Path2D.Double();
-                    double[][] pts = {{.16, .50}, {.84, .20}, {.72, .80}, {.50, .64}, {.38, .78}, {.37, .59}};
-                    for (int n = 0; n < pts.length; n++) {
-                        if (n == 0) p.moveTo(x + s * pts[n][0], y + s * pts[n][1]);
-                        else p.lineTo(x + s * pts[n][0], y + s * pts[n][1]);
-                    }
-                    p.closePath();
-                    g.fill(p);
+                g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+                String k = KEYS[i];
+                if ("yt".equals(k)) { // сам знак червоний, трикутник у ньому білий
+                    g.setColor(Color.WHITE);
+                    g.fill(new java.awt.geom.Rectangle2D.Double(x + s * .3, y + s * .3, s * .45, s * .4));
                     g.setColor(COLORS[i]);
-                    g.setStroke(new BasicStroke(Math.max(1f, s * .06f)));
-                    g.draw(new java.awt.geom.Line2D.Double(x + s * .39, y + s * .59, x + s * .70, y + s * .33));
+                    g.fill(BrandShapes.youtube(x, y, s));
                     g.dispose();
                     return;
                 }
-                g.setFont(Fonts.derive(c.getFont(), Font.BOLD, s * (m.length() > 1 ? 0.42f : 0.56f)));
-                FontMetrics fm = g.getFontMetrics();
-                g.drawString(m, x + (s - fm.stringWidth(m)) / 2f, y + (s - fm.getHeight()) / 2f + fm.getAscent());
+                if ("tg".equals(k)) {
+                    g.setColor(COLORS[i]);
+                    g.fill(new java.awt.geom.Ellipse2D.Double(x, y, s, s));
+                    g.setColor(Color.WHITE);
+                    g.fill(BrandShapes.telegram(x + s * .2, y + s * .22, s * .56));
+                    g.dispose();
+                    return;
+                }
+                if ("ig".equals(k)) g.setPaint(new LinearGradientPaint(x, y + s, x + s, y, new float[]{0, .3f, .6f, 1},
+                        new Color[]{new Color(0xFEDA75), new Color(0xFA7E1E), new Color(0xD62976), new Color(0x7638C9)}));
+                else g.setColor(COLORS[i]);
+                g.fill(new RoundRectangle2D.Double(x, y, s, s, s * .44, s * .44));
+                g.setColor(Color.WHITE);
+                double in = s * ("st".equals(k) ? .15 : .19), d = s - 2 * in;
+                g.fill("st".equals(k) ? BrandShapes.steam(x + in, y + in, d) : "tw".equals(k) ? BrandShapes.twitch(x + in, y + in, d)
+                        : "ig".equals(k) ? BrandShapes.instagram(x + in, y + in, d) : BrandShapes.discord(x + in, y + in, d));
                 g.dispose();
             }
 
@@ -122,8 +128,12 @@ final class SocialLinks {
             final String v = soc.get(k);
             if (v == null || v.isEmpty()) continue;
             final String key = k;
-            JButton b = LookUi.secondary(new JButton(shown(k, v), icon(k, 18)));
+            JButton b = LookUi.secondary(new JButton(shown(k, v), icon(k, 22)));
             b.setIconTextGap(8);
+            // 29.12.2026 (гаммер: «всі іконки одна під одною, телеграм їде вправо»): вміст стояв посередині кнопки, і місце
+            // іконки залежало від довжини ніка
+            b.setHorizontalAlignment(SwingConstants.LEFT);
+            b.setMargin(new Insets(2, 12, 2, 10));
             b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             final String url = url(k, v);
             b.setToolTipText(url == null ? tr("profile.soc.copyTip", name(k)) : name(k) + ": " + url);
@@ -149,7 +159,7 @@ final class SocialLinks {
             super(Mig.of("insets 0, wrap 2, fillx, gap 8 5", "[0:0:,grow,fill,sg s][0:0:,grow,fill,sg s]", ""));
             setOpaque(false);
             for (String k : KEYS) {
-                JLabel l = new JLabel(name(k), icon(k, 16), SwingConstants.LEFT);
+                JLabel l = new JLabel(name(k), icon(k, 18), SwingConstants.LEFT);
                 l.setIconTextGap(6);
                 l.setFont(l.getFont().deriveFont(12f));
                 l.setForeground(LookTheme.palette().text2);

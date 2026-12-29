@@ -141,6 +141,11 @@ public final class ModCart {
         boolean here(ModrinthBrowse.Hit hit);
 
         boolean bad(ModrinthBrowse.Hit hit, ModrinthBrowse.PackVersion v);
+
+        /** Той самий мод на другому сайті або null. */
+        default ModrinthBrowse.Hit other(ModrinthBrowse.Hit hit) throws InterruptedException {
+            return null;
+        }
     }
 
     /** Глибина залежностей, як у встановлення. */
@@ -216,6 +221,19 @@ public final class ModCart {
             r.state = State.HERE;
             return;
         }
+        version(r, src);
+        if (r.state == State.OK) return;
+        // 29.12.2026: на своєму сайті версії немає чи він не відповів: та сама, яку поставить ModSources.installHit з другого
+        ModrinthBrowse.Hit o = src.other(r.hit);
+        if (o == null) return;
+        Row there = new Row(o);
+        version(there, src);
+        if (there.state != State.OK) return;
+        r.version = there.version;
+        r.state = State.OK;
+    }
+
+    private static void version(Row r, Source src) throws InterruptedException {
         try {
             ModrinthBrowse.PackVersion beta = null;
             for (ModrinthBrowse.PackVersion v : src.versions(r.hit)) {
@@ -298,6 +316,16 @@ public final class ModCart {
             if (CurseBrowse.isCurseId(hit.id)) return CurseBrowse.knownBad(hit, v.fileName == null ? "" : v.fileName, game, loaders[0]);
             return KnownBadVersions.bad(hit.slug, v.number, game, loaders[0]);
         }
+
+        @Override
+        public ModrinthBrowse.Hit other(ModrinthBrowse.Hit hit) throws InterruptedException {
+            try {
+                return ModSources.other(ModrinthBrowse.Kind.MOD, hit);
+            } catch (IOException e) {
+                log.log(Level.INFO, "The other site is unavailable for " + hit.slug, e);
+                return null;
+            }
+        }
     }
 
     /** Чому мод не встановився, словами для гравця; {@code where} «Fabric 1.21.1». */
@@ -346,11 +374,7 @@ public final class ModCart {
                 now = h.title;
                 List<String> miss = new ArrayList<String>(), clash = new ArrayList<String>();
                 try {
-                    if (CurseBrowse.isCurseId(h.id)) {
-                        CurseBrowse.installFile(launcher, ModrinthBrowse.Kind.MOD, h, game, loaders, dir, added, miss, clash);
-                    } else {
-                        ModrinthBrowse.install(ModrinthBrowse.Kind.MOD, h, game, loaders, dir, added, miss, clash);
-                    }
+                    ModSources.installHit(ModrinthBrowse.Kind.MOD, h, game, loaders, dir, added, miss, clash, null);
                     done.add(h.id);
                 } catch (IOException e) {
                     log.log(Level.WARNING, "Mod install failed: " + h.id + " " + h.slug, e);

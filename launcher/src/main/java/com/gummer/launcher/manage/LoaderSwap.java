@@ -80,19 +80,17 @@ final class LoaderSwap {
             // «встановлювався» заново, помічник писав «встановлено версію під цю збірку», а проблема лишалась
             String same = primary.path("hashes").path("sha1").asText("");
             if (!same.isEmpty() && same.equalsIgnoreCase(ModrinthBrowse.sha(jar, "SHA-1"))) {
-                log.info("Loader swap: " + jar.getName() + " is already the " + game + " version on Modrinth, nothing to swap");
-                return null;
+                log.info("Loader swap: " + jar.getName() + " is already the " + game + " version on Modrinth, asking CurseForge");
+                return fromCurse(jar, mi, game, loaders, missing); // 29.12.2026: там може бути інший файл
             }
             ModUpdates.Update u = new ModUpdates.Update(jar, project, chosen.path("version_number").asText("?"), chosen,
                     primary, mi != null && mi.version != null ? mi.version : "?", "");
             File out = ModUpdates.apply(u, game, loaders, missing, null);
             log.info("Loader swap: " + jar.getName() + " -> " + out.getName());
             return out;
-        } catch (ModUpdates.LoaderTooOld | LegacyDeps.HeldBack e) {
-            log.info("Loader swap failed for " + jar.getName() + ": " + e);
-            return null;
         } catch (IOException e) {
-            // 20.12.2026: Modrinth не відповів чи файл не скачався: це ще не «заміни немає»
+            // 20.12.2026: Modrinth не відповів чи файл не скачався: це ще не «заміни немає». 29.12.2026: і коли версія з
+            // Modrinth вимагає новіший модлоадер або її не приймають моди збірки
             log.info("Loader swap from Modrinth failed for " + jar.getName() + ", trying CurseForge: " + e);
             return jar.isFile() ? fromCurse(jar, mi, game, loaders, missing) : null;
         }
@@ -131,14 +129,31 @@ final class LoaderSwap {
         File aside = new File(dir, "." + jar.getName() + ".swapping");
         if (!jar.renameTo(aside)) return null;
         String name = null;
+        boolean finished = false;
         try {
-            name = com.gummer.launcher.curseforge.CurseBrowse.installFile(l, ModrinthBrowse.Kind.MOD, hit, game, loaders, dir, null, missing, null);
+            // найновіша, що йде під збірку; за назвою не знайшлось (на CurseForge вона інша): найновіша за номером мода
+            name = CurseFit.install(hit, game, loaders, dir, null, missing);
+            if (name == null) {
+                name = com.gummer.launcher.curseforge.CurseBrowse.installFile(l, ModrinthBrowse.Kind.MOD, hit, game, loaders, dir, null, missing, null);
+                LoaderVersion have = LoaderVersion.ofModsDir(dir);
+                File got = new File(dir, name);
+                if (have != null && got.isFile() && !have.fits(ModInfo.of(got), dir)) {
+                    log.info("Loader swap: " + name + " from CurseForge needs a newer loader");
+                    java.nio.file.Files.delete(got.toPath());
+                    name = null;
+                }
+            }
+            finished = true;
         } catch (IOException e) {
             log.info("Loader swap from CurseForge failed for " + jar.getName() + ": " + e.getMessage());
+            finished = true;
         } finally {
-            if (!aside.renameTo(jar)) log.warning("Loader swap: could not put back " + jar.getName());
+            // «Скасувати» посеред завантаження: старий мод на місце, інакше він зник би зі збірки
+            if (!finished && !jar.exists() && !aside.renameTo(jar)) log.warning("Loader swap: could not put back " + jar.getName());
         }
-        if (name == null || name.equals(jar.getName())) return null;
+        if (jar.exists()) return sameName(aside, jar, mi, hit.id);
+        if (!aside.renameTo(jar)) log.warning("Loader swap: could not put back " + jar.getName());
+        if (name == null || !new File(dir, name).isFile()) return null;
         try {
             ModRollback.replace(jar, new File(dir, name), mi != null && mi.version != null ? mi.version : "?", hit.id);
         } catch (IOException e) {
@@ -147,5 +162,25 @@ final class LoaderSwap {
         }
         log.info("Loader swap: " + jar.getName() + " -> " + name + " (CurseForge)");
         return new File(dir, name);
+    }
+
+    /** Новий файл зветься так само, як старий ({@code aside}): той самий вміст це не заміна, інший стає на його місце. */
+    private static File sameName(File aside, File jar, ModInfo mi, String project) {
+        File fresh = new File(jar.getParentFile(), "." + jar.getName() + ".fresh");
+        try {
+            boolean same = ModrinthBrowse.sha(aside, "SHA-1").equalsIgnoreCase(ModrinthBrowse.sha(jar, "SHA-1"));
+            com.skcraft.launcher.install.FileMover.move(jar, fresh);
+            com.skcraft.launcher.install.FileMover.move(aside, jar);
+            if (same) return null;
+            ModRollback.keep(jar, jar.getName(), mi != null && mi.version != null ? mi.version : "?", project);
+            com.skcraft.launcher.install.FileMover.move(fresh, jar);
+            log.info("Loader swap: " + jar.getName() + " replaced with the CurseForge file of the same name");
+            return jar;
+        } catch (IOException e) {
+            log.warning("Loader swap: " + jar.getName() + " is in use: " + e);
+            return null;
+        } finally {
+            if (fresh.exists() && !fresh.delete()) fresh.deleteOnExit();
+        }
     }
 }

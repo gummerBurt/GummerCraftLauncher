@@ -1160,11 +1160,13 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         private final JButton choose = KidUi.iconButton(LookUi.secondary(new JButton(tr("serverAccount.choosePng"))), FunIcon.Kind.FOLDER);
         private final JButton upload = KidUi.iconButton(LookUi.primary(new JButton(tr("serverAccount.uploadShort"))), FunIcon.Kind.SEND);
         /** 20.12.2026 (гаммер: «в "скіни" додай кнопку котра дозволить скачати вже завантажений скін собі на пк»). */
-        private final JButton save = AccountUi.link(tr("serverAccount.skinSave"));
+        private final JButton save = KidUi.iconButton(LookUi.secondary(new JButton(tr("serverAccount.skinSaveShort"))), FunIcon.Kind.DOWNLOAD);
         /** 24.12.2026: каталог, малювалка і «Повернути попередній скін». */
         private final JButton catalog = KidUi.iconButton(LookUi.secondary(new JButton(tr("skinCatalog.title"))), FunIcon.Kind.SHOP);
         private final JButton paint = KidUi.iconButton(LookUi.secondary(new JButton(tr("skinPaint.open"))), FunIcon.Kind.PALETTE);
-        private final JButton undo = AccountUi.link(tr("serverAccount.skinUndo"));
+        private final JButton undo = KidUi.iconButton(LookUi.secondary(new JButton(tr("serverAccount.skinUndoShort"))), FunIcon.Kind.BACK);
+        /** На сервері є попередній скін. */
+        private boolean hasPrev;
         private final JButton history = KidUi.iconButton(LookUi.secondary(new JButton(tr("skinHistory.title"))), FunIcon.Kind.CLOCK);
         private final JButton mine = KidUi.iconButton(LookUi.secondary(new JButton(tr("mySkins.title"))), FunIcon.Kind.SKIN); // 27.12.2026
         private BufferedImage current;
@@ -1225,18 +1227,22 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
             add(paint, "h 34!, gapleft 6, sg two");
             add(mine, "split 2, h 34!, sg two");
             add(history, "h 34!, gapleft 6, sg two");
+            // 29.12.2026 (гаммер: «Коли зявляється повернути попередній він збільшує в висоту ціле йобане вікно»): завжди на
+            // місці, без скіна чи попереднього сірі
+            add(save, "split 2, h 34!, sg two");
+            add(undo, "h 34!, gapleft 6, sg two");
+            save.setToolTipText(tr("serverAccount.skinSave"));
+            undo.setToolTipText(tr("serverAccount.skinUndo"));
             add(choose, "split 2, h 38!, sg two");
             add(upload, "h 38!, gapleft 6, sg two");
             upload.setToolTipText(tr("serverAccount.upload"));
-            add(save, "growx 0, alignx center, hidemode 3");
-            add(undo, "growx 0, alignx center, hidemode 3");
-            undo.setVisible(false);
+            undo.setEnabled(false);
             undo.addActionListener(e -> undo());
             catalog.addActionListener(e -> openCatalog());
             history.addActionListener(e -> openHistory());
             mine.addActionListener(e -> openMine());
             paint.addActionListener(e -> openPaint(chosen != null ? SkinModel.pixels(chosen) : current == null ? null : SkinModel.pixels(current), slim.isSelected(), chosen != null));
-            save.setVisible(false);
+            save.setEnabled(false);
             save.addActionListener(e -> saveToPc());
             upload.setEnabled(false);
             classic.addActionListener(e -> armsPicked());
@@ -1310,10 +1316,8 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
                 return;
             }
             BufferedImage cur = s.has ? s.image : null, fb = s.has ? null : s.image;
-            if (undo.isVisible() != s.prev) {
-                undo.setVisible(s.prev);
-                SwingUtilities.invokeLater(ServerAccountDialog.this::growSkins);
-            }
+            hasPrev = s.prev;
+            undo.setEnabled(s.prev && choose.isEnabled());
             if (cur == current && fb == fallback) return;
             current = cur;
             fallback = fb;
@@ -1476,7 +1480,8 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         }
 
         private void buttons(boolean on) {
-            for (JButton b : new JButton[]{choose, catalog, paint, history, mine, undo}) b.setEnabled(on);
+            for (JButton b : new JButton[]{choose, catalog, paint, history, mine}) b.setEnabled(on);
+            undo.setEnabled(on && hasPrev);
         }
 
         /** Змінити скін на сервері: файл, скін з каталогу чи попередній. {@code retry}: після відмови обраний файл можна надіслати ще раз. */
@@ -1536,7 +1541,7 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         }
 
         private void redraw() {
-            save.setVisible(current != null);
+            save.setEnabled(current != null);
             BufferedImage img = chosen != null ? chosen : current != null ? current : fallback;
             int[] px = SkinModel.pixels(img);
             front.skin(px, slim.isSelected());

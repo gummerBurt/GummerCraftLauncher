@@ -335,22 +335,23 @@ final class XmasDecor {
     private final class Snow extends JComponent {
         private final Random rnd = new Random();
         private final List<double[]> flakes = new ArrayList<double[]>();
-        private double t;
+        /** Яка половина сніжинок летить на цьому такті прокрутки. */
+        private int half;
 
         @Override
         public boolean contains(int x, int y) {
             return false;
         }
 
-        /** Сніжинка: x, y, швидкість (px/с), розмір, розгойдування. */
+        /** Сніжинка: x, y, швидкість (px/с), розмір, розгойдування, її час (с). */
         private double[] flake(boolean anywhere) {
             double z = rnd.nextDouble();
-            return new double[]{rnd.nextDouble() * getWidth(), anywhere ? rnd.nextDouble() * getHeight() : -5, 20 + 26 * z, 2 + Math.round(2 * z), rnd.nextDouble() * 7};
+            return new double[]{rnd.nextDouble() * getWidth(), anywhere ? rnd.nextDouble() * getHeight() : -5, 20 + 26 * z, 2 + Math.round(2 * z), rnd.nextDouble() * 7, 0};
         }
 
         private Rectangle at(double[] f) {
             int s = (int) f[3];
-            return new Rectangle((int) Math.round(f[0] + 9 * Math.sin(t * .8 + f[4])), (int) Math.round(f[1]), s, s);
+            return new Rectangle((int) Math.round(f[0] + 9 * Math.sin(f[5] * .8 + f[4])), (int) Math.round(f[1]), s, s);
         }
 
         void tick() {
@@ -359,12 +360,18 @@ final class XmasDecor {
             while (flakes.size() > want) flakes.remove(flakes.size() - 1);
             while (flakes.size() < want) flakes.add(flake(true));
             List<Rectangle> dirty = new ArrayList<Rectangle>(want);
-            for (double[] f : flakes) dirty.add(at(f));
-            t += FALL / 1000.0;
+            // 29.12.2026 (гаммер: «дроп фпс при скролі ... через одну анімацію»): такт снігу 3-7 мс, тобто кадр прокрутки в
+            // будь-якому вікні. Доки щось їде, за такт летить половина сніжинок, кожна вдвічі далі: швидкість та сама
+            boolean calm = Glide.any();
+            half ^= 1;
+            double dt = (calm ? 2 : 1) * FALL / 1000.0;
             for (int i = 0; i < flakes.size(); i++) {
+                if (calm && i % 2 != half) continue;
                 double[] f = flakes.get(i);
-                f[1] += f[2] * FALL / 1000.0;
-                Rectangle was = dirty.get(i);
+                Rectangle was = at(f);
+                dirty.add(was);
+                f[5] += dt;
+                f[1] += f[2] * dt;
                 if (f[1] > getHeight() || f[0] > getWidth()) {
                     double[] next = flake(false);
                     System.arraycopy(next, 0, f, 0, f.length);

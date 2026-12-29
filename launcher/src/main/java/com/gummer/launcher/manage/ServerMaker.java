@@ -676,14 +676,15 @@ public final class ServerMaker {
                 File f = files.get(s.asText());
                 if (f == null) throw new IOException("Unknown file requested: " + s.asText());
                 need.add(s.asText());
-                all += f.length();
             }
+            ObjectNode cf = curse(launcher, need, files);
+            need = left(j, need, cf);
+            for (String sha : need) all += files.get(sha).length();
             for (String sha : need) {
                 upload(j, sha, files.get(sha), done, all);
                 done += files.get(sha).length();
             }
             ObjectNode go = MAPPER.createObjectNode().put("action", "go").put("ref", j.ref);
-            ObjectNode cf = curse(launcher, need, files);
             if (cf.size() > 0) go.set("cf", cf);
             call("POST", j.url(), go);
         } finally {
@@ -696,6 +697,32 @@ public final class ServerMaker {
         j.pct = 0;
         j.tell();
         follow(j);
+    }
+
+    /**
+     * Що лишилось вивантажити, коли сервіс уже знає про CurseForge (з 29.12.2026). Він звіряє суму і дозвіл автора, тож частину
+     * файлів може попросити однаково. Старий сервіс такого запиту не знає, і тоді вивантажуємо все, як раніше.
+     */
+    static List<String> left(Job j, List<String> need, ObjectNode cf) throws IOException {
+        if (cf.size() == 0) return need;
+        ObjectNode q = MAPPER.createObjectNode().put("action", "cf").put("ref", j.ref);
+        q.set("cf", cf);
+        try {
+            List<String> left = kept(need, call("POST", j.url(), q).path("need"));
+            log.info("Server from build: " + (need.size() - left.size()) + " of " + need.size() + " files will come from CurseForge");
+            return left;
+        } catch (Refused e) {
+            log.info("Server from build: the service did not take CurseForge files, uploading everything: " + e.getMessage());
+            return need;
+        }
+    }
+
+    /** Нового файлу сервіс тут просити не може, а незрозуміла відповідь означає «вивантажити все». */
+    static List<String> kept(List<String> need, JsonNode n) {
+        if (!n.isArray()) return need;
+        List<String> left = new ArrayList<String>();
+        for (JsonNode s : n) if (need.contains(s.asText())) left.add(s.asText());
+        return left;
     }
 
     /** Частинами: Cloudflare не пропускає запитів, більших за 100 МБ, а після обриву сервіс каже, звідки продовжити. */
@@ -727,8 +754,8 @@ public final class ServerMaker {
     }
 
     /**
-     * 26.12.2026: моди, яких немає на Modrinth, але які є на CurseForge: сервіс пам'ятає їхні номери, і друзі за
-     * запрошенням завантажать їх звідти. Сам сервіс на CurseForge не ходить. Не вийшло: друг отримає сам файл.
+     * Моди, яких немає на Modrinth, але які є на CurseForge. Сервіс завантажить їх звідти сам, і друзі за запрошенням теж.
+     * Упізнати файл можна лише за вмістом, а він у нас, тому шукає лаунчер. Не вийшло: файл поїде з комп'ютера гравця.
      */
     static ObjectNode curse(Launcher launcher, List<String> need, Map<String, File> files) {
         ObjectNode o = MAPPER.createObjectNode();
