@@ -105,7 +105,9 @@ final class WaitWindow {
         dialog.setContentPane(p);
         LookUi.decorate(dialog, owner);
         dialog.setMinimumSize(new Dimension(560, 10));
-        spin = new Timer(60, e -> rows.repaint());
+        spin = new Timer(60, e -> {
+            if (!com.gummer.launcher.look.Scrolling.elsewhere(rows)) rows.repaint();
+        });
         dialog.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosed(WindowEvent e) {

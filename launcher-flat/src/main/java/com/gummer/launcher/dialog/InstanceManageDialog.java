@@ -5476,12 +5476,8 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
         @Override
         public void paintIcon(Component c, Graphics g, int x, int y) {
             int cw = c.getWidth(), ch = c.getHeight();
-            double k = Math.max((double) cw / img.getWidth(), (double) ch / img.getHeight());
-            int w = (int) Math.round(img.getWidth() * k), h = (int) Math.round(img.getHeight() * k);
             Graphics2D g2 = (Graphics2D) g.create();
-            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            g2.clipRect(0, 0, cw, ch);
-            g2.drawImage(img, (cw - w) / 2, (ch - h) / 2, w, h, null);
+            com.gummer.launcher.look.DevicePixels.draw(g2, HubView.Round.cover(img, cw, ch, 0, com.gummer.launcher.look.DevicePixels.scale(g2)), 0, 0, cw, ch);
             g2.dispose();
         }
 

@@ -230,8 +230,48 @@ public final class MrpackPacks implements ProgressObservable {
         return i != null ? i.path("loader").asText("vanilla") : "vanilla";
     }
 
+    /**
+     * 30.12.2026 (тікет #784): після гри в теці збірки не стало ні опису ({@code mrpack.json}), ні файлів версії, а гравець
+     * бачив сире «no mrpack.json» і сім разів тиснув «Спробувати ще раз». Тут причина людською мовою і куди дивитись.
+     */
+    public static final class PackGone extends IOException {
+        /** true: файл опису на місці, але не читається (OneDrive без мережі, антивірус). */
+        public final boolean unreadable;
+        private final String title;
+
+        PackGone(Instance instance, boolean unreadable) {
+            super(instance.getName() + ": " + (unreadable ? "cannot read " : "no ") + INFO);
+            this.unreadable = unreadable;
+            this.title = instance.getTitle() == null ? instance.getName() : instance.getTitle();
+        }
+
+        public String heading() {
+            return com.skcraft.launcher.util.SharedLocale.tr(unreadable ? "launcher.packUnreadableTitle" : "launcher.packGoneTitle", title);
+        }
+
+        @Override
+        public String getLocalizedMessage() {
+            return com.skcraft.launcher.util.SharedLocale.tr(unreadable ? "launcher.packUnreadable" : "launcher.packGone", title);
+        }
+    }
+
+    /** Чи зник опис збірки з диска (null: усе гаразд). У лог іде, що в теці залишилось, щоб було видно причину. */
+    public static PackGone gone(Instance instance) {
+        if (instance == null || !instance.isMrpack() || instance.peekDir() == null) return null;
+        File dir = instance.peekDir();
+        forgetInfo(dir); // без кешу: файл могли щойно повернути з кошика
+        if (info(instance) != null) return null;
+        boolean there = new File(dir, INFO).exists();
+        String[] left = dir.list(), game = new File(dir, "minecraft").list();
+        log.warning(instance.getName() + ": " + INFO + (there ? " cannot be read" : " is missing") + "; left in the build folder: "
+                + (left == null ? "no folder" : Arrays.toString(left)) + ", in minecraft: " + (game == null ? "no folder" : Arrays.toString(game)));
+        return new PackGone(instance, there);
+    }
+
     /** Маніфест: гра і завантажувач тим самим кодом, що й розділи лаунчера. */
     public static Manifest buildManifest(Launcher launcher, Instance instance) throws IOException, InterruptedException {
+        PackGone gone = gone(instance);
+        if (gone != null) throw gone;
         JsonNode i = info(instance);
         if (i == null) throw new IOException(instance.getName() + ": no " + INFO);
         String mc = i.path("mc").asText();

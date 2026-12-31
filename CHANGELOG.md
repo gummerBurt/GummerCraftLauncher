@@ -4,6 +4,17 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.49
+
+- **Виправлення за вашими зверненнями в підтримку.** Що змінилось:
+  - лаунчер більше не обирає зламані версії модів Forge та NeoForge, з якими гра не запускалась. Так було з Forgematica 0.4.5, яка потрібна для схематик;
+  - якщо гра зависла після довгої сесії, лаунчер більше не пише, що це сталось під час завантаження;
+  - лаунчер навчився розпізнавати ще один збій драйвера NVIDIA та пояснювати, що з ним робити;
+  - якщо Minecraft 26 впав у драйвері відеокарти через Vulkan, лаунчер назве причину та запропонує перемкнути гру на OpenGL;
+  - якщо файли імпортованої збірки зникли з її теки, лаунчер пояснить, що могло статись та де їх шукати;
+  - у вікні «Обери акаунт для гри» ти побачиш голову свого скіна, навіть якщо в локальному ніку інші великі літери.
+- **Лаунчер більше не обрізається після вимкнення екрана.** Якщо екран комп'ютера згасав, доки лаунчер був розгорнутий, права та нижня частини вікна могли опинитись за межами екрана.
+
 ## 1.48.9
 
 - **Черга завантажень як у Steam.** Встановлення збірки більше не блокує лаунчер вікном з прогрес-баром - тепер ти можеш писати в чат, обирати наступну збірку для завантаження або навіть паралельно грати в іншу збірку. Внизу лаунчера з'явилась смуга, котра показує, що зараз завантажується, а клацнувши по ній ти відкриєш сторінку «Завантаження». Там ти знайдеш:
@@ -1098,6 +1109,17 @@
 ---
 
 ## English changelog
+
+**1.49:**
+
+- **Fixes from your support requests.** What changed:
+  - the launcher no longer picks broken Forge and NeoForge mod versions that kept the game from starting. This happened with Forgematica 0.4.5, which is needed for schematics;
+  - if the game froze after a long session, the launcher no longer says it happened while loading;
+  - the launcher recognizes one more NVIDIA driver crash and explains what to do about it;
+  - if Minecraft 26 crashed in the graphics driver because of Vulkan, the launcher names the cause and offers to switch the game to OpenGL;
+  - if the files of an imported build are gone from its folder, the launcher explains what could have happened and where to look for them;
+  - the "Select the account to play with" window shows the head of your skin even if your local nickname uses different capital letters.
+- **The launcher is no longer cut off after the screen turns off.** If the display went to sleep while the launcher was maximized, the right and bottom parts of the window could end up off the screen.
 
 **1.48.9:**
 

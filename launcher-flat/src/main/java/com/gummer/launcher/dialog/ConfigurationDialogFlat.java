@@ -1013,7 +1013,7 @@ public class ConfigurationDialogFlat extends com.gummer.launcher.look.SizedDialo
         final JButton go = LookUi.secondary(new JButton(SharedLocale.tr(open[0] ? "host.open" : "host.keyGo")));
         final Runnable run = () -> {
             if (open[0]) {
-                HostWindow.open(this, null, null);
+                HostShow.openAny(this);
                 return;
             }
             final String k = key.getText().trim();

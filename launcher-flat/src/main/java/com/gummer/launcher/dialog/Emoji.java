@@ -100,14 +100,19 @@ public final class Emoji {
      * урахуванням масштабу Windows, а не розтягує 16x16 найближчим сусідом.
      */
     private static BufferedImage scaled(String name, BufferedImage im, int px) {
-        if (px >= im.getWidth()) return im;
+        if (px == im.getWidth()) return im;
         String key = name + "@" + px;
         synchronized (SCALED) {
             BufferedImage s = SCALED.get(key);
             if (s != null) return s;
             s = new BufferedImage(px, px, BufferedImage.TYPE_INT_ARGB);
             Graphics2D g = s.createGraphics();
-            g.drawImage(im.getScaledInstance(px, px, Image.SCALE_AREA_AVERAGING), 0, 0, null);
+            if (px > im.getWidth()) {
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                g.drawImage(im, 0, 0, px, px, null);
+            } else {
+                g.drawImage(im.getScaledInstance(px, px, Image.SCALE_AREA_AVERAGING), 0, 0, null);
+            }
             g.dispose();
             if (SCALED.size() > 400) SCALED.clear();
             SCALED.put(key, s);
@@ -125,9 +130,9 @@ public final class Emoji {
                 Graphics2D g = (Graphics2D) g0.create();
                 double k = Math.max(1, g.getTransform().getScaleX());
                 int px = (int) Math.round(size * k);
-                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-                g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-                g.drawImage(scaled(name, im, px), x, y, size, size, null);
+                // 30.12.2026: картинка вже під пікселі екрана. Згладжування при кожному малюванні рахував процесор, і чат чи
+                // новини з емодзі гортались важче
+                com.gummer.launcher.look.DevicePixels.draw(g, scaled(name, im, px), x, y, size, size);
                 g.dispose();
             }
 

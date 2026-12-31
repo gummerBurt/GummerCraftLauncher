@@ -231,6 +231,9 @@ final class GrantDialog {
             return until == null ? "" : until == 0 ? tr("community.mod.term.forever") : tr("cos.grant.till", day(until));
         }
 
+        /** Бліда картинка з минулого малювання: під час прокрутки вона та сама. */
+        private java.awt.image.BufferedImage pale;
+
         @Override
         protected void paintComponent(Graphics g0) {
             Graphics2D g = DockUi.smooth(g0);
@@ -239,7 +242,7 @@ final class GrantDialog {
             boolean on = act == GIVE || until != null && act == KEEP;
             Color line = act == TAKE ? p.danger : on ? p.accentText : p.line;
             com.gummer.launcher.look.Edge.pill(g, 1, 1, w - 2, h - 2, 16, hover ? p.surface3 : p.surface2, line, on || act == TAKE ? 2 : 1);
-            Wardrobe.faded(g, act == TAKE ? .45f : 1f, w, h, b -> {
+            pale = Wardrobe.faded(g, act == TAKE ? .45f : 1f, w, h, Glide.paints(this) ? pale : null, b -> {
                 if (slot.isEmpty()) new FunIcon(FunIcon.Kind.HEART, 44).paintIcon(this, b, cx - 22, 12);
                 else Wardrobe.picture(b, slot, id, nick, cx, 10, w, hover || act == GIVE ? this : null);
             });

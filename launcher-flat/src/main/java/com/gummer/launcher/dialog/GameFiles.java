@@ -14,7 +14,6 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
@@ -185,11 +184,7 @@ final class GameFiles {
                 com.gummer.launcher.look.Edge.pill(g, 0, 0, w, h, 10, p.surface2, on ? p.accentText : hover ? p.text2 : p.line);
                 if (img != null) {
                     int in = on ? 3 : 1;
-                    g.clip(new RoundRectangle2D.Double(in, in, w - 2 * in, h - 2 * in, 9, 9));
-                    double k = Math.max(w / (double) img.getWidth(), h / (double) img.getHeight());
-                    int dw = (int) Math.ceil(img.getWidth() * k), dh = (int) Math.ceil(img.getHeight() * k);
-                    g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-                    g.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh, null);
+                    com.gummer.launcher.look.DevicePixels.draw(g, HubView.Round.cover(img, w - 2 * in, h - 2 * in, 9, com.gummer.launcher.look.DevicePixels.scale(g)), in, in, w - 2 * in, h - 2 * in);
                 }
                 g.dispose();
             }

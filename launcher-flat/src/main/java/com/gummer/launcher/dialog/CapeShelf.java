@@ -229,6 +229,9 @@ final class CapeShelf extends JPanel {
             return item == null ? tr("cos.none.cape") : Wardrobe.name(item);
         }
 
+        /** Бліда картинка з минулого малювання: під час прокрутки вона та сама. */
+        private java.awt.image.BufferedImage pale;
+
         @Override
         protected void paintComponent(Graphics g0) {
             Graphics2D g = DockUi.smooth(g0);
@@ -247,7 +250,7 @@ final class CapeShelf extends JPanel {
                 g.dispose();
                 return;
             }
-            Wardrobe.faded(g, shut && !on && !hover ? .6f : 1f, w, h, b -> Trinkets.cape(b, item.id, cx - 15, 8, 48));
+            pale = Wardrobe.faded(g, shut && !on && !hover ? .6f : 1f, w, h, Glide.paints(this) ? pale : null, b -> Trinkets.cape(b, item.id, cx - 15, 8, 48));
             for (float f = 10f; f >= 8.5f && fm.stringWidth(name()) > w - 4; f -= 0.5f) { // «GummerCraft»
                 g.setFont(g.getFont().deriveFont(f));
                 fm = g.getFontMetrics();

@@ -123,6 +123,12 @@ public final class DescTranslate {
     /** Чого сервер не переклав і коли це було. */
     private static final Map<String, Long> MISS = new java.util.concurrent.ConcurrentHashMap<String, Long>();
 
+    /**
+     * 30.12.2026 (гаммер про виправлені переклади: «а забустити його зміну можна?»): до якого часу (сервера) цей кеш уже знає
+     * про виправлене. На старті лаунчер питає, що виправили відтоді, і забуває лише ці тексти ({@link #forgetFixed}).
+     */
+    private static long fixedAt;
+
     private static final class Ask {
         final String kind;
         final String text;
@@ -173,7 +179,9 @@ public final class DescTranslate {
                 final File old = file;
                 final List<List<String>> left = saving && old != null ? pairs() : null;
                 if (left != null) POOL.execute(() -> write(old, left));
+                saving = false; // інакше друге перемикання за 5 с записало б ще не прочитаний кеш поверх повного
                 CACHE.clear();
+                fixedAt = 0;
                 MISS.clear();
                 synchronized (AWAITED) {
                     AWAITED.clear();
@@ -191,7 +199,13 @@ public final class DescTranslate {
             PARTS.clear();
         }
         if (url == null) return;
-        POOL.execute(DescTranslate::load);
+        POOL.execute(() -> {
+            load();
+            // запит окремим потоком: сервер може думати хвилину, а переклади в POOL чекати не мають
+            Thread t = new Thread(DescTranslate::forgetFixed, "Corrected translations");
+            t.setDaemon(true);
+            t.start();
+        });
     }
 
     /** Мова, на яку перекладається зараз: українська чи англійська. */
@@ -628,10 +642,54 @@ public final class DescTranslate {
                 if (f != file) return; // мову перемкнули, доки файл читався
                 for (JsonNode e : n) {
                     if (e.size() == 2) CACHE.putIfAbsent(e.path(0).asText(), e.path(1).asText());
+                    else if (e.size() == 1) fixedAt = Math.max(fixedAt, e.path(0).asLong());
                 }
             }
         } catch (IOException | RuntimeException e) {
             log.info("Saved mod descriptions are unreadable, starting anew: " + e);
+        }
+    }
+
+    /**
+     * Викинути з кешу переклади, які на сервері з того часу виправлено: наступний показ візьме їх звідти знову. Один запит на
+     * старт; сервер не відповів: спитаємо наступного разу, показ перекладів від цього не залежить.
+     */
+    private static void forgetFixed() {
+        final boolean ukrainian;
+        final long since;
+        final List<String> keys;
+        synchronized (CACHE) {
+            if (CACHE.isEmpty()) return;
+            ukrainian = toUkrainian;
+            since = fixedAt;
+            keys = new ArrayList<String>(CACHE.keySet());
+        }
+        try {
+            Map<String, Object> body = new LinkedHashMap<String, Object>();
+            body.put("lang", ukrainian ? "uk" : "en");
+            body.put("fixed", since);
+            JsonNode r = MAPPER.readTree(HttpRequest.post(new URL(url)).bodyJson(body).execute()
+                    .expectResponseCode(200).returnContent().asString("UTF-8"));
+            final long now = r.path("now").asLong();
+            if (now <= 0) return;
+            java.util.Set<String> prints = new java.util.HashSet<String>();
+            for (JsonNode p : r.path("fixed")) prints.add(p.asText());
+            final List<String> old = new ArrayList<String>();
+            if (!prints.isEmpty()) for (String k : keys) if (prints.contains(print(k.substring(k.indexOf((char) 10) + 1)))) old.add(k);
+            final boolean any = !prints.isEmpty();
+            POOL.execute(() -> { // файл пише лише POOL
+                synchronized (CACHE) {
+                    if (ukrainian != toUkrainian) return;
+                    for (String k : old) CACHE.remove(k); // не removeAll: зі списком він порівнює кожен з кожним, а цей замок бере і вікно
+                    fixedAt = now;
+                }
+                if (!old.isEmpty()) log.info("Corrected translations to fetch again: " + old.size());
+                if (any) save(); // нічого не виправляли: файл (до 2 МБ) не чіпати
+            });
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (IOException | RuntimeException e) {
+            log.info("Could not ask about corrected translations: " + e);
         }
     }
 
@@ -649,6 +707,7 @@ public final class DescTranslate {
     /** Увесь кеш для файла; кликати під замком {@link #CACHE}. */
     private static List<List<String>> pairs() {
         List<List<String>> out = new ArrayList<List<String>>();
+        if (fixedAt > 0) out.add(Collections.singletonList(Long.toString(fixedAt))); // старі лаунчери рядок з одного поля пропускають
         for (Map.Entry<String, String> e : CACHE.entrySet()) {
             List<String> pair = new ArrayList<String>(2);
             Collections.addAll(pair, e.getKey(), e.getValue());

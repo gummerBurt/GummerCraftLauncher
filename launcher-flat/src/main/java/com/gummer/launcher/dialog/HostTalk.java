@@ -60,6 +60,7 @@ public final class HostTalk {
         }));
         ServerAccount.addAccountListener(() -> SwingUtilities.invokeLater(HostTalk::account));
         ServerMaker.refresh();
+        SwingUtilities.invokeLater(HostShow::greet);
     }
 
     static Launcher launcher() {

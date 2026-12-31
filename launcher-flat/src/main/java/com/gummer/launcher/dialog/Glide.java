@@ -239,6 +239,7 @@ final class Glide {
         final Rectangle r = new Rectangle(0, 0, pane.getWidth(), pane.getHeight());
         long p0 = System.nanoTime();
         com.gummer.launcher.look.Stills.frame(() -> pane.paintImmediately(r));
+        com.gummer.launcher.look.Scrolling.drawn(pane);
         long p1 = System.nanoTime();
         frames++;
         paintNs += p1 - p0;

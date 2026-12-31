@@ -67,7 +67,7 @@ final class WaitDots extends JPanel {
         boolean any = false;
         for (WaitDots d : SHOWN) {
             Rectangle r = d.getVisibleRect().intersection(new Rectangle(0, 0, W, d.getHeight()));
-            if (r.isEmpty()) continue;
+            if (r.isEmpty() || com.gummer.launcher.look.Scrolling.elsewhere(d)) continue;
             one.add(d, r);
             any = true;
         }

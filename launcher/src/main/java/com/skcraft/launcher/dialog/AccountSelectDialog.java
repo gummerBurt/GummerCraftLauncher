@@ -519,7 +519,7 @@ public class AccountSelectDialog extends JDialog {
 			if (v.getAvatarImage() != null) return MADE.computeIfAbsent(v.getAvatarImage(), b -> new ImageIcon(b).getImage());
 			// 22.12.2026: у локальних ніків голова їхнього скіна GummerCraft; раніше всі були однаковим Стівом
 			Image f = v.getUsername() == null ? null : com.gummer.launcher.account.FriendHeads.face(v.getUsername(),
-					java.util.UUID.nameUUIDFromBytes(("OfflinePlayer:" + v.getUsername()).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString(), "");
+					com.gummer.launcher.account.ServerAccount.headUuid(v.getUsername()), "");
 			return f != null ? f : STEVE;
 		}
 

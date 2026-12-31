@@ -71,7 +71,8 @@ final class XmasDecor {
 
     /** Рухатись зараз нема для кого. */
     private boolean asleep() {
-        return !frame.isShowing() || (frame.getExtendedState() & Frame.ICONIFIED) != 0 || !RunningGame.list().isEmpty();
+        return !frame.isShowing() || (frame.getExtendedState() & Frame.ICONIFIED) != 0 || !RunningGame.list().isEmpty()
+                || com.gummer.launcher.look.Scrolling.elsewhere(frame);
     }
 
     private void blink() {
@@ -116,7 +117,7 @@ final class XmasDecor {
 
         CommunityDock dock = CommunityDock.main();
         JComponent strip = dock == null ? null : dock.strip();
-        if (stage == null || strip == null || !strip.isShowing()) {
+        if (stage == null || strip == null || !XmasGift.there(strip)) {
             right.setVisible(false);
         } else {
             int x = SwingUtilities.convertPoint(strip, 0, 0, lp).x;
@@ -129,6 +130,7 @@ final class XmasDecor {
             fall.stop();
         } else {
             put(snow, stage.x, y, stage.width, floor(lp, stage) - y);
+            snow.fill();
             if (!fall.isRunning()) fall.start();
         }
         cap();
@@ -161,7 +163,7 @@ final class XmasDecor {
 
     /** Шапка на кнопці запуску. Кнопці без свого тла (власний інтерфейс збірки) лежати їй ні на чому. */
     private void cap() {
-        if (!shown || !play.isShowing() || play.getWidth() <= 60 || Boolean.TRUE.equals(play.getClientProperty(UiFace.BARE))) {
+        if (!shown || !XmasGift.there(play) || play.getWidth() <= 60 || Boolean.TRUE.equals(play.getClientProperty(UiFace.BARE))) {
             cap.setVisible(false);
             return;
         }
@@ -354,12 +356,18 @@ final class XmasDecor {
             return new Rectangle((int) Math.round(f[0] + 9 * Math.sin(f[5] * .8 + f[4])), (int) Math.round(f[1]), s, s);
         }
 
-        void tick() {
-            if (asleep() || !isShowing() || getHeight() < 50) return;
+        /** Сніжинки вже в повітрі: перший кадр зі снігом, а не за мить після показу вікна. */
+        void fill() {
+            if (getHeight() < 50) return;
             int want = Math.max(16, Math.min(42, getWidth() * getHeight() / 24000));
             while (flakes.size() > want) flakes.remove(flakes.size() - 1);
             while (flakes.size() < want) flakes.add(flake(true));
-            List<Rectangle> dirty = new ArrayList<Rectangle>(want);
+        }
+
+        void tick() {
+            if (asleep() || !isShowing() || getHeight() < 50) return;
+            fill();
+            List<Rectangle> dirty = new ArrayList<Rectangle>(flakes.size());
             // 29.12.2026 (гаммер: «дроп фпс при скролі ... через одну анімацію»): такт снігу 3-7 мс, тобто кадр прокрутки в
             // будь-якому вікні. Доки щось їде, за такт летить половина сніжинок, кожна вдвічі далі: швидкість та сама
             boolean calm = Glide.any();

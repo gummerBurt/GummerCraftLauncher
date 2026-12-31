@@ -75,6 +75,26 @@ final class RareCauses {
         return new Diagnosis("dllCrash", Action.NONE, lib, source);
     }
 
+    /** Драйвер відеокарти, який виконує виклики Vulkan. У NVIDIA той самий файл обслуговує і OpenGL, тож дивимось ще на стек. */
+    private static final Pattern VULKAN_LIB = Pattern.compile("(?i)(?:igvk|amdvlk|nvoglv)(?:32|64)?\\.dll|vulkan-1\\.dll|lib(?:vulkan|nvidia|glx_nvidia|amdvlk).*");
+    /** Java-кадр рушія Vulkan гри 26.x у hs_err: «J 46886 c2 com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder...». */
+    private static final Pattern VULKAN_JAVA = Pattern.compile("(?m)^[Jj]\\s.*com\\.mojang\\.renderpearl\\.backend\\.vulkan\\.");
+
+    /**
+     * Тікет #787 (Intel HD 530, мод Orbital Laser, Minecraft 26.3): Java впала в драйвері {@code igvk64.dll}, а малювала гра
+     * через Vulkan. Звіту самої гри тоді немає, і правило «vulkan» цього не бачило: гравець читав про оверлеї (dllCrash), а з
+     * {@code nvoglv64.dll} про оновлення драйвера. Допомагає OpenGL. Програма поверх гри падає у власному файлі: це dllCrash.
+     */
+    static Diagnosis vulkanNative(String hsText, File source) {
+        if (hsText == null) return null;
+        Matcher m = FRAME.matcher(hsText);
+        if (!m.find() || m.group(1) != null && !VULKAN_LIB.matcher(m.group(1)).matches()) return null;
+        if (m.group(1) == null && !m.group().contains("# C")) return null;
+        int end = hsText.indexOf("P R O C E S S");       // далі стеки не цього потоку
+        Matcher java = VULKAN_JAVA.matcher(end < 0 ? hsText : hsText.substring(0, end));
+        return java.find() ? new Diagnosis("vulkan", Action.USE_OPENGL, null, source) : null;
+    }
+
     // ------------------------------------------------------------------ «файли пошкоджені» лише з доказом
 
     private static final Pattern NO_CLASS = Pattern.compile("java\\.lang\\.NoClassDefFoundError: ([A-Za-z0-9_$./]+)");

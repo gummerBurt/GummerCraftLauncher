@@ -49,7 +49,7 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  * <p>Тестовий лаунчер: {@code -Dgc.preview=party,gift} у {@code GummerCraft.l4j.ini} показує привітання з 10 000 гравців
  * і подарунок будь-якого дня. Такий подарунок випадає в самому лаунчері, сервер про нього не знає і нічого не дає.</p>
  */
-final class XmasGift extends JComponent {
+public final class XmasGift extends JComponent {
 
     static boolean preview(String what) {
         return Arrays.asList(System.getProperty("gc.preview", "").split(",")).contains(what);
@@ -112,7 +112,46 @@ final class XmasGift extends JComponent {
     static int box(boolean signedIn, Cosmetics.Mine mine, boolean season, boolean opened, int was) {
         if (opened) return MAN;
         if (due(signedIn, mine, season)) return WAITS;
+        if (season && signedIn && mine == null && was != NONE) return was; // сервер ще не відповів: стоїть те, що минулого разу
         return was != NONE || season && signedIn && mine != null ? MAN : NONE;
+    }
+
+    private static final String KNOWN = "xmasBox";
+
+    /**
+     * 30.12.2026 (гаммер: «Різдвяні прикраси лаунчера з'являються на очах ... зроби щоб все відкривалось одразу»): що
+     * стояло під ялинкою минулого разу, доки сервер ще не відповів. {@code saved}: «нік:зима:що».
+     */
+    static int known(String saved, String nick, int winter) {
+        String start = nick.toLowerCase(java.util.Locale.ROOT) + ":" + winter + ":";
+        if (saved.equals(start + WAITS)) return WAITS;
+        return saved.equals(start + MAN) ? MAN : NONE;
+    }
+
+    /** Рік, коли почалась ця зима: у грудні і січні однаковий. */
+    static int winter(long ms) {
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(ms - 100L * 24 * 3600000);
+        return c.get(Calendar.YEAR);
+    }
+
+    /** Видно у своєму вікні, навіть коли саме вікно ще не показано. */
+    static boolean there(Component c) {
+        for (Component x = c; x != null; x = x.getParent()) {
+            if (x instanceof Window) return true;
+            if (!x.isVisible()) return false;
+        }
+        return false;
+    }
+
+    /** Уся оздоба стає на місце, доки вікно ще сховане: перший кадр уже з нею. Потік Swing. */
+    public static void prepare(Window w) {
+        if (corner == null || corner.frame != w) return;
+        try {
+            check();
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(XmasGift.class.getName()).log(java.util.logging.Level.FINE, "Xmas not prepared", e); // стане на місце після показу
+        }
     }
 
     // ------------------------------------------------------------------ куточок головного вікна
@@ -176,11 +215,18 @@ final class XmasGift extends JComponent {
             asked = true;
             CommunityDock.background(Cosmetics::mine, x -> check(), ex -> asked = false);
         }
+        long now = System.currentTimeMillis();
+        String nick = in ? ServerAccount.saved().nick : null;
+        if (box == NONE && in && m == null && season) box = known(com.gummer.launcher.prefs.LauncherPrefs.getString(KNOWN, ""), nick, winter(now));
         int was = box;
         box = preview("gift") ? opened ? MAN : WAITS : box(in, m, season, opened, was);
         if (box != was) {
             corner.hover = false;
             corner.repaint();
+        }
+        if (in && (m != null || opened) && box != NONE && !preview("gift")) {
+            String know = nick.toLowerCase(java.util.Locale.ROOT) + ":" + winter(now) + ":" + box;
+            if (!know.equals(com.gummer.launcher.prefs.LauncherPrefs.getString(KNOWN, ""))) com.gummer.launcher.prefs.LauncherPrefs.set(KNOWN, know);
         }
         stays |= season || box != NONE;
         corner.place(decorated());
@@ -214,6 +260,7 @@ final class XmasGift extends JComponent {
             }
         });
         hops = new Timer(4200, e -> {
+            if (!frame.isShowing()) return;
             again(); // інша збірка має іншу назву, і вільне місце внизу стає іншим
             jump();
         });
@@ -272,7 +319,7 @@ final class XmasGift extends JComponent {
      */
     private void place(boolean on) {
         JLayeredPane lp = frame.getLayeredPane();
-        if (!on || !anchor.isShowing() || busy.getAsBoolean()) {
+        if (!on || !there(anchor) || busy.getAsBoolean()) {
             hops.stop();
             // гірлянда вгорі залишається на кожній сторінці, решта лише поряд з кнопкою запуску
             if (on && !busy.getAsBoolean()) decor.place(null);
@@ -393,14 +440,17 @@ final class XmasGift extends JComponent {
 
     private final Ground ground = new Ground();
 
+    private int skip;
+
     /** Пакунок підскакує, щоб його помітили. */
     private void jump() {
-        if (box != WAITS || hop > 0 || !isShowing() || LookTheme.LITE || !com.gummer.launcher.util.RunningGame.list().isEmpty() || (frame.getExtendedState() & Frame.ICONIFIED) != 0) return;
+        if (box != WAITS || hop > 0 || !isShowing() || Glide.any() || com.gummer.launcher.look.Scrolling.elsewhere(this) || LookTheme.LITE || !com.gummer.launcher.util.RunningGame.list().isEmpty() || (frame.getExtendedState() & Frame.ICONIFIED) != 0) return;
         final long from = System.nanoTime();
         hop = .001;
         Pacer.start("xmas-hop", this, () -> {
-            double t = (System.nanoTime() - from) / 1e9 / 1.1;
+            double t = com.gummer.launcher.look.Scrolling.elsewhere(this) ? 1 : (System.nanoTime() - from) / 1e9 / 1.1; // гортають інше вікно: пакунок стає на місце
             hop = t >= 1 ? 0 : t;
+            if (t < 1 && Glide.any() && (++skip & 3) != 0) Pacer.same(); // у цьому ж вікні щось гортають: кожен четвертий кадр
             return t < 1;
         }, () -> new Rectangle(shift + (int) (66 * k), TAG, (int) Math.ceil(112 * k) + 2, getHeight() - TAG));
     }

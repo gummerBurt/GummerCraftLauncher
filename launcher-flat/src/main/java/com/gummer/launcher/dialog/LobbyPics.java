@@ -38,7 +38,7 @@ final class LobbyPics {
     /** Вирізане під пропорції місця: фон заповнює все, без полів збоку. Одна вирізка на картинку, щоб {@link HubView.Round} впізнав її. */
     private static final java.util.Map<BufferedImage, BufferedImage> CUT = new java.util.WeakHashMap<BufferedImage, BufferedImage>();
 
-    private static BufferedImage fill(BufferedImage im, int w, int h) {
+    static BufferedImage fill(BufferedImage im, int w, int h) {
         double k = Math.min(im.getWidth() / (double) w, im.getHeight() / (double) h);
         int cw = Math.max(1, Math.min(im.getWidth(), (int) Math.round(w * k))), ch = Math.max(1, Math.min(im.getHeight(), (int) Math.round(h * k)));
         BufferedImage had = CUT.get(im);

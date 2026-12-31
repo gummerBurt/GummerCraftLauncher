@@ -46,7 +46,7 @@ public final class Loading {
                 boolean any = false;
                 for (JComponent x : LIVE.toArray(new JComponent[0])) {
                     if (x.isShowing()) {
-                        x.repaint();
+                        if (!Scrolling.elsewhere(x)) x.repaint();
                         any = true;
                     }
                 }

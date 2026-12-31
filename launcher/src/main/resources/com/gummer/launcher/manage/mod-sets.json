@@ -25,6 +25,7 @@
   ],
   "exclusive": [["sodium", "embeddium", "rubidium", "magnesium"], ["iris", "oculus"]],
   "badFiles": {
+    "forgematica-0.4.5+mc1.21.10.jar": {"games": ["1.21.9", "1.21.10"], "why": "issueTrackerURL is provider(?)/issues, NeoForge stops loading, ticket 778"},
     "e4all-fabric-3.0.0-beta-modern.jar": {"games": ["26.4-rc-1", "26.4-rc-2", "26.4", "26.4.1"], "why": "3.0.0 has no relay: the world gets no address and friends without the mod cannot join, ticket 724. Our own 2.6.1-gc1 is used instead"},
     "MouseTweaks-forge-mc26.4-2.32.jar": {"games": ["26.4", "26.4.1"], "why": "Forge 67.0.6 removed MinecraftForge.registerConfigScreen, tickets 492 and 509"},
     "InventoryProfilesNext-forge-26.4-2.3.9.jar": {"games": ["26.4", "26.4.1"], "why": "Forge 67.0.6 removed MinecraftForge.EVENT_BUS, ticket 509"},

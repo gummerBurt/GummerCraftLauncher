@@ -307,8 +307,13 @@ final class ShareCards {
                     return;
                 }
                 Graphics2D g = DockUi.smooth(g0);
-                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
                 boolean whole = data.icon != null;
+                if (!whole) { // готова картинка: у чаті її малює кожен кадр прокрутки
+                    com.gummer.launcher.look.DevicePixels.draw(g, HubView.Round.cover(im, pw, PIC_H, 10, com.gummer.launcher.look.DevicePixels.scale(g)), x, y, pw, PIC_H);
+                    g.dispose();
+                    return;
+                }
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
                 g.clip(whole ? new java.awt.geom.RoundRectangle2D.Double(x + (pw - PIC_H) / 2.0, y, PIC_H, PIC_H, 10, 10) : new java.awt.geom.RoundRectangle2D.Double(x, y, pw, PIC_H, 10, 10));
                 double k = whole ? Math.min(PIC_H / (double) im.getWidth(), PIC_H / (double) im.getHeight()) : Math.max(pw / (double) im.getWidth(), PIC_H / (double) im.getHeight());
                 int w = (int) Math.ceil(im.getWidth() * k), h = (int) Math.ceil(im.getHeight() * k);

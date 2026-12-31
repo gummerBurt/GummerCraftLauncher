@@ -244,6 +244,19 @@ public final class ServerAccount {
         return LauncherPrefs.getString(K_TOKEN, "").isEmpty() ? "" : LauncherPrefs.getString(K_NICK, "");
     }
 
+    /**
+     * 30.12.2026 (#772): UUID, за яким сервер знає голову цього ніка. Гравець додав локальний нік Krabova_palocka, а його
+     * акаунт KRABOVA_PALOCKA: скін у них один (сервер шукає без регістру), а офлайн-UUID різні, тож у списку був Стів.
+     */
+    public static String headUuid(String nick) {
+        return headUuid(nick, savedNick(), LauncherPrefs.getString(K_UUID, ""));
+    }
+
+    static String headUuid(String nick, String account, String accountUuid) {
+        if (account.isEmpty() || !account.equalsIgnoreCase(nick)) return com.gummer.launcher.util.OfflineUuid.standard(nick);
+        return accountUuid.isEmpty() ? com.gummer.launcher.util.OfflineUuid.standard(account) : accountUuid;
+    }
+
     /** 23.12.2026: ключ налаштування цього акаунта: на спільному ПК брат не бачить чужих сповіщень і чернеток. */
     public static String own(String key) {
         String n = savedNick();

@@ -171,6 +171,7 @@ public final class ModUpdates {
                 JsonNode primary = primaryFile(next);
                 if (primary == null) continue;
                 if (e.getKey().equalsIgnoreCase(primary.path("hashes").path("sha1").asText(""))) continue;
+                if (ModSets.knownBad(primary.path("filename").asText(""), game)) continue; // 30.12.2026 (тікет #778)
                 // новіша є, але не йде під модлоадер збірки: 29.12.2026 питаємо і CurseForge, там буває проміжна
                 if (TOO_NEW.contains(e.getKey() + "|" + next.path("id").asText(""))) continue;
                 found.put(e.getKey(), new Update(e.getValue(), next.path("project_id").asText(null),
@@ -571,7 +572,7 @@ public final class ModUpdates {
             com.gummer.launcher.curseforge.CurseForge.FileInfo nx = info.get(next), cur = info.get(e.getValue());
             String hash = hashOfMod.get(e.getKey());
             if (nx == null || hash == null || hash.equalsIgnoreCase(nx.sha1)) continue;
-            if (TOO_NEW.contains(hash + "|cf" + nx.id)) continue;
+            if (TOO_NEW.contains(hash + "|cf" + nx.id) || ModSets.knownBad(nx.fileName, game)) continue;
             String curName = cur != null ? cur.fileName : byHash.get(hash).getName().replaceAll("(?i)\\.disabled$", "");
             if (strict.contains(hash) && !CurseFit.newerName(curName, nx.fileName, game)) continue;
             found.put(hash, new Update(byHash.get(hash), com.gummer.launcher.curseforge.CurseBrowse.ID_PREFIX + e.getKey(),
@@ -980,6 +981,22 @@ public final class ModUpdates {
                     part.delete();
                     heldBy = no;
                     log.info(u.file.getName() + ": " + number + " does not fit the build: " + no);
+                    if (!listed && canList && i == cands.size() - 1) {
+                        cands.addAll(newerThan(u.projectId, game, loaders, since));
+                        listed = true;
+                    }
+                    continue;
+                }
+                // 30.12.2026 (тікет #778): з такою версією гра не запуститься, далі старіша, але новіша за поставлену
+                String link = BadDescriptor.link(part, loaders[0]);
+                if (link != null) {
+                    part.delete();
+                    log.info(u.file.getName() + ": " + number + " has a broken link in its description (" + link + "), skipped");
+                    try {
+                        TOO_NEW.add(ModSides.sha1Cached(u.file) + "|" + u.version.path("id").asText(""));
+                    } catch (IOException ignored) {
+                        // лише не запам'ятається
+                    }
                     if (!listed && canList && i == cands.size() - 1) {
                         cands.addAll(newerThan(u.projectId, game, loaders, since));
                         listed = true;

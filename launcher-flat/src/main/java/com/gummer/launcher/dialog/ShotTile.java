@@ -164,9 +164,14 @@ final class ShotTile extends JComponent {
         if (img == null && was) img = host.saved(n, this);
         com.gummer.launcher.look.Edge.pill(g, 0, 0, w, h, 14, hover ? p.surface3 : p.surface2, p.line);
         if (img != null) {
+            if (isEnabled()) { // 30.12.2026: готова картинка, а не масштаб і закруглення на кожен кадр прокрутки
+                com.gummer.launcher.look.DevicePixels.draw(g, HubView.Round.cover(img, w - 2, h - 2, 13, com.gummer.launcher.look.DevicePixels.scale(g)), 1, 1, w - 2, h - 2);
+                g.dispose();
+                return;
+            }
             g.clip(new java.awt.geom.RoundRectangle2D.Double(1, 1, w - 2, h - 2, 13, 13));
             // лише показ: увесь знімок, без обрізаних боків
-            double kw = w / (double) img.getWidth(), kh = h / (double) img.getHeight(), k = isEnabled() ? Math.max(kw, kh) : Math.min(kw, kh);
+            double kw = w / (double) img.getWidth(), kh = h / (double) img.getHeight(), k = Math.min(kw, kh);
             int dw = (int) Math.ceil(img.getWidth() * k), dh = (int) Math.ceil(img.getHeight() * k);
             g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             g.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh, null);

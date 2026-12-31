@@ -86,6 +86,39 @@ public class PlacesTest {
         assertEquals(-1, TagHints.hash("", 0));
     }
 
+    private static String shop(String q) {
+        StringBuilder b = new StringBuilder();
+        for (QuickAccess.Item i : Places.shop()) if (i.match(q)) b.append(i.key).append(' ');
+        return b.toString().trim();
+    }
+
+    /** 30.12.2026: «рамка, фон, шапка, колір повідомлення і всякі ключові слова котрі вестимуть в крамничку». */
+    @Test
+    public void shopWordsLeadToItsSections() {
+        assertEquals("shop.frame", shop("рамка"));
+        assertEquals("shop.bg shop.wide", shop("фон"));
+        assertEquals("shop.hat", shop("шапка"));
+        assertEquals("shop.bubble", shop("колір повідомлення"));
+        assertEquals("shop.nick", shop("колір ніка"));
+        assertEquals("shop.cape", shop("плащ"));
+        assertEquals("shop", shop("магазин"));
+        assertEquals("shop", shop("крамничка"));
+        assertEquals("усі розділи", Wardrobe.GROUPS.length + 1, shop("прикраси").split(" ").length);
+        assertEquals("", shop("шейдери"));
+        SharedLocale.loadBundle(LANG + "_en_us", Locale.US);
+        assertEquals("shop.bubble", shop("message color"));
+        assertEquals("shop.frame", shop("avatar frame"));
+    }
+
+    /** «Мій сервер» на «Головній» і в пошуку: за словами, якими його шукають. */
+    @Test
+    public void myServerIsFound() {
+        for (String q : new String[]{"мій сервер", "хостинг", "купити сервер", "орендувати"}) assertTrue(q, item("myServer").match(q));
+        assertFalse(item("myServer").match("шейдери"));
+        SharedLocale.loadBundle(LANG + "_en_us", Locale.US);
+        assertTrue(item("myServer").match("rent server"));
+    }
+
     @Test
     public void searchUnderstandsQuestions() {
         assertTrue(item("mods").match("як встановити мод"));

@@ -141,8 +141,8 @@ final class LookPick extends JPanel {
             if (image != null) {
                 double k = Math.max((w - 4) / (double) image.getWidth(), (ph - 2) / (double) image.getHeight());
                 int dw = (int) Math.ceil(image.getWidth() * k), dh = (int) Math.ceil(image.getHeight() * k);
-                c.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-                c.drawImage(image, 2 + (w - 4 - dw) / 2, 2 + (ph - 2 - dh) / 2, dw, dh, null);
+                double sc = com.gummer.launcher.look.DevicePixels.scale(c);
+                com.gummer.launcher.look.DevicePixels.draw(c, com.gummer.launcher.look.DevicePixels.cached(image, com.gummer.launcher.look.DevicePixels.px(dw, sc), com.gummer.launcher.look.DevicePixels.px(dh, sc), true), 2 + (w - 4 - dw) / 2, 2 + (ph - 2 - dh) / 2, dw, dh);
             }
             c.dispose();
             g.setFont(Fonts.derive(UIManager.getFont("Label.font"), on ? Font.BOLD : Font.PLAIN, 12.5f));

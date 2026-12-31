@@ -326,12 +326,7 @@ final class QuickFind {
         for (final CommunityDock.Section x : CommunityDock.Section.values()) {
             if (x == CommunityDock.Section.SHOP) continue; // нижче, разом з «Прикрасами»
             if (x == CommunityDock.Section.SUPPORT && !game) continue; // розділ є лише в оверлеї
-            if (x == CommunityDock.Section.SERVER) { // 25.12.2026
-                if (!game && com.gummer.launcher.manage.ServerMaker.open() && has(tr(x.key("title")), q)) {
-                    out.add(new Item(new FunIcon(x.icon, 26), tr(x.key("title")), tr("quick.section"), () -> HostWindow.open(owner(), null, null)));
-                }
-                continue;
-            }
+            if (x == CommunityDock.Section.SERVER) continue; // 30.12.2026: вище, серед плиток «Головної»
             if (x == (game ? CommunityDock.Section.HOME : CommunityDock.Section.GAME) || !has(tr(x.key("title")), q)) continue;
             out.add(new Item(new FunIcon(x.icon, 26), tr(x.key("title")), tr("quick.section"), () -> {
                 if (x == CommunityDock.Section.MAIL) {
@@ -339,8 +334,10 @@ final class QuickFind {
                 } else CommunityDock.openSection(x);
             }));
         }
+        for (QuickAccess.Item x : Places.shop()) { // без літер лише сама «Крамничка»
+            if (q.isEmpty() ? x.key.equals("shop") : x.match(q)) out.add(new Item(new FunIcon(x.icon, 26), x.title, x.sub, x.run));
+        }
         if (com.gummer.launcher.account.Cosmetics.mineNow() != null) { // 23.12.2026
-            if (has(tr("shop.title"), q)) out.add(new Item(new FunIcon(FunIcon.Kind.SHOP, 26), tr("shop.title"), tr("quick.section"), () -> Shop.open(owner())));
             if (has(tr("cos.title"), q)) out.add(new Item(new FunIcon(FunIcon.Kind.STAR, 26), tr("cos.title"), tr("quick.section"), () -> Wardrobe.open(owner())));
         }
         if (farFor.equalsIgnoreCase(q)) out.addAll(far);

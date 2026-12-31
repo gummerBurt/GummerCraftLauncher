@@ -22,10 +22,15 @@ import java.awt.geom.AffineTransform;
  * Масштаб повертається, і Windows множить уже завелике: 1600x906 ставало 2000x1134. Тому {@link Keep} після зміни масштабу
  * повертає розмір, який був до неї.</p>
  *
+ * <p>30.12.2026 (знімок гаммера: вікно на весь екран, екран погас і ввімкнувся, вміст у 1,25 раза ширший за вікно): Windows
+ * сказала про масштаб екрану, але не вікну. У пікселях вікно те саме, тож Java розміру не перечитала і лишила число від 100%.
+ * Тепер {@link Keep} порівнює розмір Java зі справжнім ({@link Keep#lost}) і просить Windows сказати його ще раз.</p>
+ *
  * <p>Якщо Java колись виправить це сама, число помножиться двічі: після зміни її версії перевірити пробою wsz.py.</p>
  */
 public final class MinTrack {
 
+    private static final java.util.logging.Logger log = java.util.logging.Logger.getLogger(MinTrack.class.getName());
     private static final String SEEN = "gc.minTrack";
     /** Потік, який зараз передає розмір у Windows: лише він бачить помножене число. */
     private static volatile Thread telling;
@@ -80,6 +85,19 @@ public final class MinTrack {
         });
     }
 
+    /** 30.12.2026: решта вікон лаунчера (прості {@code JDialog} без {@link SizedDialog}) теж тримають розмір, коли екран погас. */
+    public static void watchAll() {
+        if (!windows) return;
+        Toolkit.getDefaultToolkit().addAWTEventListener(e -> {
+            Object s = e.getSource();
+            if (e.getID() != java.awt.event.WindowEvent.WINDOW_OPENED || !(s instanceof JFrame || s instanceof JDialog)) return;
+            JRootPane r = ((RootPaneContainer) s).getRootPane();
+            if (r.getClientProperty(SEEN) != null) return;
+            r.putClientProperty(SEEN, true);
+            new Keep((Window) s).settle.restart();
+        }, AWTEvent.WINDOW_EVENT_MASK);
+    }
+
     private static void again(Window w) {
         if (w.isMinimumSizeSet()) w.setMinimumSize(w.getMinimumSize());
     }
@@ -94,12 +112,21 @@ public final class MinTrack {
         private Dimension size;
         private double scale;
         private boolean changed;
+        /** Скільки разів поспіль просили Windows повторити розмір: щоб не просити вічно. */
+        private int asked;
 
         Keep(Window w) {
             this.w = w;
             settle.setRepeats(false);
             scale = scale();
-            w.addPropertyChangeListener("graphicsConfiguration", e -> SwingUtilities.invokeLater(this::moved));
+            w.addPropertyChangeListener("graphicsConfiguration", e -> {
+                // погас і ввімкнувся, доки черга Swing була зайнята: теперішній масштаб той самий, а зміна була
+                boolean other = scaleOf(e.getOldValue()) != scaleOf(e.getNewValue());
+                SwingUtilities.invokeLater(() -> {
+                    changed |= other;
+                    moved();
+                });
+            });
             w.addComponentListener(this);
         }
 
@@ -108,33 +135,89 @@ public final class MinTrack {
             return gc == null ? scale : gc.getDefaultTransform().getScaleX();
         }
 
+        private static double scaleOf(Object gc) {
+            return gc instanceof GraphicsConfiguration ? ((GraphicsConfiguration) gc).getDefaultTransform().getScaleX() : 0;
+        }
+
         void moved() {
             double now = scale();
-            if (now == scale) return;
+            changed |= now != scale;
             scale = now;
-            changed = true;
             settle.restart();
         }
 
         void settled() {
             boolean back = changed;
             changed = false;
-            // розгорнутому і згорнутому розмір дає Windows
-            if (w instanceof Frame && (((Frame) w).getExtendedState() & (Frame.MAXIMIZED_BOTH | Frame.ICONIFIED)) != 0) return;
-            if (back && size != null && !size.equals(w.getSize())) resize(size);
+            int state = w instanceof Frame ? ((Frame) w).getExtendedState() : 0;
+            if ((state & Frame.ICONIFIED) != 0 || !w.isDisplayable()) return;
+            boolean lost = lost();
+            if (lost) log.info("Window size lost after a screen change: Java " + w.getWidth() + "x" + w.getHeight() + " at " + scale + ", Windows " + pixels());
+            if (!lost) asked = 0;
+            else if (++asked > 3) return;
+            // розгорнутому розмір дає Windows, але Java могла його не почути
+            if ((state & Frame.MAXIMIZED_BOTH) != 0) {
+                if (lost) again();
+            } else if (back && size != null && (lost || !size.equals(w.getSize()))) resize(size);
+            else if (lost) again();
             else size = w.getSize();
+        }
+
+        /** Java вважає вікно не таким, яким його тримає Windows: вміст розкладено на чужий розмір. */
+        private boolean lost() {
+            Dimension px = pixels();
+            return px != null && (Math.abs(w.getWidth() * scale - px.width) > 3 || Math.abs(w.getHeight() * scale - px.height) > 3);
+        }
+
+        private com.sun.jna.platform.win32.WinDef.HWND handle() {
+            return new com.sun.jna.platform.win32.WinDef.HWND(com.sun.jna.Native.getComponentPointer(w));
+        }
+
+        /** Справжній розмір вікна у Windows, в пікселях; null, якщо невідомий. */
+        Dimension pixels() {
+            if (!windows) return null;
+            try {
+                com.sun.jna.platform.win32.WinDef.RECT r = new com.sun.jna.platform.win32.WinDef.RECT();
+                if (!com.sun.jna.platform.win32.User32.INSTANCE.GetWindowRect(handle(), r)) return null;
+                return new Dimension(r.right - r.left, r.bottom - r.top);
+            } catch (Throwable e) {
+                return null;
+            }
+        }
+
+        /**
+         * Вікно ще раз чує свій теперішній розмір (WM_SIZE). SetWindowPos з тим самим розміром Windows не повторює, а зсув на
+         * піксель Java округлює назад.
+         */
+        void again() {
+            try {
+                com.sun.jna.platform.win32.WinDef.HWND h = handle();
+                com.sun.jna.platform.win32.WinDef.RECT c = new com.sun.jna.platform.win32.WinDef.RECT();
+                if (!com.sun.jna.platform.win32.User32.INSTANCE.GetClientRect(h, c)) return;
+                boolean max = w instanceof Frame && (((Frame) w).getExtendedState() & Frame.MAXIMIZED_BOTH) != 0;
+                com.sun.jna.platform.win32.User32.INSTANCE.SendMessage(h, 0x5, new com.sun.jna.platform.win32.WinDef.WPARAM(max ? 2 : 0),
+                        new com.sun.jna.platform.win32.WinDef.LPARAM((c.right & 0xFFFFL) | (c.bottom & 0xFFFFL) << 16));
+            } catch (Throwable e) {
+                log.log(java.util.logging.Level.WARNING, "Window size was not asked again", e);
+            }
+        }
+
+        private boolean put(int width, int height) {
+            try {
+                com.sun.jna.platform.win32.WinDef.HWND h = handle();
+                int keep = 0x2 | 0x4 | 0x10; // SWP_NOMOVE, SWP_NOZORDER, SWP_NOACTIVATE
+                Dimension was = pixels();
+                boolean ok = com.sun.jna.platform.win32.User32.INSTANCE.SetWindowPos(h, null, 0, 0, width, height, keep);
+                if (ok && was != null && was.equals(pixels())) again();
+                return ok;
+            } catch (Throwable e) {
+                return false;
+            }
         }
 
         /** Напряму у Windows: {@code setSize} ще й пересуває вікно, бо координати в Java лишились від старого масштабу. */
         void resize(Dimension d) {
-            try {
-                com.sun.jna.platform.win32.WinDef.HWND h = new com.sun.jna.platform.win32.WinDef.HWND(com.sun.jna.Native.getComponentPointer(w));
-                if (com.sun.jna.platform.win32.User32.INSTANCE.SetWindowPos(h, null, 0, 0, (int) Math.round(d.width * scale),
-                        (int) Math.round(d.height * scale), 0x2 | 0x4 | 0x10)) return; // SWP_NOMOVE, SWP_NOZORDER, SWP_NOACTIVATE
-            } catch (Throwable ignored) {
-                // нижче: як уміє Java
-            }
-            w.setSize(d);
+            if (!put((int) Math.round(d.width * scale), (int) Math.round(d.height * scale))) w.setSize(d);
         }
 
         @Override

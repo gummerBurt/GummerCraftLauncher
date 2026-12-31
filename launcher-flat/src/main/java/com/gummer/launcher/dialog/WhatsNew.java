@@ -43,6 +43,9 @@ public final class WhatsNew {
     static final String RESOURCE = "/com/gummer/launcher/whatsnew/CHANGELOG.md";
     private static final String SEEN = "whats-new.txt";
     private static final int SHOWN = 6;
+    /** 30.12.2026 (гаммер: «Що нового на 1.49 не показувати - ГК хост це єдине "що нового" фактично»): після оновлення на цю
+     * версію відкривається лише новинка про ГК хост. Зміни, як завжди, за кнопкою. */
+    private static final String QUIET = "1.49";
     private static final Pattern EN_ENTRY = Pattern.compile("^\\*\\*([^*]+?):\\*\\*\\s*(.*)$");
 
     private WhatsNew() {
@@ -102,6 +105,8 @@ public final class WhatsNew {
         }
         if (version.equals(last)) {
             FirstRun.start(launcher, false, hasBuilds(launcher)); // ще не відповідав (перший запуск був без інтернету)
+            FirstRun.after(() -> HostNews.start(owner, false, () -> {
+            }));
             return;
         }
         boolean builds = hasBuilds(launcher), show = last != null || builds;
@@ -114,7 +119,16 @@ public final class WhatsNew {
             return;
         }
         log.info("What's new: " + last + " -> " + version + (show ? ", shown" : ", new install, not shown"));
-        if (show) show(owner, launcher, true);
+        // 30.12.2026: спершу новинка про ГК хост (один раз), а зміни, коли її закрито
+        if (show) FirstRun.after(() -> HostNews.start(owner, true, () -> {
+            if (opens(version)) show(owner, launcher, true);
+        }));
+        else HostNews.skip();
+    }
+
+    /** Чи відкривати зміни самим після оновлення на цю версію. */
+    static boolean opens(String version) {
+        return !QUIET.equals(version);
     }
 
     static boolean hasBuilds(Launcher launcher) {

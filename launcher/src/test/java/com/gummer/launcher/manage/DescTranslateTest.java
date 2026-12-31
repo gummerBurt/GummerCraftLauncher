@@ -30,6 +30,9 @@ public class DescTranslateTest {
     private File file;
     /** Бодя переклав і те, на що не вистачило ліміту. */
     private volatile boolean bodya;
+    /** Відбитки виправленого, які сервер віддасть на «fixed», і з якого часу лаунчер питав. */
+    private volatile String fixed = "";
+    private final List<Long> since = new CopyOnWriteArrayList<Long>();
     /** Сервер лежить. */
     private volatile boolean down;
 
@@ -41,6 +44,14 @@ public class DescTranslateTest {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", x -> {
             JsonNode in = new ObjectMapper().readTree(x.getRequestBody());
+            if (in.has("fixed")) {
+                since.add(in.path("fixed").asLong());
+                byte[] f = ("{\"ok\":true,\"now\":1000,\"fixed\":[" + fixed + "]}").getBytes(StandardCharsets.UTF_8);
+                x.sendResponseHeaders(down ? 503 : 200, down ? -1 : f.length);
+                if (!down) x.getResponseBody().write(f);
+                x.close();
+                return;
+            }
             asked.add(in);
             if (down) {
                 x.sendResponseHeaders(503, -1);
@@ -77,6 +88,50 @@ public class DescTranslateTest {
         CountDownLatch done = new CountDownLatch(1);
         DescTranslate.requestAll(Arrays.asList(texts), kind, done::countDown);
         assertTrue(done.await(10, TimeUnit.SECONDS));
+    }
+
+    private void waitFor(java.util.concurrent.Callable<Boolean> what) throws Exception {
+        long end = System.currentTimeMillis() + 10_000;
+        while (!what.call()) {
+            assertTrue("не дочекались", System.currentTimeMillis() < end);
+            Thread.sleep(20);
+        }
+    }
+
+    /** Гаммер про виправлені переклади: «а забустити його зміну можна?». Забувається лише виправлене, решта лишається в кеші. */
+    @Test
+    public void correctedTranslationsAreFetchedAgain() throws Exception {
+        String bad = "Adds a corrected thing to the game", good = "Adds an untouched thing to the game";
+        ObjectMapper m = new ObjectMapper();
+        File mine = File.createTempFile("corrected", ".json");
+        String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/";
+        ask(DescTranslate.TALK, "where is the limit of this button"); // черга порожня, у кеші нічого не додалось
+        since.clear();
+        DescTranslate.use(null, mine, false);
+        m.writeValue(mine, Arrays.asList(Arrays.asList("Mod\n" + bad, "старе"), Arrays.asList("Інша назва\n" + bad, "старе"), Arrays.asList("Mod\n" + good, "добре")));
+        down = true;
+        DescTranslate.use(url, mine, true);
+        waitFor(() -> since.size() == 1 && DescTranslate.cached(good, "Mod") != null);
+        assertEquals("сервер лежить: старе краще, ніж нічого", "старе", DescTranslate.cached(bad, "Mod"));
+        down = false;
+        fixed = "\"" + DescTranslate.print(bad) + "\",\"0123456789abcdef\"";
+        DescTranslate.use(url, mine, true);
+        waitFor(() -> since.size() == 2 && DescTranslate.cached(bad, "Mod") == null);
+        assertEquals("про перший раз сервер не відповів, тож питаємо з початку", 0L, (long) since.get(1));
+        assertNull("той самий текст під іншою назвою", DescTranslate.cached(bad, "Інша назва"));
+        assertEquals("добре", DescTranslate.cached(good, "Mod"));
+        waitFor(() -> m.readTree(mine).size() == 2);
+        assertEquals("1000", m.readTree(mine).path(0).path(0).asText());
+        fixed = "";
+        DescTranslate.use(null, mine, false);
+        DescTranslate.use(url, mine, true);
+        waitFor(() -> since.size() == 3 && DescTranslate.cached(good, "Mod") != null);
+        assertEquals("наступного разу лише новіше", 1000L, (long) since.get(2));
+        CountDownLatch done = new CountDownLatch(1);
+        DescTranslate.request(bad, "Mod", s -> done.countDown());
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertEquals("[uk] " + bad, DescTranslate.cached(bad, "Mod"));
+        Files.deleteIfExists(mine.toPath());
     }
 
     @Test

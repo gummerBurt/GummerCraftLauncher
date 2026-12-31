@@ -151,6 +151,22 @@ final class Places {
         return out;
     }
 
+    /**
+     * 30.12.2026 (гаммер: «Додай в пошук: рамка, фон, шапка, колір повідомлення і всякі ключові слова котрі вестимуть в
+     * крамничку»): сама «Крамничка» і кожен її розділ. Назви прикрас («корона», «сакура») теж слова пошуку.
+     */
+    static List<QuickAccess.Item> shop() {
+        List<QuickAccess.Item> out = new ArrayList<QuickAccess.Item>();
+        out.add(new QuickAccess.Item(FunIcon.Kind.SHOP, "shop", tr("shop.title"), tr("quick.section"), tr("quick.shop.all.words"), () -> Shop.open(owner(), null)));
+        com.gummer.launcher.account.Cosmetics.Mine m = com.gummer.launcher.account.Cosmetics.mineNow();
+        for (final String g : Wardrobe.GROUPS) {
+            StringBuilder words = new StringBuilder(tr("quick.shop." + g + ".words"));
+            if (m != null) for (com.gummer.launcher.account.Cosmetics.Item i : m.items) if (i.sale && Wardrobe.in(g, i)) words.append(' ').append(tr("cos.item." + i.id));
+            out.add(new QuickAccess.Item(FunIcon.Kind.SHOP, "shop." + g, tr("cos.slot." + g), tr("shop.title"), words.toString(), () -> Shop.open(owner(), g)));
+        }
+        return out;
+    }
+
     /** Збірка з .mrpack чи .zip: вибрати файл, далі як завжди. */
     private static void importFile() {
         java.io.File f = new com.gummer.launcher.swing.NativeFileDialog(owner()).title(tr("mrpack.chooseTitle"))

@@ -330,7 +330,7 @@ public final class CommunityDock extends JPanel {
             return;
         }
         if (s == Section.SERVER) {
-            HostWindow.open(frame, null, HostTalk.unread() > 0 ? HostWindow.CHAT : null);
+            HostShow.openAny(frame);
             return;
         }
         if (s == Section.MAIL) {
@@ -381,7 +381,7 @@ public final class CommunityDock extends JPanel {
         List<Section> out = new ArrayList<Section>(java.util.Arrays.asList(all));
         out.remove(game ? Section.HOME : Section.GAME);
         out.remove(game ? Section.SHOP : Section.SUPPORT);
-        if (game || !com.gummer.launcher.manage.ServerMaker.open()) out.remove(Section.SERVER);
+        if (game) out.remove(Section.SERVER);
         return out.toArray(new Section[0]);
     }
 
@@ -1141,7 +1141,7 @@ public final class CommunityDock extends JPanel {
         boolean game = com.gummer.launcher.util.RunningGame.any();
         String where;
         if (game && "world".equals(kind)) where = "game"; // зайти до друга з гри не можна: про це скаже своя картка
-        else if (!"host".equals(kind) && (GameOverlay.inFront() || !home) && GameOverlay.forClick() != null) where = "overlay";
+        else if (!"host".equals(kind) && !"hosting".equals(kind) && (GameOverlay.inFront() || !home) && GameOverlay.forClick() != null) where = "overlay";
         else if (home) {
             where = "launcher";
             raise(d.frame);

@@ -47,6 +47,16 @@ final class QuickAccess {
             this.run = run;
         }
 
+        /** Назва і слова вже готові: розділи «Крамнички». */
+        Item(FunIcon.Kind icon, String key, String title, String sub, String words, Runnable run) {
+            this.icon = icon;
+            this.key = key;
+            this.title = title;
+            this.sub = sub;
+            this.words = plain(title + " " + words);
+            this.run = run;
+        }
+
         /** Апостроф на клавіатурі буває різний, і його часто пропускають. */
         private static String plain(String s) {
             return s.toLowerCase(Locale.ROOT).replaceAll("['’ʼ`]", "");
@@ -101,6 +111,7 @@ final class QuickAccess {
         if (with != null && UiHooks.friendPlay != null) {
             out.add(new Item(FunIcon.Kind.FRIENDS, "friend", () -> UiHooks.friendPlay.run(CommunityDock.mainWindow(), with)));
         }
+        out.add(new Item(FunIcon.Kind.COMPUTER, "myServer", () -> HostShow.openAny(CommunityDock.mainWindow()))); // 30.12.2026
         if (with != null && BuildShare.launcher != null && ServerMaker.available(with)) {
             out.add(new Item(FunIcon.Kind.HOUSE, "server", () -> ServerMakeDialog.open(CommunityDock.mainWindow(), BuildShare.launcher, with)));
         }

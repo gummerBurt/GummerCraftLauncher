@@ -104,6 +104,17 @@ public final class FriendPlayDialog {
         return p;
     }
 
+    /** Рядок «Мій сервер» унизу: гра без увімкненого комп'ютера друга. Вікно закривається, бо воно не пускає до чату підтримки. */
+    private static void server(JDialog d, JPanel p) {
+        if (com.gummer.launcher.lan.LanAgent.launchFollows) return; // після вікна одразу стартує гра
+        JComponent row = HostShow.teaser(SharedLocale.tr("friend.server"), () -> {
+            Window owner = d.getOwner();
+            d.dispose();
+            HostShow.openAny(owner);
+        });
+        if (row != null) p.add(row, "gaptop 6");
+    }
+
     private static JPanel closeRow(JDialog d) {
         JPanel row = new JPanel(Mig.of("insets 0, gap 8", "push[]", ""));
         row.setOpaque(false);
@@ -180,6 +191,7 @@ public final class FriendPlayDialog {
         JButton invited = iconButton(LookUi.secondary(new JButton(SharedLocale.tr("friend.kid.invited"))), FunIcon.Kind.HAND);
         invited.addActionListener(e -> show(d, cards, root, friendSidePage(d, cards, root, self[0]), "friend"));
         p.add(invited, "h 34!, growx 0, gaptop 6, gapbottom 8");
+        server(d, p);
         self[0] = p;
         return p;
     }
@@ -363,6 +375,7 @@ public final class FriendPlayDialog {
         });
         row.add(done, "h 36!");
         p.add(row, "gaptop 10");
+        server(d, p);
         self[0] = p;
         return p;
     }
@@ -443,7 +456,9 @@ public final class FriendPlayDialog {
         });
         String text = base == null ? SharedLocale.tr("friend.vanillaNoLoader", mc == null ? "" : mc)
                 : SharedLocale.tr("friend.vanillaLoader", mc == null ? "" : mc, loaderTitle);
-        return page(pal, SharedLocale.tr("friend.title"), text, row);
+        JPanel p = page(pal, SharedLocale.tr("friend.title"), text, row);
+        server(d, p);
+        return p;
     }
 
     /** Нова збірка на {@code base} з усім своїм з ванільної: світи, налаштування, ресурспаки. Не потік Swing. */

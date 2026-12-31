@@ -596,7 +596,9 @@ final class DockUi {
 
     /** 18.12.2026 (гаммер: «поки список онлайн завантажується, додай "три крапочки"»): три крапки хвилею, поки чекаємо. */
     static final class Dots extends JPanel {
-        private final Timer timer = new Timer(40, e -> repaint());
+        private final Timer timer = new Timer(40, e -> {
+            if (!com.gummer.launcher.look.Scrolling.elsewhere(this)) repaint();
+        });
 
         Dots(String what) {
             setOpaque(false);

@@ -912,7 +912,7 @@ public final class UiPlace {
         if (!stack.isDisplayable()) return;
         int wait = 400;
         Stills s0 = content == null ? null : Stills.of(content);
-        if (s0 != null && (s0.coming() || s0.on() && !s0.holding())) { // 23.12.2026: новий кадр посеред переходу змушував знімати вікно ще раз
+        if (Scrolling.elsewhere(stack) || s0 != null && (s0.coming() || s0.on() && !s0.holding())) { // 23.12.2026: новий кадр посеред переходу змушував знімати вікно ще раз
             player.setInitialDelay(50);
             player.restart();
             return;

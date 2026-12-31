@@ -63,6 +63,7 @@ final class Alive {
                 i.remove();
                 continue;
             }
+            if (com.gummer.launcher.look.Scrolling.elsewhere(c)) continue; // гортають інше вікно: крок почекає
             if (Glide.paints(c)) continue; // список саме їде і малює це кожним своїм кадром
             Window w = SwingUtilities.getWindowAncestor(c);
             if (w instanceof Frame && (((Frame) w).getExtendedState() & Frame.ICONIFIED) != 0) continue; // розгорнуть: далі з того ж місця

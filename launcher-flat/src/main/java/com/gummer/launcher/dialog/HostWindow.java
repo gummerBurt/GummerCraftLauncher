@@ -253,6 +253,33 @@ final class HostWindow {
         done();
     }
 
+    /** Замовлені сервери цього гравця, яких ще немає: створюються або не вдалось. Підтримці сервіс віддає і чужі, вони не сюди. */
+    static List<JsonNode> making(JsonNode me) {
+        List<JsonNode> l = new ArrayList<JsonNode>();
+        for (JsonNode m : me.path("making")) if (!m.has("owner") || m.path("owner").asText().equalsIgnoreCase(me.path("nick").asText())) l.add(m);
+        return l;
+    }
+
+    /**
+     * 30.12.2026 (гаммер: «Коли сервер видаляється, гравець має бачити "презентаційну сторінку"»): чи є що показати
+     * в цьому вікні. Немає: замість нього {@link HostShow}.
+     */
+    static boolean any(JsonNode me) {
+        return me != null && (me.path("servers").size() > 0 || !making(me).isEmpty());
+    }
+
+    /** Сервера в гравця більше немає: на місці цього вікна сторінка ГК хосту. */
+    private void nothing() {
+        final Window owner = d.getOwner();
+        d.dispose();
+        HostShow.open(owner);
+    }
+
+    /** «Такого сервера не існує»: його видалили або забрали. Що показати далі, вирішить свіжий список. */
+    private void maybeGone(Throwable e) {
+        if (sid != null && e instanceof ServerMaker.Refused && ((ServerMaker.Refused) e).code == 404) reload(null);
+    }
+
     void choose(String id) {
         wanted = null;
         JsonNode first = null, is = null;
@@ -262,6 +289,8 @@ final class HostWindow {
         }
         if (is == null) is = first;
         if (is == null) {
+            if (live != null) live.close();
+            live = null;
             sid = null;
             st = null;
             if (!CHAT.equals(page)) page = HOME;
@@ -344,6 +373,9 @@ final class HostWindow {
                 break;
             case "talk":
                 HostTalk.load();
+                break;
+            case "gone":
+                reload(null);
                 break;
             case "lost":
                 if (lost) return;
@@ -481,6 +513,7 @@ final class HostWindow {
             loading.remove(key);
             stale.remove(key);
             log.log(Level.INFO, "My server: " + key + " not loaded: " + e);
+            maybeGone(e);
             if (data.containsKey(key)) return; // показане раніше ще годиться
             bad.put(key, failText(e));
             if (pages.uses(key)) arrived();
@@ -701,6 +734,10 @@ final class HostWindow {
 
     void draw() {
         rest.stop();
+        if (me != null && sid == null && !CHAT.equals(page) && !any(me)) {
+            nothing();
+            return;
+        }
         nav();
         head();
         tray();
@@ -746,6 +783,11 @@ final class HostWindow {
             first.stop();
             put(own);
             foot = pages.foot(page);
+            JComponent papers = own == null ? pages.home.papers() : null;
+            if (papers != null) {
+                body.add(HostSkin.line(1), "h 1!, gaptop 14");
+                body.add(papers, "wmin 0");
+            }
         }
         foot(foot);
         done();
@@ -877,7 +919,9 @@ final class HostWindow {
             if (d.isDisplayable()) ok.accept(r);
         }, e -> {
             log.log(Level.INFO, "My server: refused: " + e);
-            if (d.isDisplayable()) say(failText(e), true);
+            if (!d.isDisplayable()) return;
+            say(failText(e), true);
+            maybeGone(e);
         });
     }
 
@@ -987,6 +1031,7 @@ final class HostWindow {
             if (!d.isDisplayable()) return;
             say(failText(e), true);
             draw();
+            maybeGone(e);
         });
     }
 

@@ -799,7 +799,7 @@ public final class ModSets {
     }
 
     /** Файл мода, з яким гра {@code game} точно вилітає ({@code badFiles} у {@code mod-sets.json}). Не з потоку інтерфейсу. */
-    static boolean knownBad(String file, String game) {
+    public static boolean knownBad(String file, String game) {
         JsonNode bad = config().path("badFiles").path(file);
         return !bad.isMissingNode() && strings(bad.path("games")).contains(game);
     }

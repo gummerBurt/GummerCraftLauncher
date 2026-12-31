@@ -419,7 +419,8 @@ public final class CrashAnalyzer {
         // 05.12.2026 (тікет #256): Windows закрила гру, що не відповідала (код 0xCFFFFFFF), без звіту про збій і hs_err.
         // Це зависання, а не виліт: у логах до моменту закриття звичайні WARN, і раніше було «не вдалося визначити»
         Diagnosis frozen = freezeHang(instance, latest.isFile() && latest.lastModified() >= startedAt - 5000 ? tail(latest) : null,
-                console, exitCode, crash, hsErr, source);
+                console, exitCode, crash, hsErr, source,
+                latest.isFile() && latest.lastModified() >= startedAt - 5000 && sawWorld(latest));
         if (frozen != null) {
             Diagnosis space = lowDisk(instance, frozen, source);
             return space != null ? space : frozen;
@@ -487,6 +488,14 @@ public final class CrashAnalyzer {
         // 05.12.2026 (тікет #238): Java не отримала пам'ять, хоча грі дано небагато: забився файл підкачки Windows
         // (і #216: «драйвер», а насправді пам'ять закінчилась, див. pageFileFull)
         if (d != null && hsErr != null) d = pageFileFull(tail(hsErr), d);
+        // 30.12.2026 (тікет #787): Java впала в драйвері під час малювання через Vulkan (26.x). Нестача пам'яті певніша
+        if (hsErr != null && (d == null || "driver".equals(d.key))) {
+            Diagnosis vulkan = RareCauses.vulkanNative(head(hsErr, 65536), hsErr);
+            if (vulkan != null) {
+                Diagnosis full = pageFileFull(tail(hsErr), new Diagnosis("driver", Action.DRIVERS, null, source));
+                d = "driver".equals(full.key) ? vulkan : full;
+            }
+        }
         // 26.12.2026 (тікет #705): пам'ять зменшено перед запуском, бо решту зайняли інші програми: «виділи більше» не допоможе
         if (d != null && "memory".equals(d.key) && MemoryCheck.lowered(instance) > 0) {
             d = new Diagnosis("memoryLowered", Action.NONE, DiskCheck.human(MemoryCheck.lowered(instance) * 1024L * 1024), d.source);
@@ -592,7 +601,8 @@ public final class CrashAnalyzer {
         if (path != null) return path;
         // 24.12.2026 (тікет #627, ноутбук з Radeon HD 7600M і Intel HD 3000): 1114 = ERROR_DLL_INIT_FAILED, гра двічі
         // закрилась з ним на відкритті вікна, без звіту і без помилки в лозі
-        if (exitCode == DLL_INIT_FAILED && !windowOpened(t)) {
+        if (exitCode == DLL_INIT_FAILED && !windowOpened(t)
+                && !(latest.isFile() && latest.lastModified() >= startedAt - 5000 && sawWorld(latest))) {
             Diagnosis dll = new Diagnosis("driver", Action.NONE, null, source);
             dll.dllInit = true;
             return dll;
@@ -620,10 +630,17 @@ public final class CrashAnalyzer {
      * Windows закрила гру через збій у нативному коді: 0xC0000005 (доступ до пам'яті), 0xC0000409 (зіпсований стек) і,
      * з 25.12.2026 (тікет #672, RX 580, NeoForge 1.21.1), 0xC000041D: такий самий збій, але під час обробки події вікна
      * (там через 4 с після повернення у гру). Звіту і hs_err тоді немає, і гравець бачив «Причину визначити не вдалось».
+     *
+     * <p>30.12.2026 (тікет #776, GTX 1660, NeoForge 1.21.1): код 1853227067 = 0x6E76003B, старші два байти це літери «nv».
+     * Гра обірвалась на паузі після 3 годин, без звіту, hs_err і «Stopping!». Опису коду від NVIDIA немає, тож «це її
+     * драйвер» припущення за літерами та відеокартою.
      */
     static boolean nativeCrash(int exitCode) {
-        return exitCode == -1073741819 || exitCode == -1073740791 || exitCode == -1073740771;
+        return exitCode == -1073741819 || exitCode == -1073740791 || exitCode == -1073740771 || exitCode >>> 16 == NVIDIA_EXIT;
     }
+
+    /** Старші два байти коду виходу: «nv». */
+    private static final int NVIDIA_EXIT = 0x6E76;
 
     private static final Pattern LOGIN_CLASH = Pattern.compile("@Redirect conflict\\. Skipping [^\\n]*ServerLogin[^\\n]*already redirected by [^\\n]*ServerLogin");
 
@@ -871,9 +888,32 @@ public final class CrashAnalyzer {
      * playHang: гра вже була у світі. Тека в OneDrive (у #256 «файл зайнятий іншим процесом»): кнопка «Перенести гру».
      */
     static Diagnosis freezeHang(Instance instance, String latest, String console, int exitCode, File crash, File hsErr, File source) {
+        return freezeHang(instance, latest, console, exitCode, crash, hsErr, source, false);
+    }
+
+    /**
+     * 30.12.2026 (тікет #771): з лога береться лише кінець ({@link #TAIL}), а вхід у світ записано на його початку. Після
+     * 50 хвилин гри лаунчер писав «гра зависла під час завантаження». Довгий лог читається з початку, до першого збігу.
+     */
+    static boolean sawWorld(File log) {
+        if (log == null || log.length() <= TAIL) return false; // короткий і так прочитано весь
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(
+                new java.io.FileInputStream(log), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (IN_WORLD.matcher(line).find()) return true;
+            }
+        } catch (IOException e) {
+            return false;
+        }
+        return false;
+    }
+
+    static Diagnosis freezeHang(Instance instance, String latest, String console, int exitCode, File crash, File hsErr, File source,
+                                boolean sawWorld) {
         if (exitCode != KILLED_HUNG || crash != null || hsErr != null) return null;
         String log = latest != null && !latest.isEmpty() ? latest : console;
-        boolean inWorld = log != null && IN_WORLD.matcher(log).find();
+        boolean inWorld = sawWorld || log != null && IN_WORLD.matcher(log).find();
         Diagnosis d = frozen(instance, inWorld ? "playHang" : "loadHang", source);
         // 22.12.2026 (тікет #579): останній рядок гри за 3 с до закриття, тобто вона ще завантажувалась, а не зависла
         if (!inWorld && stillLoading(log, console, System.currentTimeMillis())) d.closed = true;

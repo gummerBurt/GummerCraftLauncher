@@ -47,10 +47,17 @@ final class HostScene extends JComponent {
     private static final int MOST = 6;
     private final Mood mood;
     private final List<String> who;
+    /** Вузька смужка: видно стільки рядків малюнка, решта ширини це ще дерева і пагорби. 0: звичайна картина. */
+    private final int rows;
 
     HostScene(Mood mood, List<String> who) {
+        this(mood, who, 0);
+    }
+
+    HostScene(Mood mood, List<String> who, int rows) {
         this.mood = mood;
         this.who = who;
+        this.rows = rows;
     }
 
     /** {@code name}: настрій з опису сервісу ({@code home.states}). */
@@ -76,7 +83,7 @@ final class HostScene extends JComponent {
         }
         // ті самі пікселі, що їх Swing дає компоненту; знизу запас, бо при прокрутці висота гуляє на піксель
         int x = snap(at.getTranslateX()), y = snap(at.getTranslateY()), pw = snap(at.getTranslateX() + getWidth() * s) - x, ph = (int) Math.ceil(getHeight() * s) + 1;
-        String is = mood + "|" + who.subList(0, Math.min(MOST, who.size())) + "|" + pw + "x" + ph + "|" + s;
+        String is = mood + "|" + who.subList(0, Math.min(MOST, who.size())) + "|" + pw + "x" + ph + "|" + s + "|" + rows;
         if (pw <= 0) {
             g.dispose();
             return;
@@ -95,7 +102,7 @@ final class HostScene extends JComponent {
         g.dispose();
     }
 
-    private static int snap(double v) {
+    static int snap(double v) {
         return (int) Math.ceil(v - .5 - 1e-6);
     }
 
@@ -106,62 +113,73 @@ final class HostScene extends JComponent {
         g.fill(shape); // згладжені верхні кути, решта малюнка всередині
         g.clip(shape);
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
-        double k = Math.max((w + 1) / (double) W, h / (double) H);
-        Pen p = new Pen(g, k, (int) ((w - W * k) / 2), (int) (h - H * k));
+        double k = rows > 0 ? h / rows : Math.max((w + 1) / (double) W, h / (double) H);
+        int all = rows > 0 ? Math.max(W, (int) Math.ceil((w + 1) / k / 8) * 8) : W, o = (all - W) / 2; // o: де починається звичайна картина
+        Pen p = new Pen(g, k, (int) ((w - all * k) / 2), (int) (h - H * k));
         Color[] c = mood.c;
         boolean night = mood == Mood.NIGHT, storm = mood == Mood.STORM;
         HostSkin.Dice r = new HostSkin.Dice("world");
-        p.box(0, 8, W, 8, c[1]);
-        p.box(0, 16, W, 12, c[2]);
+        p.box(0, 8, all, 8, c[1]);
+        p.box(0, 16, all, 12, c[2]);
         for (int i = 0; i < 34; i++) {
-            int x = r.roll(W), y = r.roll(18) - 3;
+            int x = r.roll(all), y = r.roll(18) - 3;
             if (night) p.box(x, y, .5, .5, new Color(255, 255, 255, 230));
         }
         if (night) {
-            p.box(82, 3, 6, 6, new Color(0xE8EEFC));
-            p.box(83, 6, 2, 2, new Color(0xC9D3EC));
-            p.box(86, 4, 1, 1, new Color(0xC9D3EC));
+            p.box(o + 82, 3, 6, 6, new Color(0xE8EEFC));
+            p.box(o + 83, 6, 2, 2, new Color(0xC9D3EC));
+            p.box(o + 86, 4, 1, 1, new Color(0xC9D3EC));
         } else if (!storm) {
-            double y = mood == Mood.DAWN ? 13 : mood == Mood.DUSK ? 16 : 3;
-            p.box(82, y, 7, 7, new Color(0xFFD34D));
-            p.box(83, y + 1, 5, 5, new Color(0xFFF0A8));
+            double y = mood == Mood.DAWN ? 13 : mood == Mood.DUSK ? 16 : rows > 0 ? 11 : 3;
+            p.box(o + 82, y, 7, 7, new Color(0xFFD34D));
+            p.box(o + 83, y + 1, 5, 5, new Color(0xFFF0A8));
         }
         Color cloud = storm ? new Color(0xAA, 0xB3, 0xBD, 235) : new Color(255, 255, 255, night ? 31 : mood == Mood.DAY ? 235 : 140);
-        for (int[] at : new int[][]{{34, 4}, {66, 8}, {100, 3}, {8, 7}}) {
-            p.box(at[0], at[1] + 1, 14, 2, cloud);
-            p.box(at[0] + 3, at[1], 7, 1, cloud);
-            p.box(at[0] + 2, at[1] + 3, 9, 1, cloud);
+        for (int[] at : new int[][]{{34, 4}, {66, 8}, {100, 3}, {8, 7}}) cloud(p, o + at[0], at[1] + (rows > 0 ? 7 : 0), cloud);
+        for (int x = o - 24, i = 0; x > -14; x -= 31, i++) {
+            cloud(p, x, 11 + i % 2 * 3, cloud);
+            cloud(p, all - 14 - x, 13 - i % 2 * 2, cloud);
         }
-        for (int i = 0; i < 30; i++) {
+        for (int i = 0; i < all / 4; i++) {
             long top = Math.round(18 + 3 * Math.sin(i / 3.1) + 2 * Math.sin(i / 1.3));
             p.box(i * 4, top, 4, H - top, c[HILL]);
         }
-        tree(p, 30, FLOOR - 12);
-        tree(p, 80, FLOOR - 11);
-        tree(p, 10, FLOOR - 12);
-        tree(p, 104, FLOOR - 12);
-        house(p, 42, FLOOR - 12);
-        p.box(0, FLOOR + 1.5, W, 8, c[GROUND]);
-        p.box(0, FLOOR, W, 1.5, c[GRASS]);
-        for (int i = 0; i < 40; i++) {
-            int x = r.roll(W);
+        tree(p, o + 30, FLOOR - 12);
+        tree(p, o + 80, FLOOR - 11);
+        tree(p, o + 10, FLOOR - 12);
+        tree(p, o + 104, FLOOR - 12);
+        for (int x = o - 11, i = 0; x > -8; x -= i % 3 == 0 ? 14 : 23, i++) {
+            tree(p, x, FLOOR - 11 - i % 2);
+            tree(p, all - 8 - x + i % 2 * 5, FLOOR - 12 + i % 2);
+        }
+        house(p, o + 42, FLOOR - 12);
+        p.box(0, FLOOR + 1.5, all, 8, c[GROUND]);
+        p.box(0, FLOOR, all, 1.5, c[GRASS]);
+        for (int i = 0; i < all / 3; i++) {
+            int x = r.roll(all);
             p.box(x, FLOOR + 1.5, 1 + r.roll(2), .8, c[GRASS]);
         }
-        for (int i = 0; i < 36; i++) {
-            int x = r.roll(W);
+        for (int i = 0; i < 36 * all / W; i++) {
+            int x = r.roll(all);
             p.box(x, FLOOR + 2.5 + r.roll(4), 1, .8, c[CLOD]);
         }
         if (night) {
-            sleep(p, 61, 15, .6, 110);
-            sleep(p, 64, 11, .85, 180);
-            sleep(p, 68, 6, 1.1, 255);
+            sleep(p, o + 61, 15, .6, 110);
+            sleep(p, o + 64, 11, .85, 180);
+            sleep(p, o + 68, 6, 1.1, 255);
         }
-        if (storm) for (int i = 0; i < 40; i++) {
-            int x = r.roll(W);
+        if (storm) for (int i = 0; i < all / 3; i++) {
+            int x = r.roll(all);
             p.box(x, r.roll(28) - 2, .3, 1.6, new Color(0xCF, 0xD9, 0xE4, 178));
         }
-        for (int i = 0; i < Math.min(MOST, who.size()); i++) person(g, p, who.get(i), 63 + i * 5.5);
+        for (int i = 0; i < Math.min(MOST, who.size()); i++) person(g, p, who.get(i), o + 63 + i * 5.5);
         g.dispose();
+    }
+
+    private static void cloud(Pen p, int x, int y, Color c) {
+        p.box(x, y + 1, 14, 2, c);
+        p.box(x + 3, y, 7, 1, c);
+        p.box(x + 2, y + 3, 9, 1, c);
     }
 
     private static void sleep(Pen p, double x, double y, double s, int alpha) {

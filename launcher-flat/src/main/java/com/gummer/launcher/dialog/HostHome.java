@@ -93,6 +93,21 @@ final class HostHome {
         return out;
     }
 
+    /** Документи та відмова від договору: рядок посилань у самому низу сторінки, як підвал сайту. null: сервіс їх ще не дає. */
+    JComponent papers() {
+        List<JsonNode> all = described("foot");
+        if (all.isEmpty()) return null;
+        HostSkin.Flow row = new HostSkin.Flow(0, 8, 0);
+        for (JsonNode b : all) {
+            JButton x = button(b, false, false);
+            x.setFont(x.getFont().deriveFont(12.5f));
+            x.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
+            x.setToolTipText(text(b, "hint").isEmpty() ? null : text(b, "hint"));
+            row.add(x);
+        }
+        return row;
+    }
+
     String name(JsonNode b) {
         String own = text(b, "name");
         String as = text(b, "as").isEmpty() ? text(b, "id") : text(b, "as"); // та сама дія ще в одному місці
@@ -159,6 +174,9 @@ final class HostHome {
             case "classic":
                 w.classic(at);
                 break;
+            case "link": // адреса приходить із сервісу: лише звичайні сторінки
+                if (what.startsWith("https://")) SwingHelper.openURL(what, w.d);
+                break;
             default: // чого ця версія лаунчера ще не знає
                 w.site(at, w.page);
         }
@@ -206,7 +224,7 @@ final class HostHome {
         ground.add(HostSkin.label(HostWindow.named("now." + key, text(now, "title")), 19f, true, Color.WHITE), "wmin 0");
         String say = w.waiting() ? tr("playWait") : run && on.size() > 0 ? HostWindow.ukrainian() && !text(now, "online").isEmpty() ? text(now, "online").replace("%s", count(on.size(), t.path("count"))) : tr("say.online", on.size())
                 : HostWindow.named("say." + key, text(now, "text"));
-        ground.add(HostSkin.text(say, 13.5f, new Color(255, 255, 255, 225)), "wmin 0");
+        ground.add(HostSkin.text(say, 13.5f, HostSkin.soft(mood.ground(), 225)), "wmin 0");
         HostSkin.Flow row = new HostSkin.Flow(0, 8, 8);
         boolean play = w.ui.path("open").asBoolean(true) && (run || off);
         if (play) {

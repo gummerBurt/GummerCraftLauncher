@@ -47,7 +47,7 @@ public class MinTrackTest {
     }
 
     /** Вікно на екрані, масштаб якого міняє тест. */
-    private static final class Shifting extends JFrame {
+    private static class Shifting extends JFrame {
         double scale = 1.25;
 
         @Override
@@ -70,6 +70,11 @@ public class MinTrackTest {
                 void resize(Dimension d) { // масштаб у тесті вигаданий, Windows про нього не знає
                     f.setSize(d);
                 }
+
+                @Override
+                Dimension pixels() {
+                    return null;
+                }
             };
             k.settled();
             f.scale = 1; // погас: Windows не дав вікну зменшитись
@@ -86,6 +91,57 @@ public class MinTrackTest {
             k.settled();
             k.settled();
             assertEquals(new Dimension(1500, 800), f.getSize());
+            f.dispose();
+        });
+    }
+
+    /** 30.12.2026: вікно на весь екран, екран погас і ввімкнувся, а Java лишила розмір від 100%. */
+    @Test
+    public void maximizedSizeIsAskedAgain() throws Exception {
+        Assume.assumeFalse(GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() -> {
+            int[] state = {Frame.MAXIMIZED_BOTH};
+            Shifting f = new Shifting() {
+                @Override
+                public int getExtendedState() {
+                    return state[0];
+                }
+            };
+            f.addNotify();
+            f.setSize(2062, 1126);
+            int[] asked = {0};
+            boolean[] deaf = {false};
+            MinTrack.Keep k = new MinTrack.Keep(f) {
+                @Override
+                Dimension pixels() {
+                    return new Dimension(2578, 1408);
+                }
+
+                @Override
+                void again() {
+                    asked[0]++;
+                    if (!deaf[0]) f.setSize(2062, 1126);
+                }
+            };
+            k.settled();
+            assertEquals("справне вікно не чіпаємо", 0, asked[0]);
+            f.setSize(2578, 1408); // погас: 100%; ввімкнувся: 125%, а розмір лишився
+            k.moved();
+            k.settled();
+            assertEquals(1, asked[0]);
+            assertEquals(new Dimension(2062, 1126), f.getSize());
+            k.settled();
+            assertEquals(1, asked[0]);
+
+            state[0] = Frame.ICONIFIED | Frame.MAXIMIZED_BOTH;
+            f.setSize(2578, 1408);
+            k.settled();
+            assertEquals("згорнуте не чіпаємо", 1, asked[0]);
+
+            state[0] = Frame.MAXIMIZED_BOTH;
+            deaf[0] = true;
+            for (int i = 0; i < 9; i++) k.settled();
+            assertEquals("не просимо вічно", 4, asked[0]);
             f.dispose();
         });
     }

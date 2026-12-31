@@ -99,13 +99,34 @@ public final class ServerMaker {
     }
 
     /** Ввели ключ: спитати сервіс знову, не чекаючи {@link #FRESH}. Мережа: не з потоку вікна. */
-    static void recheck() {
+    public static void recheck() {
         optionsAt = 0;
         if (!ServerAccount.savedNick().isEmpty()) ask(ServerAccount.savedNick());
     }
 
     static {
         ServerAccount.addAccountListener(ServerMaker::refresh);
+    }
+
+    /** 30.12.2026: чи не видали цьому акаунту сервер щойно. Мережа: не з потоку вікна. */
+    public static void check() {
+        if (!mine()) recheck();
+    }
+
+    /** Що вміє ГК хост, тарифи і чи вже можна орендувати: бачать усі, вхід не обов'язковий. {@code quiet}: не рахувати як перегляд. */
+    public static JsonNode show(boolean quiet) throws Refused {
+        ServerAccount.Login l = ServerAccount.saved();
+        return exchange("GET", "/api/show" + (quiet ? "?quiet=1" : ""), null, null, l == null ? null : l.token);
+    }
+
+    /** «Повідомити про відкриття» або передумав. */
+    public static JsonNode showNote(boolean on) throws Refused {
+        return call("POST", "/api/show", MAPPER.createObjectNode().put("on", on));
+    }
+
+    /** Сайт ГК хосту. */
+    public static String siteUrl() {
+        return SITE + "/";
     }
 
     /** Спитати сервіс у фоні, чи може цей акаунт робити сервери. Викликати можна з потоку вікна. */
@@ -169,6 +190,12 @@ public final class ServerMaker {
     public static boolean open() {
         refresh();
         return options != null && ServerAccount.savedNick().equals(optionsNick);
+    }
+
+    /** 30.12.2026: чи є в цього акаунта свій сервер. {@link #open()} істинне і в того, хто може його створити, але ще не має. */
+    public static boolean mine() {
+        final JsonNode o = options;
+        return open() && o != null && owner(o);
     }
 
     /** Зі збірки можна зробити новий сервер або перезібрати свій. */

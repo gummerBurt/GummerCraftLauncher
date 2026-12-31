@@ -39,6 +39,17 @@ public class HostWindowTest {
         assertFalse("neoforge is not forge", HostWindow.fits("neoforge", false, "Forge"));
     }
 
+    /** 30.12.2026: сервера немає, отже замість вікна сторінка ГК хосту. Чуже, яке бачить підтримка, своїм не рахується. */
+    @Test
+    public void windowOnlyForThoseWhoHaveAServer() throws Exception {
+        assertFalse(HostWindow.any(null));
+        assertFalse(HostWindow.any(json("{'nick':'Alex','servers':[],'making':[]}")));
+        assertTrue(HostWindow.any(json("{'nick':'Alex','servers':[{'id':'a'}],'making':[]}")));
+        assertTrue("сервер саме створюється", HostWindow.any(json("{'nick':'Alex','servers':[],'making':[{'name':'S','state':'install'}]}")));
+        assertFalse("чуже створення", HostWindow.any(json("{'nick':'Alex','servers':[],'making':[{'name':'S','state':'fail','owner':'Bob'}]}")));
+        assertEquals(1, HostWindow.making(json("{'nick':'Alex','making':[{'name':'S','owner':'alex'},{'name':'T','owner':'Bob'}]}")).size());
+    }
+
     @Test
     public void pluginServerTakesAnyBuild() {
         assertTrue(HostWindow.fits("paper", true, "Vanilla"));
@@ -167,5 +178,14 @@ public class HostWindowTest {
             p.load(new InputStreamReader(in, StandardCharsets.UTF_8));
         }
         return p;
+    }
+
+    /** Напівпрозорий текст Java малює ширше, ніж міряє, і кінець рядка обрізається. */
+    @Test
+    public void softTextIsOpaque() {
+        java.awt.Color c = HostSkin.soft(HostScene.Mood.DAY.ground(), 225);
+        assertEquals(255, c.getAlpha());
+        assertEquals(java.awt.Color.WHITE, HostSkin.soft(java.awt.Color.BLACK, 255));
+        assertEquals(java.awt.Color.BLACK, HostSkin.soft(java.awt.Color.BLACK, 0));
     }
 }

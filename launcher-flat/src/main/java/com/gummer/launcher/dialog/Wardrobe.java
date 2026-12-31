@@ -375,6 +375,8 @@ final class Wardrobe {
         }
 
         private String was = "";
+        /** Бліда картинка з минулого малювання: під час прокрутки вона та сама. */
+        private java.awt.image.BufferedImage pale;
 
         private String state() {
             return on() + "|" + (item != null && item.id.equals(Cosmetics.trial().get(slot)));
@@ -400,7 +402,7 @@ final class Wardrobe {
             // доступне: яскраве, з помітною рамкою; недоступне: майже без тла, бліде і з замком
             com.gummer.launcher.look.Edge.pill(g, 1, 1, w - 2, h - 2, 16, shut ? hover ? p.surface2 : p.surface : hover ? p.surface3 : p.surface2,
                     on() || test ? p.accentText : shut || item == null ? p.line : p.text3, on() || test ? 2 : 1);
-            if (item != null) faded(g, shut && !test && !hover ? .6f : 1f, w, h, b -> picture(b, slot, item.id, nick, cx, 10, w, shut && !hover ? null : this));
+            if (item != null) pale = faded(g, shut && !test && !hover ? .6f : 1f, w, h, Glide.paints(this) ? pale : null, b -> picture(b, slot, item.id, nick, cx, 10, w, shut && !hover ? null : this));
             g.setColor(on() ? p.text : shut ? p.text3 : p.text2);
             g.setFont(Fonts.derive(UIManager.getFont("Label.font"), on() ? Font.BOLD : Font.PLAIN, 11.5f));
             FontMetrics fm = g.getFontMetrics();
@@ -535,24 +537,30 @@ final class Wardrobe {
 
     /**
      * Бліда картинка плитки одним шаром. 24.12.2026 (гаммер: «на заблокованих отут шапки напівпрозорі»): блідими були
-     * обличчя і шапка кожне окремо, тож крізь шапку просвічувало обличчя.
+     * обличчя і шапка кожне окремо, тож крізь шапку просвічувало обличчя. {@code ready}: така картинка вже є (30.12.2026:
+     * під час прокрутки нова на кожну плитку щокадру коштувала 6 мс). Повертає, що намальовано; null: непрозора, без шару.
      */
-    static void faded(Graphics2D g, float alpha, int w, int h, java.util.function.Consumer<Graphics2D> paint) {
+    static java.awt.image.BufferedImage faded(Graphics2D g, float alpha, int w, int h, java.awt.image.BufferedImage ready, java.util.function.Consumer<Graphics2D> paint) {
         if (alpha >= 1f) {
             paint.accept(g);
-            return;
+            return null;
         }
         double k = Math.max(1, g.getTransform().getScaleX());
-        java.awt.image.BufferedImage im = new java.awt.image.BufferedImage((int) Math.ceil(w * k), (int) Math.ceil(h * k), java.awt.image.BufferedImage.TYPE_INT_ARGB);
-        Graphics2D b = DockUi.smooth(im.createGraphics());
-        b.scale(k, k);
-        paint.accept(b);
-        b.dispose();
+        int pw = (int) Math.ceil(w * k), ph = (int) Math.ceil(h * k);
+        java.awt.image.BufferedImage im = ready;
+        if (im == null || im.getWidth() != pw || im.getHeight() != ph) {
+            im = new java.awt.image.BufferedImage(pw, ph, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Graphics2D b = DockUi.smooth(im.createGraphics());
+            b.scale(k, k);
+            paint.accept(b);
+            b.dispose();
+        }
         Graphics2D on = (Graphics2D) g.create();
         on.scale(1 / k, 1 / k);
         on.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
         on.drawImage(im, 0, 0, null);
         on.dispose();
+        return im;
     }
 
     /** Предмет на плитці шириною {@code w}: малюнок 48 точок від {@code y}. {@code c}: де рухоме просить кадри (null: стоїть). */

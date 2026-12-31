@@ -232,6 +232,7 @@ public class LaunchSupervisor {
         t.setDaemon(true);
         t.start();
         if (!await(window, done, FRIENDS_MS) || !asks[0] || ask.ask(window, instance)) return true;
+        log.info("Launch of " + instance.getName() + ": the friends question was closed");
         com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
         return false;
     }
@@ -293,6 +294,16 @@ public class LaunchSupervisor {
                 com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
                 return;
             }
+            // 30.12.2026 (тікет #784): файли імпортованої збірки зникли з диска: сказати одразу, до вибору акаунта і завантаження.
+            // Збірка, у якої файли гри цілі, запуститься і без опису, тож її не зупиняємо
+            if (instance.isLocal() && (!instance.isInstalled() || com.gummer.launcher.manage.BuildDoctor.gameFilesMissing(launcher, instance))) {
+                com.gummer.launcher.modrinth.MrpackPacks.PackGone gone = com.gummer.launcher.modrinth.MrpackPacks.gone(instance);
+                if (gone != null) {
+                    com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
+                    installError(window, instance, options.getSession(), listener, options, gone);
+                    return;
+                }
+            }
             if (options.getSession() == null && !askServer(window, instance)) return;
             boolean update = options.getUpdatePolicy().isUpdateEnabled() && instance.isUpdatePending();
 
@@ -320,6 +331,8 @@ public class LaunchSupervisor {
                 boolean[] friend = new boolean[1];
                 session = AccountSelectDialog.showAccountRequest(window, launcher, instance, friend);
                 if (session == null) {
+                    // 30.12.2026 (тікет #776): запуск обривався, а причини в лозі не було
+                    log.info("Launch of " + instance.getName() + ": the account choice was closed");
                     // 01.12.2026: хрестик у виборі акаунта: вікно хоста «Граємо з другом» закривається (LaunchAbort)
                     com.gummer.launcher.account.FriendJoin.take(instance); // 26.12.2026: інакше наступний звичайний запуск зайшов би на сервер
                     com.gummer.launcher.ui.LaunchAbort.fire(instance.getName());
@@ -545,6 +558,12 @@ public class LaunchSupervisor {
         final com.gummer.launcher.ui.UiHooks.InstanceAction helper = com.gummer.launcher.ui.UiHooks.openHelper;
         if (helper != null && instance.isInstalled() && com.gummer.launcher.manage.BuildDoctor.supported(instance)) {
             fix.helper = () -> helper.run(window, instance);
+        }
+        if (t instanceof com.gummer.launcher.modrinth.MrpackPacks.PackGone) {
+            fix.heading = ((com.gummer.launcher.modrinth.MrpackPacks.PackGone) t).heading();
+            fix.helper = null; // «Помічнику» без файлів збірки лагодити нічого
+            fix.openText = tr("launcher.packGoneOpen");
+            fix.open = w -> SwingHelper.browseDir(instance.getDir(), w);
         }
         SwingHelper.showErrorDialog(window, message, tr("errorTitle"),
                 t instanceof com.skcraft.launcher.LauncherException && t.getCause() != null ? t.getCause() : t, fix);

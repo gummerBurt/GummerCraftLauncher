@@ -208,6 +208,15 @@ final class HostSkin {
     }
 
     /** Текст з переносом рядків. */
+    /**
+     * Приглушений білий на тлі {@code ground}: непрозорий, уже змішаний з тлом. Напівпрозорим текст не робити: такий Java малює
+     * без ClearType, ширше, ніж міряє, і кінець рядка обрізається (30.12.2026: «кнопками прям» замість «прямо в»).
+     */
+    static Color soft(Color ground, int alpha) {
+        int r = ground.getRed(), g = ground.getGreen(), b = ground.getBlue();
+        return new Color(r + (255 - r) * alpha / 255, g + (255 - g) * alpha / 255, b + (255 - b) * alpha / 255);
+    }
+
     static JTextArea text(String s, float size, Color c) {
         JTextArea a = KidUi.text(s, size, false);
         a.setForeground(c);
@@ -784,7 +793,7 @@ final class HostSkin {
             for (int i = 0; i < h.length; i++) {
                 Component c = getComponent(i);
                 boolean last = fill != null && i == h.length - 1 && i > 0;
-                boolean own = c instanceof JButton || c instanceof JLabel;
+                boolean own = c instanceof JButton || c instanceof JLabel && ((JLabel) c).getIcon() != null; // текст на всю ширину: інакше в дробовому масштабі зрізало останню літеру
                 c.setBounds(pad, last ? getHeight() - pad - h[i] : y, own ? Math.min(w, c.getPreferredSize().width) : w, h[i]);
                 y += h[i] + gap;
             }
@@ -800,7 +809,7 @@ final class HostSkin {
     }
 
     /** Панель з рівним тлом: повідомлення, земля під картиною. {@code top}: верхні кути гострі, бо над нею картина. */
-    static final class Fill extends JPanel {
+    static class Fill extends JPanel {
         private final Color fill, line;
         private final boolean top;
 

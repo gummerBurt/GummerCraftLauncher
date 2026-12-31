@@ -813,8 +813,7 @@ final class HubView extends DockView {
                         return;
                     }
                     Graphics2D g = DockUi.smooth(g0);
-                    g.clip(new java.awt.geom.RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 10, 10));
-                    picture(g, im, 0, 0, getWidth(), getHeight(), FunIcon.Kind.BOX);
+                    DevicePixels.draw(g, Round.of(im, getWidth(), getHeight(), 10, DevicePixels.scale(g), FunIcon.Kind.BOX), 0, 0, getWidth(), getHeight());
                     g.dispose();
                 }
             };
@@ -2289,8 +2288,13 @@ final class HubView extends DockView {
             private final Hub.Item i;
             /** Наступний кадр рухомого інтерфейсу; сторінки не видно: ніхто не малює і таймер стоїть. */
             private final Timer beat = new Timer(80, e -> {
-                if (isShowing()) repaint(0, 0, getWidth(), big(getWidth()));
+                if (isShowing()) next();
             });
+
+            private void next() {
+                if (com.gummer.launcher.look.Scrolling.elsewhere(this)) beat.restart();
+                else repaint(0, 0, getWidth(), big(getWidth()));
+            }
 
             Gallery(final Hub.Item i) {
                 this.i = i;
@@ -2490,6 +2494,11 @@ final class HubView extends DockView {
             c.dispose();
             if (key != null) MADE.put(key, img);
             return img;
+        }
+
+        /** Те саме, але картинка заповнює все місце, зайве обрізано по боках. */
+        static BufferedImage cover(BufferedImage src, int w, int h, int arc, double sc) {
+            return of(LobbyPics.fill(src, Math.max(1, w), Math.max(1, h)), w, h, arc, sc, FunIcon.Kind.CAMERA);
         }
     }
 

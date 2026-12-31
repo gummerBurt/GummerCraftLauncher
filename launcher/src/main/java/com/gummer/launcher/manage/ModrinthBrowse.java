@@ -890,6 +890,12 @@ public final class ModrinthBrowse {
                     log.info("Modrinth " + hit.slug + " " + c[0].path("version_number").asText("?") + ": " + no + ", the build has another version");
                     return null;
                 }
+                // 30.12.2026 (тікет #778): з таким описом модлоадер не запустить гру, береться попередня версія
+                String link = BadDescriptor.link(part, have.loader);
+                if (link != null) {
+                    log.info("Modrinth " + hit.slug + " " + c[0].path("version_number").asText("?") + ": broken link in the mod description (" + link + "), skipped");
+                    return null;
+                }
             }
             keep = true;
             return part;

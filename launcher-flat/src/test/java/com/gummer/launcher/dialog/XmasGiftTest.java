@@ -46,6 +46,26 @@ public class XmasGiftTest {
     }
 
     @Test
+    public void lastBoxIsShownBeforeTheServerAnswers() {
+        assertEquals(XmasGift.WAITS, XmasGift.known("steve:2026:1", "Steve", 2026));
+        assertEquals(XmasGift.MAN, XmasGift.known("steve:2026:2", "Steve", 2026));
+        assertEquals("another account", XmasGift.NONE, XmasGift.known("alex:2026:2", "Steve", 2026));
+        assertEquals("last winter", XmasGift.NONE, XmasGift.known("steve:2026:2", "Steve", 2027));
+        assertEquals("nothing saved", XmasGift.NONE, XmasGift.known("", "Steve", 2026));
+        long eve = 1798063200000L;
+        assertEquals("one winter in December and January", XmasGift.winter(eve), XmasGift.winter(eve + 9 * 24 * 3600000L));
+        assertEquals("the remembered gift waits for the server", XmasGift.WAITS, XmasGift.box(true, null, true, false, XmasGift.WAITS));
+        assertEquals("the remembered snowman too", XmasGift.MAN, XmasGift.box(true, null, true, false, XmasGift.MAN));
+    }
+
+    @Test
+    public void hiddenWindowIsDressedToo() {
+        javax.swing.JPanel page = new javax.swing.JPanel(), button = new javax.swing.JPanel();
+        page.add(button);
+        assertFalse("no window at all", XmasGift.there(button));
+    }
+
+    @Test
     public void treeStandsBetweenButtons() {
         int[] name = {300, 620, 0}, help = {650, 780, 1}, manage = {788, 914, 1}, play = {928, 1160, 1};
         org.junit.Assert.assertArrayEquals(new int[]{450, 650}, XmasGift.widest(java.util.Arrays.asList(new int[]{300, 450, 0}, help, manage, play), 300, 1172));

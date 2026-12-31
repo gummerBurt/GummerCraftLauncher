@@ -351,7 +351,7 @@ public class FlatBackgroundPanel extends JPanel {
         splashTimer = new Timer(33, e -> {
             // paintImmediately, а не repaint: інакше менеджер перемальовки зливає ділянку напису з ділянкою сяйва кнопки
             // в один великий прямокутник, і разом з ними щоразу перемальовувався список збірок
-            if (splashBounds != null && isShowing() && !com.gummer.launcher.look.DevicePixels.iconified(this) && splashStep()) paintImmediately(splashBounds);
+            if (splashBounds != null && isShowing() && !com.gummer.launcher.look.Scrolling.elsewhere(this) && !com.gummer.launcher.look.DevicePixels.iconified(this) && splashStep()) paintImmediately(splashBounds);
         });
         // клік по сплешу: наступний напис
         addMouseListener(new MouseAdapter() {

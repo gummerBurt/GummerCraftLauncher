@@ -64,8 +64,7 @@ final class Stickers {
                     m.drawImage(im.getScaledInstance(px, px, Image.SCALE_SMOOTH), 0, 0, null);
                     m.dispose();
                 }
-                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-                g.drawImage(made, x, y, size, size, null);
+                com.gummer.launcher.look.DevicePixels.draw(g, made, x, y, size, size);
                 g.dispose();
             }
 

@@ -112,6 +112,27 @@ public class RareCausesTest {
         assertEquals("Autototem (autototem-1.1.0.jar)", d.depName);
     }
 
+    /** #787: Java впала в драйвері Intel, а малювала гра через Vulkan (стек зі справжнього звіту). */
+    @Test
+    public void vulkanDriver() throws Exception {
+        String head = "#\n# A fatal error has been detected by the Java Runtime Environment:\n#\n#  EXCEPTION_ACCESS_VIOLATION (0xc0000005) at pc=0x1, pid=6064\n#\n# Problematic frame:\n";
+        String stack = "#\n\nJava frames: (J=compiled Java code, j=interpreted, Vv=VM code)\nv  ~RuntimeStub::nep_invoker_blob 0x0000020f877e31e8\n"
+                + "J 46886 c2 com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder.createRenderPass(Lcom/mojang/X;)Lcom/mojang/Y; (775 bytes) @ 0x1 [0x1+0x2]\n"
+                + "j  dev.orbital.client.StrikeDraw.drawStages(Lcom/mojang/Z;)V+126\n\n";
+        String rest = "---------------  P R O C E S S  ---------------\n";
+        for (String lib : new String[]{"igvk64.dll", "amdvlk64.dll", "nvoglv64.dll", "libvulkan_radeon.so"}) {
+            Instance i = instance();
+            Files.write(new File(i.getDir(), "minecraft/hs_err_pid6064.log").toPath(), (head + "# C  [" + lib + "+0x5cfab2]\n" + stack + rest).getBytes(StandardCharsets.UTF_8));
+            CrashAnalyzer.Diagnosis d = run(i, "");
+            assertEquals(lib, "vulkan", d.key);
+            assertEquals(CrashAnalyzer.Action.USE_OPENGL, d.action);
+        }
+        // програма поверх гри впала у власному файлі, OpenGL того ж драйвера NVIDIA, Vulkan лише в чужому потоці
+        assertNull(RareCauses.vulkanNative(head + "# C  [medal-hook64.dll+0x1]\n" + stack + rest, null));
+        assertNull(RareCauses.vulkanNative(head + "# C  [nvoglv64.dll+0x1]\n#\n\n" + rest + stack, null));
+        assertNull(RareCauses.vulkanNative(head + "# V  [jvm.dll+0x1]\n" + stack + rest, null));
+    }
+
     @Test
     public void javaReport() throws Exception {
         String head = "#\n# A fatal error has been detected by the Java Runtime Environment:\n#\n#  EXCEPTION_ACCESS_VIOLATION (0xc0000005) at pc=0x1, pid=2\n#\n# Problematic frame:\n";

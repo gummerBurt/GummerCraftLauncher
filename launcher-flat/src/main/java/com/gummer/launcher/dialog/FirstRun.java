@@ -40,6 +40,8 @@ public final class FirstRun {
     static final String BUILDS = "builds", WORLDS = "worlds", NEW = "new";
 
     private static boolean wanted, listReady, open, asks, offered;
+    /** Що показати, коли питання першого запуску зникне з екрана. */
+    private static Runnable next;
 
     private FirstRun() {
     }
@@ -73,11 +75,25 @@ public final class FirstRun {
         return wanted || open;
     }
 
+    /** 30.12.2026: одразу, а якщо перший запуск саме питає, то після нього. Потік Swing. */
+    static void after(Runnable then) {
+        if (showing()) next = then;
+        else then.run();
+    }
+
+    private static void over() {
+        open = false;
+        final Runnable r = next;
+        next = null;
+        if (r != null) whenCalm(r);
+    }
+
     private static void go(final Launcher launcher) {
         if (!wanted || !listReady || launcher == null) return;
         if (launcher.getInstances().isOffline() || com.gummer.launcher.manage.GameMigrate.versions(launcher, "fabric").isEmpty()) {
             wanted = false; // без інтернету ні створити, ні перенести: наступного разу
             log.info("First run: offline or no version list, waiting for the next start");
+            over();
             return;
         }
         wanted = false;
@@ -128,12 +144,12 @@ public final class FirstRun {
         try {
             build(launcher, builds, worlds);
         } finally {
-            if (!AccountOffer.wanted()) open = false;
+            if (!AccountOffer.wanted()) over();
             else whenCalm(() -> {
                 try {
                     if (AccountOffer.wanted()) AccountOffer.show(CommunityDock.mainWindow());
                 } finally {
-                    open = false;
+                    over();
                 }
             });
         }

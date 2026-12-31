@@ -56,6 +56,7 @@ public class FancyLauncher {
             com.gummer.launcher.util.JavaSecurity.launcherD3dForScreens(
                     java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices().length, baseDirFromArgs(args));
         }
+        if (!java.awt.GraphicsEnvironment.isHeadless()) com.gummer.launcher.look.MinTrack.watchAll();
         UiScaleFit.fitOrRelaunch(baseDirFromArgs(args)); // вікно не влазить у екран: інший масштаб і перезапуск
         // 08.12.2026 (гаммер: «ці 2-3 секунди виглядають як глюк»): заставка з рядком стану стає на місце картинки launch4j
         // (з новим exe вона вже показана завантажувачем, тоді це лише наступний етап)
@@ -215,6 +216,7 @@ public class FancyLauncher {
                             // 08.12.2026 (гаммер: «вікно загрузки закрилось --> лаунчер відкрився»): заставка закривається до показу вікна.
                             // Раніше її закривала подія WINDOW_OPENED, тобто вже після появи лаунчера, і мить вона стояла поверх нього.
                             // У потоці інтерфейсу close() прибирає вікно заставки одразу; подія лишилась запасною для інших вікон
+                            com.gummer.launcher.dialog.XmasGift.prepare(first); // 30.12.2026: гірлянди, сніг і ялинка вже в першому кадрі
                             prepaint(first);
                             warmUnderSplash(launcher, first);
                             com.gummer.launcher.shared.StartSplash.close();
@@ -398,6 +400,7 @@ public class FancyLauncher {
             // за 70-130 мс добудовувалось. Тепер воно добудовується невидимим, а старе тим часом лишається на екрані.
             next.validate();
             Timer show = new Timer(REOPEN_SETTLE_MS, e -> {
+                com.gummer.launcher.dialog.XmasGift.prepare(next);
                 next.setVisible(true);
                 if (current != null) current.dispose(); // старе закриваємо після показу нового: без миготіння
                 next.toFront();

@@ -395,7 +395,7 @@ public class HotbarSlot extends JButton implements com.gummer.launcher.swing.UiF
             private final java.util.Map<String, java.awt.image.BufferedImage> rings = new java.util.HashMap<String, java.awt.image.BufferedImage>();
             private final Timer timer = new Timer(50, e -> {
                 int l = level();
-                if (l != level && isShowing() && !com.gummer.launcher.look.DevicePixels.iconified(this)) {
+                if (l != level && isShowing() && !com.gummer.launcher.look.Scrolling.elsewhere(this) && !com.gummer.launcher.look.DevicePixels.iconified(this)) {
                     level = l;
                     // одразу (repaint() зливався з ділянкою напису біля логотипа в один прямокутник). 18.12.2026 (заміри
                     // простою): одним проходом по всьому кільцю, а не чотирма смужками: кожен paintImmediately заново

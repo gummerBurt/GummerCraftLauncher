@@ -66,14 +66,21 @@ final class Shop {
     }
 
     static void open(Window owner) {
+        open(owner, null);
+    }
+
+    /** {@code group}: одразу цей розділ, null: усе. */
+    static void open(Window owner, String group) {
         if (!CommunityDock.needLogin()) return;
         ServerAccount.Login me = ServerAccount.saved();
-        if (me == null || DockUi.raise(tr("shop.title"))) return;
+        if (me == null) return;
+        if (group != null && isOpen() && now.mine != null && !now.in(group).isEmpty()) now.show(group);
+        if (DockUi.raise(tr("shop.title"))) return;
         if (isOpen()) { // відкрита на місці сторінки гравця
             now.d.toFront();
             return;
         }
-        new Shop(owner, me.nick);
+        new Shop(owner, me.nick, group);
     }
 
     /**
@@ -130,8 +137,8 @@ final class Shop {
     private final String wantSlot, want;
     private String gone;
 
-    private Shop(Window owner, String nick) {
-        this(DockUi.dialog(owner, tr("shop.title"), false), nick, null, null, null);
+    private Shop(Window owner, String nick, String group) {
+        this(DockUi.dialog(owner, tr("shop.title"), false), nick, group, null, null);
         d.addWindowListener(new java.awt.event.WindowAdapter() {
             @Override
             public void windowClosed(java.awt.event.WindowEvent e) {
@@ -247,7 +254,7 @@ final class Shop {
             Cosmetics.Item i = ShopCart.find(m, want);
             if (i == null || !in(group).contains(i)) gone = group;
             if (in(group).isEmpty()) gone = group = ALL;
-        }
+        } else if (wantSlot != null && !in(wantSlot).isEmpty()) group = wantSlot;
         preview = new Preview();
         JPanel all = new JPanel(Mig.of("insets 0, gap 16 10, fill", "[" + LEFT + "!,fill][" + RIGHT + "!,fill]", "[][grow,fill]"));
         all.setOpaque(false);
@@ -367,6 +374,10 @@ final class Shop {
             r.setOpaque(false);
             for (Cosmetics.Item i : l) r.add(new Tile(i));
             goods.add(r, "gapright 6");
+        }
+        if (group.equals(ALL)) { // 30.12.2026: лише перехід на тарифи, не товар кошика
+            JComponent server = HostShow.teaser(tr("shop.server"), () -> HostShow.openAny(CommunityDock.mainWindow()));
+            if (server != null) goods.add(server, "gaptop 10, gapright 6");
         }
         goods.revalidate();
         goods.repaint();

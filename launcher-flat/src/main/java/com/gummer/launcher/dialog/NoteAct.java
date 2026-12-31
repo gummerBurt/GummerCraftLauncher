@@ -175,6 +175,9 @@ final class NoteAct {
             case "host":
                 HostTalk.open();
                 break;
+            case "hosting": // 30.12.2026: ГК хост відкрився
+                HostShow.openAny(CommunityDock.mainWindow());
+                break;
             case "cos":
                 Wardrobe.open(CommunityDock.front());
                 break;

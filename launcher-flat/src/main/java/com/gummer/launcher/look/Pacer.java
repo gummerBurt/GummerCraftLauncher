@@ -163,6 +163,7 @@ public final class Pacer {
                         } else {
                             Stills.frame(() -> canvas.paintImmediately(r));
                         }
+                        Scrolling.moved(canvas);
                         long d = System.nanoTime() - p0;
                         paint[0] += d;
                         paint[1] = Math.max(paint[1], d);

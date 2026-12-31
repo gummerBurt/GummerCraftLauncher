@@ -49,11 +49,15 @@ public final class Beat {
         return b;
     }
 
-    /** Анімація, що займає весь компонент: крок і малюнок. Повертає, чим її зупинити; компонент сховано: стає сама. */
+    /** Анімація, що займає весь компонент: крок і малюнок. Повертає, чим її зупинити; компонент сховано: стає сама.
+     * Поки список з ним прокручують, кадр малює прокрутка: після останнього кроку потрібен свій repaint(). */
     public static Runnable run(String name, final JComponent c, final Runnable step) {
         final Beat b = start(name, c, () -> {
             step.run();
-            if (c.isShowing()) c.paintImmediately(0, 0, c.getWidth(), c.getHeight());
+            if (c.isShowing() && !Scrolling.paints(c)) {
+                c.paintImmediately(0, 0, c.getWidth(), c.getHeight());
+                Scrolling.moved(c);
+            }
             return c.isDisplayable();
         });
         return b::stop;

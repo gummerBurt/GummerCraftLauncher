@@ -81,46 +81,16 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.48.9
+## What's new in 1.49
 
-- **A download queue like in Steam.** Installing a build no longer blocks the launcher with a progress bar window: now you can chat, pick the next build to download or even play another build at the same time. A bar at the bottom of the launcher shows what is downloading now, and a click on it opens the Downloads page with:
-  - the download speed and the queue of everything that installs next;
-  - the Pause and Download now buttons to change the order. Files you already have are not downloaded again;
-  - the "Download while a game is running" switch. If it is off, the queue continues after the game;
-  - the list of finished downloads with a Play button.
-- **Search across the whole launcher.** The launcher now has a global search. It is in the middle of the window title, and Ctrl+K opens it too. Type, for example, "how to install a mod" or "memory" - and it takes you to the right place. It knows 39 places so far, and we will add more based on your feedback.
-- **You can use the launcher while other windows are open.** Write in the chat or pick another build without closing Manage, Mods, Your skins, My server and most other windows.
-- **Any file the launcher accepts can be dropped anywhere in the launcher.** A mod, resource pack, shaders, schematic, world or a whole build: the launcher works out what it is and asks which build to add it to. If a mod was made for another game version or mod loader, you find out before it is installed. If none of your builds suit it, the launcher offers to create a new one and puts the mod in it.
-- **A more comfortable chat.** Updates to the public chat, private messages and lobbies:
-  - your message appears in the chat right away, and if it could not be sent, you can try to send it again;
-  - private messages can now have up to 4096 characters, and messages in the public chat and lobbies up to 1000;
-  - the input field has more room. You can add a screenshot, a build or a skin with the paper clip, and emoji and stickers share one window that stays open after each emoji;
-  - the reaction picker is half the size and shows up only when the cursor stops on a message;
-  - type # and choose a place from the list, for example #new-build or #shaders. When your friend clicks the link, that place opens for them;
-  - you can now search for the build you want to share.
-- **Each account now has its own build hours, achievements and other statistics.** They are kept on the server, so they stay with you after reinstalling the launcher and move to another computer. The hours the launcher has already saved go to the oldest of the accounts you have signed in to on this computer. The badges for the dragon, withers and hours played go to the GummerCraft account you are signed in to while playing. The nickname you use in the world does not matter: you can always choose another local account when you start the game.
-- **Easier work with accounts.** What has changed:
-  - in the new "Add account" window you can sign in to an existing account or register a new one, and the current account stays available in the launcher;
-  - in the Badges window you can choose up to two badges that other players see, or none at all;
-  - your public page opens when you click the avatar in the social panel;
-  - password fields have an eye button that shows the password you typed;
-  - a license and a GummerCraft account with the same nickname now share one row in the list.
-- **Managing skins.** What has changed:
-  - in the Skin history window you can remove a single skin or clear the whole history. The skin you are wearing stays;
-  - mirror painting in the skin editor is now off until you turn on "Mirror";
-  - if the TLSkinCape mod shows a TLauncher skin instead of your GummerCraft skin, the launcher offers to turn the mod off before starting the game;
-  - the skin catalog no longer shuts down when you switch categories quickly. It could stop working for a minute and suggest recovering your password, even though the session was fine.
-- **Mods for a vanilla build.** The Mods tab of a vanilla build now has a button that makes a Fabric build of the same version with your vanilla worlds, settings and resource packs. The vanilla build stays as it is, and these files are copied to the new build.
-- **A shorter right-click menu.** The five "Open folder" items are now in one submenu, and checking for updates, reinstalling and deleting a build are in "Updates and files".
-- **The Assistant and error explanations.** The launcher has learned to:
-  - suggest MixinBooter before the game starts if your Minecraft 1.12.2 mods need it;
-  - show the date your computer is set to when it keeps files from downloading, and explain what to do about it;
-  - show how to allow writing game files when Windows "Controlled folder access" blocks it;
-  - suggest game versions that work on old Intel graphics;
-  - name the mod whose error crashes the game while a world is being created;
-  - tell a normal exit from the game in builds with voice chat from a driver problem.
-- **Buttons and labels no longer run into each other on Linux.** With a large system font, buttons in the launcher windows were cut off or hid behind one another. Now the windows look the same as on Windows. Flags and smileys no longer cover the letters next to them either.
-- **The launcher starts even when its built-in Java is damaged.** When the management.dll file went missing from it, the launcher did not open at all. Now it works without that file.
+- **Fixes from your support requests.** What changed:
+  - the launcher no longer picks broken Forge and NeoForge mod versions that kept the game from starting. This happened with Forgematica 0.4.5, which is needed for schematics;
+  - if the game froze after a long session, the launcher no longer says it happened while loading;
+  - the launcher recognizes one more NVIDIA driver crash and explains what to do about it;
+  - if Minecraft 26 crashed in the graphics driver because of Vulkan, the launcher names the cause and offers to switch the game to OpenGL;
+  - if the files of an imported build are gone from its folder, the launcher explains what could have happened and where to look for them;
+  - the "Select the account to play with" window shows the head of your skin even if your local nickname uses different capital letters.
+- **The launcher is no longer cut off after the screen turns off.** If the display went to sleep while the launcher was maximized, the right and bottom parts of the window could end up off the screen.
 
 The full list of changes is in the [CHANGELOG](CHANGELOG.md#english-changelog).
 

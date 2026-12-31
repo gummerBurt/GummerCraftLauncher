@@ -918,6 +918,11 @@ public final class CurseBrowse {
 
     private static final java.util.regex.Pattern ANDROID = java.util.regex.Pattern.compile("(?i)[-_.+]android(?=[-_.+])");
 
+    /** 30.12.2026 (тікет #778): файл зі списку {@code badFiles} (mod-sets.json). */
+    public static boolean badFile(String fileName, String game) {
+        return com.gummer.launcher.manage.ModSets.knownBad(fileName, game);
+    }
+
     /** 12.12.2026: {@link com.gummer.launcher.manage.KnownBadVersions} для файлу CurseForge (за slug і за назвою мода). */
     public static boolean knownBad(ModrinthBrowse.Hit hit, String fileName, String game, String loader) {
         // 25.12.2026 (тікет #669): e4all має на CurseForge окремий файл для Android, і для NeoForge лишився тільки він
@@ -958,7 +963,8 @@ public final class CurseBrowse {
                 if (l != null && !untaggedForge && !contains(f.path("loaders"), l)) continue;
                 // 12.12.2026 (тікети #350, #366): версія, яка на цій грі точно не запускається (KnownBadVersions), і з
                 // CurseForge. Раніше Modrinth її відкидав, а запасний шлях через CurseForge ставив той самий файл
-                if (fileId == null && kind == ModrinthBrowse.Kind.MOD && l != null && knownBad(hit, f.path("fileName").asText(""), game, l)) {
+                if (fileId == null && kind == ModrinthBrowse.Kind.MOD && l != null && (knownBad(hit, f.path("fileName").asText(""), game, l)
+                        || badFile(f.path("fileName").asText(""), game))) {
                     java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("CurseForge " + f.path("fileName").asText("")
                             + ": known not to work on " + game + ", skipped");
                     continue;
@@ -1019,6 +1025,12 @@ public final class CurseBrowse {
             // 26.12.2026 (тікет #701): Modrinth такий e4mc відкидає, а запасний шлях ставив би його з CurseForge
             if (kind == ModrinthBrowse.Kind.MOD && fileId == null && com.gummer.launcher.manage.LoginClash.clashes(part, dir)) {
                 java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("CurseForge " + fileName + ": does not work with Krypton, skipped");
+                throw new IOException(ModrinthBrowse.NO_VERSION);
+            }
+            // 30.12.2026 (тікет #778): Modrinth мод з битим посиланням в описі відкидає, CurseForge теж не має його ставити
+            String link = kind == ModrinthBrowse.Kind.MOD && fileId == null ? com.gummer.launcher.manage.BadDescriptor.link(part, loaders[0]) : null;
+            if (link != null) {
+                java.util.logging.Logger.getLogger(CurseBrowse.class.getName()).info("CurseForge " + fileName + ": broken link in the mod description (" + link + "), skipped");
                 throw new IOException(ModrinthBrowse.NO_VERSION);
             }
             if (kind == ModrinthBrowse.Kind.MOD) {

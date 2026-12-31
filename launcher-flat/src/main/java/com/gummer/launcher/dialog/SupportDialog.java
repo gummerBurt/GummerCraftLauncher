@@ -282,6 +282,11 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
      * закриття звернення (Windows вмикав головне вікно, і Esc «Крамничку» вже не закривав).
      */
     static void order(Runnable sent, final Window back) {
+        order(sent, back, tr("shop.order.title"), tr("shop.order.intro"), FunIcon.Kind.SHOP);
+    }
+
+    /** 30.12.2026: замовлення сервера з {@link HostShow}: ті самі правила, інші слова в заголовку. */
+    static void order(Runnable sent, final Window back, String title, String intro, FunIcon.Kind icon) {
         if (open == null || !open.isDisplayable()) return;
         open.ordered = sent;
         open.addWindowListener(new java.awt.event.WindowAdapter() {
@@ -297,7 +302,7 @@ public class SupportDialog extends com.gummer.launcher.look.SizedDialog {
         });
         open.logsCheck.setSelected(false);
         open.logs.setVisible(false);
-        open.head(tr("shop.order.title"), tr("shop.order.intro"), FunIcon.Kind.SHOP);
+        open.head(title, intro, icon);
         open.similarFor = open.textArea.getText().trim();
         if (open.root.getComponentCount() > 0 && open.root.getComponent(0) == open.form) open.fit(open.form, true);
     }

@@ -68,6 +68,7 @@ final class SkinChip extends JPanel {
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 
         pulse = new Timer(50, e -> {
+            if (com.gummer.launcher.look.Scrolling.elsewhere(this)) return;
             phase += 0.08f;
             repaint();
         });

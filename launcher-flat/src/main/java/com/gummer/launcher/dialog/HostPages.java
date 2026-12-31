@@ -101,18 +101,33 @@ final class HostPages {
         return w.ui.path("cores").path(core).asText(core) + " " + w.st.path("mc").asText();
     }
 
-    /** Серверів ще немає. */
+    /**
+     * Сервера ще немає. З 30.12.2026 тут лише той, хто вже замовив: сервер створюється або не створився. Решта бачить
+     * {@link HostShow}, тому «У тебе ще немає сервера» показуємо, лише коли справді нема про що сказати.
+     */
     void empty(JPanel body) {
         used.clear();
         body.add(new HostScene(HostScene.Mood.DAY, Collections.<String>emptyList()), "h 196!");
-        HostSkin.Fill g = new HostSkin.Fill(Mig.of("insets 12 16 14 16, wrap 1, gap 0 2, fillx", "[0:0:,grow,fill]", ""), HostScene.Mood.DAY.ground(), null, true);
-        g.add(HostSkin.label(tr("emptyTitle"), 19f, true, Color.WHITE), "wmin 0");
-        g.add(HostSkin.text(tr("emptyText"), 13.5f, new Color(255, 255, 255, 225)), "wmin 0");
+        Color ground = HostScene.Mood.DAY.ground();
+        HostSkin.Fill g = new HostSkin.Fill(Mig.of("insets 12 16 14 16, wrap 1, gap 0 2, fillx", "[0:0:,grow,fill]", ""), ground, null, true);
+        List<JsonNode> making = HostWindow.making(w.me);
+        for (JsonNode m : making) {
+            String name = m.path("name").asText();
+            JsonNode say = w.ui.path("make"); // про невдачу каже сам сервіс, тими ж словами, що й на сайті
+            boolean fail = m.path("state").asText().equals("fail");
+            JTextArea t = HostSkin.bold(fail ? text(say, "fail").replace("%s", name) + "." : tr("making", name), 16f);
+            t.setForeground(Color.WHITE);
+            g.add(t, "wmin 0");
+            if (fail) g.add(HostSkin.text(text(say, "failHint"), 13.5f, HostSkin.soft(ground, 225)), "wmin 0");
+        }
+        if (making.isEmpty()) {
+            g.add(HostSkin.label(tr("emptyTitle"), 19f, true, Color.WHITE), "wmin 0");
+            g.add(HostSkin.text(tr("emptyText"), 13.5f, HostSkin.soft(ground, 225)), "wmin 0");
+        }
         JButton b = new HostSkin.Block(tr("make"), HostSkin.Kind.MAIN, true);
         b.addActionListener(e -> w.makeMenu(b));
         if (ServerMaker.mayMake()) g.add(b, "growx 0, gaptop 10");
         body.add(g);
-        for (JsonNode m : w.me.path("making")) body.add(words(tr("making", m.path("name").asText()), true), "wmin 0, gaptop 12");
     }
 
     /** Наповнює {@code body}; своя складова на весь центр (консоль) повертається замість прокрутки. */
@@ -1615,6 +1630,9 @@ final class HostPages {
             String kind = text(c, "kind");
             body.add(item(HostSkin.picture(kind.equals("auto") ? "moon" : kind.equals("manual") ? "star" : "again", 32), when(c.path("ts").asLong()), about, null, back, del));
         }
+        // 30.12.2026: архів у кілька гігабайтів завантажує браузер, тому кнопка веде на ту саму сторінку сайту
+        String whole = text(w.ui.path("actions"), "downloadAll");
+        if (d.path("items").size() > 0 && !whole.isEmpty()) body.add(w.button(whole, false, () -> w.site(null, "copies")), "growx 0, gaptop 14");
     }
 
     private boolean moved(JsonNode c) {

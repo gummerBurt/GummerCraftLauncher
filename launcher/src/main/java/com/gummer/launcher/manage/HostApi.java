@@ -60,7 +60,7 @@ public final class HostApi {
 
     /**
      * Живі події одного сервера: {@code state}, {@code stats}, {@code job}, {@code console}, {@code changed}... Обрив
-     * відновлюється з паузою від 1 с до 30 с, після нього подія {@code back}.
+     * відновлюється з паузою від 1 с до 30 с, після нього подія {@code back}. {@code gone}: цього сервера в гравця більше немає.
      */
     public static final class Live {
         private final String server;
@@ -128,6 +128,7 @@ public final class HostApi {
                 c.setRequestProperty("Authorization", "Bearer " + l.token);
                 ServerMaker.introduce(c);
                 int code = c.getResponseCode();
+                if (code == 404 && !closed) on.accept("gone", null); // сервер видалили або передали іншому
                 if (code != 200) throw new IOException("host events HTTP " + code);
                 if (again && !closed) on.accept("back", null);
                 try (BufferedReader in = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
