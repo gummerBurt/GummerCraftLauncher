@@ -796,7 +796,8 @@ public final class CrashAnalyzer {
      */
     static Diagnosis exitHang(String crashText, String console, String latest, int exitCode, File source) {
         if (crashText != null) {
-            return crashText.contains("Client shutdown from post-main") ? new Diagnosis("exitHang", Action.NONE, null, source) : null;
+            return crashText.contains("Client shutdown from post-main") || shutdownHang(crashText, latest != null ? latest : console)
+                    ? new Diagnosis("exitHang", Action.NONE, null, source) : null;
         }
         if (exitCode != KILLED_HUNG) return null;
         for (String log : new String[]{latest, console}) {
@@ -811,6 +812,26 @@ public final class CrashAnalyzer {
             if (!ERROR_AFTER.matcher(after).find()) return new Diagnosis("exitHang", Action.NONE, null, source);
         }
         return null;
+    }
+
+    private static final Pattern PLAIN_SHUTDOWN = Pattern.compile("(?m)^Description: Client shutdown\\s*$");
+    private static final Pattern WORLD_SAVED = Pattern.compile("All chunks are saved|All dimensions are saved");
+
+    /**
+     * 31.12.2026 (тікет #794, Fabric 1.21.11, старий диск): до 26.x звіт сторожа виходу зветься просто «Client shutdown».
+     * Гравець вийшов з меню, FlexVisuals дописував налаштування понад 15 с, і лаунчер назвав мод винним у вильоті. Не вихід,
+     * якщо відкритий світ ще не зберігся (вікно закрили просто з гри) або «Stopping!» у лозі не видно.
+     */
+    static boolean shutdownHang(String crashText, String log) {
+        if (log == null || !PLAIN_SHUTDOWN.matcher(crashText).find() || crashText.contains("Server Running: true")) return false;
+        Matcher m = CLIENT_STOPPING.matcher(log);
+        int stop = -1;
+        while (m.find()) stop = m.end();
+        if (stop < 0) return false;
+        int saved = -1;
+        for (m = WORLD_SAVED.matcher(log); m.find(); ) saved = m.end();
+        String after = log.substring(saved < 0 ? 0 : saved);
+        return !after.contains("Starting integrated minecraft server") && !after.contains("[Server thread/");
     }
 
     /**
@@ -2778,7 +2799,38 @@ public final class CrashAnalyzer {
         File crash = newestCrash(instance.getContentDir(), since, false);
         if (crash == null) return false;
         String t = tail(crash);
-        return topFrameMod(instance, t, crash, true) == null && topFrameMod(instance, t, crash, false) != null;
+        return topFrameMod(instance, t, crash, true) == null && (topFrameMod(instance, t, crash, false) != null || culpritGone(instance, t));
+    }
+
+    /** Мод зі списку звіту: Fabric і Quilt («id: Назва версія»), Forge і NeoForge («файл.jar |Назва |id |версія»). */
+    private static final Pattern LISTED_MOD = Pattern.compile("(?m)^\\s+([a-z][a-z0-9_-]{3,}): [^\\r\\n]+ \\S+\\s*$|\\.jar\\s*\\|[^|\\r\\n]*\\|([a-z][a-z0-9_]{3,})\\s*\\|");
+
+    /**
+     * 31.12.2026 (тікет #794): винний мод не вимкнули, а видалили, і старий виліт ставав «Причину визначити не вдалось». Чи
+     * кадр стеку належить моду, який звіт ще перелічує, а в збірці його вже немає (id мода є частиною назви класу).
+     */
+    private static boolean culpritGone(Instance instance, String crashText) {
+        try {
+            java.util.Set<String> gone = new java.util.HashSet<String>();
+            Matcher m = LISTED_MOD.matcher(crashText);
+            while (m.find()) gone.add(m.group(1) != null ? m.group(1) : m.group(2));
+            for (com.gummer.launcher.manage.InstanceMods.Mod x : com.gummer.launcher.manage.InstanceMods.list(instance)) {
+                if (x.enabled) gone.removeAll(com.gummer.launcher.manage.ModInfo.of(x.file).provides);
+            }
+            java.util.Set<String> plain = new java.util.HashSet<String>();
+            for (String id : gone) {
+                if (!BUILTIN.contains(id) && !id.startsWith("fabric") && !id.startsWith("java")) plain.add(id.replace("_", "").replace("-", ""));
+            }
+            Matcher f = STACK_FRAME.matcher(crashHead(crashText));
+            for (int n = 0; f.find() && n < TOP_FRAMES; n++) {
+                String cls = f.group(2);
+                if (platformClass(cls) || libraryClass(cls)) continue;
+                for (String part : cls.toLowerCase(java.util.Locale.ROOT).split("[.$]")) if (plain.contains(part.replace("_", ""))) return true;
+            }
+        } catch (RuntimeException e) {
+            return false;
+        }
+        return false;
     }
 
     /** Причини, де {@code detail} називає один мод, який досить вимкнути ({@link #withMod}). */

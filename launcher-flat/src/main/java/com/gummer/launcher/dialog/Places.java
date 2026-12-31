@@ -27,7 +27,8 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  */
 final class Places {
 
-    /** Ключ місця (як у {@link QuickAccess.Item#key}), посилання українською та англійською. Обидва працюють будь-якою мовою. */
+    /** Ключ місця (як у {@link QuickAccess.Item#key}), посилання українською та англійською, далі інші назви того самого.
+     * Усі працюють будь-якою мовою, а підказка пропонує перші дві. */
     private static final String[][] TAGS = {
             {"build", "нова-збірка", "new-build"},
             {"downloads", "завантаження", "downloads"},
@@ -39,6 +40,7 @@ final class Places {
             {"schems", "схематики", "schematics"},
             {"skin", "скін", "skin"},
             {"friend", "гра-з-другом", "play-with-friend"},
+            {"myServer", "гк-хост", "gc-host", "мій-сервер", "my-server", "хост", "host"}, // 31.12.2026 (гаммер: «ти не додав # для хоста»)
             {"server", "створити-сервер", "create-server"},
             {"import", "імпорт", "import"},
             {"importFile", "збірка-з-файлу", "build-from-file"},
@@ -271,7 +273,8 @@ final class Places {
             String title = title(t[0], items);
             if (title == null) continue;
             String tag = tag(t[0]);
-            boolean starts = tag.startsWith("#" + q) || t[1].startsWith(q) || t[2].startsWith(q);
+            boolean starts = false;
+            for (int i = 1; i < t.length; i++) starts |= t[i].startsWith(q);
             if (starts) first.add(new String[]{tag, title});
             else if (q.length() > 1 && (tag.contains(q) || title.toLowerCase(Locale.ROOT).contains(q))) rest.add(new String[]{tag, title});
         }

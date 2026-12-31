@@ -270,7 +270,7 @@ public class Runner implements Callable<Process>, ProgressObservable {
         step("arguments");
         // 29.11.2026: java-агент «Гри з другом» (автовідкриття світу для мережі, LAN з локальним акаунтом), див. LanAgent
         if (!trial) builder.getFlags().addAll(com.gummer.launcher.lan.LanAgent.flagsFor(launcher.getBaseDir(), instance, session, launcher.getProperties(),
-                builder.getArgs().contains("--quickPlayMultiplayer") || builder.getArgs().contains("--server")));
+                builder.getArgs().contains("--quickPlayMultiplayer") || builder.getArgs().contains("--server"), quickWorld != null && isForge()));
         step("friends and skins");
 
         verifyJavaRuntime();
@@ -810,6 +810,15 @@ public class Runner implements Callable<Process>, ProgressObservable {
     /** Адреса для «Запуск одразу на сервер» (1.32): null, якщо цього разу не треба. */
     private String quickJoinAddress;
     private String quickWorld;
+
+    /** Збірка на Forge (не NeoForge): за бібліотеками версії, тож і в збірках серверів та імпортованих. */
+    private boolean isForge() {
+        for (Library library : versionManifest.getLibraries()) {
+            String name = library.getName() == null ? null : library.getName().toString();
+            if (name != null && (name.startsWith("net.minecraftforge:forge:") || name.startsWith("net.minecraftforge:fmlloader:"))) return true;
+        }
+        return false;
+    }
 
     /** Чи є в аргументах гри з JSON версії такий (наприклад quickPlaySingleplayer). */
     private boolean versionHasArg(String name) {

@@ -79,6 +79,22 @@ public class PlaySessionTest {
         assertEquals(900, i.getPlaySeconds());
     }
 
+    /** Два відкриті лаунчери: за грою стежить один, другий підхоплює її, коли першого вже немає. */
+    @Test
+    public void oneLauncherLooksAfterTheGame() throws Exception {
+        long pid = 4_000_000_000L + System.nanoTime() % 1000;
+        java.nio.file.Path f = new File(System.getProperty("java.io.tmpdir"), "gummer-game-" + pid + ".lock").toPath();
+        java.nio.channels.FileChannel first = java.nio.channels.FileChannel.open(f, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
+        assertTrue(first.tryLock() != null);
+        assertFalse("перший лаунчер живий", PlaySession.own(pid));
+        first.close();
+        assertTrue("першого закрито", PlaySession.own(pid));
+        assertTrue("свою гру видно й удруге", PlaySession.own(pid));
+        PlaySession.disown(pid);
+        assertFalse("замок прибрано", Files.exists(f));
+        assertFalse("немає номера процесу", PlaySession.own(-1));
+    }
+
     @Test
     public void runningGameOfThisLauncherIsNotRecovered() throws Exception {
         Instance i = build(50);

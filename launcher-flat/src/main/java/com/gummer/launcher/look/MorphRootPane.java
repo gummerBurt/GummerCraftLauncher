@@ -63,6 +63,17 @@ public class MorphRootPane extends JRootPane implements OnePaint.Live {
         return bar;
     }
 
+    /**
+     * 31.12.2026 (гаммер: «баг зі сповіщенням»): верх нижньої смуги вікна, де лежить {@code c}, у координатах екрана; смуги
+     * немає: {@code Integer.MAX_VALUE}. Меню й підказки малюються в шарі, який закінчується над смугою, тож усе, що заходить
+     * нижче, було обрізано.
+     */
+    public static int barTop(Component c) {
+        JRootPane r = SwingUtilities.getRootPane(c);
+        JComponent b = r instanceof MorphRootPane ? ((MorphRootPane) r).bar : null;
+        return b != null && b.isShowing() ? b.getLocationOnScreen().y : Integer.MAX_VALUE;
+    }
+
     @Override
     public Insets getInsets() {
         Insets in = super.getInsets();

@@ -78,7 +78,7 @@ public class FriendAskTest {
     }
 
     private static String flags(Instance i) throws Exception {
-        return LanAgent.flagsFor(Files.createTempDirectory("gc-friend-base").toFile(), i, null, new java.util.Properties(), false).toString();
+        return LanAgent.flagsFor(Files.createTempDirectory("gc-friend-base").toFile(), i, null, new java.util.Properties(), false, false).toString();
     }
 
     @Test

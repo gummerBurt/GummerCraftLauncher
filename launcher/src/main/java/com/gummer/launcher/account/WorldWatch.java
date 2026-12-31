@@ -1,23 +1,22 @@
 package com.gummer.launcher.account;
 
+import com.gummer.launcher.lan.GameLog;
 import com.skcraft.launcher.Instance;
 import lombok.extern.java.Log;
 
-import java.io.File;
-import java.io.IOException;
-import java.io.RandomAccessFile;
-import java.nio.charset.StandardCharsets;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 29.11.2026, друзі етап 2: поки гра працює, читає новий хвіст {@code logs/latest.log} збірки і ловить адресу,
+ * 29.11.2026, друзі етап 2: поки гра працює, читає новий хвіст журналу збірки ({@link GameLog}) і ловить адресу,
  * яку дав ретранслятор e4all / e4mc («Domain assigned: xxx.e4mc.link», «Local game hosted on domain [xxx]»),
  * і закриття світу («no longer publicly hosted», «Relay connection lost», «Stopping server»). Адресу отримують
  * лише друзі ({@link Friends#setMyWorld}). Гра закрилась: світ закрито.
  *
- * <p>Читаємо файл, а не вивід процесу: Forge і NeoForge пишуть у консоль не все, а latest.log однаковий для всіх
- * завантажувачів. Раз на {@link #POLL_MS} мс, лише нові байти.</p>
+ * <p>Читаємо файли, а не вивід процесу: Forge і NeoForge пишуть у консоль не все. Адресу від агента (і e4mc.link, і наш
+ * ретранслятор {@code *.world.gummercraft.fun}) беремо з його файла: у latest.log вона є не на всіх модлоадерах, див.
+ * {@link GameLog}. Раз на {@link #POLL_MS} мс, лише нові байти.</p>
  */
 @Log
 public final class WorldWatch {
@@ -34,8 +33,18 @@ public final class WorldWatch {
 
     /** Почати стежити за грою цієї збірки. Потік фоновий, завершується з грою і закриває світ. */
     public static void watch(final Process process, final Instance instance, final long startedAt) {
-        if (instance == null || instance.getContentDir() == null || ServerAccount.saved() == null) return;
-        final File log = new File(new File(instance.getContentDir(), "logs"), "latest.log");
+        watch(process::isAlive, instance, startedAt, false);
+    }
+
+    /** 31.12.2026: гра вже йде, а лаунчер щойно відкрили: світ, відкритий раніше, друзі бачать знову. */
+    public static void resume(BooleanSupplier playing, Instance instance, long startedAt) {
+        watch(playing, instance, startedAt, true);
+    }
+
+    // акаунта на старті гри може ще не бути: увійшов під час гри, і друзі бачать світ ({@link Friends} без входу мовчить)
+    private static void watch(final BooleanSupplier playing, final Instance instance, final long startedAt, final boolean resumed) {
+        if (instance == null || instance.getContentDir() == null) return;
+        final GameLog said = new GameLog(instance, startedAt);
         final String pack = instance.getTitle();
         String version;
         try {
@@ -45,28 +54,19 @@ public final class WorldWatch {
         }
         final String mc = version;
         Thread t = new Thread(() -> {
-            long pos = -1;
-            StringBuilder tail = new StringBuilder();
             try {
-                while (process.isAlive()) {
+                String open = resumed ? said.opened() : null;
+                if (open != null) {
+                    Lobby.opening(instance);
+                    Friends.setMyWorld(open, pack, mc);
+                }
+                while (playing.getAsBoolean()) {
                     try {
                         Thread.sleep(POLL_MS);
                     } catch (InterruptedException e) {
                         return;
                     }
-                    // старий latest.log минулого запуску не читаємо: гра створює новий на старті
-                    if (!log.isFile() || log.lastModified() < startedAt - 2000L) continue;
-                    long len = log.length();
-                    if (pos < 0 || len < pos) pos = 0;
-                    if (len == pos) continue;
-                    String chunk = read(log, pos, len);
-                    pos = len;
-                    tail.append(chunk);
-                    int nl = tail.lastIndexOf("\n");
-                    if (nl < 0) continue;
-                    String lines = tail.substring(0, nl + 1);
-                    tail.delete(0, nl + 1);
-                    for (String line : lines.split("\n")) {
+                    for (String line : said.lines()) {
                         if (OPENED.matcher(line).find()) Lobby.opening(instance); // 22.12.2026: чия сторінка в «Публічних лоббі»
                         scan(line, pack, mc);
                     }
@@ -87,19 +87,6 @@ public final class WorldWatch {
             Friends.setMyWorld(m.group(1).toLowerCase(java.util.Locale.ROOT), pack, mc);
         } else if (CLOSED.matcher(line).find()) {
             Friends.setMyWorld(null, null, null);
-        }
-    }
-
-    /** Нові байти файлу, не більше 1 МБ за раз (лог з тисячами рядків на старті). */
-    private static String read(File f, long from, long to) {
-        long start = Math.max(from, to - (1 << 20));
-        try (RandomAccessFile raf = new RandomAccessFile(f, "r")) {
-            byte[] buf = new byte[(int) (to - start)];
-            raf.seek(start);
-            raf.readFully(buf);
-            return new String(buf, StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            return "";
         }
     }
 }

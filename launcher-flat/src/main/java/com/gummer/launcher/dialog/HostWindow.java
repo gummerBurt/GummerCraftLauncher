@@ -25,6 +25,7 @@ import com.skcraft.launcher.util.SharedLocale;
 import lombok.extern.java.Log;
 
 import javax.swing.*;
+import javax.swing.text.JTextComponent;
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -124,6 +125,12 @@ final class HostWindow {
     /** {@code server} null: останній відкритий; {@code page} null: «Головна». */
     static void open(Window owner, String server, String page) {
         if (!CommunityDock.needLogin()) return;
+        if (now != null && now.d.isDisplayable() && DockUi.away(now.d, owner)) {
+            if (!now.leave(null)) return;
+            if (server == null || server.isEmpty()) server = now.sid; // той самий сервер і та сама сторінка, лише поверх гри
+            if (page == null) page = now.page;
+            now.d.dispose();
+        }
         if (now != null && now.d.isDisplayable()) {
             now.d.setVisible(true);
             now.d.toFront();
@@ -173,7 +180,17 @@ final class HostWindow {
         d.setMinimumSize(new Dimension(Math.min(800, work.width), Math.min(500, work.height)));
         d.setSize(Math.min(1120, work.width - 20), Math.min(780, work.height - 20));
         LookUi.center(d, owner);
+        d.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+        d.getRootPane().registerKeyboardAction(e -> {
+            if (MenuSelectionManager.defaultManager().getSelectedPath().length > 0) MenuSelectionManager.defaultManager().clearSelectedPath();
+            else closing();
+        }, KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
         d.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent e) {
+                closing();
+            }
+
             @Override
             public void windowClosed(java.awt.event.WindowEvent e) {
                 shut();
@@ -214,6 +231,7 @@ final class HostWindow {
             if (ui == null) ui = r[1].deepCopy();
             HostSkin.icons(ui.path("icons"));
             choose(open != null && !open.isEmpty() ? open : sid != null ? sid : wanted != null ? wanted : LauncherPrefs.getString(LAST, ""));
+            again();
         }, e -> {
             if (!d.isDisplayable()) return;
             log.log(Level.INFO, "My server: not loaded: " + e);
@@ -265,7 +283,86 @@ final class HostWindow {
      * в цьому вікні. Немає: замість нього {@link HostShow}.
      */
     static boolean any(JsonNode me) {
-        return me != null && (me.path("servers").size() > 0 || !making(me).isEmpty());
+        return me != null && (me.path("servers").size() > 0 || !making(me).isEmpty() || !blanks(me).isEmpty());
+    }
+
+    /** 31.12.2026: чисті сервери, які цьому гравцю видали: що на них буде, він ще не обрав ({@link HostSetup}). */
+    static List<JsonNode> blanks(JsonNode me) {
+        List<JsonNode> l = new ArrayList<JsonNode>();
+        for (JsonNode b : me.path("blank")) l.add(b);
+        return l;
+    }
+
+    // ------------------------------------------------------------------ щось змінилось
+
+    /**
+     * 31.12.2026 (гаммер: «чому коли вже все готово, сервер не шле в лаунчер "пінг"»): сервіс каже подією {@code host}, що сервер
+     * видали, створили, видалили або він не вдався. Лише тоді і читаємо список, за таймером нічого не питаємо.
+     */
+    static void news() {
+        if (now != null && now.d.isDisplayable()) now.fresh();
+    }
+
+    private boolean checking, missed;
+
+    void fresh() {
+        if (me == null) { // перший список ще в дорозі або не прийшов
+            if (refused != null) reload(null);
+            else missed = true;
+            return;
+        }
+        if (checking) {
+            missed = true;
+            return;
+        }
+        checking = true;
+        CommunityDock.background(() -> HostApi.get("/api/me"), n -> {
+            checking = false;
+            if (!d.isDisplayable()) return;
+            took(n);
+            again();
+        }, e -> {
+            checking = false;
+            log.log(Level.INFO, "My server: list not refreshed: " + e);
+            if (d.isDisplayable()) again();
+        });
+    }
+
+    /** Подія прийшла, доки відповідь була в дорозі. */
+    private void again() {
+        if (!missed) return;
+        missed = false;
+        fresh();
+    }
+
+    private void took(JsonNode n) {
+        JsonNode was = me;
+        me = n;
+        String ready = ready(was, n);
+        if (ready != null) say(ui.path("make").path("ready").asText().replace("%s", ready), false);
+        if (what(was).equals(what(n))) {
+            head();
+            return;
+        }
+        if (server() == null) choose(sid == null ? "" : sid);
+        else draw();
+    }
+
+    /** Те, від чого залежить сторінка: які сервери є, які створюються і які чекають на вибір. */
+    static String what(JsonNode me) {
+        StringBuilder b = new StringBuilder();
+        for (JsonNode s : me.path("servers")) b.append(s.path("id").asText()).append(s.path("name").asText()).append(',');
+        return b.append(me.path("making")).append(me.path("blank")).toString();
+    }
+
+    /** Назва сервера, який щойно був «створюється», а тепер є, або null. */
+    static String ready(JsonNode was, JsonNode now) {
+        List<String> old = new ArrayList<String>();
+        for (JsonNode s : was.path("servers")) old.add(s.path("id").asText());
+        for (JsonNode s : now.path("servers")) if (!old.contains(s.path("id").asText())) {
+            for (JsonNode m : making(was)) if (m.path("name").asText().equals(s.path("name").asText())) return s.path("name").asText();
+        }
+        return null;
     }
 
     /** Сервера в гравця більше немає: на місці цього вікна сторінка ГК хосту. */
@@ -315,6 +412,7 @@ final class HostWindow {
         jobs.clear();
         typed.clear();
         draft.clear();
+        pages.conf.close();
         playNext = null;
         lost = hushed = false;
         pages.home.forget();
@@ -534,9 +632,9 @@ final class HostWindow {
         draw();
     }
 
-    /** Чогось із показаного ще немає. Каталог сюди не входить: пошуком користуються і до його відповіді. */
+    /** Чогось із показаного ще немає. Каталог сюди не входить: пошуком користуються і до його відповіді. Список конфігів теж: він обходить усі теки сервера. */
     private boolean missing() {
-        for (String key : loading) if (!data.containsKey(key) && pages.uses(key) && !key.startsWith("search:") && !key.startsWith("picks:")) return true;
+        for (String key : loading) if (!data.containsKey(key) && pages.uses(key) && !key.startsWith("search:") && !key.startsWith("picks:") && !key.startsWith("configs:")) return true;
         return false;
     }
 
@@ -556,6 +654,8 @@ final class HostWindow {
         String what = key.substring(0, i), rest = key.substring(i + 1);
         if (what.equals("addons")) return at + "addons?type=" + rest;
         if (what.equals("picks")) return at + "addons/picks?type=" + rest;
+        if (what.equals("configs")) return at + "configs?type=" + rest;
+        if (what.equals("config")) return at + "config?file=" + HostPages.enc(rest);
         return at + "addons/search?" + rest;
     }
 
@@ -564,7 +664,7 @@ final class HostWindow {
         bad.clear();
         for (String key : new ArrayList<String>(data.keySet())) {
             String what = key.contains(":") ? key.substring(0, key.indexOf(':')) : key;
-            boolean hit = section.isEmpty() ? !what.equals("search") && !what.equals("picks") : what.equals(section) || section.equals("core") && what.equals("addons");
+            boolean hit = section.isEmpty() ? !what.equals("search") && !what.equals("picks") : what.equals(section) || section.equals("core") && what.equals("addons") || section.equals("configs") && what.equals("config");
             if (!hit) continue;
             if (pages.uses(key) || key.equals("helper")) read(key);
             else data.remove(key);
@@ -651,7 +751,7 @@ final class HostWindow {
         return b;
     }
 
-    /** Рідкісне (версія гри, ролі, конфіги) лише на сайті: вхід туди вже готовий. */
+    /** Рідкісне (версія гри, ролі) лише на сайті: вхід туди вже готовий. */
     JButton site(final String place) {
         final JButton b = button(tr("site"), false, null);
         b.addActionListener(e -> site(b, place));
@@ -688,20 +788,30 @@ final class HostWindow {
         });
     }
 
+    /** Незбережені налаштування чи конфіг не зникають мовчки: ні з переходом, ні з іншим сервером, ні з вікном. */
+    private boolean leave(String to) {
+        return pages.conf.leave() && (draft.isEmpty() || "settings".equals(to) || ask(tr("unsaved"), null, false, tr("unsavedGo")) == 0);
+    }
+
+    private void closing() {
+        if (leave(null)) d.dispose();
+    }
+
     void go(String to) {
         if (to.equals(page) && body.getComponentCount() > 0) {
             if (CHAT.equals(to)) return;
         }
-        if (!draft.isEmpty() && !"settings".equals(to)) {
-            if (ask(tr("unsaved"), null, false, tr("unsavedGo")) != 0) {
-                return;
-            }
-            draft.clear();
-        }
+        if (!leave(to)) return;
+        if (!"settings".equals(to)) draft.clear();
         page = to;
         pages.left();
         first.restart();
         draw();
+        top();
+    }
+
+    /** Відкрите щойно читають з початку. */
+    void top() {
         SwingUtilities.invokeLater(() -> scroll.getVerticalScrollBar().setValue(0));
     }
 
@@ -757,7 +867,7 @@ final class HostWindow {
         // поле, в якому пишуть, лишається під курсором і після перемальовування
         Component f = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
         String key = f instanceof JComponent && SwingUtilities.isDescendingFrom(f, body) ? (String) ((JComponent) f).getClientProperty(HostPages.FIELD) : null;
-        int caret = f instanceof JTextField ? ((JTextField) f).getCaretPosition() : 0;
+        int caret = f instanceof JTextComponent ? ((JTextComponent) f).getCaretPosition() : 0;
         body.removeAll();
         JComponent foot = null;
         if (me == null && refused != null) {
@@ -773,6 +883,10 @@ final class HostWindow {
         if (st == null) {
             put(null);
             pages.empty(body);
+        } else if (HOME.equals(page) && pages.setup.on()) {
+            first.stop();
+            put(null);
+            pages.setup.draw(body, null);
         } else {
             JComponent own = pages.build(page, body);
             if (first.isRunning() && missing()) {
@@ -798,9 +912,9 @@ final class HostWindow {
 
     private static boolean focus(Container c, String key, int caret) {
         for (Component k : c.getComponents()) {
-            if (k instanceof JTextField && key.equals(((JTextField) k).getClientProperty(HostPages.FIELD))) {
+            if (k instanceof JTextComponent && key.equals(((JTextComponent) k).getClientProperty(HostPages.FIELD))) {
                 k.requestFocusInWindow();
-                ((JTextField) k).setCaretPosition(Math.min(caret, ((JTextField) k).getDocument().getLength()));
+                ((JTextComponent) k).setCaretPosition(Math.min(caret, ((JTextComponent) k).getDocument().getLength()));
                 return true;
             }
             if (k instanceof Container && focus((Container) k, key, caret)) return true;
@@ -832,7 +946,9 @@ final class HostWindow {
                 for (final JsonNode x : me.path("servers")) {
                     String who = x.path("owner").asText("");
                     boolean now = x.path("id").asText().equals(sid);
-                    DockUi.item(m, now ? new FunIcon(FunIcon.Kind.CHECK, 18) : new javax.swing.plaf.IconUIResource(new ImageIcon(new java.awt.image.BufferedImage(18, 18, java.awt.image.BufferedImage.TYPE_INT_ARGB))), x.path("name").asText() + (who.isEmpty() ? "" : " (" + who + ")"), () -> choose(x.path("id").asText()));
+                    DockUi.item(m, now ? new FunIcon(FunIcon.Kind.CHECK, 18) : new javax.swing.plaf.IconUIResource(new ImageIcon(new java.awt.image.BufferedImage(18, 18, java.awt.image.BufferedImage.TYPE_INT_ARGB))), x.path("name").asText() + (who.isEmpty() ? "" : " (" + who + ")"), () -> {
+                        if (now || leave(null)) choose(x.path("id").asText());
+                    });
                 }
                 DockUi.showInside(m, b, 0, b.getHeight() + 2);
             });
@@ -861,7 +977,8 @@ final class HostWindow {
         for (JsonNode x : jobs.values()) if (j == null || x.path("state").asText().equals("run") && !j.path("state").asText().equals("run")) j = x;
         boolean note = j == null && !hushed && st != null && st.path("needsRestart").asBoolean() && "running".equals(st.path("state").asText());
         boolean later = note && st.path("restartWhenEmpty").asBoolean(), busy = note && st.path("online").size() > 0;
-        String is = j != null ? j.path("id") + "|" + j.path("title") + j.path("step") + jobs.size() : note + "|" + later + busy;
+        java.util.Collection<String> soft = note ? HostConfigs.reloads(ui, st) : java.util.Collections.<String>emptyList();
+        String is = j != null ? j.path("id") + "|" + j.path("title") + j.path("step") + jobs.size() : note + "|" + later + busy + soft;
         if (is.equals(trayIs)) {
             if (j != null) trayBar.part(j.path("pct").asInt() / 100d);
             return;
@@ -876,9 +993,12 @@ final class HostWindow {
             tray.add(trayBar = new HostSkin.Bar(6, j.path("pct").asInt() / 100d), "h 6!"); // смуга, що бігає, перемальовувала б вікно весь час
             if (jobs.size() > 1) tray.add(HostPages.words(tr("queue", jobs.size() - 1), true), "wmin 0");
         } else if (note) {
-            tray.add(HostPages.words(tr(later ? "restartEmpty" : "restartNote"), false), "wmin 0");
-            tray.add(button(tr("restart"), true, () -> boot("restart", "now")));
-            if (!later && busy) tray.add(button(tr("whenEmpty"), false, () -> boot("restart", "empty")));
+            if (!soft.isEmpty()) {
+                tray.add(HostPages.words(tr("reloadNote"), false), "wmin 0");
+                for (String p : soft) tray.add(pages.conf.reload(p, ui.path("actions").path("reload").asText(tr("confReload")) + " " + p), "wmin 0");
+            } else tray.add(HostPages.words(tr(later ? "restartEmpty" : "restartNote"), false), "wmin 0");
+            if (soft.isEmpty()) tray.add(button(tr("restart"), true, () -> boot("restart", "now")));
+            if (soft.isEmpty() && !later && busy) tray.add(button(tr("whenEmpty"), false, () -> boot("restart", "empty")));
             JButton hide = new HostSkin.Block(tr("hide"), HostSkin.Kind.LINK, false);
             hide.addActionListener(e -> {
                 hushed = true;
@@ -1114,6 +1234,7 @@ final class HostWindow {
     /** Спершу порівнюємо збірку з сервером: з різними модами на нього не зайти. */
     private void play(final Instance in) {
         if (comparing) return;
+        if (busyGame() != null && ask(tr("switch"), null, false, SharedLocale.tr("overlay.switch.go")) != 0) return;
         comparing = true;
         final String id = sid;
         say(tr("comparing"), false);
@@ -1134,13 +1255,24 @@ final class HostWindow {
         if (s.equals("offline")) boot("start", "now");
     }
 
+    /** 31.12.2026: «Грати» натиснули в оверлеї: гра, поверх якої він відкритий. Другий Minecraft поруч не потрібен, цю спершу закриваємо. */
+    private com.gummer.launcher.util.RunningGame busyGame() {
+        if (!DockUi.over(d.getOwner())) return null;
+        List<com.gummer.launcher.util.RunningGame> all = com.gummer.launcher.util.RunningGame.list();
+        com.gummer.launcher.util.RunningGame g = GameOverlay.game();
+        return g != null ? g : all.isEmpty() ? null : all.get(all.size() - 1);
+    }
+
     /** Сервер працює: гра запускається і заходить на нього. */
     private void launch(Instance in) {
+        com.gummer.launcher.util.RunningGame g = busyGame();
         FriendJoin.joinOnNextLaunch(in.getName(), st.path("address").asText());
         VanillaDefaults.addServer(in.getContentDir(), st.path("name").asText(), st.path("address").asText());
         Consumer<Instance> go = UiHooks.launchInstance;
         d.dispose();
-        if (go != null) go.accept(in);
+        if (go == null) return;
+        if (g != null) GameOverlay.leave(g, () -> go.accept(in));
+        else go.accept(in);
     }
 
     // ------------------------------------------------------------------ новий сервер
@@ -1161,8 +1293,7 @@ final class HostWindow {
 
     /** @param server перезібрати цей сервер, або порожньо: створити новий */
     private void makeMenu(JComponent at, final String server) {
-        List<Instance> l = new ArrayList<Instance>();
-        for (Instance i : installed()) if (ServerMaker.available(i)) l.add(i);
+        List<Instance> l = makeable();
         if (l.isEmpty()) {
             say(tr("makeNone"), true);
             return;
@@ -1189,7 +1320,14 @@ final class HostWindow {
         DockUi.showInside(m, at, 0, at.getHeight() + 2);
     }
 
-    private static String packVersion(Instance i) {
+    /** Збірки, з яких можна зробити сервер. */
+    List<Instance> makeable() {
+        List<Instance> l = new ArrayList<Instance>();
+        for (Instance i : installed()) if (ServerMaker.available(i)) l.add(i);
+        return l;
+    }
+
+    static String packVersion(Instance i) {
         String loader = com.gummer.launcher.manage.InstanceCopies.sectionTitle(com.gummer.launcher.manage.InstanceCopies.sectionOf(i));
         String mc = com.gummer.launcher.manage.InstanceCopies.minecraftVersionOf(i);
         return ((loader == null ? "" : loader) + " " + (mc == null ? "" : mc)).trim();

@@ -29,6 +29,8 @@ final class Net {
     private final Near near;
     private Process process;
     private int port;
+    /** Адреса, яку тунель дав останньою; null: ще немає чи зв'язок обірвався. */
+    private volatile String domain;
 
     Net(Near near) {
         this.near = near;
@@ -101,6 +103,17 @@ final class Net {
         });
     }
 
+    /** Тунель для цього світу вже працює. */
+    synchronized boolean runs(int worldPort) {
+        return process != null && process.isAlive() && port == worldPort;
+    }
+
+    /** Ще раз сказати лаунчеру адресу тунелю, якщо він працює. */
+    synchronized void again() {
+        String d = domain;
+        if (d != null && process != null && process.isAlive()) Hook.log("Domain assigned: " + d);
+    }
+
     private static void thread(String name, Runnable r) {
         Thread t = new Thread(r, name);
         t.setDaemon(true);
@@ -114,8 +127,10 @@ final class Net {
                 if (s.startsWith("domain ")) {
                     Hook.log((had ? "Domain reassigned: " : "Domain assigned: ") + s.substring(7));
                     had = true;
-                    near.address(s.substring(7));
+                    domain = s.substring(7);
+                    near.address(domain);
                 } else if (s.startsWith("lost ")) {
+                    domain = null;
                     Hook.log((had ? "relay connection lost, trying again: " : "no internet address yet, trying again: ") + s.substring(5));
                 } else {
                     Hook.log("tunnel: " + s);
@@ -124,6 +139,7 @@ final class Net {
         } catch (IOException e) {
             // програма закрилась
         }
+        domain = null;
         if (had) Hook.log("the world is no longer publicly hosted");
     }
 

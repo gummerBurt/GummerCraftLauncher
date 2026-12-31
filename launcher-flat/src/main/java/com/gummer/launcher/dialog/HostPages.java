@@ -38,7 +38,7 @@ import java.util.function.Consumer;
 
 /**
  * 25.12.2026: розділи вікна «Мій сервер» ({@link HostWindow}). Що є в розділі (дії, налаштування, поради Помічника), каже
- * сервіс, тут лише вигляд ({@link HostSkin}). «Головна»: {@link HostHome}. Рідкісне (версія гри, ролі, конфіги) і те, про що ця
+ * сервіс, тут лише вигляд ({@link HostSkin}). «Головна»: {@link HostHome}, конфіги: {@link HostConfigs}. Рідкісне (версія гри, ролі) і те, про що ця
  * версія лаунчера ще не знає, відкривається на сайті, одразу в потрібному місці.
  */
 final class HostPages {
@@ -60,6 +60,8 @@ final class HostPages {
     private Timer typing;
 
     final HostHome home;
+    final HostConfigs conf;
+    final HostSetup setup;
     private JTextArea term;
     private JComponent termPane;
     private JsonNode termOf;
@@ -67,6 +69,8 @@ final class HostPages {
     HostPages(HostWindow w) {
         this.w = w;
         home = new HostHome(w, this);
+        conf = new HostConfigs(w, this);
+        setup = new HostSetup(w);
     }
 
     private static String tr(String key, Object... args) {
@@ -74,7 +78,7 @@ final class HostPages {
     }
 
     /** Що шукають у каталозі. */
-    private static final class Look {
+    static final class Look {
         String q = "", cat = "pick", sort = "";
         boolean solo;
         int pages = 1;
@@ -92,6 +96,8 @@ final class HostPages {
     void left() {
         card = null;
         rare = false;
+        conf.close();
+        setup.left();
         used.clear();
         if (typing != null) typing.stop();
     }
@@ -107,6 +113,11 @@ final class HostPages {
      */
     void empty(JPanel body) {
         used.clear();
+        List<JsonNode> blanks = HostWindow.blanks(w.me);
+        if (!blanks.isEmpty() && (setup.on() || HostWindow.making(w.me).isEmpty())) {
+            setup.draw(body, blanks.get(0));
+            return;
+        }
         body.add(new HostScene(HostScene.Mood.DAY, Collections.<String>emptyList()), "h 196!");
         Color ground = HostScene.Mood.DAY.ground();
         HostSkin.Fill g = new HostSkin.Fill(Mig.of("insets 12 16 14 16, wrap 1, gap 0 2, fillx", "[0:0:,grow,fill]", ""), ground, null, true);
@@ -118,7 +129,13 @@ final class HostPages {
             JTextArea t = HostSkin.bold(fail ? text(say, "fail").replace("%s", name) + "." : tr("making", name), 16f);
             t.setForeground(Color.WHITE);
             g.add(t, "wmin 0");
-            if (fail) g.add(HostSkin.text(text(say, "failHint"), 13.5f, HostSkin.soft(ground, 225)), "wmin 0");
+            JButton[] again = fail ? setup.retry(m) : new JButton[0];
+            if (fail) g.add(HostSkin.text(text(again.length > 0 ? w.ui.path("setup") : say, "failHint"), 13.5f, HostSkin.soft(ground, 225)), "wmin 0");
+            if (again.length > 0) {
+                HostSkin.Flow row = new HostSkin.Flow(0, 8, 8);
+                for (JButton b : again) row.add(b);
+                g.add(row, "gaptop 8");
+            }
         }
         if (making.isEmpty()) {
             g.add(HostSkin.label(tr("emptyTitle"), 19f, true, Color.WHITE), "wmin 0");
@@ -148,11 +165,9 @@ final class HostPages {
                 admin(body);
                 return null;
             case "plugins":
-                addons(body, "plugin");
-                return null;
+                return addons(body, "plugin");
             case "mods":
-                addons(body, "mod");
-                return null;
+                return addons(body, "mod");
             case "helper":
                 helper(body);
                 return null;
@@ -178,7 +193,13 @@ final class HostPages {
 
     JComponent foot(String page) {
         if (page.equals("console")) return command();
+        if (conf.open()) return conf.foot();
         return page.equals("settings") && !w.draft.isEmpty() ? saveBar() : null;
+    }
+
+    /** Назва розділу для сторінки, яка займає весь центр. */
+    JComponent name(String page) {
+        return HostSkin.label(HostWindow.named("page." + page, text(page(page), "name")), 21f, true, HostSkin.INK);
     }
 
     private JsonNode page(String id) {
@@ -212,7 +233,7 @@ final class HostPages {
     }
 
     /** Дані є: true. Інакше на сторінці крапки або причина відмови. */
-    private boolean ready(JPanel body, String... keys) {
+    boolean ready(JPanel body, String... keys) {
         boolean all = true;
         String wrong = null, which = null;
         for (String k : keys) {
@@ -239,7 +260,7 @@ final class HostPages {
     }
 
     /** Назва ліворуч, кнопки праворуч. */
-    private static JPanel top(String text, float size, JComponent... right) {
+    static JPanel top(String text, float size, JComponent... right) {
         StringBuilder cols = new StringBuilder("[0:0:,grow,fill]");
         for (int i = 0; i < right.length; i++) cols.append("[]");
         JPanel r = new JPanel(Mig.of("insets 0, gap 10 0, fillx", cols.toString(), ""));
@@ -325,7 +346,7 @@ final class HostPages {
         return new JLabel(new HostSkin.Face(nick, 36));
     }
 
-    private static JComponent picture(JsonNode a) {
+    static JComponent picture(JsonNode a) {
         final String url = a.path("icon").asText("");
         BufferedImage known = url.isEmpty() ? null : ModrinthBrowse.cachedIcon(url);
         final ModrinthPage.PackIcon p = new ModrinthPage.PackIcon(known, a.path("title").asText());
@@ -420,7 +441,7 @@ final class HostPages {
         return p;
     }
 
-    private static JComboBox<String> combo(List<String> names, int at) {
+    static JComboBox<String> combo(List<String> names, int at) {
         JComboBox<String> c = new JComboBox<String>(names.toArray(new String[0]));
         ListCellRenderer<? super String> r = c.getRenderer();
         if (r instanceof JComponent) HostWindow.plain((JComponent) r);
@@ -433,6 +454,8 @@ final class HostPages {
         JPanel all = new JPanel(Mig.of("insets 0, wrap 1, gap 0 0, fillx", "[0:0:,grow,fill]", ""));
         all.setOpaque(false);
         all.add(row(list, now, count, false, id -> {
+            if (!conf.leave()) return;
+            conf.close();
             tabs.put(page, id);
             w.draw();
         }), "wmin 0");
@@ -946,15 +969,39 @@ final class HostPages {
         return l;
     }
 
-    private void addons(JPanel body, String type) {
-        if (!ready(body, "addons:" + type)) return;
+    /** Сторінка на весь центр (текст конфігу) або null. */
+    private JComponent addons(JPanel body, String type) {
+        if (!ready(body, "addons:" + type)) return null;
         JsonNode d = get("addons:" + type);
         String key = "addons:" + type, tab = tabs.get(key);
         if (tab == null) tab = d.path("items").size() == 0 ? "find" : "have";
-        body.add(tabs(key, w.ui.path("tabs"), tab, Collections.singletonMap("have", d.path("items").size())));
+        if (conf.open()) tab = "conf";
+        Map<String, Integer> count = new HashMap<String, Integer>();
+        count.put("have", d.path("items").size());
+        JsonNode c = get("configs:" + type);
+        if (c != null) count.put("conf", HostConfigs.owners(c, d).size());
+        JPanel tabs = tabs(key, w.ui.path("tabs"), tab, count);
+        body.add(tabs);
+        if (conf.open()) return conf.draw(body, tabs);
         if (tab.equals("have")) have(body, type, d);
         else if (tab.equals("find")) find(body, type, d);
+        else if (tab.equals("conf")) conf.list(body, type);
         else elsewhere(body, type + "s/" + tab);
+        return null;
+    }
+
+    /** Конфіг {@code file} з будь-якої сторінки; його власника ще треба знайти. */
+    void config(final String file) {
+        final String type = file.startsWith("plugins/") ? "plugin" : "mod", page = type + "s", sid = w.sid;
+        w.run(() -> new JsonNode[]{HostApi.get(HostWindow.url(sid, "addons:" + type)), HostApi.get(HostWindow.url(sid, "configs:" + type))}, r -> {
+            if (!sid.equals(w.sid)) return;
+            w.data.put("addons:" + type, r[0]);
+            w.data.put("configs:" + type, r[1]);
+            tab(page, "conf");
+            w.go(page);
+            if (!w.page.equals(page) || conf.open()) return; // гравець лишився через незбережене
+            for (HostConfigs.Owner o : HostConfigs.owners(r[1], r[0])) if (o.files.contains(file)) conf.show(type, o.title, o.files, file);
+        });
     }
 
     private JButton queueButton(final String ref, String name, boolean main, Runnable run) {
@@ -1001,8 +1048,12 @@ final class HostPages {
             shown++;
             final JButton more = w.button(tr("more"), false, null);
             more.addActionListener(e -> itemMenu(more, a));
-            JComponent[] right = text(a, "update").isEmpty() ? new JComponent[]{more} : new JComponent[]{install(type, a, tr("update")), more};
-            body.add(itemWith(picture(a), text(a, "title"), chips(a, true), text(a, "about"), hurry(type, a), right));
+            final List<String> files = HostConfigs.of(get("configs:" + type), a);
+            List<JComponent> right = new ArrayList<JComponent>();
+            if (!text(a, "update").isEmpty()) right.add(install(type, a, tr("update")));
+            if (!files.isEmpty()) right.add(w.button(conf.config(), false, () -> conf.show(type, text(a, "title"), files, files.get(0))));
+            right.add(more);
+            body.add(itemWith(picture(a), text(a, "title"), chips(a, true), text(a, "about"), hurry(type, a), right.toArray(new JComponent[0])));
         }
         if (shown == 0) body.add(words(tr("nothing"), true), "wmin 0, gaptop 10");
     }
@@ -1075,7 +1126,7 @@ final class HostPages {
         });
     }
 
-    private static String enc(String s) {
+    static String enc(String s) {
         try {
             return URLEncoder.encode(s, "UTF-8");
         } catch (UnsupportedEncodingException e) {
@@ -1083,10 +1134,12 @@ final class HostPages {
         }
     }
 
-    private static String key(String type, Look l, int page) {
-        if (l.cat.equals("pick") && l.q.isEmpty()) return "picks:" + type;
-        String cat = l.cat.equals("pick") ? "" : l.cat, sort = l.sort.isEmpty() && l.q.isEmpty() ? "popular" : l.sort;
-        return "search:type=" + type + "&q=" + enc(l.q) + "&cat=" + enc(cat) + "&sort=" + sort + "&source=&solo=" + (l.solo ? "1" : "") + "&page=" + page;
+    static String key(String type, Look l, int page) {
+        // «Радимо»: перша порція наша, далі популярне з каталогу (31.12.2026, гаммер: «Чому там немає кнопки "Показати ще"?»)
+        if (l.cat.equals("pick") && l.q.isEmpty() && page-- == 0) return "picks:" + type;
+        boolean advice = l.cat.equals("pick") && l.q.isEmpty();
+        String cat = l.cat.equals("pick") ? "" : l.cat, sort = advice || l.sort.isEmpty() && l.q.isEmpty() ? "popular" : l.sort;
+        return "search:type=" + type + "&q=" + enc(l.q) + "&cat=" + enc(cat) + "&sort=" + sort + "&source=&solo=" + (l.solo && !advice ? "1" : "") + "&page=" + page;
     }
 
     private void find(JPanel body, final String type, JsonNode here) {
@@ -1152,7 +1205,7 @@ final class HostPages {
         List<JsonNode> got = new ArrayList<JsonNode>();
         String wrong = null, first = key(type, l, 0);
         boolean wait = false;
-        for (int i = 0; i < (advice ? 1 : l.pages); i++) {
+        for (int i = 0; i < l.pages; i++) {
             String key = key(type, l, i);
             JsonNode n = get(key);
             if (n != null) got.add(n);
@@ -1170,7 +1223,7 @@ final class HostPages {
             body.add(new DockUi.Dots(tr("loading")), "h 160!");
             return;
         }
-        if (wait) body.add(words(tr("searching"), true), "wmin 0, gaptop 8");
+        if (wait && l.pages == 1) body.add(words(tr("searching"), true), "wmin 0, gaptop 8");
         Set<String> have = new HashSet<String>(), seen = new HashSet<String>();
         for (JsonNode a : here.path("items")) have.add(text(a, "project"));
         if (advice) packs(body, type, got.get(0), have);
@@ -1187,7 +1240,8 @@ final class HostPages {
             body.add(itemWith(picture(a), text(a, "title"), chips(a, false), text(a, "about"), hurry(type, a), about, in));
         }
         if (seen.isEmpty()) body.add(words(tr("nothingFor", version()), false), "wmin 0, gaptop 12");
-        else if (!advice && !wait && got.get(got.size() - 1).path("more").asBoolean()) body.add(w.button(tr("showMore"), false, () -> {
+        else if (wait && l.pages > 1) body.add(words(tr("searching"), true), "wmin 0, gaptop 10"); // наступна порція прийде під цим рядком
+        else if (!wait && (advice && l.pages == 1 || got.get(got.size() - 1).path("more").asBoolean())) body.add(w.button(tr("showMore"), false, () -> {
             l.pages++;
             w.draw();
         }), "growx 0, gaptop 10");
@@ -1370,6 +1424,8 @@ final class HostPages {
         }
         final String open = text(i, "open");
         if (!open.isEmpty()) r.add(w.button(t.path("open").path(open).asText(tr("openIt")), false, () -> w.go(open)), "h 32!");
+        final String path = text(i, "path");
+        if (!path.isEmpty()) r.add(w.button(t.path("open").path("config").asText(tr("openIt")), false, () -> config(path)), "h 32!");
         if (help) r.add(sent ? w.button(tr("chatOpen"), false, () -> w.go(HostWindow.CHAT)) : report(id), "h 32!");
         if (i.path("hide").asBoolean()) r.add(w.button(text(t, "hide"), false, () -> w.send("/helper", HostWindow.q().put("action", "hide").put("id", id), x -> w.read("helper"))), "h 32!");
         if (r.getComponentCount() > 0) body.add(r, "growx 0, gaptop 6, gapbottom 6");

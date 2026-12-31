@@ -50,9 +50,15 @@ public final class HostTalk {
     public static synchronized void start(Launcher l) {
         if (launcher != null) return;
         launcher = l;
-        Push.addHostListener(() -> SwingUtilities.invokeLater(HostTalk::load));
+        Push.addHostListener(() -> SwingUtilities.invokeLater(() -> {
+            load();
+            servers(true);
+        }));
         Push.addStateListener(() -> SwingUtilities.invokeLater(() -> {
-            if (Push.authed()) quietly(); // поки зв'язку не було, відповідь могла прийти без події
+            if (!Push.authed()) return;
+            quietly(); // поки зв'язку не було, відповідь могла прийти без події
+            servers(before); // сервер теж могли видати або створити без нас. Після запуску лаунчера його вже питає refresh()
+            before = true;
         }));
         ServerMaker.addOpenListener(() -> SwingUtilities.invokeLater(() -> {
             CommunityDock.hostChanged();
@@ -61,6 +67,19 @@ public final class HostTalk {
         ServerAccount.addAccountListener(() -> SwingUtilities.invokeLater(HostTalk::account));
         ServerMaker.refresh();
         SwingUtilities.invokeLater(HostShow::greet);
+    }
+
+    /** З'єднання з подіями в цьому запуску вже було. */
+    private static boolean before;
+
+    /** 31.12.2026: сервер видали, створили або видалили. Відкрите вікно оновлюється зараз, {@code ask}: кнопки і меню теж дізнаються. */
+    private static void servers(boolean ask) {
+        HostWindow.news();
+        HostShow.news();
+        if (ask) CommunityDock.background(() -> {
+            ServerMaker.recheck();
+            return null;
+        }, n -> CommunityDock.hostChanged(), e -> log.log(Level.FINE, "Host servers not rechecked", e));
     }
 
     static Launcher launcher() {

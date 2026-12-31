@@ -217,6 +217,7 @@ final class HostHome {
         List<String> on = new ArrayList<String>();
         for (JsonNode x : st.path("online")) on.add(x.asText());
         JsonNode now = t.path("states").path(key);
+        p.setup.cards(body);
         HostScene.Mood mood = HostScene.mood(text(now, "mood").isEmpty() ? off ? "night" : run ? "day" : "dawn" : text(now, "mood"), !crash.isEmpty());
 
         body.add(new HostScene(mood, run ? on : Collections.<String>emptyList()), "h 196!");
@@ -862,9 +863,9 @@ final class HostHome {
                 v.icon = "settings";
                 v.note = text(t.path("conf"), "plugin").replace("%s", text(s, "plugin"));
                 if (need.isObject()) return needs(v, need, c, key);
-                v.button = tr("site");
+                v.button = p.conf.config();
                 v.later = true;
-                v.run = () -> w.site(null, (text(s, "file").startsWith("plugins/") ? "plugins" : "mods") + "/conf");
+                v.run = () -> p.config(text(s, "file"));
                 return v;
             }
             default: // версія, класична панель; незнайоме цій версії лаунчера відкриває сайт

@@ -219,8 +219,8 @@ public final class FriendNet {
 
     /**
      * Прапорці для гри, з якими агент зможе запустити тунель; порожньо, якщо він цій грі не потрібен чи не підготувався.
-     * Мод для гри через інтернет, який уже є у збірці, відкриває світ в інтернет і сам: другої адреси не робимо, хіба що
-     * його ретранслятор не працює ({@link RelayHealth}).
+     * Мод для гри через інтернет, який уже є у збірці, дає адресу сам ({@link #modGives}); тунель тоді напоготові: з 31.12.2026
+     * агент відкриває його, якщо мод адреси не дав або за нею нікого не пускає.
      *
      * @param internet адреса потрібна цьому запуску (інакше лише про запас, і Java заради неї не завантажуємо)
      */
@@ -241,6 +241,15 @@ public final class FriendNet {
         return f;
     }
 
+    /** Адресу має дати мод збірки: він є, а його ретранслятор зараз працює ({@link RelayHealth}). Мережа, не з потоку інтерфейсу. */
+    static boolean modGives(Instance instance) {
+        try {
+            return FriendPlay.netModIn(instance) != null && !RelayHealth.e4mcDown();
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     private static boolean netModFree(Instance instance) {
         try {
             return FriendPlay.netModIn(instance) == null;
@@ -256,7 +265,7 @@ public final class FriendNet {
 
     private static List<String> tunnel(File baseDir, Instance instance, boolean internet) {
         try {
-            if (!fits(instance) || FriendPlay.netModIn(instance) != null && !RelayHealth.e4mcDown()) return Collections.emptyList();
+            if (!fits(instance)) return Collections.emptyList();
             File jar = LanAgent.ensure(baseDir, RESOURCE, "gummer-friend-tunnel-");
             if (jar == null) return Collections.emptyList();
             List<String> out = new ArrayList<String>();
@@ -290,7 +299,7 @@ public final class FriendNet {
     public static boolean armed(Instance instance) {
         if (instance == null) return false;
         Boolean known = ARMED.get(instance.getName());
-        return known != null ? known : fits(instance) && configured(instance) && FriendPlay.netModIn(instance) == null;
+        return known != null ? known : fits(instance) && configured(instance);
     }
 
     /** Гра отримає адресу без вікна «Граємо з другом» (мод писав її в чат): її показує сповіщення лаунчера. */

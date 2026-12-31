@@ -119,6 +119,21 @@ public class PlacesTest {
         assertTrue(item("myServer").match("rent server"));
     }
 
+    /** 31.12.2026: {@code #гк-хост} у чаті відкриває «Мій сервер», усі назви ведуть в одне місце. */
+    @Test
+    public void hostHasItsLink() {
+        assertEquals("#гк-хост", Places.tag("myServer"));
+        for (String t : new String[]{"гк-хост", "ГК-Хост", "gc-host", "мій-сервер", "my-server", "хост", "host"}) {
+            assertEquals(t, "myServer", Places.keyOf(t));
+            assertEquals(t, 1, ChatLinks.find("Мій світ на #" + t + "!").size());
+        }
+        for (String q : new String[]{"гк", "хос", "мій-с", "gc", "my-s"}) {
+            boolean seen = false;
+            for (String[] h : Places.hints(q, 6)) seen |= h[0].equals("#гк-хост") && h[1].equals("Мій сервер");
+            assertTrue(q, seen);
+        }
+    }
+
     @Test
     public void searchUnderstandsQuestions() {
         assertTrue(item("mods").match("як встановити мод"));

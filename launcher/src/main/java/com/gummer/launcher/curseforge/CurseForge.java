@@ -537,7 +537,7 @@ public final class CurseForge {
         File[] ff = roaming == null ? null : new File(roaming, "Mozilla/Firefox/Profiles").listFiles(File::isDirectory);
         if (ff == null) return;
         java.util.regex.Pattern pref = java.util.regex.Pattern.compile(
-                "user_pref\\(\"browser\\.download\\.(?:dir|lastDir)\",\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\)");
+                "user_pref\\(\"browser\\.download\\.(?:dir|lastDir)\",\\s*\"([^\"\\\\]*+(?:\\\\.[^\"\\\\]*+)*+)\"\\)");
         for (File p : ff) {
             File js = new File(p, "prefs.js");
             if (!js.isFile() || js.length() > 20L * 1024 * 1024) continue;

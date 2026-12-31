@@ -8,6 +8,7 @@ import com.gummer.launcher.account.FriendJoin;
 import com.gummer.launcher.vanilla.VanillaDefaults;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
+import com.gummer.launcher.manage.FriendPlay;
 import com.gummer.launcher.manage.ServerMaker;
 import com.gummer.launcher.manage.WorldImport;
 import com.gummer.launcher.manage.WorldToServer;
@@ -45,6 +46,8 @@ public final class ServerMakeDialog {
     private final LookTheme.Palette pal = LookTheme.palette();
     /** Сервер, зі сторінки якого відкрито вікно, або порожньо. */
     private final String only;
+    /** Чистий сервер, на який стане збірка: тариф у нього вже є. null: створюється новий. */
+    private final com.fasterxml.jackson.databind.JsonNode slot;
     /** Світи цієї збірки, які можна взяти на сервер. */
     private List<WorldToServer.World> worlds = java.util.Collections.emptyList();
     private List<String> newer = java.util.Collections.emptyList();
@@ -56,16 +59,27 @@ public final class ServerMakeDialog {
         return args.length == 0 ? SharedLocale.tr("myServer." + key) : SharedLocale.tr("myServer." + key, args);
     }
 
-    /** Пункт меню збірки. Немає, якщо сервіс цьому акаунту серверів ще не дає або зі збірки сервера не зробити. */
+    /**
+     * Пункт меню збірки. З 31.12.2026 його бачать і ті, хто сервера ще не має: клік відкриває «Мій сервер» ({@link HostShow}),
+     * де видно, що це і скільки коштує. Немає пункту, лише якщо зі збірки сервера не зробити.
+     */
     static void menu(final Window owner, final Launcher launcher, JPopupMenu m, final Instance in, Icon icon) {
-        if (!in.isInstalled() || !ServerMaker.available(in)) return;
-        JMenuItem it = new JMenuItem(tr(ServerMaker.mayMake() ? "menu" : "reMenu"), icon);
-        it.addActionListener(e -> open(owner, launcher, in));
+        if (!in.isInstalled() || FriendPlay.availability(in) == FriendPlay.Availability.LOCKED) return;
+        JMenuItem it = new JMenuItem(tr(ServerMaker.available(in) && !ServerMaker.mayMake() ? "reMenu" : "menu"), icon);
+        it.addActionListener(e -> {
+            if (ServerMaker.available(in)) open(owner, launcher, in);
+            else HostShow.openAny(owner);
+        });
         m.add(it);
     }
 
     static void open(Window owner, Launcher launcher, Instance in) {
         open(owner, launcher, in, "");
+    }
+
+    /** 31.12.2026: збірка на чистий сервер, який гравцю видали. {@code slot}: один зі {@link ServerMaker#slots}. */
+    static void open(Window owner, Launcher launcher, Instance in, com.fasterxml.jackson.databind.JsonNode slot) {
+        new ServerMakeDialog(owner, launcher, in, "", slot).show();
     }
 
     /** @param server перезібрати саме цей сервер, або порожньо: вибір у вікні */
@@ -78,6 +92,14 @@ public final class ServerMakeDialog {
     }
 
     ServerMakeDialog(Window owner, Launcher launcher, Instance in, String server) {
+        this(owner, launcher, in, server, null);
+    }
+
+    private ServerMakeDialog(Window owner, Launcher launcher, Instance in, String server, com.fasterxml.jackson.databind.JsonNode slot) {
+        // відкрили з меню збірки, а не зі сторінки сервера: виданий чистий сервер теж місце для неї
+        java.util.List<com.fasterxml.jackson.databind.JsonNode> given = slot != null || !server.isEmpty() || ServerMaker.mayMake()
+                ? java.util.Collections.<com.fasterxml.jackson.databind.JsonNode>emptyList() : ServerMaker.slots();
+        this.slot = slot != null ? slot : given.isEmpty() ? null : given.get(0);
         this.launcher = launcher;
         this.instance = in;
         this.only = server;
@@ -215,15 +237,20 @@ public final class ServerMakeDialog {
 
     JPanel askPage(final ServerMaker.Fit fit, final List<ServerMaker.Place> places) {
         // 26.12.2026: пункт зветься «Створити сервер», тому спершу новий, а не перезбирання першого зі своїх.
-        if (fit == null || fit.core == null || places.isEmpty() || only.isEmpty() && ServerMaker.mayMake()) return newPage(fit, places);
+        if (fit == null || fit.core == null || places.isEmpty() || anew()) return newPage(fit, places);
         return rebuildPage(fit, places, places.get(0), false, null);
+    }
+
+    /** Чи є куди поставити збірку, окрім своїх серверів: новий або щойно виданий. */
+    private boolean anew() {
+        return only.isEmpty() && (slot != null || ServerMaker.mayMake());
     }
 
     /** Куди: один зі своїх серверів або новий, якщо сервіс дозволяє його створити. */
     private JComboBox<String> where(final ServerMaker.Fit fit, final List<ServerMaker.Place> places, final int at) {
         final JComboBox<String> c = new JComboBox<String>();
         for (ServerMaker.Place s : places) c.addItem(tr("whereMine", s.name));
-        if (only.isEmpty() && ServerMaker.mayMake()) c.addItem(tr("whereNew"));
+        if (anew()) c.addItem(tr("whereNew"));
         c.setSelectedIndex(at);
         c.addActionListener(e -> {
             int i = c.getSelectedIndex();
@@ -342,7 +369,7 @@ public final class ServerMakeDialog {
             f.add(where(fit, places, places.size()), "h 32!, wrap");
         }
         f.add(label(tr("name")));
-        final JTextField name = new JTextField(cleanName(instance.getTitle()));
+        final JTextField name = new JTextField(cleanName(slot == null || slot.path("name").asText().isEmpty() ? instance.getTitle() : slot.path("name").asText()));
         ((AbstractDocument) name.getDocument()).setDocumentFilter(new CommunityDock.Limit(32));
         f.add(name, "h 32!, wrap");
         final HostAddress at = ServerMaker.letters().size() == 0 ? null
@@ -354,11 +381,11 @@ public final class ServerMakeDialog {
             at.follow(name);
         }
         f.add(label(tr("plan")));
-        final List<String> ids = ServerMaker.plans();
+        final List<String> ids = slot == null ? ServerMaker.plans() : java.util.Collections.singletonList(slot.path("plan").asText());
         final JComboBox<String> plan = new JComboBox<String>();
-        for (String id : ids) plan.addItem(planName(id, id.equals(fit.plan())));
+        for (String id : ids) plan.addItem(planName(id, slot == null && id.equals(fit.plan())));
         plan.setSelectedIndex(Math.min(Math.max(0, ids.indexOf(fit.plan())), ids.size() - 1));
-        f.add(plan, "h 32!, wrap");
+        f.add(slot == null ? plan : LookUi.title(planName(ids.get(0), false), 13.5f), slot == null ? "h 32!, wrap" : "wmin 0, wrap");
         final JComboBox<String> world = new JComboBox<String>();
         world.addItem(tr("worldNew"));
         final boolean mine = !worlds.isEmpty() && !ids.isEmpty() && ServerMaker.room(ids.get(0)) >= 0;
@@ -407,7 +434,7 @@ public final class ServerMakeDialog {
             String size = ids.get(plan.getSelectedIndex());
             WorldToServer.World w = world.getSelectedIndex() > 0 ? worlds.get(world.getSelectedIndex() - 1) : null;
             if (!ready(w, ServerMaker.room(size), ids.stream().mapToLong(ServerMaker::room).max().orElse(0))) return;
-            go(jobPage(ServerMaker.make(launcher, instance, fit, n, at == null ? "" : at.sent(), size, open.isSelected(), s == null ? null : s.getUsername(), w)));
+            go(jobPage(ServerMaker.make(launcher, instance, fit, n, at == null ? "" : at.sent(), size, open.isSelected(), s == null ? null : s.getUsername(), w, slot == null ? "" : slot.path("ref").asText())));
         });
         p.add(buttons(mine(), make, close()), "gaptop 8");
         d.getRootPane().setDefaultButton(make);

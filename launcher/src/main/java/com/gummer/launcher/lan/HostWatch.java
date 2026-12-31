@@ -9,10 +9,6 @@ import com.gummer.launcher.util.Uninstall;
 import com.skcraft.launcher.Instance;
 import lombok.extern.java.Log;
 
-import java.io.File;
-import java.io.IOException;
-import java.io.RandomAccessFile;
-import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.function.BiConsumer;
 import java.util.regex.Matcher;
@@ -20,7 +16,7 @@ import java.util.regex.Pattern;
 
 /**
  * 30.11.2026 (власник: «щоб лаунчер сам повідомляв та допомагав»): для вікна хоста «Гри з другом». Читає новий хвіст
- * {@code logs/latest.log} збірки і каже, що відбувається: гра стартувала, світ відкрито для мережі (чи не вдалося),
+ * журналу збірки ({@link GameLog}) і каже, що відбувається: гра стартувала, світ відкрито для мережі (чи не вдалося),
  * ретранслятор дав адресу, друг підключається, зайшов, вийшов, світ закрито, гра закрилась.
  *
  * <p>На відміну від {@link WorldWatch} працює і без акаунта GummerCraft (гра з другом поруч чи за адресою e4mc) і нічого
@@ -58,7 +54,7 @@ public final class HostWatch {
     private static final long POLL_MS = 1500L;
     static final Pattern USER = Pattern.compile("Setting user: ([A-Za-z0-9_]{1,16})");
     static final Pattern LAN_OPEN = Pattern.compile(
-            "(?i)started serving on (\\d{2,5})|local game hosted on port (\\d{2,5})|\\[GummerLAN\\] world opened for LAN");
+            "(?i)(?:^|\\]: )(?:started (?:serving )?on|published lan server on port) (\\d{2,5})\\b|local game hosted on port (\\d{2,5})|\\[GummerLAN\\] world opened for LAN");
     static final Pattern LAN_FAIL = Pattern.compile(
             "\\[GummerLAN\\] (?:opening the world for LAN failed|auto LAN: .*world stays closed|auto LAN failed)");
     static final Pattern ADDRESS_LOST = Pattern.compile("\\[GummerLAN\\] (?:relay connection lost|no internet address yet)");
@@ -103,10 +99,8 @@ public final class HostWatch {
     }
 
     private void run() {
-        File file = new File(new File(instance.getContentDir(), "logs"), "latest.log");
-        long pos = -1;
+        GameLog said = new GameLog(instance, since);
         boolean started = false, gameSeen = false;
-        StringBuilder tail = new StringBuilder();
         // гра ще може готуватись (завантаження файлів, Java): чекаємо до 30 хв, далі вікно саме вже не потрібне
         long giveUp = since + 30L * 60 * 1000;
         try {
@@ -123,23 +117,12 @@ public final class HostWatch {
                     return;
                 }
                 if (!started && System.currentTimeMillis() > giveUp) return;
-                // latest.log минулого запуску не читаємо: гра створює новий на старті
-                if (!file.isFile() || file.lastModified() < since - 2000L) continue;
+                if (!said.started()) continue;
                 if (!started) {
                     started = true;
                     fire(Event.STARTED, "");
                 }
-                long len = file.length();
-                if (pos < 0 || len < pos) pos = 0;
-                if (len == pos) continue;
-                String chunk = read(file, pos, len);
-                pos = len;
-                tail.append(chunk);
-                int nl = tail.lastIndexOf("\n");
-                if (nl < 0) continue;
-                String lines = tail.substring(0, nl + 1);
-                tail.delete(0, nl + 1);
-                for (String line : lines.split("\n")) scan(line);
+                for (String line : said.lines()) scan(line);
             }
         } catch (RuntimeException e) {
             log.warning("Host watch failed: " + e);
@@ -210,19 +193,6 @@ public final class HostWatch {
             listener.accept(e, value);
         } catch (RuntimeException ex) {
             log.info("Host watch listener failed: " + ex);
-        }
-    }
-
-    /** Нові байти файлу, не більше 1 МБ за раз. */
-    private static String read(File f, long from, long to) {
-        long start = Math.max(from, to - (1 << 20));
-        try (RandomAccessFile raf = new RandomAccessFile(f, "r")) {
-            byte[] buf = new byte[(int) (to - start)];
-            raf.seek(start);
-            raf.readFully(buf);
-            return new String(buf, StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            return "";
         }
     }
 }

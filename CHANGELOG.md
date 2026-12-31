@@ -4,6 +4,26 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.49.1
+
+- **«Гра з другом» на Forge та NeoForge знову працює через інтернет.** З версії 1.48.3 світ відкривався, але друзі не отримували його адреси та не могли зайти. Ту саму проблему виправлено у ванільному Minecraft 1.8 - 1.10. На Forge для Minecraft 1.20.2 та новіших друг не міг зайти, навіть коли бачив твій світ, тому оновити лаунчер потрібно вам обом. А якщо мод у збірці не зможе відкрити світ для друзів, лаунчер відкриє його запасним шляхом - на будь-якій версії гри. Якщо не спрацює навіть він, друзі зайдуть через сервери ГаммерКрафту.
+- **Гра більше не вилітає одразу після входу до друга чи на сервер** у Minecraft 1.14 - 1.19. Це траплялось не щоразу, найчастіше у ванільних збірках та на Fabric.
+- **Друзі не втратять твій світ, якщо перезапустити лаунчер під час гри.** Раніше він зникав у них до наступного запуску гри.
+- **«Продовжити у світі» на Forge більше не закінчується вильотом.** У збірках на Forge для Minecraft 1.20.2 - 1.21.5 гра могла закритись, щойно у відкритому з лаунчера світі ламався якийсь блок. Також у такому світі не працювали деякі функції модів.
+- **Панель «соцмережі» тепер відкривається на пів вікна.** Її можна зробити вужчою, якщо потягнути за край, і лаунчер запам'ятає твою ширину. Якщо ти вже змінював її раніше, вона залишиться як була.
+- **Посилання на ГК хост в чаті.** Напиши #гк-хост - і той, хто клацне по ньому, побачить сторінку «Мій сервер».
+- **«Мій сервер» отримав більше можливостей:**
+  - на новому порожньому сервері ти можеш обрати «Поставити мою збірку на сервер» або «Почати з нуля» - тоді лаунчер запитає версію гри, ядро, назву та адресу сервера;
+  - сторінка оновиться, щойно сервер буде готовий. Закривати та відкривати її знову більше не потрібно;
+  - «Мій сервер» тепер можна відкрити і з оверлея, не виходячи з гри;
+  - налаштування плагінів та модів тепер можна змінити прямо в лаунчері, у вкладці «Конфіги». Найпотрібніше зібрано окремо, а для досвідчених є всі поля та текст файлу;
+  - у вкладці «Знайти нові» після наших порад з'явилась кнопка «Показати ще» з популярними плагінами та модами;
+  - пункт «Створити сервер зі збірки...» в меню ПКМ тепер бачать всі. Якщо сервера в тебе ще немає, він відкриє сторінку «Мій сервер».
+- **Дрібні виправлення:**
+  - вікно сповіщень, меню та підказки більше не обрізаються біля нижнього краю лаунчера;
+  - якщо гра зависла вже під час виходу, лаунчер більше не називає це вильотом та не радить вимкнути мод;
+  - якщо ти видалив мод, через який вилітала гра, Помічник більше не нагадуватиме про той виліт.
+
 ## 1.49
 
 - **Виправлення за вашими зверненнями в підтримку.** Що змінилось:
@@ -1109,6 +1129,26 @@
 ---
 
 ## English changelog
+
+**1.49.1:**
+
+- **Play with a friend works over the internet on Forge and NeoForge again.** Since 1.48.3 the world opened, but friends never got its address and could not join. The same problem is fixed in vanilla Minecraft 1.8 - 1.10. On Forge for Minecraft 1.20.2 and newer a friend could not join even when they saw your world, so both of you need to update the launcher. If the mod in your build cannot open the world for friends, the launcher opens it a backup way, on any game version. If even that does not work, friends join through the GummerCraft servers.
+- **The game no longer crashes right after joining a friend or a server** in Minecraft 1.14 - 1.19. It did not happen every time, mostly in vanilla builds and on Fabric.
+- **Friends keep your world when you restart the launcher during the game.** Before, it disappeared for them until the next game launch.
+- **Continue in world no longer ends in a crash on Forge.** In Forge builds for Minecraft 1.20.2 - 1.21.5 the game could close as soon as a block broke in a world opened from the launcher. Some mod features did not work in such a world either.
+- **The social panel now opens at half of the window.** You can make it narrower by dragging its edge, and the launcher will remember your width. If you changed it before, it stays as it was.
+- **Links to GC Host in chat.** Type #gc-host, and whoever clicks it opens the My server page.
+- **My server can do more:**
+  - on a new empty server you can choose "Put my build on the server" or "Start from scratch", where the launcher asks for the game version, the core, the name and the address of the server;
+  - the page updates as soon as the server is ready. You no longer need to close and reopen it;
+  - My server can now be opened from the in-game overlay too;
+  - plugin and mod settings can now be changed right in the launcher, in the Configs tab. The most needed ones come first, and there are all fields and the plain file text for advanced users;
+  - the Find new tab got a Show more button with popular plugins and mods after our picks;
+  - the "Create a server from this build..." item in the right-click menu is now visible to everyone. If you have no server yet, it opens the My server page.
+- **Small fixes:**
+  - the notification window, menus and tooltips are no longer cut off at the bottom edge of the launcher;
+  - if the game froze while it was already closing, the launcher no longer calls it a crash or suggests turning a mod off;
+  - once you delete the mod that crashed the game, the Helper no longer reminds you about that crash.
 
 **1.49:**
 

@@ -50,6 +50,30 @@ public class HostWindowTest {
         assertEquals(1, HostWindow.making(json("{'nick':'Alex','making':[{'name':'S','owner':'alex'},{'name':'T','owner':'Bob'}]}")).size());
     }
 
+    /** 31.12.2026: виданий чистий сервер теж свій, і вікно перемальовується лише тоді, коли список справді змінився. */
+    @Test
+    public void givenBlankServerOpensTheWindow() throws Exception {
+        JsonNode blank = json("{'nick':'Alex','servers':[],'making':[],'blank':[{'ref':'r1','name':'','plan':'mods','mem':4096}]}");
+        assertTrue(HostWindow.any(blank));
+        assertEquals("r1", HostWindow.blanks(blank).get(0).path("ref").asText());
+        assertTrue("старий сервіс без blank", HostWindow.blanks(json("{'servers':[]}")).isEmpty());
+        JsonNode making = json("{'nick':'Alex','servers':[],'making':[{'name':'Наш світ','state':'install'}],'blank':[]}");
+        assertFalse(HostWindow.what(blank).equals(HostWindow.what(making)));
+        JsonNode done = json("{'nick':'Alex','servers':[{'id':'a','name':'Наш світ','state':'offline'}],'making':[],'blank':[]}");
+        assertEquals("Наш світ", HostWindow.ready(making, done));
+        assertNull("той самий список", HostWindow.ready(done, done));
+        assertNull("сервер просто дали", HostWindow.ready(blank, done));
+        assertEquals("стан сервера сторінку не перемальовує", HostWindow.what(done),
+                HostWindow.what(json("{'nick':'Alex','servers':[{'id':'a','name':'Наш світ','state':'running'}],'making':[],'blank':[]}")));
+    }
+
+    @Test
+    public void setupKeepsTheVersionTheCoreHas() throws Exception {
+        assertEquals("1.21.1", HostSetup.version(json("['26.4.1','1.21.1']"), "1.21.1"));
+        assertEquals("26.4.1", HostSetup.version(json("['26.4.1','1.21.1']"), "1.12.2"));
+        assertEquals("", HostSetup.version(json("[]"), "1.12.2"));
+    }
+
     @Test
     public void pluginServerTakesAnyBuild() {
         assertTrue(HostWindow.fits("paper", true, "Vanilla"));
@@ -77,6 +101,73 @@ public class HostWindowTest {
             }
             org.junit.Assert.fail(bad);
         }
+    }
+
+    /** 31.12.2026: у «Радимо» після наших порад «Показати ще» бере популярне з каталогу. */
+    @Test
+    public void adviceGoesOnWithTheCatalog() {
+        HostPages.Look l = new HostPages.Look();
+        assertEquals("picks:plugin", HostPages.key("plugin", l, 0));
+        l.sort = "new";
+        l.solo = true;
+        assertEquals("search:type=plugin&q=&cat=&sort=popular&source=&solo=&page=0", HostPages.key("plugin", l, 1));
+        assertEquals("search:type=plugin&q=&cat=&sort=popular&source=&solo=&page=2", HostPages.key("plugin", l, 3));
+        l.q = "tpa";
+        assertEquals("search:type=plugin&q=tpa&cat=&sort=new&source=&solo=1&page=0", HostPages.key("plugin", l, 0));
+        l.q = "";
+        l.cat = "world";
+        l.sort = "";
+        assertEquals("search:type=mod&q=&cat=world&sort=popular&source=&solo=1&page=1", HostPages.key("mod", l, 1));
+    }
+
+    @Test
+    public void addressesOfConfigs() {
+        assertEquals("/api/servers/a1/configs?type=plugin", HostWindow.url("a1", "configs:plugin"));
+        assertEquals("/api/servers/a1/config?file=plugins%2FA+B%2Fконфіг.yml".replace("конфіг", "%D0%BA%D0%BE%D0%BD%D1%84%D1%96%D0%B3"),
+                HostWindow.url("a1", "config:plugins/A B/конфіг.yml"));
+    }
+
+    @Test
+    public void configsByOwner() throws Exception {
+        JsonNode addons = json("{'items':[{'file':'plugins/ess.jar','title':'EssentialsX'},{'file':'plugins/off.jar','title':'Off'},{'file':'plugins/no.jar','title':'No'}]}");
+        JsonNode configs = json("{'items':{'plugins/ess.jar':[{'path':'plugins/Essentials/config.yml'},{'path':'plugins/Essentials/kits.yml'}],"
+                + "'plugins/off.jar.disabled':[{'path':'plugins/Off/config.yml'}]},"
+                + "'other':[{'path':'config/create-common.toml'},{'path':'plugins/Old/a.yml'},{'path':'plugins/Old/b/c.yml'}]}");
+        List<HostConfigs.Owner> l = HostConfigs.owners(configs, addons);
+        assertEquals(4, l.size());
+        assertEquals("EssentialsX", l.get(0).title);
+        assertEquals(2, l.get(0).files.size());
+        assertEquals("вимкнений плагін теж має конфіги", "Off", l.get(1).title);
+        assertEquals("create-common", l.get(2).title);
+        assertEquals("Old", l.get(3).title);
+        assertEquals(2, l.get(3).files.size());
+        assertTrue("шукають і за назвою файлу", l.get(0).fits("kits"));
+        assertFalse(l.get(1).fits("kits"));
+        assertTrue("список ще в дорозі", HostConfigs.of(null, addons.path("items").path(0)).isEmpty());
+    }
+
+    @Test
+    public void pluginReloadInsteadOfRestart() throws Exception {
+        JsonNode ui = json("{'reloads':{'Essentials':'Essentials','ViaVersion':'ViaVersion'}}");
+        assertEquals("Essentials", HostConfigs.soft(ui, "plugins/Essentials/config.yml"));
+        assertEquals("", HostConfigs.soft(ui, "plugins/Vault/config.yml"));
+        assertEquals("", HostConfigs.soft(ui, "config/Essentials/config.yml"));
+        assertEquals(1, HostConfigs.reloads(ui, json("{'waits':[{'type':'config','path':'plugins/Essentials/config.yml'},{'type':'config','path':'plugins/Essentials/kits.yml'}]}")).size());
+        assertTrue("разом з новим модом потрібен перезапуск",
+                HostConfigs.reloads(ui, json("{'waits':[{'type':'config','path':'plugins/Essentials/config.yml'},{'type':'file','title':'Create'}]}")).isEmpty());
+        assertTrue(HostConfigs.reloads(ui, json("{}")).isEmpty());
+    }
+
+    @Test
+    public void fieldsOfAConfig() throws Exception {
+        JsonNode c = json("{'places':{'drops':'Здобич'}}"), i = json("{'key':'max-drops','name':'Найбільше здобичі','group':'drops / mobs','hint':''}");
+        assertEquals("Здобич / mobs", HostConfigs.place(c, "drops / mobs"));
+        assertTrue(HostConfigs.fits(c, i, "здобич"));
+        assertTrue("оригінальна назва теж шукається", HostConfigs.fits(c, i, "max-dr"));
+        assertFalse(HostConfigs.fits(c, i, "телепорт"));
+        assertEquals("[EASY, HARD]", HostConfigs.choice(json("['EASY','HARD']"), "HARD").keySet().toString());
+        assertEquals("вписане руками не губиться", "[insane, easy]", HostConfigs.choice(json("{'easy':'Легко'}"), "insane").keySet().toString());
+        assertEquals("a\nb", HostConfigs.lf("a\r\nb"));
     }
 
     @Test

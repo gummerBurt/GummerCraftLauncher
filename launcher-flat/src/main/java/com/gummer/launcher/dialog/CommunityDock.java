@@ -56,8 +56,10 @@ public final class CommunityDock extends JPanel {
     static final String PREF_OPEN = "community.open";
     static final String PREF_SECTION = "community.section", PREF_WIDTH = "community.width";
     static final int STRIP_W = 86; // 22.12.2026: було 70, і підписи стискались до ~8,5 px
-    /** Найвужча і типова ширина панелі. */
+    /** Найвужча ширина панелі і вузька, до якої її згортає подвійний клік. */
     static final int PANEL_MIN = 330, PANEL_DEF = 360;
+    /** «На пів вікна», хоч яке воно завширшки. З 31.12.2026 так панель відкривається у всіх, хто сам її не звужував. */
+    private static final int WIDE = 4000;
 
     /** Розділи спільноти: кнопки на смузі. */
     enum Section {
@@ -78,7 +80,7 @@ public final class CommunityDock extends JPanel {
         FORUM(FunIcon.Kind.FORUM), NEWS(FunIcon.Kind.STAR),
         /** 23.12.2026 (гаммер: «Кнопку крамничка виведи в бокову панель»): остання на смузі, відкриває вікно {@link Shop}, а не розділ; в оверлеї її немає. */
         SHOP(FunIcon.Kind.SHOP),
-        /** 25.12.2026: «Мій сервер» на ГК хост ({@link HostWindow}): вікно, а не розділ; лише в лаунчері і лише для тих, кому відкрито ({@link com.gummer.launcher.manage.ServerMaker#open}). */
+        /** 25.12.2026: «Мій сервер» на ГК хост ({@link HostWindow}, а без сервера {@link HostShow}): вікно, а не розділ. З 31.12.2026 і в оверлеї. */
         SERVER(FunIcon.Kind.COMPUTER),
         /** 25.12.2026 (гаммер: «Додати в оверлей окремо вкладку "Підтримка"»): лише в оверлеї ({@link SupportView}). */
         SUPPORT(FunIcon.Kind.BUOY);
@@ -106,9 +108,9 @@ public final class CommunityDock extends JPanel {
 
     private static int savedWidth() {
         try {
-            return Integer.parseInt(LauncherPrefs.getString(PREF_WIDTH, String.valueOf(PANEL_DEF)));
+            return Integer.parseInt(LauncherPrefs.getString(PREF_WIDTH, String.valueOf(WIDE)));
         } catch (NumberFormatException e) {
-            return PANEL_DEF;
+            return WIDE;
         }
     }
 
@@ -381,7 +383,6 @@ public final class CommunityDock extends JPanel {
         List<Section> out = new ArrayList<Section>(java.util.Arrays.asList(all));
         out.remove(game ? Section.HOME : Section.GAME);
         out.remove(game ? Section.SHOP : Section.SUPPORT);
-        if (game) out.remove(Section.SERVER);
         return out.toArray(new Section[0]);
     }
 
@@ -1255,8 +1256,9 @@ public final class CommunityDock extends JPanel {
 
     /** 25.12.2026: «Мій сервер» з'явився чи зник, або число непрочитаних від підтримки ГК хоста інше. */
     static void hostChanged() {
-        CommunityDock d = main();
+        CommunityDock d = main(), over = GameOverlay.dock();
         if (d != null) d.strip.repaint();
+        if (over != null) over.strip.repaint();
     }
 
     /** Число непрочитаних відповідей підтримки в оверлеї інше. */
@@ -2100,7 +2102,7 @@ public final class CommunityDock extends JPanel {
         }
 
         private void saveWidth() {
-            LauncherPrefs.set(PREF_WIDTH, String.valueOf(pw() >= maxW() ? 4000 : pw())); // найширша лишається найширшою і в іншому вікні
+            LauncherPrefs.set(PREF_WIDTH, String.valueOf(pw() >= maxW() ? WIDE : pw())); // найширша лишається найширшою і в іншому вікні
             panel.widthNow();
         }
 

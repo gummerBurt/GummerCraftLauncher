@@ -81,16 +81,25 @@ A free, open-source (LGPL-3.0) Minecraft launcher from Ukraine, made by the [Gum
 
 You can join right from the launcher: pick the pack, press "Launch", and the launcher downloads all the mods it needs and keeps them updated. The server's online count is shown next to the pack, and the "Straight to server" box starts the game and joins the server at once.
 
-## What's new in 1.49
+## What's new in 1.49.1
 
-- **Fixes from your support requests.** What changed:
-  - the launcher no longer picks broken Forge and NeoForge mod versions that kept the game from starting. This happened with Forgematica 0.4.5, which is needed for schematics;
-  - if the game froze after a long session, the launcher no longer says it happened while loading;
-  - the launcher recognizes one more NVIDIA driver crash and explains what to do about it;
-  - if Minecraft 26 crashed in the graphics driver because of Vulkan, the launcher names the cause and offers to switch the game to OpenGL;
-  - if the files of an imported build are gone from its folder, the launcher explains what could have happened and where to look for them;
-  - the "Select the account to play with" window shows the head of your skin even if your local nickname uses different capital letters.
-- **The launcher is no longer cut off after the screen turns off.** If the display went to sleep while the launcher was maximized, the right and bottom parts of the window could end up off the screen.
+- **Play with a friend works over the internet on Forge and NeoForge again.** Since 1.48.3 the world opened, but friends never got its address and could not join. The same problem is fixed in vanilla Minecraft 1.8 - 1.10. On Forge for Minecraft 1.20.2 and newer a friend could not join even when they saw your world, so both of you need to update the launcher. If the mod in your build cannot open the world for friends, the launcher opens it a backup way, on any game version. If even that does not work, friends join through the GummerCraft servers.
+- **The game no longer crashes right after joining a friend or a server** in Minecraft 1.14 - 1.19. It did not happen every time, mostly in vanilla builds and on Fabric.
+- **Friends keep your world when you restart the launcher during the game.** Before, it disappeared for them until the next game launch.
+- **Continue in world no longer ends in a crash on Forge.** In Forge builds for Minecraft 1.20.2 - 1.21.5 the game could close as soon as a block broke in a world opened from the launcher. Some mod features did not work in such a world either.
+- **The social panel now opens at half of the window.** You can make it narrower by dragging its edge, and the launcher will remember your width. If you changed it before, it stays as it was.
+- **Links to GC Host in chat.** Type #gc-host, and whoever clicks it opens the My server page.
+- **My server can do more:**
+  - on a new empty server you can choose "Put my build on the server" or "Start from scratch", where the launcher asks for the game version, the core, the name and the address of the server;
+  - the page updates as soon as the server is ready. You no longer need to close and reopen it;
+  - My server can now be opened from the in-game overlay too;
+  - plugin and mod settings can now be changed right in the launcher, in the Configs tab. The most needed ones come first, and there are all fields and the plain file text for advanced users;
+  - the Find new tab got a Show more button with popular plugins and mods after our picks;
+  - the "Create a server from this build..." item in the right-click menu is now visible to everyone. If you have no server yet, it opens the My server page.
+- **Small fixes:**
+  - the notification window, menus and tooltips are no longer cut off at the bottom edge of the launcher;
+  - if the game froze while it was already closing, the launcher no longer calls it a crash or suggests turning a mod off;
+  - once you delete the mod that crashed the game, the Helper no longer reminds you about that crash.
 
 The full list of changes is in the [CHANGELOG](CHANGELOG.md#english-changelog).
 

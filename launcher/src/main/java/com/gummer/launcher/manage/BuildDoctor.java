@@ -827,6 +827,8 @@ public final class BuildDoctor {
             // тікет #760: позначка від звичайного виходу, записана до 1.48.9
             if (CrashAnalyzer.diedAfterQuit(instance, started, console, exit)) return null;
             CrashAnalyzer.Diagnosis d = CrashAnalyzer.analyze(instance, started, console, exit);
+            // 31.12.2026 (тікет #794): гра зависла вже на виході; позначку записав лаунчер до 1.49.1, нагадувати нічого
+            if (CrashAnalyzer.onExit(d)) return null;
             if (d != null && "horizonMount".equals(d.key) && com.gummer.launcher.util.RedirectGuard.goneSince(ended)) {
                 log.info("Helper: the last crash of " + instance.getName() + " was under the installer's guard, which is gone now");
                 return null;

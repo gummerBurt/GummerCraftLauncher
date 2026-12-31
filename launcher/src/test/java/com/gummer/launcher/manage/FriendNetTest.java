@@ -168,7 +168,7 @@ public class FriendNetTest {
         }
     }
 
-    /** Мод для гри через інтернет, який гравець уже має, відкриває світ сам: другої адреси лаунчер не робить. */
+    /** Мод для гри через інтернет, який гравець уже має, відкриває світ сам; лаунчер напоготові (31.12.2026). */
     @Test
     public void ownModStays() throws Exception {
         Instance i = build("fabric", "1.21.1");
@@ -179,7 +179,7 @@ public class FriendNetTest {
         assertEquals("e4mc", FriendPlay.netModIn(i));
         assertEquals("e4mc", FriendPlay.existing(i).slug);
         assertEquals(1, new File(i.getDir(), "minecraft/mods").list().length);
-        assertFalse("гра зі своїм модом адреси від лаунчера не чекає", FriendNet.armed(i));
+        assertTrue("мод не зможе, то адресу дасть лаунчер", FriendNet.armed(i));
     }
 
     /** Ваніль: без копії на Fabric, з 1.8. */

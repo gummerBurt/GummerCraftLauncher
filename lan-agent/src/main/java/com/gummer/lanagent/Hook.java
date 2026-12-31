@@ -37,8 +37,12 @@ public final class Hook implements Function<Object, Object> {
         boolean skins, dayz;
         /** 27.12.2026: кожен відкритий світ отримує і адресу в інтернеті ({@link Net}); без цього лише на прохання лаунчера. */
         boolean net;
+        /** 31.12.2026: у збірці є мод, який дає адресу сам (e4mc, e4all): тунель відкриває лише {@link Rescue}, якщо мод не зміг. */
+        boolean mod;
         /** 26.12.2026: гра одразу заходить на сервер, стежити, щоб з'єднання справді читалось ({@link #onWire}). */
         boolean wire;
+        /** 31.12.2026: гра на Forge одразу відкриває світ гравця, події Forge мають бути вже ввімкнені ({@link ForgeStart}). */
+        boolean world;
         /** 27.12.2026: скільки секунд тримати вхід, доки друг відкриє світ ({@link #onHold}); 0: не тримати. */
         int hold;
         /** 27.12.2026: світ так і не відкрився: закрити гру, а не лишити її в меню з усіма модами в пам'яті. */
@@ -63,6 +67,8 @@ public final class Hook implements Function<Object, Object> {
                 else if (k.equals("dayz")) c.dayz = on;
                 else if (k.equals("wire")) c.wire = on;
                 else if (k.equals("net")) c.net = on;
+                else if (k.equals("mod")) c.mod = on;
+                else if (k.equals("world")) c.world = on;
                 else if (k.equals("cheats")) c.cheats = on;
                 else if (k.equals("leave")) c.leave = v.equals("1");
                 else if (k.equals("hold")) c.hold = v.matches("[0-9]{1,5}") ? Integer.parseInt(v) : 0;
@@ -73,7 +79,7 @@ public final class Hook implements Function<Object, Object> {
 
         @Override
         public String toString() {
-            return "autolan=" + autolan + " admit=" + admit + " join=" + join + " standby=" + standby + " skins=" + skins + " dayz=" + dayz + " wire=" + wire + " net=" + net + " cheats=" + cheats + " hold=" + hold + " host=" + host;
+            return "autolan=" + autolan + " admit=" + admit + " join=" + join + " standby=" + standby + " skins=" + skins + " dayz=" + dayz + " wire=" + wire + " net=" + net + " mod=" + mod + " world=" + world + " cheats=" + cheats + " hold=" + hold + " host=" + host;
         }
     }
 
@@ -88,6 +94,10 @@ public final class Hook implements Function<Object, Object> {
     Hook(Config cfg) {
         this.cfg = cfg;
         if (cfg.standby || cfg.hold > 0) startControl();
+        if ((cfg.net || cfg.standby) && Net.available()) {
+            log(READY + (cfg.standby ? ", listens" : ""));
+            rescue.start();
+        }
     }
 
     /** Другий {@code -javaagent} у тій самій грі: його прапорці додаються до цих (див. {@code Agent.premain}). */
@@ -101,6 +111,8 @@ public final class Hook implements Function<Object, Object> {
         cfg.dayz |= more.dayz;
         cfg.wire |= more.wire;
         cfg.net |= more.net;
+        cfg.mod |= more.mod;
+        cfg.world |= more.world;
         cfg.hold = Math.max(cfg.hold, more.hold);
         cfg.leave |= more.leave;
         cfg.cheats |= more.cheats;
@@ -120,6 +132,25 @@ public final class Hook implements Function<Object, Object> {
     static final String CONTROL = "gummer-lan-control.txt";
     private final Near near = new Near();
     private final Net net = new Net(near);
+    private final Rescue rescue = new Rescue(this, net);
+    /** Рядок для лаунчера, відкритого вже під час гри: ця гра може дати світу адресу в інтернеті. */
+    static final String READY = "friends over the internet: ready";
+
+    /** Світу потрібна адреса в інтернеті. */
+    boolean wantsInternet() {
+        return cfg.net;
+    }
+
+    /** Нік того, хто відкриває світ; null: лаунчер його не передав. */
+    String hostName() {
+        return cfg.host;
+    }
+
+    /** Адресу має дати мод збірки, а не агент. */
+    boolean modGives() {
+        return cfg.mod;
+    }
+
     /** Порт світу, відкритого для мережі останнім; 0, якщо ще не відкривали. */
     private volatile int lanPort;
 
@@ -168,7 +199,7 @@ public final class Hook implements Function<Object, Object> {
         if (internet) {
             cfg.net = true;
             // світ уже відкрито лише для своєї мережі: адреса в інтернеті додається до нього
-            if (lanPort > 0 && !Net.free(lanPort)) net.open(lanPort);
+            if (!cfg.mod && lanPort > 0 && !Net.free(lanPort)) net.open(lanPort);
         }
         if (!open) return;
         java.lang.ref.WeakReference<Object> ref = currentServer;
@@ -177,8 +208,32 @@ public final class Hook implements Function<Object, Object> {
         else openWanted = true;
     }
 
+    /**
+     * 31.12.2026 (тікет #791): лаунчер дізнається адресу світу з рядків агента. У latest.log вони потрапляють не на всіх
+     * модлоадерах (Forge від 1.17 і NeoForge ні), і друзі адреси не бачили. Тому ті самі рядки йдуть і в окремий файл
+     * ({@code -Dgummer.lan.log}).
+     */
+    private static final String LOG_FILE = System.getProperty("gummer.lan.log", "");
+
     static void log(String s) {
         System.out.println("[GummerLAN] " + s);
+        if (!LOG_FILE.isEmpty()) toFile("[GummerLAN] " + s);
+    }
+
+    private static synchronized void toFile(String line) {
+        File f = new File(LOG_FILE);
+        try {
+            File dir = f.getParentFile();
+            if (dir != null && !dir.isDirectory()) dir.mkdirs();
+            java.io.FileOutputStream out = new java.io.FileOutputStream(f, true);
+            try {
+                out.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+            } finally {
+                out.close();
+            }
+        } catch (IOException e) {
+            // без файла лаунчер читає latest.log, як раніше
+        }
     }
 
     /** true: це той метод, яким відкривається світ (перший знайдений). */
@@ -226,6 +281,26 @@ public final class Hook implements Function<Object, Object> {
         }
         Method orig = original(owner, renamed);
         if (tag.equals("join")) return join(orig, self, args);
+        if (tag.equals("marksent")) return ForgeMark.sent((String) call(orig, self, args));
+        if (tag.equals("markreadnow")) {
+            Object packet = args[0];
+            try {
+                packet = ForgeMark.read(packet);
+            } catch (Throwable t) {
+                log("could not read the address of a player: " + t);
+            }
+            return call(orig, self, new Object[]{packet});
+        }
+        if (tag.equals("markread")) return call(orig, self, new Object[]{ForgeMark.read((String) args[0])});
+        if (tag.equals("world")) {
+            boolean open = true;
+            try {
+                open = ForgeStart.ready(args[0].getClass().getClassLoader());
+            } catch (Throwable t) {
+                log("could not switch Forge events on: " + t);
+            }
+            return open ? call(orig, self, args) : null;
+        }
         if (tag.equals("essential")) return essential(orig, self, args);
         if (tag.equals("tex")) return skins().textures(orig, self, args);
         if (tag.equals("packed")) return skins().packed(orig, self, args);
@@ -252,7 +327,8 @@ public final class Hook implements Function<Object, Object> {
         if (port <= 0) return;
         lanPort = port;
         near.open(port, cfg.host); // друг у цій самій мережі знайде світ і без інтернету
-        if (cfg.net) net.open(port);
+        rescue.opened(port);
+        if (cfg.net && !cfg.mod) net.open(port);
     }
 
     /**
@@ -293,6 +369,8 @@ public final class Hook implements Function<Object, Object> {
     static final int HOLD_PORT = 1;
     /** Адреса світу друга з файла керування. */
     private volatile String joinTo;
+    /** Перше з'єднання вже дочекалось завантаження гри ({@link Loading}). */
+    private volatile boolean loaded;
     /** Друг пішов: чекати більше нічого. Діє, лише поки гра стоїть на екрані входу. */
     private volatile boolean quit;
 
@@ -301,7 +379,21 @@ public final class Hook implements Function<Object, Object> {
      * «Скасувати» працює, час на вхід ще не йде. Є адреса: вона стає на місце умовної, і гра заходить як завжди. Гравець
      * сам пішов на інший сервер, скасував чи минув час: нічого не міняємо.
      */
-    private void onHold(Object thread) throws Exception {
+    private void onHold(final Object thread) throws Exception {
+        if (!loaded) {
+            loaded = true; // далі гра вже завантажена, хоч би куди гравець заходив
+            try {
+                Loading.await(thread, new Loading.Stop() {
+                    @Override
+                    public boolean now() throws Exception {
+                        return cancelled(thread);
+                    }
+                });
+            } catch (Exception | LinkageError e) {
+                log("could not see whether the game has loaded: " + e);
+            }
+        }
+        if (cfg.hold <= 0) return;
         Field[] target = targetOf(thread);
         if (target == null) return;
         log("the game is ready, waiting for the friend's world");

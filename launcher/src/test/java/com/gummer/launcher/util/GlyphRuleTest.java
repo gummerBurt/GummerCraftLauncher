@@ -23,7 +23,8 @@ import static org.junit.Assume.assumeTrue;
  * Символи в написах (не емодзі, їх малює Emoji картинками) мають бути в самому шрифті лаунчера.
  */
 public class GlyphRuleTest {
-    private static final Pattern TEXT = Pattern.compile("\"(?:[^\"\\\\]|\\\\.)*\"");
+    // без повтору вибору «знак або екранований знак»: той заходить у себе на кожен знак і на довгому рядку переповнює стек
+    private static final Pattern TEXT = Pattern.compile("\"[^\"\\\\]*+(?:\\\\.[^\"\\\\]*+)*+\"");
 
     @Test
     public void signsAreInOurFont() throws Exception {

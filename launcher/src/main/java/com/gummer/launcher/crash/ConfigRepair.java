@@ -88,7 +88,7 @@ public final class ConfigRepair {
 
     /** Рядок JSON цілком (його не чіпаємо) або зайва кома чи null у списку. */
     private static final java.util.regex.Pattern NULL_ENTRY = java.util.regex.Pattern.compile(
-            "\"(?:[^\"\\\\]|\\\\.)*\"|(?:,\\s*null\\b)+|(?<=\\[)\\s*null\\s*,?|,(?=\\s*(?:,|\\]))");
+            "\"[^\"\\\\]*+(?:\\\\.[^\"\\\\]*+)*+\"|(?:,\\s*null\\b)+|(?<=\\[)\\s*null\\s*,?|,(?=\\s*(?:,|\\]))");
 
     /**
      * 15.12.2026 (тікет #440): «FPS Modpack» (1.21.4) несе config/entityculling.json із зайвою комою в списку

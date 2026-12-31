@@ -93,11 +93,14 @@ public final class LanAgent {
      * потрібні налаштування лаунчера (адреса сервера скінів). Першим агент, далі прапорці тунелю ({@link FriendNet}).
      *
      * @param joins гра одразу заходить на сервер або до друга: агент стежить, щоб перше з'єднання не зависло (26.12.2026)
+     * @param forgeWorld гра на Forge одразу відкриває світ гравця: агент вмикає події Forge до входу (31.12.2026)
      */
-    public static List<String> flagsFor(File baseDir, Instance instance, Session session, java.util.Properties launcherProperties, boolean joins) {
+    public static List<String> flagsFor(File baseDir, Instance instance, Session session, java.util.Properties launcherProperties,
+                                        boolean joins, boolean forgeWorld) {
         boolean own = instance != null && !gummerCraftPack(instance);
         StringBuilder args = new StringBuilder();
         if (joins) args.append("wire=1");
+        if (forgeWorld) args.append(args.length() == 0 ? "" : ",").append("world=1");
         Host h = instance == null ? null : PENDING.remove(instance.getName());
         if (h != null && h.until <= System.currentTimeMillis()) h = null;
         // 27.12.2026: збірку налаштовано для гри з другом, а гру запущено звичайною кнопкою: світ гравець відкриє в грі сам
@@ -129,6 +132,7 @@ public final class LanAgent {
         List<String> tunnel = own && (internet || standby) ? FriendNet.flags(baseDir, instance, internet) : java.util.Collections.<String>emptyList();
         if (!tunnel.isEmpty()) {
             if (internet) args.append(args.length() == 0 ? "" : ",").append("net=1");
+            if (FriendNet.modGives(instance)) args.append(args.length() == 0 ? "" : ",").append("mod=1"); // тунель лише про запас
             FriendNet.armed(instance, standby);
             if (internet && h == null) FriendNet.hosting(instance);
         }
@@ -142,6 +146,8 @@ public final class LanAgent {
         log.info("LAN agent for this launch: " + args + (tunnel.isEmpty() ? "" : " " + tunnel));
         List<String> out = new java.util.ArrayList<String>();
         out.add("-javaagent:" + jar.getAbsolutePath() + "=" + args);
+        File said = GameLog.fresh(instance);
+        if (said != null) out.add("-Dgummer.lan.log=" + said.getAbsolutePath());
         out.addAll(tunnel);
         return out;
     }
@@ -200,6 +206,33 @@ public final class LanAgent {
         if (!control(instance, null, true)) return false;
         FriendNet.hosting(instance);
         return true;
+    }
+
+    /** Рядок агента: ця гра може дати світу адресу в інтернеті ({@code Hook.READY}). */
+    private static final String READY = "friends over the internet: ready";
+
+    /**
+     * 31.12.2026: лаунчер відкрили, коли гра вже йде: пам'ятати, що минулий лаунчер їй сказав. Інакше наступне «Пустити»
+     * переписало б файл керування, і вже пущені друзі не змогли б зайти знову.
+     */
+    public static void resumed(Instance instance) {
+        String name = instance.getName(), said = GameLog.agent(instance);
+        if (!said.isEmpty()) FriendNet.armed(instance, said.contains(READY + ", listens"));
+        File f = control(instance);
+        if (f == null || !f.isFile()) return;
+        try {
+            for (String line : new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8).split("\n")) {
+                if (line.equals("net")) INTERNET.add(name);
+                else if (line.equals("all")) ALL.add(name);
+                else if (line.startsWith("join=")) JOIN.put(name, line.substring(5));
+                else if (line.startsWith("admit=")) {
+                    java.util.Set<String> set = APPROVED.computeIfAbsent(name, k -> new java.util.concurrent.ConcurrentSkipListSet<String>());
+                    for (String n : line.substring(6).split(",")) if (!n.isEmpty()) set.add(n);
+                }
+            }
+        } catch (IOException e) {
+            log.log(Level.INFO, "Could not read the LAN control file", e);
+        }
     }
 
     private static boolean control(Instance instance, String nick, boolean internet) {

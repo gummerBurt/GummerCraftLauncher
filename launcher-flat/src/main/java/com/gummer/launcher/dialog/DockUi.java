@@ -340,6 +340,8 @@ final class DockUi {
             Insets in = w.getInsets();
             int right = wr.x + wr.width - in.right - 4, bottom = wr.y + wr.height - in.bottom - 4;
             int left = wr.x + in.left + 4, top = wr.y + in.top + 4;
+            // 31.12.2026: внизу головного вікна смуга «Друзі та чат» (з 1.48.9), під неї меню не заходить
+            bottom = Math.min(bottom, com.gummer.launcher.look.MorphRootPane.barTop(c) - 4);
             if (at.x + d.width > right) at.x = Math.max(left, right - d.width);
             // 22.12.2026: меню під кнопкою, якому не вистачає місця, не накриває її (другий клік влучав би в пункт меню,
             // а не в кнопку): стає над нею, а як і там тісно, то збоку
@@ -745,6 +747,20 @@ final class DockUi {
         if (d == null || !d.isShowing()) return false;
         d.toFront();
         return true;
+    }
+
+    /**
+     * 31.12.2026: вікно {@code d} відкрили в лаунчері, а тепер його просять з оверлея (або навпаки). Власника вікна змінити
+     * не можна, тож поверх гри воно не з'явиться: його треба закрити і відкрити наново.
+     */
+    static boolean away(JDialog d, Window owner) {
+        return over(d.getOwner()) != over(GameOverlay.owner(owner));
+    }
+
+    /** Вікно {@code w} відкрито поверх гри. */
+    static boolean over(Window w) {
+        for (; w != null; w = w.getOwner()) if (w == GameOverlay.window()) return true;
+        return false;
     }
 
     /** Колонка вмісту шириною {@code w}. */

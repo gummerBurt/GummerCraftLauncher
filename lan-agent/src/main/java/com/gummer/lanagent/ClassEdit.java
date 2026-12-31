@@ -294,8 +294,9 @@ final class ClassEdit {
     /**
      * Перейменувати {@code m} на {@code newName} і додати на його місце обгортку з тим самим ім'ям: обгортка кладе
      * в масив {@code [tag, власник (Class), нове ім'я, this, аргументи...]}, викликає функцію агента з
-     * {@code System.getProperties().get(key)} і повертає її результат (для void відкидає). Лише для нестатичних методів
-     * з усіма параметрами-посиланнями (перевіряє той, хто кличе).
+     * {@code System.getProperties().get(key)} і повертає її результат (для void відкидає). Лише для методів з усіма
+     * параметрами-посиланнями (перевіряє той, хто кличе). У статичного методу (31.12.2026) замість this стоїть null, і
+     * {@code callOriginal} для нього не підтримано.
      *
      * @param callOriginal true: після виклику функції обгортка сама викликає перейменований метод з тими ж аргументами
      *                     і повертає його результат (для void-методів), результат функції відкидається
@@ -306,6 +307,8 @@ final class ClassEdit {
         String owner = className();
         List<String> ps = params(desc);
         String ret = returns(desc);
+        boolean fixed = (m.access & ACC_STATIC) != 0;
+        if (fixed && callOriginal) throw new IllegalArgumentException("wrap: static " + origName);
 
         Method w = new Method();
         w.access = m.access & ~(ACC_SYNTHETIC | ACC_BRIDGE | ACC_NATIVE | ACC_ABSTRACT);
@@ -327,10 +330,10 @@ final class ClassEdit {
         c.op(0x59).op(0x03).op(0x13).u2(string(tag)).op(0x53);
         c.op(0x59).op(0x04).op(0x13).u2(classRef(owner)).op(0x53);
         c.op(0x59).op(0x05).op(0x13).u2(string(newName)).op(0x53);
-        c.op(0x59).op(0x06).op(0x2a).op(0x53);
+        c.op(0x59).op(0x06).op(fixed ? 0x01 : 0x2a).op(0x53); // aconst_null або this
         // 07.12.2026 (скіни): boolean і int пакуються в Boolean / Integer (getTextures(GameProfile, boolean)); слоти
         // рахуються з урахуванням long і double, хоча такі параметри сюди поки не йдуть
-        for (int i = 0, slot = 1; i < passed; i++) {
+        for (int i = 0, slot = fixed ? 0 : 1; i < passed; i++) {
             String p = ps.get(i);
             c.op(0x59).op(0x11).u2(4 + i);
             if (p.equals("Z")) {

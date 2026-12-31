@@ -10,10 +10,7 @@ import com.gummer.launcher.util.Uninstall;
 import com.skcraft.launcher.Instance;
 import lombok.extern.java.Log;
 
-import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
@@ -97,11 +94,10 @@ public final class EarlyJoin {
         if (w != null && w.armed) LanAgent.quit(instance);
     }
 
-    /** Чи гру закрив агент, бо світ не відкрився ({@code latest.log}). Читає файл: не в потоці вікон. */
+    /** Чи гру закрив агент, бо світ не відкрився ({@link GameLog}). Читає файли: не в потоці вікон. */
     public static boolean closed(Instance instance) {
         try {
-            File f = new File(new File(instance.getContentDir(), "logs"), "latest.log");
-            return f.isFile() && new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).contains("[GummerLAN] closing the game");
+            return GameLog.text(instance).contains("[GummerLAN] closing the game");
         } catch (IOException e) {
             return false;
         }
@@ -159,15 +155,14 @@ public final class EarlyJoin {
         if (m != null) m.accept(w.nick, w.address);
     }
 
-    /** Чи пішла гра за адресою: агент пише про це в latest.log. Гра може ще вантажитись, тому чекаємо до її входу. */
+    /** Чи пішла гра за адресою: агент пише про це ({@link GameLog}). Гра може ще вантажитись, тому чекаємо до її входу. */
     private static void follow(final Instance instance, final Wait w) {
-        final File file = new File(new File(instance.getContentDir(), "logs"), "latest.log");
         Thread t = new Thread(() -> {
             long until = System.currentTimeMillis() + 15 * 60_000L;
             try {
                 while (System.currentTimeMillis() < until && Uninstall.RUNNING_GAMES.get() > 0) {
                     Thread.sleep(2000);
-                    int s = state(file.isFile() ? new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8) : "");
+                    int s = state(GameLog.text(instance));
                     if (s > 0) return;
                     if (s < 0) {
                         lost(w);

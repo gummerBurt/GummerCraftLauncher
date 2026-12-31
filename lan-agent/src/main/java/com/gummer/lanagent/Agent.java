@@ -35,6 +35,8 @@ import java.util.List;
  * <li>{@code hold=с} (27.12.2026): гра гостя стартує ще до того, як друг відкрив світ. Вхід за умовною адресою
  *     {@link Hook#HOLD_HOST}:{@link Hook#HOLD_PORT} чекає до {@code с} секунд, доки лаунчер напише рядок {@code join=адреса}
  *     у файл керування, і тоді йде за справжньою адресою ({@link Hook#onHold}).</li>
+ * <li>{@code world=1} (31.12.2026): гра на Forge одразу відкриває світ гравця («Продовжити останній світ»): перед входом
+ *     вмикаються події Forge, бо в частині версій він сам робить це запізно ({@link ForgeStart}).</li>
  * </ul>
  *
  * <p>Де і що міняється, шукається не за іменами класів гри (вони зашифровані і різні в кожній версії), а за тим, що
@@ -117,9 +119,11 @@ public final class Agent {
                 if (className.startsWith("com/mojang/authlib/")) {
                     return (cfg.admit || cfg.join || cfg.standby || cfg.skins) ? authlib(b) : null;
                 }
+                if (className.equals(ForgeMark.CLASS) || className.equals(ForgeMark.DETAILS)) return forgeMark(b);
+                if (className.equals(ForgeStart.QUICK_PLAY)) return cfg.world ? quickPlay(b) : null;
                 if (className.equals(ESSENTIAL)) return cfg.autolan || cfg.standby || cfg.net ? essential(b) : null;
                 if (!(cfg.autolan || cfg.standby || cfg.wire || cfg.net || cfg.hold > 0) || skip(className)) return null;
-                if (cfg.hold > 0 && any(b, connect)) {
+                if ((cfg.hold > 0 || cfg.wire) && any(b, connect)) {
                     byte[] out = hold(b);
                     if (out != null) return out;
                 }
@@ -194,6 +198,48 @@ public final class Agent {
             if (n == 0) return null;
             Hook.log("watching what Essential sends to friends");
             return c.toBytes();
+        }
+
+        /** Мітка Forge в адресі, за якою заходять: {@link ForgeMark}. */
+        private static byte[] forgeMark(byte[] b) {
+            ClassEdit c = new ClassEdit(b);
+            int n = 0;
+            for (ClassEdit.Method m : new java.util.ArrayList<ClassEdit.Method>(c.methods)) {
+                String name = c.name(m), desc = c.desc(m);
+                boolean still = (m.access & ClassEdit.ACC_STATIC) != 0;
+                if (still && name.equals(ForgeMark.SENDS) && desc.equals("(Ljava/lang/String;)Ljava/lang/String;")) {
+                    c.wrap(m, "gummerlan$" + name, KEY, "marksent", false);
+                    n++;
+                } else if (!still && name.equals(ForgeMark.READS) && desc.equals("(Ljava/lang/String;)V")) {
+                    c.wrap(m, "gummerlan$" + name, KEY, "markread", false);
+                    n++;
+                } else if (!still && name.equals(ForgeMark.SENDS_NOW) && desc.equals("()Ljava/lang/String;")) {
+                    c.wrap(m, "gummerlan$" + name, KEY, "marksent", false);
+                    n++;
+                } else if (still && name.equals(ForgeMark.READS_NOW) && ClassEdit.params(desc).size() == 1 && refsOnly(desc)) {
+                    c.wrap(m, "gummerlan$" + name, KEY, "markreadnow", false);
+                    n++;
+                }
+            }
+            if (n > 0) Hook.log("address for the relay: " + n + " of 2 in " + c.className());
+            return n == 0 ? null : c.toBytes();
+        }
+
+        /**
+         * Вхід у світ одразу після завантаження гри: {@code connect(Minecraft, QuickPlayData, ...)}, статичний. За формою, а
+         * не за іменем: до 1.20.6 методи на Forge мають імена SRG.
+         */
+        private static byte[] quickPlay(byte[] b) {
+            ClassEdit c = new ClassEdit(b);
+            for (ClassEdit.Method m : new java.util.ArrayList<ClassEdit.Method>(c.methods)) {
+                String desc = c.desc(m);
+                if ((m.access & ClassEdit.ACC_STATIC) == 0 || !ClassEdit.returns(desc).equals("V") || !refsOnly(desc)) continue;
+                if (!desc.startsWith("(Lnet/minecraft/client/Minecraft;") || !desc.contains("$QuickPlayData;")) continue;
+                c.wrap(m, "gummerlan$quickPlay", KEY, "world", false);
+                Hook.log("watching the way into the world");
+                return c.toBytes();
+            }
+            return null;
         }
 
         /** Обгортка навколо {@code run()} потоку входу: спершу {@link Hook#onHold}, далі гра як завжди. */

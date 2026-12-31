@@ -358,7 +358,14 @@ public final class XmasGift extends JComponent {
         if (!r.equals(getBounds())) setBounds(r);
         Rectangle s = new Rectangle(0, lh - GROUND, lw, GROUND);
         if (!s.equals(ground.getBounds())) ground.setBounds(s);
-        ground.low = from;
+        CommunityDock dock = CommunityDock.main();
+        JComponent strip = dock == null ? null : dock.strip();
+        int calm = strip == null || !there(strip) ? lw : SwingUtilities.convertPoint(strip, 0, 0, lp).x;
+        if (ground.low != from || ground.calm != calm) {
+            ground.low = from;
+            ground.calm = calm;
+            ground.repaint();
+        }
         ground.setVisible(true);
         decor.place(new Rectangle(in.x, 0, in.width, lh - GROUND / 2));
         setVisible(true);
@@ -417,6 +424,8 @@ public final class XmasGift extends JComponent {
     private static final class Ground extends JComponent {
         /** Лівіше бокова панель: там сніг нижчий, бо внизу посилання. */
         int low;
+        /** 31.12.2026: правіше смуга «Спільноти», і сніг закривав підпис «Вийти» (низ літер за 11 px від низу): там 6 px. */
+        int calm = Integer.MAX_VALUE;
 
         @Override
         public boolean contains(int x, int y) {
@@ -429,7 +438,7 @@ public final class XmasGift extends JComponent {
             int u = 3, h = getHeight();
             for (int i = Math.max(0, c.x / u - 1); i * u < c.x + c.width; i++) {
                 double wave = 1.3 * Math.sin(i / 17.0) + .9 * Math.sin(i / 6.3 + 2) + .5 * Math.sin(i / 2.7);
-                int top = h - u * (int) Math.max(2, i * u < low ? Math.min(3, Math.round(2.2 + wave * .5)) : Math.round(3.2 + wave));
+                int top = h - u * (int) Math.max(2, (i + 1) * u > calm ? 2 : i * u < low ? Math.min(3, Math.round(2.2 + wave * .5)) : Math.round(3.2 + wave));
                 g.setColor(new Color(0xF4FAFF));
                 g.fillRect(i * u, top, u, h - top);
                 g.setColor(new Color(0xCFE3F5));

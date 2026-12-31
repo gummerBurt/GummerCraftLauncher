@@ -24,6 +24,21 @@ public final class PlayingNow {
     }
 
     public static void started(Instance instance) {
+        started(instance, true);
+    }
+
+    /** 31.12.2026: лаунчер перезапустили посеред гри: друзі далі бачать, у що я граю, без нового запису в «Активності». */
+    public static void resumed(Instance instance) {
+        started(instance, false);
+    }
+
+    /** Таку гру закрито; її час рахує {@link #recovered}. */
+    public static void over() {
+        current = null;
+        Friends.setPlaying(null);
+    }
+
+    private static void started(Instance instance, boolean news) {
         current = instance;
         try {
             Friends.Playing p = of(instance);
@@ -35,7 +50,7 @@ public final class PlayingNow {
                 }
             }
             Friends.setPlaying(p);
-            Feed.add("play", p, "", com.gummer.launcher.util.PlayTime.of(instance), com.gummer.launcher.manage.PackSource.of(instance), com.gummer.launcher.util.PlayTime.id(instance));
+            if (news) Feed.add("play", p, "", com.gummer.launcher.util.PlayTime.of(instance), com.gummer.launcher.manage.PackSource.of(instance), com.gummer.launcher.util.PlayTime.id(instance));
         } catch (RuntimeException e) {
             Friends.setPlaying(null); // незвична збірка: друзі побачать лише «Лаунчер відкритий»
         }

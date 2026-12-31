@@ -39,7 +39,7 @@ final class HostShow {
     /** «Мій сервер» звідки завгодно: своя панель або, якщо сервера ще немає, ця сторінка. */
     static void openAny(Window owner) {
         boolean talk = ServerMaker.open() && HostTalk.unread() > 0;
-        if (talk || ServerMaker.mine()) HostWindow.open(owner, null, talk ? HostWindow.CHAT : null);
+        if (talk || ServerMaker.mine() || !ServerMaker.slots().isEmpty()) HostWindow.open(owner, null, talk ? HostWindow.CHAT : null);
         else open(owner);
     }
 
@@ -59,7 +59,25 @@ final class HostShow {
         return b;
     }
 
+    /** 31.12.2026: подія від сервісу. Сервер могли щойно видати: тоді замість цієї сторінки він. */
+    static void news() {
+        final HostShow s = now;
+        if (s == null || !s.d.isDisplayable()) return;
+        CommunityDock.background(() -> HostWindow.any(me()), yes -> {
+            if (yes && s == now && s.d.isDisplayable()) s.swap();
+        }, e -> {
+            // без мережі побачить, коли відкриє сторінку знову
+        });
+    }
+
+    private void swap() {
+        Window owner = d.getOwner();
+        d.dispose();
+        HostWindow.open(owner, null, null);
+    }
+
     static void open(Window owner) {
+        if (now != null && now.d.isDisplayable() && DockUi.away(now.d, owner)) now.d.dispose();
         if (now != null && now.d.isDisplayable()) {
             now.d.setVisible(true);
             now.d.toFront();
@@ -120,9 +138,7 @@ final class HostShow {
         }, n -> {
             if (!d.isDisplayable()) return;
             if (n == null) {
-                Window owner = d.getOwner();
-                d.dispose();
-                HostWindow.open(owner, null, null);
+                swap();
                 return;
             }
             page = n;

@@ -156,7 +156,7 @@ public final class ServerMaker {
         boolean was = options != null && nick.equals(optionsNick);
         try {
             JsonNode n = call("GET", "/api/make", null);
-            options = allowed(n) || owner(n) ? n : null;
+            options = allowed(n) || owner(n) || slots(n).size() > 0 ? n : null;
             optionsNick = nick;
             optionsAt = System.currentTimeMillis();
         } catch (Refused e) {
@@ -180,6 +180,18 @@ public final class ServerMaker {
         return answer.path("mine").asBoolean(false);
     }
 
+    private static JsonNode slots(JsonNode answer) {
+        return answer.path("slots");
+    }
+
+    /** 31.12.2026: чисті сервери, які цьому гравцю видали, а він ще нічого на них не поставив ({@code ref}, {@code name}, {@code plan}, {@code mem}). */
+    public static List<JsonNode> slots() {
+        List<JsonNode> l = new ArrayList<JsonNode>();
+        final JsonNode o = options;
+        if (open() && o != null) for (JsonNode s : slots(o)) l.add(s);
+        return l;
+    }
+
     /** Чи може цей акаунт робити сервери зі своїх збірок. Викликати після {@link #open()} або разом з ним. */
     public static boolean mayMake() {
         final JsonNode o = options;
@@ -201,7 +213,7 @@ public final class ServerMaker {
     /** Зі збірки можна зробити новий сервер або перезібрати свій. */
     public static boolean available(Instance instance) {
         final JsonNode o = options;
-        return FriendPlay.availability(instance) != FriendPlay.Availability.LOCKED && open() && o != null && (allowed(o) || owner(o));
+        return FriendPlay.availability(instance) != FriendPlay.Availability.LOCKED && open() && o != null && (allowed(o) || owner(o) || slots(o).size() > 0);
     }
 
     /** 26.12.2026: сервер, який вже є, і на який можна перенести збірку. */
@@ -587,12 +599,15 @@ public final class ServerMaker {
      * @param open пускати гравців без ліцензії (лише тих, кого додано до списку)
      * @param nick під яким ніком гравець заходить у гру, або null
      * @param world світ з цієї збірки, або null: на сервері почнеться новий
+     * @param slot чистий сервер, на який вона стане ({@link #slots}), або порожньо: новий
      */
-    public static synchronized Job make(final Launcher launcher, final Instance instance, final Fit fit, String name, final String address, final String plan, final boolean open, final String nick, final WorldToServer.World world) {
+    public static synchronized Job make(final Launcher launcher, final Instance instance, final Fit fit, String name, final String address, final String plan, final boolean open, final String nick, final WorldToServer.World world, final String slot) {
         if (current != null && current.busy() && current() != null) return current;
         final Job j = new Job(instance.getName(), name);
         current = j;
-        start(j, () -> send(launcher, j, instance, fit, MAPPER.createObjectNode().put("name", j.name).put("address", address).put("plan", plan).put("open", open), nick, world));
+        final ObjectNode q = MAPPER.createObjectNode().put("name", j.name).put("address", address).put("plan", plan).put("open", open);
+        if (!slot.isEmpty()) q.put("slot", slot);
+        start(j, () -> send(launcher, j, instance, fit, q, nick, world));
         return j;
     }
 

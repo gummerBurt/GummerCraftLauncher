@@ -41,6 +41,11 @@ public final class PlaySession {
     /** Сеанси, за якими стежить цей лаунчер: «шлях|початок». */
     private static final java.util.Map<String, String> MINE = new ConcurrentHashMap<String, String>();
 
+    /** Як часто дивитись, чи не закрився лаунчер, який стежив за грою. */
+    private static final int OWNER_SEC = Integer.getInteger("gummer.owner.sec", 5);
+    /** Ігри, за якими стежить саме цей лаунчер: номер процесу -> замок. */
+    private static final java.util.Map<Long, java.nio.channels.FileChannel> OWNED = new ConcurrentHashMap<Long, java.nio.channels.FileChannel>();
+
     /** Рядок файла. {@code who}: Акаунт ГК, який був у лаунчері на старті гри, порожній: без входу. */
     static final class Saved {
         final long at, sec, pid;
@@ -65,11 +70,13 @@ public final class PlaySession {
         if (dir == null) return;
         MINE.put(key(dir, startedAt), com.gummer.launcher.account.ServerAccount.savedNick());
         final long pid = GameWindow.pid(process);
+        own(pid);
         put(dir, startedAt, 0, pid);
         daemon(() -> {
             com.gummer.launcher.account.Awards.gameStarted(instance); // 29.12.2026: скільки драконів уже було до цієї гри
             try {
                 while (!process.waitFor(TICK_SEC, TimeUnit.SECONDS)) tick(dir, startedAt, pid);
+                disown(pid);
             } catch (InterruptedException e) {
                 // лаунчер закривається: останній запис лишається у файлі
             }
@@ -110,7 +117,18 @@ public final class PlaySession {
             if (game != null) {
                 log.info(instance.getName() + ": the game started by the previous launcher is still running");
                 daemon(() -> {
-                    while (Kernel32.INSTANCE.WaitForSingleObject(game, TICK_SEC * 1000) == 0x102) tick(dir, s.at, s.pid); // WAIT_TIMEOUT
+                    boolean mine = false;
+                    long told = System.currentTimeMillis();
+                    while (Kernel32.INSTANCE.WaitForSingleObject(game, OWNER_SEC * 1000) == 0x102) { // WAIT_TIMEOUT
+                        if (!mine && own(s.pid)) {
+                            mine = true;
+                            back(fresh(instance), s, game);
+                        }
+                        if (System.currentTimeMillis() - told < TICK_SEC * 1000L) continue;
+                        told = System.currentTimeMillis();
+                        tick(dir, s.at, s.pid);
+                    }
+                    if (mine) over(fresh(instance), s);
                     Kernel32.INSTANCE.CloseHandle(game);
                     long ms = System.currentTimeMillis() - s.at;
                     try {
@@ -132,6 +150,68 @@ public final class PlaySession {
             PlayTime.add(instance, ms, s.who);
             com.gummer.launcher.account.Awards.gameEnded(instance, s.who);
             com.gummer.launcher.account.PlayingNow.recovered(instance);
+        }
+    }
+
+    /**
+     * 31.12.2026 (гаммер: «перевір і виправ»): лаунчер перезапустили посеред гри, і новий про гру нічого не знав: друзі
+     * губили адресу світу, «Пустити» нікого не пускало, збірка вважалась вільною. Тепер новий лаунчер продовжує з того
+     * самого місця. Лише один лаунчер: поки живий той, що запустив гру, другий не втручається ({@link #own}).
+     */
+    private static void back(Instance instance, Saved s, final WinNT.HANDLE game) {
+        log.info(instance.getName() + ": this launcher now looks after the running game");
+        Uninstall.RUNNING_GAMES.incrementAndGet();
+        Uninstall.RUNNING_BUILDS.add(instance.getName());
+        RunningGame.started(s, s.pid, instance, s.at);
+        com.gummer.launcher.discord.DiscordPresence.gameStarted(instance, s.at);
+        com.gummer.launcher.account.PlayingNow.resumed(instance);
+        com.gummer.launcher.lan.LanAgent.resumed(instance);
+        com.gummer.launcher.account.WorldWatch.resume(() -> RunningGame.byPid(s.pid) != null, instance, s.at);
+    }
+
+    private static void over(Instance instance, Saved s) {
+        RunningGame.ended(s);
+        Uninstall.RUNNING_GAMES.decrementAndGet();
+        Uninstall.RUNNING_BUILDS.remove(instance.getName());
+        com.gummer.launcher.discord.DiscordPresence.gameEnded();
+        com.gummer.launcher.account.PlayingNow.over();
+        disown(s.pid);
+    }
+
+    private static File lock(long pid) {
+        return new File(System.getProperty("java.io.tmpdir"), "gummer-game-" + pid + ".lock");
+    }
+
+    /** Стежити за цією грою. Замок знімає сама система, коли лаунчер закрився, навіть силою. @return false: стежить інший лаунчер */
+    static boolean own(long pid) {
+        if (pid <= 0) return false;
+        if (OWNED.containsKey(pid)) return true;
+        java.nio.channels.FileChannel c = null;
+        try {
+            c = java.nio.channels.FileChannel.open(lock(pid).toPath(), java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
+            if (c.tryLock() != null) {
+                OWNED.put(pid, c);
+                return true;
+            }
+        } catch (IOException | RuntimeException e) {
+            log.info("Could not look for the launcher of the game: " + e);
+        }
+        close(c);
+        return false;
+    }
+
+    static void disown(long pid) {
+        java.nio.channels.FileChannel c = OWNED.remove(pid);
+        if (c == null) return;
+        close(c);
+        lock(pid).delete();
+    }
+
+    private static void close(java.nio.channels.FileChannel c) {
+        try {
+            if (c != null) c.close();
+        } catch (IOException e) {
+            // замок зніме система
         }
     }
 

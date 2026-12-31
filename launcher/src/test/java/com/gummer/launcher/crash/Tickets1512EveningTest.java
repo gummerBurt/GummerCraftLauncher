@@ -66,6 +66,9 @@ public class Tickets1512EveningTest {
         assertEquals("[]", ConfigRepair.withoutNullEntries("[null]"));
         String good = "{\"a\": [\"x,]\", \"q\\\",null\"], \"n\": null, \"k\": [1, 2]}";
         assertEquals(good, ConfigRepair.withoutNullEntries(good));
+        StringBuilder big = new StringBuilder();
+        for (int i = 0; i < 20000; i++) big.append("a\\n");
+        assertEquals("довгий рядок не переповнює стек", "[\"" + big + "\"]", ConfigRepair.withoutNullEntries("[\"" + big + "\",]"));
     }
 
     @Test
