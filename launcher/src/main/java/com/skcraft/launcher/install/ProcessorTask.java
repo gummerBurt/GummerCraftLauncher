@@ -147,6 +147,12 @@ public class ProcessorTask implements InstallTask {
 					throw new com.skcraft.launcher.LauncherException(e, tr("installer.outputLocked"));
 				}
 			}
+			// 01.01.2027 (тікет #808): крок впав на пошкодженому архіві, який зробив попередній крок
+			List<String> broken = prepared.dropBroken();
+			if (!broken.isEmpty()) {
+				log.warning("Broken loader files removed: " + broken);
+				throw new BrokenInput(e, tr("installer.brokenLoaderFile", String.join(", ", broken)));
+			}
 			throw new RuntimeException(e);
 		} finally {
 			Thread.currentThread().setContextClassLoader(prev);
@@ -176,6 +182,13 @@ public class ProcessorTask implements InstallTask {
 			}
 		}
 		if (outputs.isEmpty()) prepared.save();
+	}
+
+	/** Вхідний файл кроку був пошкоджений, і його прибрано: усі кроки треба пройти ще раз ({@link Installer#executeLate}). */
+	static final class BrokenInput extends com.skcraft.launcher.LauncherException {
+		BrokenInput(Throwable cause, String text) {
+			super(cause, text);
+		}
 	}
 
 	/** Усі файли процесора вже є і їхній sha1 збігається з очікуваним (порожній список: не знаємо, тож запускати). */

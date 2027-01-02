@@ -90,12 +90,56 @@ public final class PreparedLoader {
         return true;
     }
 
+    /** jar чи zip цілий: кожен запис розпаковується, і його контрольна сума збігається ({@link ZipFile} сам її не звіряє). */
+    static boolean readable(File f) {
+        byte[] buf = new byte[1 << 16];
+        try (ZipFile z = new ZipFile(f)) {
+            if (z.size() == 0) return false;
+            for (java.util.Enumeration<? extends java.util.zip.ZipEntry> en = z.entries(); en.hasMoreElements(); ) {
+                java.util.zip.ZipEntry e = en.nextElement();
+                if (e.isDirectory()) continue;
+                java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+                try (java.io.InputStream in = z.getInputStream(e)) {
+                    for (int n; (n = in.read(buf)) > 0; ) crc.update(buf, 0, n);
+                }
+                if (e.getCrc() != -1 && e.getCrc() != crc.getValue()) return false;
+            }
+            return true;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * 01.01.2027 (тікет #808: «invalid stored block lengths» у binarypatcher на кожному запуску): спільний client-srg.jar
+     * записався на диск пошкодженим, а запис про готовий крок тримав його таким назавжди: «файли вже готові, пропускаю».
+     * Биті архіви кроку прибираються, тоді попередні кроки зроблять їх заново.
+     *
+     * @return назви прибраних файлів, порожньо: усі цілі чи прибрати не вдалось
+     */
+    public List<String> dropBroken() {
+        List<String> out = new ArrayList<String>();
+        for (File f : files) {
+            String n = f.getName();
+            if (!f.isFile() || !n.endsWith(".jar") && !n.endsWith(".zip") || readable(f)) continue;
+            if (f.delete()) out.add(n);
+            else log.warning("Could not remove the broken loader file " + f);
+        }
+        return out;
+    }
+
     /** Крок виконано: запам'ятати його файли. Не вдалось записати, то наступного разу крок просто виконається знову. */
     public void save() {
         try {
             List<String> lines = new ArrayList<String>();
             for (File f : files) if (f.isFile()) lines.add(FileUtils.getShaHash(f) + " " + f.getPath());
             if (lines.isEmpty()) return;
+            for (File f : files) {
+                if (f.isFile() && (f.getName().endsWith(".jar") || f.getName().endsWith(".zip")) && !readable(f)) {
+                    log.warning("The prepared loader file is broken, not remembered: " + f); // 01.01.2027 (#808)
+                    return;
+                }
+            }
             Files.createDirectories(stamp.getParentFile().toPath());
             Files.write(stamp.toPath(), lines, StandardCharsets.UTF_8);
         } catch (Exception e) {

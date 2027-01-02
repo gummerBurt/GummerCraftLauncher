@@ -58,7 +58,14 @@ public class Installer implements ProgressObservable {
 
     public synchronized void executeLate(Launcher launcher) throws Exception {
         activeQueue = lateQueue;
-        lateQueue.execute(launcher);
+        try {
+            lateQueue.execute(launcher);
+        } catch (ProcessorTask.BrokenInput e) {
+            // 01.01.2027 (тікет #808): готові кроки пропустяться, а зіпсований файл зробиться заново. Один раз
+            log.info("Running the loader steps again: " + e.getMessage());
+            lateQueue.finished = 0;
+            lateQueue.execute(launcher);
+        }
         activeQueue = null;
     }
 

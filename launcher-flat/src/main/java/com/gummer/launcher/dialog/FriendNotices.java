@@ -88,7 +88,6 @@ public final class FriendNotices {
         com.gummer.launcher.account.PlayStats.addListener(() -> SwingUtilities.invokeLater(() -> playTime(launcher)));
         com.gummer.launcher.account.Awards.start(launcher);
         FriendAsk.install(launcher);
-        SwingUtilities.invokeLater(SectionTour::once);
     }
 
     /** Написи «Зіграно», з якими списки намальовано востаннє. */

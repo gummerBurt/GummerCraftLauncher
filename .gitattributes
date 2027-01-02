@@ -50,5 +50,8 @@ gradlew         text eol=lf
 # json у ресурсах jar (mod-sets.json, maven_repos.json): завжди LF, інакше jar з Windows-чекауту (core.autocrlf=true) не збігається з публічною збіркою і verify-cdn.py падає
 *.json          text eol=lf
 
+# xml у ресурсах jar (вшиті списки версій Forge і NeoForge, 1.49.2): теж завжди LF, з тієї ж причини
+**/resources/**/*.xml text eol=lf
+
 # тексти в ресурсах jar (ліцензії шрифтів OFL): теж завжди LF, з тієї ж причини
 **/resources/**/*.txt text eol=lf

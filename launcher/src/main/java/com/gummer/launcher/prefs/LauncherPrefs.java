@@ -50,6 +50,14 @@ public final class LauncherPrefs {
         }
     }
 
+    /** 01.01.2027: тека даних переїхала на ходу: далі писати там. Стан у пам'яті повний, тож пишеться весь. */
+    public static synchronized void follow(File baseDir) {
+        file = new File(baseDir, "launcher-ui.json");
+        seen = stamp(file);
+        pending = false;
+        save();
+    }
+
     /** 16.12.2026: тека лаунчера (де launcher-ui.json): свої картинки столу і значки папок. До init: поточна тека. */
     public static synchronized File baseDir() {
         File d = file == null ? null : file.getAbsoluteFile().getParentFile();

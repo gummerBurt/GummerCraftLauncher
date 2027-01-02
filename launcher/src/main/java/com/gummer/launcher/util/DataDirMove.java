@@ -60,6 +60,11 @@ public final class DataDirMove {
     private static final Pattern OUR_FILE = Pattern.compile("[a-z0-9]+_(versions|games|loaders|promotions)\\.(json|xml)|launcher-\\d+\\.log");
     /** Позначка в новій теці: звідки переїхали і що ще прибрати там (рядок на шлях). */
     static final String MARKER = ".moved-from.txt";
+    /**
+     * 01.01.2027: рядок позначки «і решта нашого»: після переїзду на ходу ({@link DataDirLive}) старий лаунчер до виходу
+     * ще дописує туди свої кеші.
+     */
+    static final String ALL = "*";
     /** Запас місця понад розмір даних на іншому диску. */
     static final long MARGIN = 300L * 1024 * 1024;
 
@@ -481,6 +486,23 @@ public final class DataDirMove {
         Files.write(new File(to, MARKER).toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
     }
 
+    /** Наше за назвами, що лишилось у старій теці. Є там збірки: нічого, це вже не порожній залишок. */
+    static List<File> leftovers(File old) {
+        List<File> out = new ArrayList<>();
+        File[] top = old.listFiles();
+        // 02.01.2027: тут рахуються і порожні теки, навмисно суворо: за цим списком стара тека видаляється
+        String[] inst = new File(old, "instances").list();
+        if (top == null || inst != null && inst.length > 0) return out;
+        Set<String> ours = new HashSet<>(Arrays.asList(MORE));
+        ours.addAll(Arrays.asList(Uninstall.BUILD_ENTRIES));
+        ours.addAll(Arrays.asList(Uninstall.OTHER_ENTRIES));
+        for (File f : top) {
+            String n = f.getName();
+            if (!KEEP.contains(n.toLowerCase(Locale.ROOT)) && (ours.contains(n) || OUR_FILE.matcher(n.toLowerCase(Locale.ROOT)).matches())) out.add(f);
+        }
+        return out;
+    }
+
     /**
      * На старті лаунчера (у фоні): прибрати зі старої теки те, що тримав старий лаунчер, і саму теку, якщо лишилась
      * порожньою (чи лише з {@code bootstrap.yml}, який має лишитись). Позначка зникає, коли все прибрано.
@@ -501,6 +523,10 @@ public final class DataDirMove {
                 for (String l : lines.subList(1, lines.size())) {
                     if (l.trim().isEmpty()) continue;
                     File f = new File(l.trim());
+                    if (ALL.equals(f.getName())) {
+                        for (File x : leftovers(old)) if (!deleteTree(x)) left.add(x);
+                        continue;
+                    }
                     // лише всередині старої теки, нічого поза нею
                     if (!inside(f, old) || inside(f, base) || same(f, base)) continue;
                     if (!deleteTree(f)) left.add(f);

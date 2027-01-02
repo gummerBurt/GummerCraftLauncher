@@ -61,6 +61,17 @@ public final class Persistence {
         }
     }
 
+    private static ByteSink sink(File file, Class<?> cls) {
+        Scrambled scrambled = cls.getAnnotation(Scrambled.class);
+        ByteSink sink = new SafeFileSink(file, scrambled == null);
+        return scrambled != null ? new ScramblingSinkFilter(sink, scrambled.value()) : sink;
+    }
+
+    /** 01.01.2027: далі зберігати цей об'єкт в інший файл (тека даних переїхала на ходу). */
+    public static void rebind(@NonNull Object object, @NonNull File file) {
+        bind(object, sink(file, object.getClass()));
+    }
+
     /**
      * Save an object to file.
      *
@@ -180,12 +191,9 @@ public final class Persistence {
     public static <V> V load(File file, Class<V> cls, boolean returnNull) {
         ByteSource source = Files.asByteSource(file);
         Scrambled scrambled = cls.getAnnotation(Scrambled.class);
-        ByteSink sink = new SafeFileSink(file, scrambled == null);
+        ByteSink sink = sink(file, cls);
 
-        if (scrambled != null) {
-            source = new ScramblingSourceFilter(source, scrambled.value());
-            sink = new ScramblingSinkFilter(sink, scrambled.value());
-        }
+        if (scrambled != null) source = new ScramblingSourceFilter(source, scrambled.value());
 
         File previous = SafeFileSink.previous(file);
         V object = null;

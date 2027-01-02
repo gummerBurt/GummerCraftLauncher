@@ -196,7 +196,9 @@ public class LaunchSupervisor {
      * гравця є наш скін; «Залишити» запам'ятовується для збірки, закрите вікно ні. Гра запускається в будь-якому разі.
      */
     private void askTlSkins(Window window, final Instance instance, final Session session) {
-        if (!instance.isInstalled() || !com.gummer.launcher.lan.TlSkins.asks(instance)) return;
+        if (!instance.isInstalled()) return;
+        final boolean tl = com.gummer.launcher.lan.TlSkins.asks(instance);
+        if (!tl && com.gummer.launcher.lan.TlSkins.asksOther(instance) == null) return;
         final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
         final boolean[] own = new boolean[1];
         Thread t = new Thread(() -> {
@@ -210,10 +212,22 @@ public class LaunchSupervisor {
         t.start();
         if (!await(window, done, SERVER_MS) || !own[0]) return;
         Object[] buttons = {tr("launcher.tlSkins.off"), tr("launcher.tlSkins.keep")};
-        int a = javax.swing.JOptionPane.showOptionDialog(window, SwingHelper.htmlWrap(tr("launcher.tlSkins", instance.getTitle())), tr("launcher.tlSkinsTitle"),
+        if (tl) {
+            int a = askSkins(window, tr("launcher.tlSkins", instance.getTitle()), buttons);
+            if (a == 0) com.gummer.launcher.lan.TlSkins.disable(instance);
+            else if (a == 1) com.gummer.launcher.lan.TlSkins.keep(instance);
+        }
+        // 01.01.2027 (тікет #809): у збірці були обидва: TLSkinCape вимкнули, а скіна не видно через CustomSkinLoader
+        String other = com.gummer.launcher.lan.TlSkins.asksOther(instance);
+        if (other == null) return;
+        int a = askSkins(window, tr("launcher.skinMod", instance.getTitle(), other), buttons);
+        if (a == 0) com.gummer.launcher.lan.TlSkins.disableOther(instance);
+        else if (a == 1) com.gummer.launcher.lan.TlSkins.keepOther(instance);
+    }
+
+    private static int askSkins(Window window, String text, Object[] buttons) {
+        return javax.swing.JOptionPane.showOptionDialog(window, SwingHelper.htmlWrap(text), tr("launcher.tlSkinsTitle"),
                 javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.QUESTION_MESSAGE, null, buttons, buttons[0]);
-        if (a == 0) com.gummer.launcher.lan.TlSkins.disable(instance);
-        else if (a == 1) com.gummer.launcher.lan.TlSkins.keep(instance);
     }
 
     /** «Відкрити світ для друзів?» у налаштованій збірці ({@code FriendNet.asks}); false: запуск скасовано. */

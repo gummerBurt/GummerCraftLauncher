@@ -29,7 +29,7 @@ public final class LauncherLogFile extends Handler {
     static final int KEEP = 2;
     private static LauncherLogFile instance;
 
-    private final File file;
+    private File file;
     private OutputStream out;
     private long written;
     private boolean truncatedNoticeWritten;
@@ -68,6 +68,26 @@ public final class LauncherLogFile extends Handler {
                     + ", now " + new java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).format(new java.util.Date()));
         } catch (Throwable t) {
             // без файлу лаунчер працює як раніше
+        }
+    }
+
+    /** 01.01.2027: тека даних переїхала на ходу: журнал цього запуску продовжується там. */
+    public static synchronized void follow(File baseDir) {
+        LauncherLogFile l = instance;
+        if (l == null) return;
+        try {
+            File dir = new File(baseDir, "logs");
+            dir.mkdirs();
+            int slot = lockSlot(dir);
+            File to = new File(dir, slot == 0 ? "launcher.log" : "launcher-also-" + slot + ".log");
+            synchronized (l) {
+                if (l.out != null) l.out.close();
+                java.nio.file.Files.copy(l.file.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                l.out = new FileOutputStream(to, true);
+                l.file = to;
+            }
+        } catch (IOException | RuntimeException e) {
+            // без файлу журналу лаунчер працює як раніше
         }
     }
 

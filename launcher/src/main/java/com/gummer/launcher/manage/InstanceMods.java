@@ -199,7 +199,7 @@ public final class InstanceMods {
      * гравець їх не ставив, але мод у збірці є: ні «зайвий конфіг», ні «бракує мода» про нього казати не можна.
      */
     static List<File> versionMods(Instance instance) {
-        return versionMods(modsDir(instance), PreLaunchCheck.loaderOf(instance), ModrinthBrowse.gameVersionOf(instance));
+        return versionMods(instance.peekDir() == null ? modsDir(instance) : peekModsDir(instance), PreLaunchCheck.loaderOf(instance), ModrinthBrowse.gameVersionOf(instance));
     }
 
     static List<File> versionMods(File mods, String loader, String game) {
@@ -225,7 +225,7 @@ public final class InstanceMods {
     /** Моди в теці mods (без підтек: туди Forge кладе бібліотеки за версією гри), за назвою. */
     public static List<Mod> list(Instance instance) {
         List<Mod> out = new ArrayList<Mod>();
-        File[] files = listSnapped(modsDir(instance));
+        File[] files = listSnapped(instance.peekDir() == null ? modsDir(instance) : peekModsDir(instance)); // 02.01.2027: перелік нічого не створює
         if (files == null) return out;
         Set<String> pack = instance.isBuiltIn() ? Collections.<String>emptySet() : packFiles(instance);
         boolean lock = packModsLocked(instance);
@@ -249,6 +249,13 @@ public final class InstanceMods {
         if (mod.locked) throw new IOException("Mods of this modpack cannot be disabled: " + mod.name);
         if (mod.enabled == enabled) return mod.file;
         File target = new File(mod.file.getParentFile(), enabled ? mod.name : mod.name + DISABLED);
+        // 01.01.2027 (тікет #815): поруч уже лежить вимкнений файл з такою назвою, і кнопка «Вимкнути» відповідала «закрий
+        // гру». Вимкнений мод дістає вільну назву, чужий файл не чіпаємо
+        for (int i = 2; !enabled && target.exists(); i++) {
+            String n = mod.name.toLowerCase(Locale.ROOT).endsWith(".jar") ? mod.name.substring(0, mod.name.length() - 4) + "-" + i + mod.name.substring(mod.name.length() - 4)
+                    : mod.name + "-" + i;
+            target = new File(mod.file.getParentFile(), n + DISABLED);
+        }
         if (target.exists()) throw new IOException("File already exists: " + target.getName());
         String id = mod.source == Source.PACK ? ModInfo.idOf(mod.file) : null;
         if (!mod.file.renameTo(target)) {
@@ -281,6 +288,7 @@ public final class InstanceMods {
 
         static Disabled read(Instance instance) {
             Disabled d = new Disabled();
+            if (instance.peekDir() != null && !instance.peekDir().isDirectory()) return d; // 02.01.2027: версії ще не встановлено, теку не створювати
             File f = file(instance);
             if (!f.isFile()) return d;
             try {
@@ -366,7 +374,7 @@ public final class InstanceMods {
     /** Шляхи файлів, які поставив модпак (з install_log.json), малими літерами, з «/». */
     static Set<String> packFiles(Instance instance) {
         Set<String> out = new HashSet<String>();
-        File log = new File(instance.getDir(), "install_log.json");
+        File log = new File(instance.peekDir(), "install_log.json");
         if (!log.isFile()) return out;
         try {
             JsonNode entries = MAPPER.readTree(log).path("entries");

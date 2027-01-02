@@ -26,8 +26,8 @@ import java.util.logging.Logger;
  * Перший запуск нової установки (25.12.2026, гаммер: «Новачків багато, і вони весь час плакають», «не всі розуміють як
  * імпортувати збірку»). Лаунчер спершу шукає збірки і світи інших лаунчерів. Знайшов: питає, що перенести, чи почати
  * з нової збірки. Не знайшов: одразу майстер нової збірки ({@link BuildWizard}), у якому на першому кроці теж є
- * «Перенести з іншого лаунчера». Показується один раз, хрестик теж відповідь. Після цього, теж раз, пропозиція
- * Акаунта ГК ({@link AccountOffer}, 27.12.2026).
+ * «Перенести з іншого лаунчера». Показується один раз, хрестик теж відповідь. 01.01.2027: тут же
+ * обирають диск ({@link DiskPick}), а пропозиції Акаунта ГК одразу за майстром більше немає: увійти кличуть самі розділи.
  *
  * <p>Нову установку впізнає {@link WhatsNew#showIfUpdated}: немає ні запису про показану версію, ні збірок. Хто оновився,
  * цього вікна не бачить. Без списку версій (немає інтернету) запитання чекає наступного запуску.</p>
@@ -59,6 +59,8 @@ public final class FirstRun {
     static void ready(Launcher launcher) {
         listReady = true;
         go(launcher);
+        // хто закрив перше вікно без відповіді, обере диск у майстрі, коли відкриє його пізніше
+        if (!offered && launcher != null && !asks()) launcher.getExecutor().submit(() -> DiskPick.look(launcher));
         if (offered || launcher == null) return;
         offered = true;
         BuildOffer.maybe(launcher);
@@ -107,6 +109,7 @@ public final class FirstRun {
             } catch (RuntimeException e) {
                 log.log(Level.WARNING, "First run: scan failed", e);
             }
+            DiskPick.look(launcher);
             log.info("First run: " + builds.size() + " builds and " + worlds.size() + " worlds in other launchers");
             SwingUtilities.invokeLater(() -> whenCalm(() -> ask(launcher, builds, worlds)));
         });
@@ -140,18 +143,20 @@ public final class FirstRun {
         return String.join(", ", names);
     }
 
+    /** Відповідь першого вікна для події ({@code -}: вікна не було, одразу майстер). */
+    private static String picked = "-";
+
     private static void ask(Launcher launcher, List<LauncherImport.Found> builds, List<WorldImport.Found> worlds) {
+        final long at = System.currentTimeMillis();
+        picked = "-";
+        BuildWizard.reached = 0;
+        BuildWizard.ended = "-";
         try {
             build(launcher, builds, worlds);
         } finally {
-            if (!AccountOffer.wanted()) over();
-            else whenCalm(() -> {
-                try {
-                    if (AccountOffer.wanted()) AccountOffer.show(CommunityDock.mainWindow());
-                } finally {
-                    over();
-                }
-            });
+            over();
+            com.gummer.launcher.stats.LaunchStats.firstRun(launcher, "start", "c", picked, "s", String.valueOf(BuildWizard.reached), "r", BuildWizard.ended,
+                    "d", DiskPick.said, "t", String.valueOf((System.currentTimeMillis() - at) / 1000));
         }
     }
 
@@ -161,11 +166,16 @@ public final class FirstRun {
         String[] what = {null};
         List<String> choices = choices(builds.size(), worlds.size());
         if (choices.isEmpty()) {
-            if (!BuildWizard.open(true)) bye();
+            if (BuildWizard.open(true)) FirstReady.expect();
+            else bye();
             return;
         }
-        what[0] = choose(owner, choices, sources(builds), builds.size(), worlds.size());
+        what[0] = choose(owner, launcher, choices, sources(builds), builds.size(), worlds.size());
         log.info("First run: " + (what[0] == null ? "closed" : what[0]));
+        picked = what[0] == null ? "closed" : what[0];
+        if (NEW.equals(what[0])) DiskPick.shown(); // 02.01.2027: перейде на диск майстер, коли збірку справді створено
+        else if (what[0] != null) DiskPick.answered(owner, launcher);
+        if (what[0] != null && !NEW.equals(what[0])) FirstReady.expect();
         if (BUILDS.equals(what[0])) {
             if (UiHooks.importBuilds != null) UiHooks.importBuilds.run();
         } else if (WORLDS.equals(what[0])) {
@@ -174,7 +184,9 @@ public final class FirstRun {
                 if (UiHooks.installNew != null) UiHooks.installNew.accept(name, () -> {
                 });
             }, null);
-        } else if (NEW.equals(what[0])) BuildWizard.open();
+        } else if (NEW.equals(what[0])) {
+            if (BuildWizard.open(false)) FirstReady.expect();
+        }
         else bye();
     }
 
@@ -183,13 +195,15 @@ public final class FirstRun {
         Toasts.quiet(FunIcon.Kind.HAND, tr("first.bye"), tr("first.later"), null);
     }
 
-    private static String choose(Window owner, List<String> choices, String from, int builds, int worlds) {
+    private static String choose(Window owner, Launcher launcher, List<String> choices, String from, int builds, int worlds) {
         final JDialog d = new JDialog(owner, tr("first.window"), Dialog.ModalityType.DOCUMENT_MODAL);
         d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         final String[] answer = {null};
         JPanel p = KidUi.column();
         p.add(KidUi.header(FunIcon.Kind.HAND, tr("first.title"), tr("first.sub", from)));
+        DiskPick.addRow(p, launcher, "gaptop 2");
         int n = choices.size(), w = (KidUi.W - 10 * (n - 1)) / n;
+        final KidUi.Tile[] top = {null};
         JPanel grid = new JPanel(Mig.of("insets 0, gap 10, fill", "", "[grow,fill]"));
         grid.setOpaque(false);
         for (final String c : choices) {
@@ -200,6 +214,7 @@ public final class FirstRun {
                 answer[0] = c;
                 d.dispose();
             }), "wmin 0, w " + w + "!");
+            if (top[0] == null) top[0] = t;
         }
         p.add(grid, "gaptop 6");
         p.add(KidUi.tipRow(FunIcon.Kind.COPY, tr("first.space")), "gaptop 4");
@@ -213,6 +228,7 @@ public final class FirstRun {
         d.setContentPane(p);
         LookUi.decorate(d, owner);
         KidUi.refit(d);
+        SwingUtilities.invokeLater(top[0]::requestFocusInWindow); // а не «Змінити» в рядку диска
         SwingUtilities.invokeLater(() -> KidUi.refit(d)); // підписи плиток знають свою висоту лише після показу
         d.setVisible(true);
         return answer[0];

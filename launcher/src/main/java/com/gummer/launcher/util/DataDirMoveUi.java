@@ -98,32 +98,95 @@ public final class DataDirMoveUi {
 
     /** Скільки збірок у теці даних (теки в instances): для попередження, що їх не буде видно. */
     static int builds(File base) {
-        File[] d = new File(base, "instances").listFiles(File::isDirectory);
-        return d == null ? 0 : d.length;
+        return DataDirLive.count(base);
+    }
+
+    /**
+     * 02.01.2027 (гаммер: «чому ми даємо гравцю обрати лише диск? Може краще папку на диску також?»): новачок вказує теку для
+     * збірок. Ті самі перевірки, що й у «Теці даних», але без перенесення: його зробить {@link DataDirLive}. null: передумав
+     * чи тека не підходить (чому, вже сказано).
+     */
+    public static Disks.Disk pickForBuilds(Window owner, Launcher launcher) {
+        File base = launcher.getBaseDir().getAbsoluteFile();
+        File picked = new com.gummer.launcher.swing.NativeFileDialog(owner).title(tr("disk.pick.title"))
+                .okLabel(tr("options.installDir.fileChooser.buttonAccept")).openFolder();
+        return picked == null ? null : forBuilds(owner, base, picked);
+    }
+
+    static Disks.Disk forBuilds(Window owner, File base, File picked) {
+        DataDirMove.Target t = DataDirMove.resolve(picked, base);
+        String no = t.kind == DataDirMove.Kind.SAME ? null : refusal(picked, t);
+        long free = DiskCheck.free(t.dir);
+        if (no == null && t.kind != DataDirMove.Kind.SAME && free >= 0 && free < Disks.ENOUGH) {
+            no = tr("disk.little", DiskCheck.drive(t.dir), DiskCheck.human(free), DiskCheck.human(Disks.ENOUGH));
+        }
+        if (no != null) {
+            info(owner, no, JOptionPane.WARNING_MESSAGE);
+            return null;
+        }
+        boolean same = t.kind == DataDirMove.Kind.SAME;
+        Disks.Disk d = new Disks.Disk(new File(DiskCheck.drive(t.dir) + File.separator), same ? base : t.dir, free, same, t.kind == DataDirMove.Kind.EXISTING);
+        d.custom = true;
+        return d;
+    }
+
+    /** Чому тека не підходить, або null. */
+    private static String refusal(File picked, DataDirMove.Target t) {
+        String where = t.dir.getAbsolutePath();
+        switch (t.kind) {
+            case SAME:
+                return tr("datadir.same");
+            case INSIDE:
+                return tr("datadir.inside");
+            case FOREIGN:
+                return tr("datadir.foreign", picked.getAbsolutePath());
+            case BAD_LETTERS:
+                return tr("datadir.badLettersPick", where);
+            case BAD_CHAR:
+                return tr("datadir.badCharPick", where, DataDirCheck.badChar(where));
+            case NOT_WRITABLE:
+                return tr("datadir.notWritablePick", where);
+            default:
+                return null;
+        }
+    }
+
+    /** Скільки збірок у теці GummerCraft на іншому диску. */
+    public static int buildsIn(File dir) {
+        return builds(dir);
+    }
+
+    /**
+     * 01.01.2027: щойно встановлений лаунчер (збірок ще немає) відкриває теку GummerCraft, яка лишилась на іншому диску:
+     * перемкнути й перезапустити. Свої дрібні файли з теперішньої теки докопіюються, лише якщо там таких немає, а
+     * теперішню порожню теку прибере наступний старт.
+     */
+    public static void openExisting(Window owner, Launcher launcher, File dir) {
+        File base = launcher.getBaseDir().getAbsoluteFile();
+        try {
+            DataDirMove.useExisting(base, dir, switchTo);
+            if (builds(base) == 0 && !new File(dir, DataDirMove.MARKER).exists()) {
+                List<File> old = new java.util.ArrayList<>(DataDirMove.entries(base));
+                old.add(new File(base, DataDirMove.ALL));
+                DataDirMove.writeMarker(dir, base, old);
+            }
+        } catch (IOException | RuntimeException e) {
+            log.log(Level.WARNING, "Data dir: existing folder was not opened", e);
+            info(owner, tr("datadir.failed", String.valueOf(e.getMessage())), JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        restart(owner);
     }
 
     private static void proceed(Window owner, final File base, File picked, final DataDirMove.Target t, String why) {
         String where = t.dir.getAbsolutePath();
         String lead = why == null || why.isEmpty() ? "" : why + "\n\n";
+        String no = refusal(picked, t);
+        if (no != null) {
+            info(owner, no, t.kind == DataDirMove.Kind.SAME ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE);
+            return;
+        }
         switch (t.kind) {
-            case SAME:
-                info(owner, tr("datadir.same"), JOptionPane.INFORMATION_MESSAGE);
-                return;
-            case INSIDE:
-                info(owner, tr("datadir.inside"), JOptionPane.WARNING_MESSAGE);
-                return;
-            case FOREIGN:
-                info(owner, tr("datadir.foreign", picked.getAbsolutePath()), JOptionPane.WARNING_MESSAGE);
-                return;
-            case BAD_LETTERS:
-                info(owner, tr("datadir.badLettersPick", where), JOptionPane.WARNING_MESSAGE);
-                return;
-            case BAD_CHAR:
-                info(owner, tr("datadir.badCharPick", where, DataDirCheck.badChar(where)), JOptionPane.WARNING_MESSAGE);
-                return;
-            case NOT_WRITABLE:
-                info(owner, tr("datadir.notWritablePick", where), JOptionPane.WARNING_MESSAGE);
-                return;
             case EXISTING: {
                 // 06.12.2026 (гравець: після переходу на теку на D «кудись віднялось 500МБ з диску С»): стара тека
                 // лишалась цілою, і лаунчер не казав, що її можна прибрати. Тепер видно, скільки вона займає, і можна

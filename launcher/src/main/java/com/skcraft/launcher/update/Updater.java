@@ -373,6 +373,7 @@ public class Updater extends BaseUpdater implements Callable<Instance>, Progress
         if (com.gummer.launcher.util.MacRosetta.needsIntelJava(version)) {
             log.info("Apple Silicon: this Minecraft has no arm64 natives (old LWJGL), using the Intel Java (" + runtimeOs + ") under Rosetta 2");
         }
+        launcher.getInstances().retryJavaVersions(); // 01.01.2027 (тікет #812): на старті лаунчера список міг не завантажитись
         Map<String, JavaManifest[]> javaVersions = launcher.getInstances().getJavaVersionsFor(runtimeOs);
 
         for (Map.Entry<String, JavaManifest[]> entry : javaVersions.entrySet()) {

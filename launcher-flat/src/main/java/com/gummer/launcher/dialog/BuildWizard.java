@@ -68,6 +68,9 @@ final class BuildWizard {
     /** Перший запуск нового гравця ({@link FirstRun}), переносити з інших лаунчерів нічого. */
     private boolean first;
     private boolean moved, created;
+    /** 01.01.2027, для події про перший запуск: до якого кроку дійшли (1-4) і чим закінчилось. */
+    static int reached;
+    static String ended = "-";
 
     private BuildWizard(Window owner, Launcher launcher) {
         this.owner = owner;
@@ -98,7 +101,10 @@ final class BuildWizard {
         w.first = first;
         w.step(0);
         SwingUtilities.invokeLater(() -> KidUi.refit(w.d)); // підписи плиток знають свою висоту лише після показу
+        ended = "closed";
         w.d.setVisible(true);
+        if (w.moved) ended = "import";
+        else if (w.created) ended = PACK.equals(w.loader) ? "catalog" : "new";
         if (w.moved) UiHooks.importBuilds.run();
         return w.moved || w.created;
     }
@@ -118,6 +124,7 @@ final class BuildWizard {
     }
 
     void step(int n) {
+        reached = Math.max(reached, n + 1);
         root.removeAll();
         final JPanel p = new JPanel(Mig.of("insets 20 22 18 22, wrap 1, gap 0 10, fillx", "[grow,fill]", "")) {
             @Override
@@ -157,6 +164,7 @@ final class BuildWizard {
             JButton from = KidUi.iconButton(LookUi.secondary(new JButton(tr("quick.go.import"))), FunIcon.Kind.FOLDER);
             from.setToolTipText(tr("quick.go.import.sub"));
             from.addActionListener(e -> {
+                DiskPick.answered(d, launcher);
                 moved = true;
                 d.dispose();
             });
@@ -212,11 +220,14 @@ final class BuildWizard {
             });
         }
         text.run();
+        if (DiskPick.again()) DiskPick.addRow(p, launcher, "gaptop 2"); // у першому вікні щойно був: лише після «Назад»
         p.add(grid(tiles.values()), "gaptop 2, growy, pushy");
         if (first) p.add(KidUi.tipRow(FunIcon.Kind.GLOBE, tr("first.servers")));
         next.setEnabled(!tiles.isEmpty());
         next.addActionListener(e -> {
+            DiskPick.early(d, launcher);
             if (PACK.equals(loader)) {
+                DiskPick.answered(d, launcher);
                 created = true;
                 d.dispose();
                 UiHooks.openCatalog.accept(ModrinthBrowse.Kind.MODPACK);
@@ -387,6 +398,7 @@ final class BuildWizard {
         KidUi.iconButton(next, FunIcon.Kind.ROCKET).setText(tr("wizard.create"));
         next.addActionListener(e -> {
             String t = InstanceCopies.cleanTitle(name.getText());
+            DiskPick.answered(d, launcher);
             created = true;
             d.dispose();
             create(owner, launcher, loader, game, vanilla() ? new LinkedHashSet<String>() : new LinkedHashSet<String>(sets), t != null ? t : freeTitle());

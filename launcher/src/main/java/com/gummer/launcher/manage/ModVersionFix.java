@@ -44,6 +44,11 @@ public final class ModVersionFix {
         public final String need;
         public final String have;
         public final File file;
+        /**
+         * 01.01.2027 (тікет #815): мод {@code by} сам несе в собі нову {@code dep} (Papyrus Config Library і стара
+         * supermartijn642configlib), а Forge і NeoForge беруть старішу копію з теки модів. Її досить вимкнути.
+         */
+        public boolean bundled;
 
         Problem(String by, String dep, String need, String have, File file) {
             this.by = by;
@@ -117,6 +122,7 @@ public final class ModVersionFix {
                     continue;
                 }
                 Problem p = new Problem(info.name, need.getKey(), need.getValue(), have, dep.file);
+                p.bundled = loader != null && loader.endsWith("forge") && info.provides.contains(need.getKey().toLowerCase(Locale.ROOT));
                 Problem before = worst.get(dep.file);
                 // кілька модів вимагають різне: найвища вимога
                 if (before == null || compare(strip(p.need, game), strip(before.need, game), mv) > 0) worst.put(dep.file, p);
@@ -183,6 +189,23 @@ public final class ModVersionFix {
         for (Problem p : problems) {
             if (!force && AutoFixLog.declined(instance, p.dep, p.need)) log.info("Mod version fix declined earlier: " + p.dep + " >= " + p.need);
             else todo.add(p);
+        }
+        if (todo.isEmpty()) return done;
+        for (java.util.Iterator<Problem> it = todo.iterator(); it.hasNext(); ) {
+            Problem p = it.next();
+            if (!p.bundled) continue;
+            it.remove();
+            if (!ModLock.allow(p.file)) continue;
+            for (InstanceMods.Mod m : InstanceMods.list(instance)) {
+                if (!m.enabled || !m.file.equals(p.file)) continue;
+                try {
+                    InstanceMods.setEnabled(instance, m, false);
+                    done.add(p.dep + " " + p.have + " → " + p.need);
+                    log.info("Mod version fixed: " + m.name + " turned off, " + p.by + " carries a newer one inside");
+                } catch (java.io.IOException e) {
+                    log.info("Mod version fix failed for " + m.name + ": " + e);
+                }
+            }
         }
         if (todo.isEmpty()) return done;
         List<File> files = new ArrayList<File>();

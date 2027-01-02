@@ -285,7 +285,7 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                         for (int i = 0; i < list.size() && pick == null; i++) {
                             Instance x = list.get(i);
                             if (x.isInstalled() && x.isLocal() && !x.isVanillaLike() && !InstanceMods.packModsLocked(x)
-                                    && x.getContentDir() != null && InstanceMods.modsDir(x).isDirectory()) pick = x;
+                                    && x.peekDir() != null && InstanceMods.peekModsDir(x).isDirectory()) pick = x;
                         }
                         if (pick == null) {
                             t.stop();
@@ -1935,7 +1935,8 @@ public class InstanceManageDialog extends com.gummer.launcher.look.SizedDialog {
                 return;
             }
             Runnable finish = () -> {
-                if (Fetch.quiet()) Fetch.ready(instance);
+                if (!wasInstalled && FirstReady.takes(launcher, instance)) ; // 01.01.2027: найперша збірка: «Готово! Грати»
+                else if (Fetch.quiet()) Fetch.ready(instance);
                 else if (!said) showNotification(LauncherFrameFlat.rootFrame, LauncherFrameFlat.class, Notification.Type.SUCCESS,
                         SharedLocale.tr(wasInstalled ? "manage.install.updated" : "manage.install.done", instance.getTitle()));
                 if (done != null) done.run();

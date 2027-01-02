@@ -63,12 +63,14 @@ public final class Launcher {
     @Getter
     private final ListeningExecutorService executor = MoreExecutors.listeningDecorator(Executors.newCachedThreadPool());
     @Getter @Setter private Supplier<Window> mainWindowSupplier = new DefaultLauncherSupplier(this);
-    @Getter private final File baseDir;
+    @Getter private volatile File baseDir;
+    /** 01.01.2027: звідки переїхали на ходу ({@link com.gummer.launcher.util.DataDirLive}), або null. */
+    private volatile File movedFrom;
     @Getter private final Properties properties;
     @Getter private final InstanceList instances;
     @Getter private final Configuration config;
     @Getter private final AccountList accounts;
-    @Getter private final AssetsRoot assets;
+    @Getter private volatile AssetsRoot assets;
     @Getter private final LaunchSupervisor launchSupervisor = new LaunchSupervisor(this);
     @Getter private final UpdateManager updateManager = new UpdateManager(this);
     @Getter private final InstanceTasks instanceTasks = new InstanceTasks(this);
@@ -137,6 +139,27 @@ public final class Launcher {
         updateManager.checkForUpdate(null);
 
         PasteUtils.setPasteURL(properties.getProperty("HasteUrl"));
+    }
+
+    /**
+     * 01.01.2027: новачок обрав інший диск ще до першої збірки: далі всі шляхи рахуються від нової теки. Викликає лише
+     * {@link com.gummer.launcher.util.DataDirLive}, коли важливе вже скопійовано.
+     */
+    public void moveTo(File to) {
+        movedFrom = this.baseDir;
+        this.baseDir = to.getAbsoluteFile();
+        this.assets = new AssetsRoot(new File(this.baseDir, "assets"));
+        synchronized (instances) {
+            for (Instance i : instances.getInstances()) home(i);
+        }
+    }
+
+    /** Збірка, яку список прочитав ще зі старої теки, показує на нову (список перечитується у фоні, тож і після переїзду). */
+    void home(Instance i) {
+        File from = movedFrom, dir = i.peekDir();
+        if (from == null || dir == null) return;
+        java.nio.file.Path old = from.toPath(), at = dir.getAbsoluteFile().toPath();
+        if (at.startsWith(old)) i.setDir(new File(baseDir, old.relativize(at).toString()));
     }
 
     /**

@@ -94,61 +94,44 @@ public final class CoachMark extends JComponent {
         return current == null || !current.isVisible();
     }
 
-    /** Рамка на кнопці і (з затримкою) виноска, якщо вікно збірки ще ні разу не відкривали. */
-    public static void manageTip(final RootPaneContainer frame, final Launcher launcher, final JComponent button) {
-        if (launcher == null || button == null || launcher.getConfig().isManageTipSeen()) return;
-        button.putClientProperty(ATTENTION, Boolean.TRUE);
-        button.repaint();
-        // кожні пів секунди: чекаємо, поки вікно покажеться, і ще секунду після того (до 20 с, далі не набридаємо)
-        final int[] tries = {0, 0};
-        final Timer t = new Timer(500, null);
-        t.addActionListener(e -> {
-            if (launcher.getConfig().isManageTipSeen() || ++tries[0] > 40) {
-                manageShownRun = true; // і коли кнопку так і не показали: палітра не чекає до наступного запуску
-                t.stop();
-                return;
-            }
-            if (!button.isShowing()) {
-                tries[1] = 0;
-                return;
-            }
-            if (SectionTour.showing() || ++tries[1] < 3) return;
-            t.stop();
-            manageShownRun = true;
-            show(frame, button, SharedLocale.tr("manage.tip.title"), SharedLocale.tr("manage.tip.text"), SharedLocale.tr("manage.tip.open"));
-        });
-        t.start();
-    }
+    private static java.lang.ref.WeakReference<JComponent> manageButton = new java.lang.ref.WeakReference<JComponent>(null);
 
     /**
-     * 19.12.2026 (тест 1.46, гаммер: «коли я відкрив палітру, підказок я не бачив»): виноску «Збірка» в цьому запуску вже
-     * показали, а потім її закрила інша (папки на «Робочому столі») чи сам гравець. Палітра тоді більше не чекає
-     * {@code manageTipSeen} до наступного запуску.
+     * Зелена рамка на «Керуванні збіркою», поки вікно жодного разу не відкривали. 01.01.2027: виноски над кнопкою більше
+     * немає, а новому гравцю і рамка не світиться до першої гри: спершу картка «Що далі?» ({@link AfterGame}).
      */
-    private static boolean manageShownRun;
+    public static void manageRing(Launcher launcher, JComponent button) {
+        if (launcher == null || button == null) return;
+        manageButton = new java.lang.ref.WeakReference<JComponent>(button);
+        if (!AfterGame.waits(launcher)) ringNow(launcher);
+    }
+
+    static void ringNow(Launcher launcher) {
+        JComponent b = manageButton.get();
+        if (b == null || launcher.getConfig().isManageTipSeen()) return;
+        b.putClientProperty(ATTENTION, Boolean.TRUE);
+        b.repaint();
+    }
 
     /** Палітра редактора інтерфейсу: виноску бачили або редактор уже відкривали (LauncherPrefs). */
     public static final String EDITOR_SEEN = "tip.editorSeen";
     /** «Нова папка» на «Робочому столі»: те саме. */
     public static final String FOLDERS_SEEN = "tip.foldersSeen";
+    /** Зі скількох збірок радити папки. */
+    static final int FOLDERS_FROM = 3;
+
+    private static int builds() {
+        Launcher l = BuildShare.launcher;
+        if (l == null) return 0;
+        int n = 0;
+        synchronized (l.getInstances()) {
+            for (com.skcraft.launcher.Instance i : l.getInstances().getInstances()) if (i.isInstalled()) n++;
+        }
+        return n;
+    }
+
     /** Скільки разів показати виноску, на яку не клацнули, перш ніж більше не показувати. */
     private static final int TIP_SHOWS = 3;
-
-    /**
-     * 18.12.2026 (гаммер: «Для тих хто вперше відкрив лаунчер після 1.46 треба показати підказку на палітрі "спробуй
-     * кастомізувати сторінку збірки" ... для тих хто вперше скачав лаунчер - перше підказка про налаштування збірки, а
-     * потім про кастомізацію сторінки збірки»): виноска над палітрою. Лише коли підказку «Збірка» вже пройдено
-     * ({@code manageTipSeen}: у тих, хто оновився, вона давно пройдена), палітра на екрані (сцена збірки, не GummerCraft і
-     * не StalDayZ) і головне вікно активне (не під «Керуванням збіркою»). Тож у нового гравця вона з'являється, коли він
-     * закрив «Керування збіркою».
-     */
-    public static void editorTip(final RootPaneContainer frame, final Launcher launcher) {
-        later(frame, EDITOR_SEEN, () -> {
-            if (launcher == null || !(launcher.getConfig().isManageTipSeen() || (manageShownRun && (current == null || !current.isVisible())))) return null;
-            com.gummer.launcher.look.UiPlace p = com.gummer.launcher.look.UiPlace.current();
-            return p != null ? p.entryButton() : null;
-        }, "uiedit.tip", 1500);
-    }
 
     /**
      * 18.12.2026 (гаммер: «Хто вперше зайшов на нього після оновлення 1.46 - показати підказку "ти можеш створити папки
@@ -156,7 +139,10 @@ public final class CoachMark extends JComponent {
      */
     public static void foldersTip(final JComponent newFolder) {
         // 19.12.2026 (гаммер: «підказка на робочому столі зявляється десь за секунду після того як на нього перейти»): одразу
-        later(null, FOLDERS_SEEN, () -> newFolder, "folders.tip", 100);
+        // 01.01.2027: двом збіркам папки ні до чого. Рахується щоразу, бо сторінка будується раз, а збірки додаються потім
+        if (newFolder.getClientProperty("gc.foldersTip") != null) return;
+        newFolder.putClientProperty("gc.foldersTip", Boolean.TRUE);
+        later(null, FOLDERS_SEEN, () -> newFolder.isShowing() && builds() >= FOLDERS_FROM ? newFolder : null, "folders.tip", 100);
     }
 
     /** Кнопку, на яку вказувала виноска, натиснули: виноску більше не показувати. */

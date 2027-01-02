@@ -230,6 +230,7 @@ final class SkinPaint {
         final JButton from = LookUi.secondary(new JButton(tr("skinPaint.from")));
         from.addActionListener(e -> {
             JPopupMenu m = DockUi.menu();
+            if (Emoji.again(m, from)) return;
             DockUi.item(m, FunIcon.Kind.BACK, tr("skinPaint.fromMine"), () -> start(mine, mineSlim));
             DockUi.item(m, FunIcon.Kind.PENCIL, tr("skinPaint.fromBlank"), () -> start(SkinCanvas.blank(), false));
             DockUi.item(m, FunIcon.Kind.FOLDER, tr("skinPaint.fromFile"), this::openFile);

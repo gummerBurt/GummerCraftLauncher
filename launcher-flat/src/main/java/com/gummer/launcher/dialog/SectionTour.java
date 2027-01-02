@@ -7,7 +7,6 @@ package com.gummer.launcher.dialog;
 import com.gummer.launcher.look.Edge;
 import com.gummer.launcher.look.LookTheme;
 import com.gummer.launcher.look.LookUi;
-import com.gummer.launcher.prefs.LauncherPrefs;
 import com.gummer.launcher.swing.Mig;
 
 import javax.swing.*;
@@ -27,12 +26,11 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
 /**
  * 22.12.2026 (гаммер: «Зроби одну підказку, оверлейчик, де буде написано інтерактивно, який розділ за що відповідає»,
  * «не перевантажуй»): вікно темнішає, смуга розділів залишається яскравою, а поруч картка про розділ, на який наведено
- * мишу. Показується один раз, відкрити знову можна з «Головної». Тексти ті самі, що в підказках смуги.
+ * мишу. Відкривається кнопкою на «Головній». 01.01.2027: саме більше не з'являється, бо тексти ті самі, що в підказках
+ * смуги, а новачка затемнення на все вікно лише збивало.
  */
 final class SectionTour extends JComponent {
 
-    /** Уже бачили ({@link LauncherPrefs}). */
-    static final String SEEN = "tip.sectionsSeen";
     private static final int W = 330, ARROW = 10;
     private static SectionTour now;
 
@@ -59,27 +57,6 @@ final class SectionTour extends JComponent {
         return now != null;
     }
 
-    /** Один раз: коли смуга на екрані, вікно активне і немає іншої підказки. */
-    static void once() {
-        if (LauncherPrefs.getBoolean(SEEN, false)) return;
-        final int[] calm = {0};
-        final Timer t = new Timer(500, null);
-        t.addActionListener(e -> {
-            if (LauncherPrefs.getBoolean(SEEN, false) || now != null) {
-                t.stop();
-                return;
-            }
-            Window w = CommunityDock.mainWindow();
-            CommunityDock d = CommunityDock.main();
-            boolean ok = d != null && w != null && w.isActive() && d.strip().isShowing() && CoachMark.idle() && MenuSelectionManager.defaultManager().getSelectedPath().length == 0;
-            calm[0] = ok ? calm[0] + 1 : 0;
-            if (calm[0] < 5) return;
-            t.stop();
-            open();
-        });
-        t.start();
-    }
-
     static void open() {
         CommunityDock d = CommunityDock.main();
         if (now != null || d == null || !d.strip().isShowing()) return;
@@ -89,7 +66,6 @@ final class SectionTour extends JComponent {
     private SectionTour(CommunityDock dock) {
         this.dock = dock;
         this.layers = SwingUtilities.getRootPane(dock.strip()).getLayeredPane();
-        LauncherPrefs.set(SEEN, true);
         setLayout(null);
         card.setOpaque(false);
         card.add(icon);

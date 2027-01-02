@@ -52,8 +52,8 @@ public final class FabricOverrides {
     }
 
     public static FabricOverrides of(Instance instance, String loader) {
-        if (instance == null || !"fabric".equals(loader) || instance.getContentDir() == null) return NONE;
-        File f = new File(instance.getContentDir(), FILE);
+        if (instance == null || !"fabric".equals(loader) || instance.peekDir() == null) return NONE;
+        File f = new File(instance.peekContentDir(), FILE); // лише читання
         long time = f.lastModified(), size = f.length();
         if (!f.isFile() || size == 0 || size > MAX) return NONE;
         Object[] c = CACHE.get(f.getPath());

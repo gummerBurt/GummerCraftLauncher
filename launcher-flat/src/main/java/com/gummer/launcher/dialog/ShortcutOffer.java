@@ -23,7 +23,8 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
  */
 final class ShortcutOffer {
 
-    private static final int DELAY_MS = 12000, SHOW_MS = 25000, MAX_SHOWS = 2, ANSWERED = 99;
+    private static final int DELAY_MS = 12000, SHOW_MS = 25000, MAX_SHOWS = 2;
+    static final int ANSWERED = 99;
 
     private ShortcutOffer() {
     }
@@ -43,10 +44,12 @@ final class ShortcutOffer {
             return;
         }
         SwingUtilities.invokeLater(() -> {
-            if (FirstRun.showing()) { // 25.12.2026: гравець саме відповідає на перше запитання
+            // 25.12.2026: гравець саме відповідає на перше запитання. 01.01.2027: і не під будь-яким іншим вікном з питанням
+            if (FirstRun.showing() || FirstReady.covered()) {
                 maybe(launcher);
                 return;
             }
+            if (FirstReady.expected()) return; // 01.01.2027: ярлик запропонує «Готово! Грати» після встановлення першої збірки
             if (BuildOffer.taken()) return; // 28.12.2026: по одній картці за запуск, ярлик наступного разу
             Configuration c = launcher.getConfig();
             if (c.getShortcutOffer() >= MAX_SHOWS) return;

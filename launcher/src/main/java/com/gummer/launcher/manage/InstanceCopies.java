@@ -88,7 +88,7 @@ public final class InstanceCopies {
     public static String[] packBaseOf(Instance instance) {
         if (instance == null || instance.isBuiltIn() || InstanceMods.packModsLocked(instance)) return null;
         try {
-            com.fasterxml.jackson.databind.JsonNode v = MAPPER.readTree(new File(instance.getDir(), "version.json"));
+            com.fasterxml.jackson.databind.JsonNode v = MAPPER.readTree(new File(instance.peekDir(), "version.json"));
             String loader = null;
             for (com.fasterxml.jackson.databind.JsonNode lib : v.path("libraries")) {
                 String n = lib.path("name").asText("");
@@ -96,7 +96,7 @@ public final class InstanceCopies {
             }
             if (loader == null || loader.isEmpty()) return null;
             String mc = null;
-            File manifest = new File(instance.getDir(), "manifest.json");
+            File manifest = new File(instance.peekDir(), "manifest.json");
             if (manifest.isFile()) mc = MAPPER.readTree(manifest).path("gameVersion").asText(null);
             if (mc == null || mc.isEmpty()) mc = v.path("inheritsFrom").asText(v.path("id").asText(null));
             if (mc == null || mc.isEmpty()) return null;
@@ -305,7 +305,7 @@ public final class InstanceCopies {
             File target = newDir(launcher.getInstancesDir());
             com.gummer.launcher.install.Downloads.making(target.getName());
             try {
-                File from = new File(source.getDir(), "minecraft");
+                File from = new File(source.peekDir(), "minecraft"); // 02.01.2027: нова збірка лишала поряд порожню теку своєї версії
                 File to = new File(target, "minecraft");
                 if (!to.mkdirs() && !to.isDirectory()) throw new IOException("Cannot create " + to);
                 List<File[]> jobs = new ArrayList<File[]>();
@@ -320,7 +320,7 @@ public final class InstanceCopies {
                 for (File[] job : jobs) copy(job[0], job[1]);
                 // закріплена версія завантажувача (fabric-loader.txt, forge-loader.txt...) і mrpack.json лежать у теці
                 // збірки, не в minecraft: без них копія поставила б найновіший Fabric чи Forge, і моди могли б зламатись
-                File[] meta = source.getDir().listFiles(f -> f.isFile() && (f.getName().endsWith("-loader.txt")
+                File[] meta = source.peekDir().listFiles(f -> f.isFile() && (f.getName().endsWith("-loader.txt")
                         || f.getName().equals(com.gummer.launcher.modrinth.MrpackPacks.INFO)
                         || f.getName().equals(com.gummer.launcher.modrinth.MrpackPacks.FILES)
                         || f.getName().equals(com.gummer.launcher.modrinth.MrpackExport.FROM_PACK)));
@@ -354,7 +354,7 @@ public final class InstanceCopies {
                     // та сама збірка гравця: своя іконка (чи іконка модпака), фон і відеокарта
                     copy.setMoved(!separate && (!source.isCopy() || source.isMoved()));
                     art(InstanceArt.iconFile(source), new File(target, InstanceArt.ICON));
-                    art(new File(source.getDir(), "pack-icon.png"), new File(target, InstanceArt.ICON));
+                    art(new File(source.peekDir(), "pack-icon.png"), new File(target, InstanceArt.ICON));
                     art(InstanceArt.backgroundFile(source), new File(target, InstanceArt.BACKGROUND));
                 }
                 copy.setVersion(kind != null ? kind.getVersion() : base != null ? base[0].substring(com.gummer.launcher.fabric.FabricVersions.PREFIX.length()) : source.getVersion());

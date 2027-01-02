@@ -354,7 +354,8 @@ public final class ModSets {
     /** Відбиток тек модів і шейдерпаків: змінився (поставили, видалили, вимкнули) - план перерахувати. */
     private static long modsStamp(Instance instance) {
         long s = 17;
-        for (File d : new File[]{InstanceMods.modsDir(instance), new File(instance.getContentDir(), "shaderpacks")}) {
+        // 02.01.2027: лише читання. Майстер питає плани для версії, якої ще не встановлено, і тека збірки з'являлась сама
+        for (File d : new File[]{InstanceMods.peekModsDir(instance), new File(instance.peekContentDir(), "shaderpacks")}) {
             File[] fs = d.listFiles();
             s = s * 31 + d.lastModified();
             if (fs != null) {
@@ -432,7 +433,7 @@ public final class ModSets {
             String[] sl = ModrinthBrowse.shaderLoadersOf(instance);
             List<String> tries = new ArrayList<String>(strings(packs.path(p.preset.name())));
             tries.addAll(strings(packs.path("fallback")));
-            File dir = new File(instance.getContentDir(), "shaderpacks");
+            File dir = new File(instance.peekContentDir(), "shaderpacks");
             ModSources.findAll(tries, ModrinthBrowse.Kind.SHADER, game, sl);
             for (String slug : tries) {
                 ModSources.Found f = ModSources.find(slug, ModrinthBrowse.Kind.SHADER, game, sl);

@@ -1886,6 +1886,8 @@ public final class BuildDoctor {
         /** Відома кількість проблем, або 0 (ще не рахувалось чи проблем немає). */
         public static int of(Instance instance) {
             if (instance == null || !instance.isLocal() || instance.peekDir() == null) return 0;
+            // 02.01.2027: збірка ще завантажується, файлів і модів бракує, бо вони в дорозі, а не через проблему
+            if (com.gummer.launcher.install.Downloads.busy(instance)) return 0;
             Integer n = COUNT.get(instance.peekDir().getPath());
             if (n == null) n = SEEDED.get(instance.peekDir().getAbsolutePath());
             return n == null ? 0 : n;

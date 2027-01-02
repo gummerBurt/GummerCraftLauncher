@@ -979,7 +979,9 @@ public final class CommunityDock extends JPanel {
                 frame.setLocationRelativeTo(null);
                 LookUi.intoWork(frame);
             }
-            if (LauncherPrefs.getBoolean(PREF_OPEN, true)) {
+            // 02.01.2027 (гаммер: «гравець бачить і в боковій панелі "нова збірка" і в "Привіт! З чого почнемо?"»): новачку до
+            // першої гри панель закрита, доки він не відкриє її; далі, як і було, відкрита
+            if (LauncherPrefs.getBoolean(PREF_OPEN, !AfterGame.newcomer(launcher))) {
                 d.open = true;
                 d.anim = 1; // на старті вже відкрита, без анімації
                 d.showOverlay();

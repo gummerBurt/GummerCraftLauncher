@@ -124,6 +124,41 @@ final class RareCauses {
     }
 
     /**
+     * Тікет #803 (Ice and Fire 1.9.1 без LLibrary, Forge 1.12.2): мод впав ще coremod'ом, до перевірки залежностей Forge, тож
+     * лог називає лише клас. Чого мод вимагає, записано в його {@code @Mod} ({@code required-after:llibrary}): винний той jar,
+     * де лежить клас з помилки. null: не до 1.13, не знайдено чи все потрібне на місці.
+     */
+    static Diagnosis legacyDep(Instance instance, Diagnosis d, String text) {
+        if (!com.gummer.launcher.manage.PreLaunchCheck.legacyForge(instance)) return null;
+        java.util.Set<String> lost = new java.util.LinkedHashSet<String>(), have = new java.util.HashSet<String>();
+        Matcher m = NO_CLASS.matcher(text);
+        while (m.find()) lost.add(m.group(1).replace('.', '/') + ".class");
+        List<InstanceMods.Mod> mods = InstanceMods.list(instance);
+        for (InstanceMods.Mod mod : mods) if (mod.enabled) have.addAll(ModInfo.of(mod.file).provides);
+        for (InstanceMods.Mod mod : mods) {
+            if (!mod.enabled) continue;
+            boolean owner = false;
+            try (ZipFile z = new ZipFile(mod.file)) {
+                for (String c : lost) owner |= z.getEntry(c) != null;
+            } catch (IOException e) {
+                continue;
+            }
+            if (!owner) continue;
+            for (String id : ModInfo.legacyRequired(mod.file)) {
+                if (have.contains(id)) continue;
+                ModInfo info = ModInfo.of(mod.file);
+                String name = info.name != null ? info.name : mod.name;
+                Diagnosis out = new Diagnosis("missingDep", mod.locked ? Action.NONE : Action.DISABLE_MOD, name + " → " + id, d.source,
+                        mod.locked ? null : mod.file, name);
+                out.depId = id;
+                out.depName = id;
+                return out;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Чи файли справді пошкоджені. Биті jar модів: назвати їх, бо перевстановлення збірки модів гравця не чіпає. Битих
      * немає, а бракує класу мода: клас є в цілому jar збірки, то Java втратила доступ до нього посеред гри ({@code
      * jarClosed}), немає ніде, то це {@code codeMissing}. Бракує коду самої гри чи бібліотек: вирок лишається.
@@ -160,7 +195,8 @@ final class RareCauses {
                     return d; // саме цей файл і не читається
                 }
             }
-            return new Diagnosis("codeMissing", Action.NONE, missing.replace('/', '.'), d.source);
+            Diagnosis named = legacyDep(instance, d, crashText != null ? crashText : text);
+            return named != null ? named : new Diagnosis("codeMissing", Action.NONE, missing.replace('/', '.'), d.source);
         } catch (RuntimeException e) {
             return d;
         }

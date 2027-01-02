@@ -52,13 +52,16 @@ public class SupportService {
 
     private final Launcher launcher;
     private final SupportClient client;
-    private final File stateFile;
     private SupportState state;
+
+    /** Щоразу наново: новачок міг обрати інший диск, коли вікна підтримки вже готові (01.01.2027). */
+    private File stateFile() {
+        return new File(launcher.getBaseDir(), "support.json");
+    }
 
     private SupportService(Launcher launcher, SupportClient client) {
         this.launcher = launcher;
         this.client = client;
-        this.stateFile = new File(launcher.getBaseDir(), "support.json");
         follow(launcher.getBaseDir());
         this.state = load();
         com.gummer.launcher.account.Push.setSupport(state.sourceId);
@@ -158,7 +161,7 @@ public class SupportService {
      */
     public synchronized void reload() {
         seenGeneration = generation;
-        if (stateFile.isFile()) state = load();
+        if (stateFile().isFile()) state = load();
     }
 
     /**
@@ -173,8 +176,8 @@ public class SupportService {
 
     /** «Прочитано» лише зростає: інший екземпляр міг прочитати більше. */
     private void seenFrom(SupportState st) {
-        if (st.sourceId == null || !stateFile.isFile()) return;
-        SupportState disk = read(stateFile);
+        if (st.sourceId == null || !stateFile().isFile()) return;
+        SupportState disk = read(stateFile());
         if (st.sourceId.equals(disk.sourceId)) st.lastSeenMessageId = Math.max(st.lastSeenMessageId, disk.lastSeenMessageId);
     }
 
@@ -785,7 +788,7 @@ public class SupportService {
     }
 
     private SupportState load() {
-        return read(stateFile);
+        return read(stateFile());
     }
 
     private static SupportState read(File f) {
@@ -820,7 +823,7 @@ public class SupportService {
     private void save(SupportState st) {
         synchronized (SupportService.class) {
             if (st != state || seenGeneration != generation) { // поки надсилалось, ввійшли в інший акаунт
-                File f = new File(stateFile.getParentFile(), PARKED);
+                File f = new File(stateFile().getParentFile(), PARKED);
                 Map<String, SupportState> parked = readParked(f);
                 parked.put(st.account == null ? "" : st.account.toLowerCase(Locale.ROOT), st);
                 write(f, parked);
@@ -831,7 +834,7 @@ public class SupportService {
                 if (!gc.isEmpty()) st.account = gc;
             }
             seenFrom(st);
-            if (write(stateFile, st)) com.gummer.launcher.account.Push.setSupport(st.sourceId);
+            if (write(stateFile(), st)) com.gummer.launcher.account.Push.setSupport(st.sourceId);
         }
     }
 

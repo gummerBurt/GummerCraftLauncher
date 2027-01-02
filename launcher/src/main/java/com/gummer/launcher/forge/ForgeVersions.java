@@ -131,7 +131,7 @@ public final class ForgeVersions {
      */
     public static Map<String, List<String>> versions(Launcher launcher, Kind kind) {
         Map<String, List<String>> out = new LinkedHashMap<String, List<String>>();
-        byte[] xml = cached(launcher, kind.maven + kind.path + "maven-metadata.xml", kind.group + "_versions.xml");
+        byte[] xml = list(launcher, kind.maven + kind.path + "maven-metadata.xml", kind.group + "_versions.xml");
         if (xml == null) return out;
         Matcher m = Pattern.compile("<version>([^<]+)</version>").matcher(new String(xml, StandardCharsets.UTF_8));
         while (m.find()) {
@@ -591,12 +591,51 @@ public final class ForgeVersions {
         return 0;
     }
 
+    /** Скільки найперший старт чекає на свіжий список, мс. */
+    static long patience = 1500;
+
+    /**
+     * 01.01.2027: сайт Forge віддає список версій від 1 до 12 с, і на найпершому старті, коли свого кешу ще немає, новачок
+     * увесь цей час дивився на вікно «Перевіряю». Тепер чекаємо півтори секунди, а далі береться копія з jar; свіжий
+     * список докачується у фоні і лягає в кеш, звідки його візьме вже наступне перечитування.
+     */
+    private static byte[] list(final Launcher launcher, final String address, final String cacheName) {
+        byte[] spare = new File(launcher.getBaseDir(), cacheName).isFile() || HttpRequest.cacheOnly() ? null : bundled(cacheName);
+        if (spare == null) return cached(launcher, address, cacheName);
+        java.util.concurrent.FutureTask<byte[]> fresh = new java.util.concurrent.FutureTask<byte[]>(() -> cached(launcher, address, cacheName));
+        Thread t = new Thread(fresh, "GummerCraft " + cacheName);
+        t.setDaemon(true);
+        t.start();
+        try {
+            byte[] got = fresh.get(patience, java.util.concurrent.TimeUnit.MILLISECONDS);
+            if (got != null) return got;
+        } catch (java.util.concurrent.TimeoutException e) {
+            log.info(cacheName + ": the site is slow, first start uses the copy from the jar");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.ExecutionException e) {
+            log.log(Level.INFO, cacheName + ": using the copy from the jar", e);
+        }
+        return spare;
+    }
+
+    /** Копія списку з дня збірки лаунчера, або null. */
+    static byte[] bundled(String cacheName) {
+        try (java.io.InputStream in = ForgeVersions.class.getResourceAsStream("/com/gummer/launcher/forge/" + cacheName)) {
+            return in == null ? null : com.google.common.io.ByteStreams.toByteArray(in);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
     private static byte[] cached(Launcher launcher, String address, String cacheName) {
         File cache = new File(launcher.getBaseDir(), cacheName);
         try {
             byte[] body = HttpRequest.get(HttpRequest.url(address)).execute().expectResponseCode(200).returnContent().asBytes();
             try {
-                Files.write(cache.toPath(), body);
+                File tmp = new File(cache.getPath() + "." + Thread.currentThread().getId() + ".tmp"); // пише і фоновий потік: читач бачить лише цілий файл
+                Files.write(tmp.toPath(), body);
+                Files.move(tmp.toPath(), cache.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException e) {
                 log.log(Level.FINE, "Could not cache " + cacheName, e);
             }

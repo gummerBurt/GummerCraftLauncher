@@ -281,7 +281,8 @@ public final class ModInfo implements java.io.Serializable {
         // 6 (23.12.2026, тікет #595): «type = incompatible» з «mandatory = true» більше не обов'язкова залежність
         // 7 (26.12.2026, тікет #701): loginHook
         // 8 (27.12.2026, тікет #711): contextCtor
-        private static final int FORMAT = 8;
+        // 9 (01.01.2027, тікет #802): MixinBooter без mcmod.info
+        private static final int FORMAT = 9;
         private static final java.util.Set<String> ALLOWED = new java.util.HashSet<String>(java.util.Arrays.asList(
                 ModInfo.class.getName(), String.class.getName(), java.util.TreeSet.class.getName(), java.util.TreeMap.class.getName(),
                 java.util.ArrayList.class.getName(), java.util.HashSet.class.getName(), java.util.HashMap.class.getName(),
@@ -430,6 +431,10 @@ public final class ModInfo implements java.io.Serializable {
     private static ModInfo read(File jar) throws IOException {
         try (ZipFile zip = new ZipFile(jar)) {
             ModInfo m = readFrom(zip, jar);
+            // 01.01.2027 (тікет #802): MixinBooter до 10 не має mcmod.info, лаунчер його не бачив і клав у модпак другий
+            if (m == null && zip.getEntry(MIXIN_BOOTER + "IEarlyMixinLoader.class") != null) {
+                m = new ModInfo(null, "MixinBooter", LegacyDeps.version(null, jar.getName(), null), null, null, null);
+            }
             if (m != null) {
                 if (zip.getEntry("fabric.mod.json") != null) m.loaders.add("fabric");
                 if (zip.getEntry("quilt.mod.json") != null) m.loaders.add("quilt");

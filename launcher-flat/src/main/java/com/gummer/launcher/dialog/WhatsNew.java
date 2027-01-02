@@ -92,6 +92,11 @@ public final class WhatsNew {
         return link;
     }
 
+    /** Лаунчер ще жодного разу не відкривали, і збірок немає. */
+    static boolean firstEver(Launcher launcher) {
+        return launcher != null && !new File(launcher.getBaseDir(), SEEN).isFile() && !hasBuilds(launcher);
+    }
+
     /** Після оновлення лаунчера показати зміни один раз (див. опис класу). Викликати з потоку інтерфейсу. */
     public static void showIfUpdated(Window owner, Launcher launcher) {
         String version = launcher.getVersion();
@@ -110,6 +115,10 @@ public final class WhatsNew {
             return;
         }
         boolean builds = hasBuilds(launcher), show = last != null || builds;
+        if (!show) { // 01.01.2027: новий гравець: «Готово! Грати» після першої збірки і «Що далі?» після першої гри
+            FirstReady.fresh();
+            AfterGame.fresh();
+        }
         FirstRun.start(launcher, !show, builds); // 25.12.2026: нова установка: перенести збірки чи почати з нової
         try {
             Files.write(seen.toPath(), version.getBytes(StandardCharsets.UTF_8));
@@ -132,8 +141,7 @@ public final class WhatsNew {
     }
 
     static boolean hasBuilds(Launcher launcher) {
-        File[] dirs = launcher.getInstancesDir().listFiles(File::isDirectory);
-        return dirs != null && dirs.length > 0;
+        return com.gummer.launcher.util.DataDirLive.hasBuilds(launcher.getBaseDir());
     }
 
     /** Вікно зі змінами; {@code afterUpdate} додає вгорі «Лаунчер оновлено до X». */

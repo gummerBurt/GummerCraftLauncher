@@ -67,6 +67,55 @@ public class InstanceList {
         return versions != null ? versions : new HashMap<String, JavaManifest[]>();
     }
 
+    /** Копія останнього вдалого списку Java. */
+    private static final String JAVA_CACHE = "java_versions_cache.json";
+
+    /**
+     * Завантажити список Java.
+     * 01.01.2027 (тікет #812): список читався лише разом зі списком збірок на старті. Один обрив у ту мить, і до перезапуску
+     * лаунчера кожне встановлення закінчувалось «Не вдалось завантажити список Java», хоч інтернет уже був: 11 спроб
+     * поспіль. Тепер його просить ще раз саме встановлення ({@link #retryJavaVersions}), а без мережі є копія на диску.
+     */
+    private void loadJavaVersions() throws Exception {
+        String json = HttpRequest.get(launcher.getJavaManifestURL()).execute().expectResponseCode(200).returnContent().asString("UTF-8");
+        useJavaVersions(json);
+        try {
+            java.nio.file.Files.write(new File(launcher.getBaseDir(), JAVA_CACHE).toPath(), json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (java.io.IOException e) {
+            log.info("Could not keep a copy of the Java versions: " + e);
+        }
+    }
+
+    void useJavaVersions(String json) throws Exception {
+        HashMap<String, HashMap<String, JavaManifest[]>> all = com.gummer.launcher.util.Json.newMapper()
+                .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                .readValue(json, new TypeReference<HashMap<String, HashMap<String, JavaManifest[]>>>() {
+                });
+        HashMap<String, JavaManifest[]> mine = all.get(Environment.getInstance().getMojangOs());
+        allJavaVersions = all;
+        if (mine == null) throw new Exception("Unable to find a correct Java version for your os/arch: Not available in the manifest");
+        javaVersions = mine;
+    }
+
+    /** Перед встановленням, коли списку Java немає: ще одна спроба, а тоді копія з диска. Не з потоку інтерфейсу. */
+    public void retryJavaVersions() {
+        if (!allJavaVersions.isEmpty()) return;
+        try {
+            loadJavaVersions();
+            log.info("The Java versions were downloaded on the second try");
+        } catch (Exception e) {
+            log.log(java.util.logging.Level.WARNING, "The Java versions are still unavailable", e);
+            File saved = new File(launcher.getBaseDir(), JAVA_CACHE);
+            if (!saved.isFile()) return;
+            try {
+                useJavaVersions(new String(java.nio.file.Files.readAllBytes(saved.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+                log.info("Using the saved copy of the Java versions");
+            } catch (Exception bad) {
+                log.info("The saved copy of the Java versions is unreadable: " + bad);
+            }
+        }
+    }
+
     private static final String PACKAGE_CACHE = "packages_cache.json";
 
     /** Файл packages_cache.json. */
@@ -475,27 +524,7 @@ public class InstanceList {
             }
 
             try {
-                URL javaManifestUrl = launcher.getJavaManifestURL();
-                HashMap<String, HashMap<String, JavaManifest[]>> javaManifests = HttpRequest
-                    .get(javaManifestUrl)
-                    .execute()
-                    .expectResponseCode(200)
-                    .returnContent()
-                    .asJson(new TypeReference<HashMap<String, HashMap<String, JavaManifest[]>>>() {
-                    });
-                SwingExtras.logDebugMessage(launcher, "javaManifests", String.valueOf(javaManifests));
-
-                InstanceList.this.allJavaVersions = javaManifests;
-                String currentOs = Environment.getInstance().getMojangOs();
-                //SwingExtras.logDebugMessage(launcher, "currentOs", String.valueOf(currentOs));
-
-                if (!javaManifests.containsKey(currentOs)) {
-                    throw new Exception("Unable to find a correct Java version for your os/arch: Not available in the manifest");
-                }
-
-                InstanceList.this.javaVersions = javaManifests.get(currentOs);
-                SwingExtras.logDebugMessage(launcher, "javaManifests.get(currentOs)", String.valueOf(InstanceList.this.javaVersions));
-                //#endregion
+                loadJavaVersions();
             } catch (Exception e) {
                 // Без маніфесту Java список модпаків однаково показуємо: грати можна з уже встановленою Java,
                 // а помилку про Java гравець побачить лише при встановленні модпаку (Updater). До 1.32 тут кидалась
@@ -663,6 +692,7 @@ public class InstanceList {
                     // 29.12.2026: встановлення у фоні працює зі своїм об'єктом збірки, список бере його ж
                     for (Instance i : local) instances.add(com.gummer.launcher.install.Downloads.live(i));
                     for (Instance i : remote) instances.add(com.gummer.launcher.install.Downloads.live(i));
+                    for (Instance i : instances) launcher.home(i); // 01.01.2027: диск обрали, поки список читався
 
                     log.info(instances.size() + " instance(s) enumerated.");
                 }

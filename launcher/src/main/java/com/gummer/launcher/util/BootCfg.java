@@ -21,7 +21,11 @@ public final class BootCfg {
 
     public static BootstrapConfig get() {
         BootstrapConfig c = cfg;
-        if (c == null) cfg = c = BootstrapConfig.get();
+        if (c == null) {
+            // 01.01.2027: проба і тестовий лаунчер «як новачок» тримають свій bootstrap.yml, справжнього не чіпають
+            String own = System.getProperty("gc.preview.boot", "").trim();
+            cfg = c = own.isEmpty() ? BootstrapConfig.get() : BootstrapConfig.get(BootstrapConfig.class, new java.io.File(own));
+        }
         return c;
     }
 }

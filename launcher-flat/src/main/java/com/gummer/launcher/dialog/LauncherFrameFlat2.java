@@ -513,8 +513,7 @@ public class LauncherFrameFlat2 extends JFrame {
         setupVersionBox();
         manageButton.setToolTipText(tr("manage.tooltip"));
         manageButton.addActionListener(e -> openManage(getSelectedInstance(), InstanceManageDialog.GENERAL));
-        CoachMark.manageTip(this, launcher, manageButton);
-        CoachMark.editorTip(this, launcher); // 18.12.2026: після «Збірки» підказка на палітрі
+        CoachMark.manageRing(launcher, manageButton);
         // 17.11.2026: «Збірка» одразу ліворуч від «Грати», як у Liquid Glass; на рівні поля версії (воно внизу блоку)
         dock.add(versionPanel, "hidemode 3, gapright 10");
         // 14.12.2026: «Помічник» і «Моди» перед «Налаштуваннями збірки», як у Liquid Glass
@@ -2941,6 +2940,20 @@ public class LauncherFrameFlat2 extends JFrame {
         else reselect(InstanceTableModel.MODRINTH.getName());
     }
 
+    /**
+     * 01.01.2027 (гаммер: «коли гра закінчиться - завантаження має закритись автоматично, а я маю опинитись на сторінці щойно
+     * зіграної збірки»). Вікно, яке гравець сам відкрив під час гри, лишається там, де він у ньому є.
+     */
+    private void backFrom(Instance played) {
+        if (isShowing() && !com.gummer.launcher.look.GameReturn.keepDuringGame()) return;
+        Instance now = played == null ? null : Fetch.named(played.getName()); // список міг перечитатись, поки йшла гра
+        if (now == null || !now.isInstalled()) {
+            DownloadsPage.close();
+            return;
+        }
+        openFromHome(now);
+    }
+
     /** 25.11.2026: клік по збірці на «Робочому столі»: вибрати її в списку, як клік там (вибір запам'ятовується). */
     private void openFromDesktop(Instance instance) {
         if (instance == null) return;
@@ -3148,6 +3161,7 @@ public class LauncherFrameFlat2 extends JFrame {
             if (frame != null && !com.gummer.launcher.look.GameReturn.keepDuringGame()) { // 21.11.2026: gamescope
                 frame.dispose();
             }
+            FirstReady.played();
             com.gummer.launcher.look.MemoryTrim.forGame(); // 20.11.2026: не тримати кеш картинок, поки граєш
         }
 
@@ -3155,12 +3169,15 @@ public class LauncherFrameFlat2 extends JFrame {
         public void gameClosed() {
             LauncherFrameFlat2 frame = frameRef.get();
             if (frame != null) {
+                frame.backFrom(instance); // 01.01.2027: до появи вікна, щоб сторінка не перемикалась на очах
                 com.gummer.launcher.look.GameReturn.reshow(frame); // 25.11.2026: без анімації появи розгорнутого вікна
                 // 01.12.2026: після гри «Проблем: N» перераховується (виліт додає проблему, чисте закриття прибирає)
                 com.gummer.launcher.manage.BuildDoctor.Badges.refresh(launcher, frame::badgesChanged);
                 com.gummer.launcher.look.GameReturn.shown(frame); // 21.11.2026: сірий екран після гри в ігровому режимі Steam Deck
+                AfterGame.closed(launcher, frame::getSelectedInstance); // 01.01.2027: після найпершої гри
                 return;
             }
+            launcher.getConfig().setLastInstanceInstalled(instance.getName());
             com.gummer.launcher.look.GameReturn.shown(launcher.showLauncherWindow());
         }
     }

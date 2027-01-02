@@ -180,6 +180,41 @@ public final class LaunchStats {
         }
     }
 
+    private static final Pattern FIRST_VALUE = Pattern.compile("[a-z0-9-]{1,12}");
+
+    /**
+     * 01.01.2027 (гаммер: «Тиждень даних після релізу це покаже. -- згоден»): анонімна подія {@code e=fr}, де новий гравець
+     * зупиняється. {@code p=start}: перше вікно і майстер ({@code c} що обрано в першому вікні, {@code s} до якого кроку
+     * майстра дійшли, {@code r} чим закінчилось, {@code d} вибір диска: лише чи змінено, {@code t} секунд);
+     * {@code p=ready}: «Готово! Грати» ({@code r} кнопка, {@code k} ярлик); {@code p=game}: «Що далі?» після першої гри. Лише
+     * готові слова і числа, ні назв збірок, ні версій, ні букви диска. Раз на установку. Ніколи не кидає.
+     */
+    public static void firstRun(final Launcher launcher, String page, String... pairs) {
+        try {
+            final String q = firstQuery(page, pairs);
+            if (q == null) return;
+            log.info("First run statistics: " + q);
+            Thread thread = new Thread(() -> {
+                URL url = eventUrl(launcher, q);
+                if (url != null) send(url);
+            }, "launch-stats");
+            thread.setDaemon(true);
+            thread.start();
+        } catch (Throwable t) {
+            log.log(Level.FINE, "First run statistics are unavailable", t);
+        }
+    }
+
+    /** null, якщо серед значень не лише наше готове слово чи число: тоді не надсилаємо нічого. */
+    static String firstQuery(String page, String... pairs) {
+        StringBuilder q = new StringBuilder("e=fr&p=").append(page);
+        for (int i = 0; i + 1 < pairs.length; i += 2) {
+            if (pairs[i + 1] == null || !FIRST_VALUE.matcher(pairs[i + 1]).matches()) return null;
+            q.append('&').append(pairs[i]).append('=').append(pairs[i + 1]);
+        }
+        return q.toString();
+    }
+
     /**
      * 16.11.2026: спільна адреса для анонімних подій ({@code launch}, {@code dl}): база з {@code launchStatsUrl},
      * параметри query і анонімний ID. null, якщо гравець вимкнув статистику, адреси немає або хост не наш.

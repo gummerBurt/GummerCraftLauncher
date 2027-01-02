@@ -26,7 +26,7 @@ import java.util.logging.Level;
 @Log
 public final class TlSkins {
 
-    private static final String KEEP = "tlSkins.keep.";
+    private static final String KEEP = "tlSkins.keep.", KEEP_OTHER = "skinMod.keep.";
 
     private TlSkins() {
     }
@@ -42,6 +42,48 @@ public final class TlSkins {
         return null;
     }
 
+    /**
+     * 01.01.2027 (тікет #809): інший мод на скіни (CustomSkinLoader тощо). Поки він увімкнений, лаунчер своїх скінів не
+     * вмикає ({@link GameSkins#prepare}), і гравець не бачив ні свого скіна, ні скіна подруги, а чому, ніхто не казав.
+     */
+    private static InstanceMods.Mod other(Instance instance) {
+        for (InstanceMods.Mod m : InstanceMods.list(instance)) {
+            if (!m.enabled || m.locked || is(m.name)) continue;
+            String n = m.name.toLowerCase(Locale.ROOT);
+            for (String s : GameSkins.SKIN_MODS) if (n.contains(s)) return m;
+        }
+        return null;
+    }
+
+    /** Назва іншого мода на скіни, про який треба спитати, або null. */
+    public static String asksOther(Instance instance) {
+        if (LoginTicket.isStalDayZ(instance) || LauncherPrefs.getBoolean(KEEP_OTHER + instance.getName(), false)) return null;
+        InstanceMods.Mod m = other(instance);
+        if (m == null) return null;
+        String name = com.gummer.launcher.manage.ModInfo.of(m.file).name;
+        return name != null ? name : m.name;
+    }
+
+    public static void keepOther(Instance instance) {
+        log.info("Skins: the player keeps the skin mod in " + instance.getName());
+        LauncherPrefs.set(KEEP_OTHER + instance.getName(), true);
+    }
+
+    public static void disableOther(Instance instance) {
+        for (InstanceMods.Mod m = other(instance); m != null; m = other(instance)) if (!off(instance, m)) return;
+    }
+
+    private static boolean off(Instance instance, InstanceMods.Mod m) {
+        try {
+            InstanceMods.setEnabled(instance, m, false);
+            log.info("Skins: turned off the skin mod " + m.name + " in " + instance.getName());
+            return true;
+        } catch (IOException e) {
+            log.log(Level.WARNING, "Skins: could not turn off " + m.name, e);
+            return false;
+        }
+    }
+
     /** Мод увімкнено, і гравець ще не вирішив залишити його в цій збірці. */
     public static boolean asks(Instance instance) {
         return !LoginTicket.isStalDayZ(instance) && find(instance) != null && !LauncherPrefs.getBoolean(KEEP + instance.getName(), false);
@@ -54,14 +96,6 @@ public final class TlSkins {
 
     /** Вимкнути (файл залишається з .disabled, «Моди» вмикають його назад). */
     public static void disable(Instance instance) {
-        for (InstanceMods.Mod m = find(instance); m != null; m = find(instance)) {
-            try {
-                InstanceMods.setEnabled(instance, m, false);
-                log.info("Skins: turned off the TLauncher skin mod " + m.name + " in " + instance.getName());
-            } catch (IOException e) {
-                log.log(Level.WARNING, "Skins: could not turn off " + m.name, e);
-                return;
-            }
-        }
+        for (InstanceMods.Mod m = find(instance); m != null; m = find(instance)) if (!off(instance, m)) return;
     }
 }

@@ -235,6 +235,8 @@ public final class Downloads {
 
     private static void ended(Job job, ListenableFuture<?> future) {
         Throwable t = null;
+        // 02.01.2027: «Проблем: N» під час встановлення не показується, тож порахувати, коли воно скінчилось
+        if (job.instance != null) com.gummer.launcher.manage.BuildDoctor.Badges.touched(job.instance);
         boolean cancelled = future.isCancelled();
         if (!cancelled) {
             try {

@@ -157,6 +157,7 @@ final class ProfileBadges {
                     return;
                 }
                 JPopupMenu m = DockUi.menu();
+                if (Emoji.again(m, l)) return;
                 List<String> has = known(badges);
                 JPanel list = new JPanel(Mig.of("insets 8 12 8 14, wrap " + (has.size() > 8 ? 2 : 1) + ", gap 18 8", "", ""));
                 list.setOpaque(false);

@@ -120,6 +120,11 @@ public class HttpRequest implements Closeable, ProgressObservable {
         else CACHE_ONLY.remove();
     }
 
+    /** Чи цей потік працює без мережі ({@link #setCacheOnly}). */
+    public static boolean cacheOnly() {
+        return Boolean.TRUE.equals(CACHE_ONLY.get());
+    }
+
     public HttpRequest header(String key, String value) {
         headers.put(key, value);
         return this;

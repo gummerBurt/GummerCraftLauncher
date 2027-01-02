@@ -42,10 +42,17 @@ public final class DesktopShortcut {
     private DesktopShortcut() {
     }
 
+    /** Своя тека замість робочого столу, щоб проба не клала ярликів на справжній. */
+    private static File preview() {
+        String p = System.getProperty("gc.preview.desktop", "").trim();
+        return p.isEmpty() ? null : new File(p);
+    }
+
     /** Exe, на який вести ярлик, або null (не Windows, лаунчер з jar). */
     public static File target() {
         try {
             if (Environment.getInstance().getPlatform() != Platform.WINDOWS) return null;
+            if (preview() != null) return new File(preview(), "GummerCraft.exe"); // проба і тестовий лаунчер «як новачок»
             if (JavaKind.isBundled()) {
                 File jre = new File(System.getProperty("java.home", "")).getCanonicalFile();
                 File exe = new File(jre.getParentFile(), "GummerCraft.exe");
@@ -61,6 +68,7 @@ public final class DesktopShortcut {
     public static File desktop() {
         try {
             if (Environment.getInstance().getPlatform() != Platform.WINDOWS) return null;
+            if (preview() != null) return preview();
             File d = javax.swing.filechooser.FileSystemView.getFileSystemView().getHomeDirectory();
             if (d != null && d.isDirectory()) return d;
             d = new File(System.getProperty("user.home"), "Desktop");

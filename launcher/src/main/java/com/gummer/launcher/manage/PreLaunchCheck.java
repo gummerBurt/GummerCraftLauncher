@@ -274,6 +274,25 @@ public final class PreLaunchCheck {
             }
             out.add(is);
         }
+        // 2а. 01.01.2027 (тікет #802): два MixinBooter: гра 1.12.2 падає ще до вікна (flushCrashes кличеться двічі). Лишається
+        // той, що лежить у збірці довше: з ним її зібрав автор, а другий докачав лаунчер
+        if (LegacyDeps.applies(game, loader)) {
+            List<InstanceMods.Mod> boot = new ArrayList<InstanceMods.Mod>();
+            for (Map.Entry<InstanceMods.Mod, ModInfo> e : info.entrySet()) {
+                if (!off.contains(e.getKey()) && "MixinBooter".equals(e.getValue().name) && e.getValue().provides.contains("mixinbooter")) boot.add(e.getKey());
+            }
+            if (boot.size() > 1) {
+                InstanceMods.Mod keep = boot.get(0);
+                for (InstanceMods.Mod m : boot) if (m.file.lastModified() < keep.file.lastModified()) keep = m;
+                StringBuilder files = new StringBuilder();
+                for (InstanceMods.Mod m : boot) files.append(files.length() > 0 ? ", " : "").append(m.file.getName());
+                Issue is = new Issue(Kind.DUPLICATE, "MixinBooter", files.toString());
+                boot.remove(keep);
+                is.disable.addAll(boot);
+                off.addAll(boot);
+                out.add(is);
+            }
+        }
         // 2б. 19.11.2026 (власник: «Несумісні пари модів. -- теж імба, давай»): мод сам оголосив себе несумісним з іншим
         // (Fabric breaks, NeoForge incompatible), і такий мод стоїть: завантажувач гру не запустить. Вимикається той, з
         // яким несумісно (Sodium «ламає» OptiFabric: вимкнути OptiFabric). Плюс OptiFine, який сам нічого не оголошує, з
@@ -281,7 +300,7 @@ public final class PreLaunchCheck {
         // 02.12.2026 (тікет #194): збірка вже вилетіла (відмітка помічника): «автор модпака перевірив їх разом» не
         // справдилось, тож несумісність, яку мод оголосив сам, показується і для пари з модпака. Завантажувач з такою
         // парою гру не запускає, і в #194 саме вона давала «Причину визначити не вдалося»
-        boolean crashed = instance.getContentDir() != null && new File(instance.getContentDir(), BuildDoctor.LAST_CRASH).isFile();
+        boolean crashed = new File(instance.peekContentDir(), BuildDoctor.LAST_CRASH).isFile();
         incompatible(info, off, out, crashed ? new HashSet<InstanceMods.Mod>() : trusted, loader, game, over);
         // 2в. 03.12.2026 (тікет #199): залежність стоїть, але не тієї версії, яку мод вимагає (Iris 1.6.11 хоче Sodium рівно
         // 0.5.3, а стоїть 0.4.10). Завантажувач таку гру не запустить. «Надто стару» оновлює сам ModVersionFix
@@ -427,6 +446,11 @@ public final class PreLaunchCheck {
         return out;
     }
 
+    /** Збірка Forge до 1.13. */
+    public static boolean legacyForge(Instance instance) {
+        return LegacyDeps.applies(ModrinthBrowse.gameVersionOf(instance), loaderOf(instance));
+    }
+
     private static boolean needsBooter(ModInfo mi, String loader, String game) {
         return mi.mixinBooter && LegacyDeps.applies(game, loader);
     }
@@ -442,7 +466,7 @@ public final class PreLaunchCheck {
         Set<String> out = new HashSet<String>();
         if (instance == null) return out;
         if (!instance.isBuiltIn()) out.addAll(InstanceMods.packFiles(instance));
-        File f = new File(instance.getDir(), com.gummer.launcher.modrinth.MrpackPacks.FILES);
+        File f = new File(instance.peekDir(), com.gummer.launcher.modrinth.MrpackPacks.FILES);
         if (f.isFile()) {
             try {
                 java.util.Iterator<String> it = new com.fasterxml.jackson.databind.ObjectMapper().readTree(f).path("files").fieldNames();

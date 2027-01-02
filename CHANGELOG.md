@@ -4,6 +4,23 @@
 
 *English history is at the bottom: [English changelog](#english-changelog).*
 
+## 1.49.2
+
+- **Перший запуск став зручнішим.** Для тих, хто щойно встановив лаунчер:
+  - перше вікно з'являється за кілька секунд, навіть якщо сайт Forge відповідає повільно;
+  - одразу можна обрати диск або теку, де зберігатимуться збірки, моди та світи;
+  - коли встановиться перша збірка, з'явиться велика кнопка «Грати», а поряд можна створити ярлик на робочому столі;
+  - підказок стало менше - про моди, друзів та «Спільноту» лаунчер розкаже в одному вікні після першої гри.
+- **Після гри ти повернешся на сторінку збірки, в яку щойно грав.** Навіть якщо гру було запущено зі сторінки «Завантаження».
+- **Виправлення за вашими зверненнями в підтримку.** Що змінилось:
+  - якщо під час запуску лаунчера зник інтернет, збірку можна встановити одразу, щойно він повернеться. Раніше потрібно було перезапустити лаунчер;
+  - якщо файл Forge або NeoForge пошкодився на диску, лаунчер створить його заново;
+  - модпаки для Minecraft 1.12.2 більше не вилітають через другу копію MixinBooter, яку додавав лаунчер;
+  - якщо моду для Minecraft 1.12.2 бракує бібліотеки, лаунчер назве її та запропонує завантажити;
+  - якщо скіни GummerCraft в грі не видно через інший мод на скіни, наприклад CustomSkinLoader, лаунчер запитає, чи вимкнути його;
+  - «Полагодити збірку» тепер вимикає стару бібліотеку, якщо в новому моді вже є її новіша версія;
+  - збірка більше не показує «Проблем: 1», доки вона завантажується.
+
 ## 1.49.1
 
 - **«Гра з другом» на Forge та NeoForge знову працює через інтернет.** З версії 1.48.3 світ відкривався, але друзі не отримували його адреси та не могли зайти. Ту саму проблему виправлено у ванільному Minecraft 1.8 - 1.10. На Forge для Minecraft 1.20.2 та новіших друг не міг зайти, навіть коли бачив твій світ, тому оновити лаунчер потрібно вам обом. А якщо мод у збірці не зможе відкрити світ для друзів, лаунчер відкриє його запасним шляхом - на будь-якій версії гри. Якщо не спрацює навіть він, друзі зайдуть через сервери ГаммерКрафту.
@@ -1129,6 +1146,23 @@
 ---
 
 ## English changelog
+
+**1.49.2:**
+
+- **An easier first start.** For those who have just installed the launcher:
+  - the first window appears within a few seconds, even if the Forge website responds slowly;
+  - you can choose right away the disk or folder where your builds, mods and worlds will be stored;
+  - when the first build is installed, a big "Play" button appears, and you can add a desktop shortcut next to it;
+  - there are fewer tips: the launcher tells you about mods, friends and "Community" in one window after your first game.
+- **After a game you come back to the page of the build you have just played.** Even if you started it from the "Downloads" page.
+- **Fixes based on your support requests.** What changed:
+  - if the internet dropped while the launcher was starting, you can install a build as soon as it is back. Before, you had to restart the launcher;
+  - if a Forge or NeoForge file got damaged on the disk, the launcher makes it anew;
+  - modpacks for Minecraft 1.12.2 no longer crash because of a second copy of MixinBooter added by the launcher;
+  - if a mod for Minecraft 1.12.2 lacks a library, the launcher names it and offers to download it;
+  - if GummerCraft skins are hidden in the game by another skin mod, such as CustomSkinLoader, the launcher asks whether to turn it off;
+  - "Fix the build" now turns off an old library when a new mod already carries a newer version of it;
+  - a build no longer shows "Problems: 1" while it is still downloading.
 
 **1.49.1:**
 

@@ -1826,15 +1826,6 @@ public class ServerAccountDialog extends com.gummer.launcher.look.SizedDialog {
         SwingUtilities.invokeLater(() -> (nick.isEmpty() ? loginNick : loginPass).requestFocusInWindow());
     }
 
-    /** 27.12.2026: вікно одразу на вході або на реєстрації (пропозиція після першого запуску, {@link AccountOffer}). */
-    static void openForm(boolean register) {
-        openMine();
-        ServerAccountDialog d = open;
-        if (d == null || ServerAccount.saved() != null) return;
-        if (register) d.showRegister("");
-        else d.askLogin("", null);
-    }
-
     private void signedOut() {
         ServerAccount.forget();
         AccountCache.clear();

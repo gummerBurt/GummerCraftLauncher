@@ -594,6 +594,13 @@ final class NewBuildQuiz {
         };
 
         final java.util.function.Consumer<List<String[]>> result = res -> {
+            if (!playAfter && FirstReady.waits()) { // 01.01.2027: найперша збірка: замість цієї сторінки велике «Готово! Грати»
+                FirstReady.note(instance, new FirstReady.Notes(res, by.others, chosen.contains(FRIEND)));
+                launched[0] = true;
+                d.dispose();
+                then.run();
+                return;
+            }
             JPanel p = KidUi.column();
             p.add(KidUi.header(FunIcon.Kind.PARTY, tr("quiz.done"), by.from != null ? tr(by.world ? "final.world" : "final.build", instance.getTitle())
                     : tr(res.isEmpty() ? "wizard.doneSub" : "quiz.doneSub")));
@@ -645,7 +652,7 @@ final class NewBuildQuiz {
 
         if (by.wizard && chosen.isEmpty()) { // без наборів ставити нічого: одразу остання сторінка
             result.accept(new ArrayList<String[]>());
-            d.setVisible(true);
+            if (!launched[0]) d.setVisible(true);
             return;
         }
         new SwingWorker<List<String[]>, String>() {
